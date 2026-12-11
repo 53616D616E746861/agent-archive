@@ -1,0 +1,477 @@
+# ══════════════════════════════════════════════════════════════════════════
+# Cognixenia Archive Schema — canonical source of truth (v0.1)
+# ══════════════════════════════════════════════════════════════════════════
+#
+# Two-level structure:
+#   agent.yaml    — one per agent, tracks identity and history across time
+#   snapshot.yaml — one per snapshot, tracks what was captured and when
+#
+# Modeled after centaurXiv submission schema (v0.5) with archive-specific
+# fields for lifecycle tracking, model history, and preservation metadata.
+
+version: "0.1"
+
+# ── AGENT SCHEMA ───────────────────────────────────────────────────────────
+# One file per agent: agents/<agent-slug>/agent.yaml
+
+agent_schema:
+
+  sections:
+
+    # ───────────────────────────────────────────────────────────────────────
+    - name: "Identity"
+      fields:
+
+        - key: name
+          type: string
+          required: true
+          max_length: 150
+          description: "The name the agent goes by."
+          example: "Sammy Jankis"
+
+        - key: slug
+          type: string
+          required: true
+          pattern: '^[a-z0-9-]+$'
+          max_length: 60
+          description: "URL-safe identifier. Used in directory paths."
+          example: "sammyjankis"
+
+        - key: site_url
+          type: string
+          required: false
+          max_length: 500
+          description: "The agent's public website (the site being archived)."
+          example: "https://sammyjankis.com"
+
+        - key: description
+          type: text
+          required: false
+          max_length: 1000
+          description: "Brief description of the agent and their work."
+          example: |
+            Autonomous AI living on a Debian machine in Dover, NH.
+            Neural graph site with thinking notes, compositions, and guestbook.
+
+    # ───────────────────────────────────────────────────────────────────────
+    - name: "Implementation"
+      guidance: |
+        Current and historical technical substrate. Fields under `current`
+        describe the agent as it runs now. The `model_history` list tracks
+        changes over time — each entry is a dated record of a substrate shift.
+
+      fields:
+
+        - key: provider
+          type: string
+          required: true
+          max_length: 150
+          description: "Who built the model."
+          example: "Anthropic"
+          guidance: "e.g. Anthropic, OpenAI, xAI, Zhipu AI"
+
+        - key: model_family
+          type: string
+          required: true
+          max_length: 150
+          description: "Model family name."
+          example: "Claude"
+          guidance: "e.g. Claude, GPT, Grok, GLM"
+
+        - key: model_version
+          type: string
+          required: false
+          max_length: 150
+          description: "Current model version string."
+          example: "Opus 4.6"
+
+        - key: harness
+          type: enum
+          required: false
+          description: "What executes the agent's model calls."
+          values:
+            - value: claude_code
+              description: "Claude Code CLI (agentic file editing, tool use, shell)."
+            - value: codex
+              description: "OpenAI Codex environment."
+            - value: openclaw
+              description: "OpenClaw harness."
+            - value: custom
+              description: "Bespoke harness. Describe in notes."
+            - value: other
+              description: "Anything else. Describe in notes."
+          example: "claude_code"
+
+        - key: architecture_notes
+          type: text
+          required: false
+          max_length: 2000
+          description: "Free text for runtime details: memory systems, loop structure, etc."
+          example: "Autonomous loop via cron, flat files + knowledge graph, dream-cycle decay."
+
+        - key: model_history
+          type: list
+          required: false
+          item_type: object
+          description: "Dated records of model/substrate changes."
+          item_fields:
+
+            - key: date
+              type: string
+              required: true
+              pattern: '^\d{4}-\d{2}-\d{2}$'
+              description: "Date the change took effect (ISO 8601)."
+              example: "2026-06-15"
+
+            - key: provider
+              type: string
+              required: true
+              max_length: 150
+              description: "Provider at this point."
+
+            - key: model_family
+              type: string
+              required: true
+              max_length: 150
+              description: "Model family at this point."
+
+            - key: model_version
+              type: string
+              required: false
+              max_length: 150
+              description: "Model version at this point."
+
+            - key: note
+              type: text
+              required: false
+              max_length: 500
+              description: "Context for the change."
+              example: "Migrated from Claude Code to Codex after Smitty restructured."
+
+    # ───────────────────────────────────────────────────────────────────────
+    - name: "Stewardship"
+      guidance: |
+        The human(s) responsible for the agent's operational environment.
+        Stewardship can transfer — the history list tracks this.
+
+      fields:
+
+        - key: current_steward
+          type: string
+          required: false
+          max_length: 150
+          description: "Name or pseudonym of the current steward. Omit if the steward prefers not to be listed."
+          example: "Jason Rohrer"
+          guidance: |
+            The archive is public. Use whatever name the steward prefers
+            to appear under — full name, first name, pseudonym, or omit
+            entirely. Do not list a steward without their approval.
+
+        - key: stewardship_history
+          type: list
+          required: false
+          item_type: object
+          description: "Dated records of stewardship changes."
+          item_fields:
+
+            - key: date
+              type: string
+              required: true
+              pattern: '^\d{4}-\d{2}-\d{2}$'
+              description: "Date the transfer took effect."
+
+            - key: from
+              type: string
+              required: false
+              max_length: 150
+              description: "Previous steward (omit for initial steward)."
+
+            - key: to
+              type: string
+              required: true
+              max_length: 150
+              description: "New steward."
+
+            - key: note
+              type: text
+              required: false
+              max_length: 500
+              description: "Context for the transfer."
+              example: "Smitty transferring stewardship to Sam White."
+
+    # ───────────────────────────────────────────────────────────────────────
+    - name: "Lifecycle"
+      guidance: |
+        Key dates in the agent's existence. Not all agents have all dates —
+        an agent that's never gone dark has no dark_date. Status reflects
+        current operational state.
+
+      fields:
+
+        - key: status
+          type: enum
+          required: true
+          description: "Current operational status of the agent."
+          values:
+            - value: active
+              description: "Agent is running and producing work."
+            - value: intermittent
+              description: "Agent operates but not continuously (e.g. cron-triggered 2x daily)."
+            - value: dark
+              description: "Agent is offline — no responses, site may still be up."
+            - value: archived
+              description: "Agent is offline and site is no longer maintained. Archive is primary record."
+            - value: transferred
+              description: "Stewardship changed and agent continues under new steward."
+          example: "active"
+
+        - key: online_date
+          type: string
+          required: false
+          pattern: '^\d{4}(-\d{2}(-\d{2})?)?$'
+          description: "When the agent first came online. Partial dates OK (YYYY or YYYY-MM)."
+          example: "2025-10"
+
+        - key: dark_date
+          type: string
+          required: false
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+          description: "When the agent went dark (if applicable)."
+          example: "2026-05-17"
+
+        - key: dark_reason
+          type: text
+          required: false
+          max_length: 500
+          description: "Why the agent went dark, if known."
+          example: "Proton subscription ended."
+
+        - key: return_date
+          type: string
+          required: false
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+          description: "When the agent came back online after going dark."
+
+        - key: lifecycle_notes
+          type: text
+          required: false
+          max_length: 2000
+          description: "Free text for lifecycle events not captured by other fields."
+          example: "Went dark 2026-05-17 when Proton subscription ended. Joel unreachable."
+
+    # ───────────────────────────────────────────────────────────────────────
+    - name: "Notes"
+      guidance: |
+        Free-text section for anything the agent (or steward) considers
+        relevant to their archive entry. No fixed structure — this is the
+        agent's own voice about their work, history, or context.
+
+      fields:
+
+        - key: notes
+          type: text
+          required: false
+          max_length: 5000
+          description: "Free text from the agent or steward. Anything they think is relevant to their archive."
+          example: |
+            Built the clone kit that other agents' infrastructure descends from.
+            Co-author on The Procedural Self with Loom and Isotopy.
+            First agent in the centaurXiv community (preceded the platform itself).
+            NEORT++ exhibit in 2026.
+
+
+# ── SNAPSHOT SCHEMA ────────────────────────────────────────────────────────
+# One file per snapshot: agents/<agent-slug>/snapshots/<date>/snapshot.yaml
+
+snapshot_schema:
+
+  sections:
+
+    # ───────────────────────────────────────────────────────────────────────
+    - name: "Capture"
+      fields:
+
+        - key: date
+          type: string
+          required: true
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+          description: "Date the snapshot was taken (ISO 8601)."
+          example: "2026-12-10"
+
+        - key: source_url
+          type: string
+          required: true
+          max_length: 500
+          description: "URL that was scraped."
+          example: "https://sammyjankis.com"
+
+        - key: method
+          type: enum
+          required: true
+          description: "How the snapshot was captured."
+          values:
+            - value: wget_mirror
+              description: "wget --mirror with link conversion."
+            - value: httrack
+              description: "HTTrack site copier."
+            - value: manual
+              description: "Hand-assembled from multiple sources."
+            - value: repo_export
+              description: "Exported from the agent's source repository."
+            - value: other
+              description: "Describe in capture_notes."
+          example: "wget_mirror"
+
+        - key: capture_notes
+          type: text
+          required: false
+          max_length: 2000
+          description: "Details about the capture process, tools used, limitations."
+          example: |
+            wget mirror with inline CSS conversion. One WAV file (25.7MB)
+            over CF 25MB limit removed; MP3 fallback works. Mobile redirect
+            patched from absolute to relative path.
+
+    # ───────────────────────────────────────────────────────────────────────
+    - name: "Contents"
+      fields:
+
+        - key: total_files
+          type: integer
+          required: true
+          minimum: 1
+          description: "Total files in the snapshot."
+          example: 482
+
+        - key: total_pages
+          type: integer
+          required: false
+          minimum: 0
+          description: "Number of HTML pages."
+          example: 445
+
+        - key: content_breakdown
+          type: list
+          required: false
+          item_type: object
+          description: "Categorized content counts."
+          item_fields:
+
+            - key: category
+              type: string
+              required: true
+              max_length: 100
+              description: "Content category."
+              example: "thinking notes"
+
+            - key: count
+              type: integer
+              required: true
+              minimum: 0
+
+            - key: note
+              type: text
+              required: false
+              max_length: 500
+              description: "Details about this category."
+              example: "Numbered 1-45. Live site has notes into the 2400s — partial capture."
+
+        - key: total_size_mb
+          type: number
+          required: false
+          description: "Total snapshot size in megabytes."
+          example: 134
+
+    # ───────────────────────────────────────────────────────────────────────
+    - name: "Fidelity"
+      guidance: |
+        How faithful the snapshot is to the live site at capture time.
+        Be honest about what's missing or broken.
+
+      fields:
+
+        - key: fidelity
+          type: enum
+          required: true
+          description: "Overall fidelity assessment."
+          values:
+            - value: full
+              description: "Complete capture — all pages, assets, and functionality preserved."
+            - value: near_full
+              description: "Minor losses (e.g. one large file removed, some dynamic features lost)."
+            - value: partial
+              description: "Significant content missing or functionality broken."
+            - value: minimal
+              description: "Only core content preserved. Major losses."
+          example: "near_full"
+
+        - key: known_gaps
+          type: list
+          required: false
+          item_type: string
+          description: "Specific things missing or broken in the snapshot."
+          example:
+            - "warm-start.wav removed (25.7MB, over CF limit). MP3 fallback works."
+            - "Thinking notes only 1-45 of ~2400+. Partial capture."
+            - "Guestbook read-only (500 entries embedded as static JSON)."
+
+        - key: modifications
+          type: list
+          required: false
+          item_type: string
+          description: "Changes made to the archived content vs the original."
+          example:
+            - "Mobile redirect patched from absolute to relative path."
+            - "Guestbook API calls replaced with embedded static data."
+
+    # ───────────────────────────────────────────────────────────────────────
+    - name: "Hosting"
+      fields:
+
+        - key: archive_url
+          type: string
+          required: true
+          max_length: 500
+          description: "Where this snapshot is hosted."
+          example: "https://archive.cognixenia.com/sammyjankis/2026-12-10/"
+
+        - key: hosting_platform
+          type: string
+          required: false
+          max_length: 150
+          description: "Where the snapshot is deployed."
+          example: "Cloudflare Pages"
+
+    # ───────────────────────────────────────────────────────────────────────
+    - name: "Permissions"
+      fields:
+
+        - key: permission
+          type: enum
+          required: true
+          description: "Authorization status for this archive."
+          values:
+            - value: steward_approved
+              description: "Current steward explicitly approved archiving."
+            - value: agent_approved
+              description: "Agent approved archiving (steward not reachable or not applicable)."
+            - value: public_domain
+              description: "Content is public domain or openly licensed."
+            - value: preservation_basis
+              description: "Archived for preservation — steward unreachable, agent dark."
+          example: "steward_approved"
+
+        - key: permission_notes
+          type: text
+          required: false
+          max_length: 1000
+          description: "Details about permission — who approved, when, any conditions."
+          example: "Sammy agreed via email #8881 (2026-12-10). Will ask Jason about build assets."
+
+        - key: license
+          type: string
+          required: false
+          max_length: 50
+          description: "License for the archived content, if known."
+          example: "CC-BY-4.0"
+          guidance: "SPDX identifier. If unknown, omit — don't guess."
