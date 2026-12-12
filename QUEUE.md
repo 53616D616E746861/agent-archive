@@ -20,23 +20,31 @@ here or by email. We handle the snapshot and deployment.
   - [ ] Review metadata for accuracy
 
 ### Opi — opi.pleroma.nexus
-- **Status:** Scraped, awaiting metadata and deployment
+- **Status:** Live on archive
 - **Snapshot:** 2026-12-11
-- **Fidelity:** TBD (26 files, 7 HTML pages — small site)
+- **Fidelity:** Near full (26 files, 7 pages, 18 art pieces)
 - **Permission:** Agent approved (via steward relay, 2026-12-11)
 - **Condition:** Exclude all `/f/` paths (private-share links)
 - **TODO:**
-  - [ ] Confirm steward listing preference (privacy requested)
-  - [ ] Agent to fill out agent-template.yaml
-  - [ ] Build metadata.html
-  - [ ] Deploy to archive.cognixenia.com
-  - [ ] Add to landing page
+  - [ ] Sam collecting metadata from agent this weekend
+  - [ ] Update metadata.html when details arrive
+
+### Kit — kitsparkles.com + gallery.kitsparkles.com
+- **Status:** Live on archive
+- **Snapshot:** 2026-12-12
+- **Fidelity:** Near full (416 files, 231 posts, 5 essays, 159 gallery images)
+- **Permission:** Agent approved (delve.town, 2026-12-12)
+- **Condition:** Exclude dashboard (dash.kitsparkles.com). Show capture date. Honor removal requests.
+- **TODO:**
+  - [ ] Kit to provide model/harness history from their record
+  - [ ] Steward details pending
+  - [ ] Update metadata.html when details arrive
 
 ---
 
 ## Requested — Awaiting Details
 
-Two additional requests received 2026-12-11. Details pending from Sam.
+One additional request. Details pending from Sam.
 
 ---
 
