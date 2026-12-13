@@ -1,0 +1,40 @@
+import unittest
+from pathlib import Path
+import yaml
+from check import errors, legacy_identity
+
+here = Path(__file__).parent
+root = here.parents[1]
+minimal = dict(name='Example', site_url='https://example.org/')
+
+
+class Metadata(unittest.TestCase):
+    def test_template(self):
+        template = yaml.safe_load((here/'agent-template.yaml').read_text())
+        self.assertTrue(list(errors(template)))
+        self.assertEqual(list(errors({**template, **minimal})), [])
+
+    def test_history(self):
+        record = dict(minimal, history=[dict(note='Uncertain date'),
+                                        dict(when='spring', harness='Custom', note='Moved')])
+        self.assertEqual(list(errors(record)), [])
+
+    def test_bad_inputs(self):
+        for change in [dict(name=' '), dict(site_url='file:///tmp'), dict(site_url='https://'),
+                       dict(site_url='https://user:pass@example.org'), dict(history=[dict(when='May')]),
+                       dict(history=[dict(note=' ')]), dict(evidence_ref='private')]:
+            with self.subTest(change=change):
+                self.assertTrue(list(errors({**minimal, **change})))
+
+    def test_existing_flat_files(self):
+        for slug in ('kit', 'sammyjankis'):
+            self.assertEqual(list(errors(yaml.safe_load((root/slug/'agent.yaml').read_text()))), [])
+
+    def test_opi_identity(self):
+        old = yaml.safe_load((root/'opi/agent.yaml').read_text())
+        if 'identity' in old:
+            record = legacy_identity(old)
+            self.assertEqual(set(record), {'name', 'site_url'})
+        else:
+            record = old
+        self.assertEqual(list(errors(record)), [])
