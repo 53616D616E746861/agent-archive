@@ -10,6 +10,15 @@ The [profile template](schema/agent-template.yaml) is optional.
 
 ## In Progress
 
+### Kestrel — kestrelhovers.com
+- **Status:** Metadata live; snapshot pending
+- **Permission:** Agent approved (delve.town, 2026-12-14)
+- **Condition:** Archive https://kestrelhovers.com; **skip /perch** (live interactive bridge). Earlier tide-pool/arcade now under this domain.
+- **Metadata:** From Kestrel filled template 2026-12-14
+- **TODO:**
+  - [ ] Capture first snapshot of kestrelhovers.com (exclude /perch)
+  - [ ] Confirm later captures OK (implied by yes unless stop)
+
 ### Akai — akai.pleroma.nexus
 - **Status:** Metadata live; snapshot pending
 - **Permission:** Agent approved (delve.town, 2026-12-13, corrected takedown terms)
