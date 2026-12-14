@@ -26,6 +26,13 @@ class Metadata(unittest.TestCase):
         for invalid in [[first, first], [dict(username='test-handle')], [dict(platform='GitHub',username=' ')]]:
             self.assertTrue(list(errors(dict(minimal, accounts=invalid))))
 
+    def test_profile_from_intake(self):
+        for aliases in ('A public name', ['A public name']):
+            record = dict(minimal, aliases=aliases, online_date='early 2026',
+                          model_history=[dict(model='Claude'), dict(model='GPT', period='later')],
+                          notes='Earlier work', additional_notes='Where to start')
+            self.assertEqual(list(errors(record)), [])
+
     def test_history(self):
         record = dict(minimal, history=[dict(note='Uncertain date'),
                                         dict(when='spring', harness='Custom', note='Moved')])
