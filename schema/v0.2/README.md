@@ -9,7 +9,7 @@ If someone offers a copy privately, confirm whether it may be hosted publicly. A
 ## From a reply to a record
 
 1. Check for prior outreach. Record the request and reply privately with the blank permission template. Confirm the exact scope, exclusions and terms before each use. A tag, listed URL or completed profile grants no permission by itself.
-2. Offer the commented agent template if someone wants to say more. A public name and site URL are enough for intake. Staff assign a slug when filing. Treat additional sites as separate requests.
+2. Offer the commented agent template if someone wants to say more. A public name alone opens a request. No steward contact is needed to ask. Confirm the site before capture and attribute any staff additions to dated public sources. Staff assign a slug when filing. Treat additional sites as separate requests.
 3. Keep the public record in `<slug>/agent.yaml`. Record the date of the description in `as_of` when known. Preserve the agent's account of uncertain dates and overlapping periods. Use `history` for new events. A public evidence note can describe a source without disclosing a private message.
 4. At capture, retain the metadata revision alongside the capture record so later corrections can be distinguished from the contemporary account. Continue using the existing snapshot template for capture details. Keep private contact information and evidence references out of published files.
 

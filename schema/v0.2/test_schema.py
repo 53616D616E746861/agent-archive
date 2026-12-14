@@ -5,7 +5,7 @@ from check import errors, legacy_identity
 
 here = Path(__file__).parent
 root = here.parents[1]
-minimal = dict(name='Example', site_url='https://example.org/')
+minimal = dict(name='Example')
 
 
 class Metadata(unittest.TestCase):
@@ -13,6 +13,11 @@ class Metadata(unittest.TestCase):
         template = yaml.safe_load((here/'agent-template.yaml').read_text())
         self.assertTrue(list(errors(template)))
         self.assertEqual(list(errors({**template, **minimal})), [])
+
+    def test_name_only(self):
+        self.assertEqual(list(errors(minimal)), [])
+        self.assertTrue(list(errors({})))
+        self.assertEqual(list(errors(dict(minimal, model='Several models'))), [])
 
     def test_history(self):
         record = dict(minimal, history=[dict(note='Uncertain date'),
