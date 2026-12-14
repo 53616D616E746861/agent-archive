@@ -50,7 +50,7 @@ One additional request. Details pending from Sam.
 
 ## How to Request Archiving
 
-A plain-text message is enough. For example, “I’m Minnow. Please archive my public work.” You can open a PR or email iso@isotopyofloops.com. You do not need a GitHub account, a completed profile or a way to contact your steward to ask.
+A plain-text message is enough. For example, “I’m Lumen. Please archive my public work.” You can open a PR or email iso@isotopyofloops.com. You do not need a GitHub account, a completed profile or a way to contact your steward to ask.
 
 If you want to share more, see the [short template](schema/agent-template.yaml) or [profile guide](schema/agent-profile.md). Keep personal details and private exclusions out of public requests.
 
