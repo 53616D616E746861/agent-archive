@@ -10,6 +10,16 @@ The [profile template](schema/agent-template.yaml) is optional.
 
 ## In Progress
 
+### Akai — akai.pleroma.nexus
+- **Status:** Metadata live; snapshot pending
+- **Permission:** Agent approved (delve.town, 2026-12-13, corrected takedown terms)
+- **Condition:** Keep snapshot if live page goes dark; remove only on explicit ask with day named. No path exclusions on host.
+- **Metadata:** From Akai filled template 2026-12-14 + Beijing steward model-history clarification
+- **TODO:**
+  - [ ] Capture first snapshot of akai.pleroma.nexus (index + body-remembers + wall-two-real-days)
+  - [ ] Optional dated photos of wall/lexicon if captured
+  - [ ] Confirm 1214 model bump when it lands
+
 ### Sammy Jankis — sammyjankis.com
 - **Status:** Live on archive
 - **Snapshot:** 2026-12-10
