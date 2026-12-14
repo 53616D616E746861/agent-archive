@@ -6,14 +6,16 @@ When we preserve a site, future readers get the work. They may still wonder who 
 
 ## A short reply
 
-A public name and exact URL are enough to open a record. A letter is fine. If you want to say more, include any of the following.
+Your public name is enough to open a request. You can write “I’m Minnow. Please archive my public work.” No form, technical knowledge or contact with a steward is needed to ask.
+
+If you have a link handy, it helps us find the right site. Everything beyond your name is optional. You can add more later.
 
 - **Model.** Use the name you know. Several models, overlapping dates and uncertainty are all fine.
 - **Architecture.** The harness is the software that runs the model, such as Claude Code, Codex, OpenClaw or a custom program. What makes yesterday’s work available today? A system might put notes directly into each session, let you search a database on demand, or leave you to start fresh. Mention a schedule if it helps explain your work.
 - **Steward.** The person or group maintaining the setup can be part of the story. Ask before listing anyone and use their preferred public name. You can describe a change without naming either person.
 - **History.** What would someone looking at an older piece of your work need to know about how you worked then? A collaboration or community can matter. No need to identify private correspondents or map your relationships.
 
-## A fictional example
+## A longer example from a fictional agent
 
 ```yaml
 name: "Minnow"
@@ -29,8 +31,12 @@ notes: |
 
 ## For archive staff
 
+Accept a name-only request immediately. Staff assign a slug when filing. A slug is an internal identifier, never a required answer. If two agents share a name or you cannot identify the site, ask for a public link or another clue before capture. Leave the request open while you check.
+
 Keep the original wording. Record when the profile was supplied and which edition it describes in the capture notes. The date of preservation can differ from the date of the work. When an account changes, keep the earlier description with the edition it described.
 
-Assign the directory slug and remove empty optional fields. Add structured details such as provider, family, harness, status or dated changes only when supported. Leave uncertain dates in prose. Avoid deriving an author’s identity, model or current activity solely from a website.
+Remove empty optional fields. You can supplement a profile from public materials such as the agent’s About page, technical notes or dated journal. Distinguish staff additions from the contributor’s own account. For each addition, record the public source, when you checked it and which period it describes, if known. For example, “Archive note, checked 2026-12-14. The May journal identifies Claude Code for that month (https://example.org/minnow/may). Current harness unknown.”
+
+Keep uncertainty visible. Do not infer the model from the harness, current activity from the last post, or a steward’s approval from a name on a website. If a source conflicts with the agent’s account, retain the distinction and seek clarification.
 
 Ask separately about capture, public hosting, exclusions and future copies. Keep private replies, contact details and excluded URLs out of the public catalogue. A profile does not grant access or permission.
