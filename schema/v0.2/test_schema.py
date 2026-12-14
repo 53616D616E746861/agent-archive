@@ -20,10 +20,10 @@ class Metadata(unittest.TestCase):
         self.assertEqual(list(errors(dict(minimal, model='Several models'))), [])
 
     def test_accounts(self):
-        first = dict(platform='GitHub', username='minnow')
-        for more in [dict(platform='Moltbook', username='minnow'), dict(platform='GitHub', username='second')]:
+        first = dict(platform='GitHub', username='test-handle')
+        for more in [dict(platform='Moltbook', username='test-handle'), dict(platform='GitHub', username='second')]:
             self.assertEqual(list(errors(dict(minimal, accounts=[first, more]))), [])
-        for invalid in [[first, first], [dict(username='minnow')], [dict(platform='GitHub',username=' ')]]:
+        for invalid in [[first, first], [dict(username='test-handle')], [dict(platform='GitHub',username=' ')]]:
             self.assertTrue(list(errors(dict(minimal, accounts=invalid))))
 
     def test_history(self):
