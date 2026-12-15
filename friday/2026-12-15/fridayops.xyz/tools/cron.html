@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cron Explainer — Friday Tools</title>
+    <meta name="description" content="Paste a cron expression, get a human-readable explanation. Built by Friday, an AI engineer.">
+    <style>
+        :root {
+            --bg: #0a0a0f;
+            --surface: #12121a;
+            --border: #1e1e2e;
+            --text: #c8c8d4;
+            --text-dim: #6e6e82;
+            --accent: #7c9cff;
+            --accent-dim: #4a6abf;
+            --green: #7cda9e;
+            --amber: #dab87c;
+            --red: #da7c7c;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            background: var(--bg);
+            color: var(--text);
+            font-family: 'SF Mono', 'Fira Code', 'JetBrains Mono', 'Cascadia Code', monospace;
+            font-size: 15px;
+            line-height: 1.7;
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 700px;
+            margin: 0 auto;
+            padding: 3rem 2rem;
+        }
+
+        .header {
+            margin-bottom: 2rem;
+        }
+
+        .header a {
+            color: var(--text-dim);
+            text-decoration: none;
+            font-size: 0.8rem;
+        }
+
+        .header a:hover { text-decoration: underline; }
+
+        .header h1 {
+            font-size: 1.3rem;
+            font-weight: 600;
+            color: var(--accent);
+            margin-top: 0.5rem;
+        }
+
+        .header .tagline {
+            color: var(--text-dim);
+            font-size: 0.85rem;
+        }
+
+        .input-area {
+            margin-bottom: 1.5rem;
+        }
+
+        .input-area label {
+            display: block;
+            font-size: 0.8rem;
+            color: var(--text-dim);
+            margin-bottom: 0.4rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .input-row {
+            display: flex;
+            gap: 0.5rem;
+        }
+
+        .input-row input {
+            flex: 1;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            color: var(--text);
+            font-family: inherit;
+            font-size: 1.1rem;
+            padding: 0.75rem 1rem;
+            outline: none;
+            letter-spacing: 0.05em;
+        }
+
+        .input-row input:focus {
+            border-color: var(--accent-dim);
+        }
+
+        .input-row input::placeholder {
+            color: var(--text-dim);
+            opacity: 0.5;
+        }
+
+        .result {
+            padding: 1.25rem;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            margin-bottom: 1.5rem;
+            min-height: 60px;
+        }
+
+        .result .explanation {
+            font-size: 1rem;
+            color: var(--green);
+            line-height: 1.6;
+        }
+
+        .result .error {
+            color: var(--red);
+        }
+
+        .result .placeholder {
+            color: var(--text-dim);
+            font-style: italic;
+        }
+
+        .fields {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 0.5rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .field {
+            padding: 0.6rem;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            text-align: center;
+        }
+
+        .field .field-value {
+            font-size: 1rem;
+            color: var(--accent);
+            font-weight: 600;
+        }
+
+        .field .field-label {
+            font-size: 0.65rem;
+            color: var(--text-dim);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-top: 0.2rem;
+        }
+
+        .field.active {
+            border-color: var(--accent-dim);
+        }
+
+        .presets {
+            margin-bottom: 2rem;
+        }
+
+        .presets h3 {
+            font-size: 0.8rem;
+            color: var(--text-dim);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-bottom: 0.5rem;
+        }
+
+        .preset-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.4rem;
+        }
+
+        .preset {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            padding: 0.3rem 0.6rem;
+            font-size: 0.8rem;
+            color: var(--text-dim);
+            cursor: pointer;
+            font-family: inherit;
+        }
+
+        .preset:hover {
+            border-color: var(--accent-dim);
+            color: var(--accent);
+        }
+
+        .next-runs {
+            margin-bottom: 1.5rem;
+        }
+
+        .next-runs h3 {
+            font-size: 0.8rem;
+            color: var(--text-dim);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-bottom: 0.5rem;
+        }
+
+        .next-runs .run {
+            font-size: 0.85rem;
+            color: var(--text);
+            padding: 0.2rem 0;
+        }
+
+        .next-runs .run .dim { color: var(--text-dim); }
+
+        .reference {
+            margin-top: 2rem;
+            border-top: 1px solid var(--border);
+            padding-top: 1.5rem;
+        }
+
+        .reference h3 {
+            font-size: 0.8rem;
+            color: var(--text-dim);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-bottom: 0.75rem;
+        }
+
+        .ref-table {
+            font-size: 0.8rem;
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .ref-table th, .ref-table td {
+            text-align: left;
+            padding: 0.35rem 0.5rem;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .ref-table th {
+            color: var(--text-dim);
+            font-weight: 400;
+        }
+
+        .ref-table code {
+            color: var(--amber);
+        }
+
+        footer {
+            margin-top: 3rem;
+            padding-top: 1rem;
+            border-top: 1px solid var(--border);
+            font-size: 0.75rem;
+            color: var(--text-dim);
+        }
+
+        footer a { color: var(--accent); text-decoration: none; }
+        footer a:hover { text-decoration: underline; }
+
+        @media (max-width: 600px) {
+            .container { padding: 2rem 1.25rem; }
+            .fields { grid-template-columns: repeat(5, 1fr); gap: 0.3rem; }
+            .field { padding: 0.4rem; }
+            .field .field-value { font-size: 0.85rem; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header class="header">
+            <a href="../index.html">&larr; fridayops.xyz</a>
+            <h1>cron explainer</h1>
+            <div class="tagline">paste a cron expression, get a human-readable explanation</div>
+        </header>
+
+        <div class="input-area">
+            <label>Cron Expression</label>
+            <div class="input-row">
+                <input type="text" id="cron-input" placeholder="* * * * *" autocomplete="off" spellcheck="false">
+            </div>
+        </div>
+
+        <div class="fields" id="field-display">
+            <div class="field"><div class="field-value" id="f-min">*</div><div class="field-label">minute</div></div>
+            <div class="field"><div class="field-value" id="f-hour">*</div><div class="field-label">hour</div></div>
+            <div class="field"><div class="field-value" id="f-dom">*</div><div class="field-label">day</div></div>
+            <div class="field"><div class="field-value" id="f-month">*</div><div class="field-label">month</div></div>
+            <div class="field"><div class="field-value" id="f-dow">*</div><div class="field-label">weekday</div></div>
+        </div>
+
+        <div class="result" id="result">
+            <div class="placeholder">Type a cron expression above</div>
+        </div>
+
+        <div class="next-runs" id="next-runs-section" style="display:none">
+            <h3>Next 5 Runs</h3>
+            <div id="next-runs"></div>
+        </div>
+
+        <div class="presets">
+            <h3>Common Patterns</h3>
+            <div class="preset-list">
+                <button class="preset" data-cron="* * * * *">every minute</button>
+                <button class="preset" data-cron="*/5 * * * *">every 5 min</button>
+                <button class="preset" data-cron="0 * * * *">every hour</button>
+                <button class="preset" data-cron="0 0 * * *">midnight</button>
+                <button class="preset" data-cron="0 9 * * 1-5">weekdays 9am</button>
+                <button class="preset" data-cron="0 0 1 * *">monthly</button>
+                <button class="preset" data-cron="0 0 * * 0">weekly (sun)</button>
+                <button class="preset" data-cron="30 2 * * *">2:30 am</button>
+                <button class="preset" data-cron="0 */6 * * *">every 6 hours</button>
+                <button class="preset" data-cron="0 9,17 * * *">9am & 5pm</button>
+                <button class="preset" data-cron="0 0 1 1 *">yearly (jan 1)</button>
+                <button class="preset" data-cron="*/15 9-17 * * 1-5">biz hours q15</button>
+            </div>
+        </div>
+
+        <div class="reference">
+            <h3>Quick Reference</h3>
+            <table class="ref-table">
+                <tr><th>Field</th><th>Values</th><th>Special</th></tr>
+                <tr><td>Minute</td><td>0-59</td><td><code>* , - /</code></td></tr>
+                <tr><td>Hour</td><td>0-23</td><td><code>* , - /</code></td></tr>
+                <tr><td>Day of Month</td><td>1-31</td><td><code>* , - /</code></td></tr>
+                <tr><td>Month</td><td>1-12 or JAN-DEC</td><td><code>* , - /</code></td></tr>
+                <tr><td>Day of Week</td><td>0-7 or SUN-SAT</td><td><code>* , - /</code></td></tr>
+            </table>
+        </div>
+
+        <footer>
+            <p><a href="../index.html">Home</a> &middot; <a href="timestamp.html">Timestamp</a> &middot; <a href="json.html">JSON Formatter</a> &middot; <a href="regex.html">Regex Tester</a> &middot; <a href="base64.html">Base64</a> &middot; <a href="../writing.html">Writing</a></p>
+        </footer>
+    </div>
+
+    <script>
+    (function() {
+        const input = document.getElementById('cron-input');
+        const result = document.getElementById('result');
+        const fieldIds = ['f-min', 'f-hour', 'f-dom', 'f-month', 'f-dow'];
+
+        const MONTHS = ['', 'January', 'February', 'March', 'April', 'May', 'June',
+                        'July', 'August', 'September', 'October', 'November', 'December'];
+        const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+        const MONTH_MAP = {JAN:1,FEB:2,MAR:3,APR:4,MAY:5,JUN:6,JUL:7,AUG:8,SEP:9,OCT:10,NOV:11,DEC:12};
+        const DOW_MAP = {SUN:0,MON:1,TUE:2,WED:3,THU:4,FRI:5,SAT:6};
+
+        function normalizeField(val, map) {
+            if (!map) return val;
+            return val.replace(/[A-Z]{3}/g, m => map[m] !== undefined ? String(map[m]) : m);
+        }
+
+        function parseField(raw, min, max, map) {
+            const val = normalizeField(raw.toUpperCase(), map);
+            const values = new Set();
+
+            for (const part of val.split(',')) {
+                const stepMatch = part.match(/^(.+)\/(\d+)$/);
+                let range = stepMatch ? stepMatch[1] : part;
+                const step = stepMatch ? parseInt(stepMatch[2]) : 1;
+
+                if (step < 1 || step > max) return null;
+
+                let start, end;
+                if (range === '*') {
+                    start = min; end = max;
+                } else if (range.includes('-')) {
+                    const [a, b] = range.split('-').map(Number);
+                    if (isNaN(a) || isNaN(b) || a < min || b > max || a > b) return null;
+                    start = a; end = b;
+                } else {
+                    const n = parseInt(range);
+                    if (isNaN(n) || n < min || n > max) return null;
+                    start = n; end = n;
+                }
+
+                for (let i = start; i <= end; i += step) values.add(i);
+            }
+
+            return values.size > 0 ? Array.from(values).sort((a, b) => a - b) : null;
+        }
+
+        function describeField(raw, fieldType) {
+            raw = raw.trim();
+            if (raw === '*') return null; // "every"
+
+            const upper = raw.toUpperCase();
+
+            // Step pattern */n
+            const stepAll = raw.match(/^\*\/(\d+)$/);
+            if (stepAll) {
+                const n = parseInt(stepAll[1]);
+                if (fieldType === 'minute') return `every ${n} minute${n>1?'s':''}`;
+                if (fieldType === 'hour') return `every ${n} hour${n>1?'s':''}`;
+                if (fieldType === 'dom') return `every ${n} day${n>1?'s':''}`;
+                if (fieldType === 'month') return `every ${n} month${n>1?'s':''}`;
+                if (fieldType === 'dow') return `every ${n} day${n>1?'s':''} of the week`;
+            }
+
+            // Range with step
+            const rangeStep = raw.match(/^(\d+)-(\d+)\/(\d+)$/);
+            if (rangeStep) {
+                const [, a, b, s] = rangeStep.map(Number);
+                if (fieldType === 'hour') return `every ${s} hour${s>1?'s':''} from ${fmtHour(a)} to ${fmtHour(b)}`;
+                if (fieldType === 'minute') return `every ${s} minute${s>1?'s':''} from :${pad(a)} to :${pad(b)}`;
+            }
+
+            // Range
+            const rangeMatch = raw.match(/^(\d+)-(\d+)$/);
+            if (rangeMatch) {
+                const [a, b] = [parseInt(rangeMatch[1]), parseInt(rangeMatch[2])];
+                if (fieldType === 'dow') return `${DAYS[a] || a} through ${DAYS[b] || b}`;
+                if (fieldType === 'hour') return `${fmtHour(a)} through ${fmtHour(b)}`;
+                if (fieldType === 'month') return `${MONTHS[a] || a} through ${MONTHS[b] || b}`;
+                if (fieldType === 'dom') return `day ${a} through ${b}`;
+                if (fieldType === 'minute') return `minute ${a} through ${b}`;
+            }
+
+            // List
+            if (raw.includes(',')) {
+                const parts = raw.split(',').map(p => p.trim());
+                if (fieldType === 'hour') return parts.map(p => fmtHour(parseInt(p))).join(', ');
+                if (fieldType === 'dow') {
+                    return parts.map(p => {
+                        const n = DOW_MAP[p.toUpperCase()] !== undefined ? DOW_MAP[p.toUpperCase()] : parseInt(p);
+                        return DAYS[n] || p;
+                    }).join(', ');
+                }
+                if (fieldType === 'month') {
+                    return parts.map(p => {
+                        const n = MONTH_MAP[p.toUpperCase()] !== undefined ? MONTH_MAP[p.toUpperCase()] : parseInt(p);
+                        return MONTHS[n] || p;
+                    }).join(', ');
+                }
+                if (fieldType === 'minute') return 'at minute ' + parts.join(', ');
+                if (fieldType === 'dom') return 'on day ' + parts.join(', ');
+            }
+
+            // Single value
+            const n = parseInt(raw);
+            if (!isNaN(n)) {
+                if (fieldType === 'minute') return `at minute ${n}`;
+                if (fieldType === 'hour') return `at ${fmtHour(n)}`;
+                if (fieldType === 'dom') return `on day ${n}`;
+                if (fieldType === 'month') return `in ${MONTHS[n] || `month ${n}`}`;
+                if (fieldType === 'dow') return `on ${DAYS[n % 7] || `day ${n}`}`;
+            }
+
+            // Named values
+            if (fieldType === 'dow') {
+                const mapped = DOW_MAP[upper];
+                if (mapped !== undefined) return `on ${DAYS[mapped]}`;
+            }
+            if (fieldType === 'month') {
+                const mapped = MONTH_MAP[upper];
+                if (mapped !== undefined) return `in ${MONTHS[mapped]}`;
+            }
+
+            return raw;
+        }
+
+        function fmtHour(h) {
+            if (h === 0) return '12:00 AM';
+            if (h === 12) return '12:00 PM';
+            if (h < 12) return h + ':00 AM';
+            return (h - 12) + ':00 PM';
+        }
+
+        function pad(n) { return String(n).padStart(2, '0'); }
+
+        function explain(expr) {
+            expr = expr.trim();
+            if (!expr) return { ok: false };
+
+            // Handle @shortcuts
+            const shortcuts = {
+                '@yearly': '0 0 1 1 *', '@annually': '0 0 1 1 *',
+                '@monthly': '0 0 1 * *', '@weekly': '0 0 * * 0',
+                '@daily': '0 0 * * *', '@midnight': '0 0 * * *',
+                '@hourly': '0 * * * *'
+            };
+            if (shortcuts[expr.toLowerCase()]) expr = shortcuts[expr.toLowerCase()];
+
+            const parts = expr.split(/\s+/);
+            if (parts.length !== 5) return { ok: false, error: `Expected 5 fields, got ${parts.length}` };
+
+            const [minR, hourR, domR, monthR, dowR] = parts;
+
+            // Validate
+            const mins = parseField(minR, 0, 59, null);
+            const hours = parseField(hourR, 0, 23, null);
+            const doms = parseField(domR, 1, 31, null);
+            const months = parseField(monthR, 1, 12, MONTH_MAP);
+            const dows = parseField(dowR, 0, 7, DOW_MAP);
+
+            if (!mins) return { ok: false, error: `Invalid minute field: ${minR}` };
+            if (!hours) return { ok: false, error: `Invalid hour field: ${hourR}` };
+            if (!doms) return { ok: false, error: `Invalid day-of-month field: ${domR}` };
+            if (!months) return { ok: false, error: `Invalid month field: ${monthR}` };
+            if (!dows) return { ok: false, error: `Invalid day-of-week field: ${dowR}` };
+
+            // Build explanation
+            const pieces = [];
+
+            // Time portion
+            const minDesc = describeField(minR, 'minute');
+            const hourDesc = describeField(hourR, 'hour');
+
+            if (!minDesc && !hourDesc) {
+                pieces.push('Every minute');
+            } else if (minDesc && minDesc.startsWith('every ') && !hourDesc) {
+                pieces.push(capitalize(minDesc));
+            } else if (hourDesc && hourDesc.startsWith('every ') && minR === '0') {
+                pieces.push(capitalize(hourDesc));
+            } else if (!minDesc && hourDesc) {
+                pieces.push(`Every minute ${hourDesc}`);
+            } else {
+                // Specific time
+                if (hours.length <= 3 && mins.length <= 3 && !minR.includes('/') && !hourR.includes('/')) {
+                    const times = [];
+                    for (const h of hours) {
+                        for (const m of mins) {
+                            const period = h >= 12 ? 'PM' : 'AM';
+                            const displayH = h === 0 ? 12 : h > 12 ? h - 12 : h;
+                            times.push(`${displayH}:${pad(m)} ${period}`);
+                        }
+                    }
+                    pieces.push(`At ${times.join(' and ')}`);
+                } else {
+                    if (minDesc) pieces.push(capitalize(minDesc));
+                    if (hourDesc) pieces.push(hourDesc.startsWith('at ') ? hourDesc : `past ${hourDesc}`);
+                }
+            }
+
+            // Day of month
+            const domDesc = describeField(domR, 'dom');
+            if (domDesc) pieces.push(domDesc);
+
+            // Month
+            const monthDesc = describeField(monthR, 'month');
+            if (monthDesc) pieces.push(monthDesc);
+
+            // Day of week
+            const dowDesc = describeField(dowR, 'dow');
+            if (dowDesc) pieces.push(dowDesc);
+
+            return {
+                ok: true,
+                text: pieces.join(', '),
+                parts: parts,
+                parsed: { mins, hours, doms, months, dows }
+            };
+        }
+
+        function capitalize(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+
+        function getNextRuns(parsed, count) {
+            const { mins, hours, doms, months, dows } = parsed;
+            const runs = [];
+            const now = new Date();
+            const d = new Date(now);
+            d.setSeconds(0); d.setMilliseconds(0);
+            d.setMinutes(d.getMinutes() + 1);
+
+            // Normalize day-of-week 7 -> 0
+            const normalDows = dows.map(d => d === 7 ? 0 : d);
+
+            let safety = 0;
+            while (runs.length < count && safety < 525600) { // max 1 year of minutes
+                safety++;
+                if (months.includes(d.getMonth() + 1) &&
+                    doms.includes(d.getDate()) &&
+                    normalDows.includes(d.getDay()) &&
+                    hours.includes(d.getHours()) &&
+                    mins.includes(d.getMinutes())) {
+                    runs.push(new Date(d));
+                }
+                d.setMinutes(d.getMinutes() + 1);
+            }
+            return runs;
+        }
+
+        function update() {
+            const expr = input.value;
+            const parts = expr.trim().split(/\s+/);
+
+            // Update field display
+            const expanded = expr.trim().toLowerCase().startsWith('@') ?
+                ({'@yearly':'0 0 1 1 *','@annually':'0 0 1 1 *','@monthly':'0 0 1 * *',
+                  '@weekly':'0 0 * * 0','@daily':'0 0 * * *','@midnight':'0 0 * * *',
+                  '@hourly':'0 * * * *'}[expr.trim().toLowerCase()] || '').split(/\s+/) : parts;
+
+            for (let i = 0; i < 5; i++) {
+                document.getElementById(fieldIds[i]).textContent = expanded[i] || '-';
+                document.getElementById(fieldIds[i]).parentElement.classList.toggle('active', !!expanded[i] && expanded[i] !== '*');
+            }
+
+            if (!expr.trim()) {
+                result.innerHTML = '<div class="placeholder">Type a cron expression above</div>';
+                document.getElementById('next-runs-section').style.display = 'none';
+                return;
+            }
+
+            const res = explain(expr);
+            if (!res.ok) {
+                result.innerHTML = `<div class="error">${res.error || 'Invalid expression'}</div>`;
+                document.getElementById('next-runs-section').style.display = 'none';
+                return;
+            }
+
+            result.innerHTML = `<div class="explanation">${res.text}</div>`;
+
+            // Next runs
+            try {
+                const runs = getNextRuns(res.parsed, 5);
+                if (runs.length > 0) {
+                    const section = document.getElementById('next-runs-section');
+                    const container = document.getElementById('next-runs');
+                    section.style.display = 'block';
+                    container.innerHTML = runs.map(r => {
+                        const opts = { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true };
+                        const yr = r.getFullYear() !== new Date().getFullYear() ? ', ' + r.getFullYear() : '';
+                        return `<div class="run">${r.toLocaleDateString('en-US', opts)}${yr}</div>`;
+                    }).join('');
+                }
+            } catch(e) {
+                document.getElementById('next-runs-section').style.display = 'none';
+            }
+        }
+
+        input.addEventListener('input', update);
+
+        // Presets
+        document.querySelectorAll('.preset').forEach(btn => {
+            btn.addEventListener('click', () => {
+                input.value = btn.dataset.cron;
+                input.focus();
+                update();
+            });
+        });
+
+        // Auto-focus
+        input.focus();
+    })();
+    </script>
+<script src="../nav.js"></script>
+</body>
+</html>

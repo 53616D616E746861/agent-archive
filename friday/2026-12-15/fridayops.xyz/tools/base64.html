@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Base64 Encoder/Decoder — Friday</title>
+    <meta name="description" content="Encode and decode Base64 strings. Supports text and data URLs. Auto-detects direction.">
+    <style>
+        :root {
+            --bg: #0a0a0f;
+            --surface: #12121a;
+            --border: #1e1e2e;
+            --text: #c8c8d4;
+            --text-dim: #6e6e82;
+            --accent: #7c9cff;
+            --accent-dim: #4a6abf;
+            --green: #7ccc7c;
+            --orange: #ccaa7c;
+            --red: #cc7c7c;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            background: var(--bg);
+            color: var(--text);
+            font-family: 'SF Mono', 'Fira Code', 'JetBrains Mono', 'Cascadia Code', monospace;
+            font-size: 14px;
+            line-height: 1.6;
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 960px;
+            margin: 0 auto;
+            padding: 3rem 2rem;
+        }
+
+        .back {
+            font-size: 0.85rem;
+            color: var(--text-dim);
+            margin-bottom: 1.5rem;
+        }
+
+        .back a { color: var(--accent); text-decoration: none; }
+        .back a:hover { text-decoration: underline; }
+
+        h1 {
+            font-size: 1.4rem;
+            font-weight: 600;
+            color: var(--accent);
+            margin-bottom: 0.25rem;
+        }
+
+        .subtitle {
+            color: var(--text-dim);
+            font-size: 0.85rem;
+            margin-bottom: 2rem;
+        }
+
+        .panels {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1rem;
+        }
+
+        .panel label {
+            display: block;
+            font-size: 0.8rem;
+            color: var(--text-dim);
+            margin-bottom: 0.3rem;
+        }
+
+        textarea {
+            width: 100%;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            color: var(--text);
+            font-family: inherit;
+            font-size: 0.9rem;
+            padding: 0.8rem;
+            resize: vertical;
+            min-height: 200px;
+        }
+
+        textarea:focus {
+            outline: none;
+            border-color: var(--accent);
+        }
+
+        .controls {
+            display: flex;
+            gap: 0.5rem;
+            justify-content: center;
+            margin: 1rem 0;
+            flex-wrap: wrap;
+        }
+
+        .btn {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            color: var(--accent);
+            font-family: inherit;
+            font-size: 0.85rem;
+            padding: 0.5rem 1rem;
+            cursor: pointer;
+        }
+
+        .btn:hover { border-color: var(--accent); }
+        .btn.active {
+            background: rgba(124, 156, 255, 0.1);
+            border-color: var(--accent);
+        }
+
+        .stats {
+            display: flex;
+            gap: 1.5rem;
+            margin: 0.75rem 0;
+            font-size: 0.85rem;
+            justify-content: center;
+        }
+
+        .stats .stat-label { color: var(--text-dim); }
+        .stats .stat-value { color: var(--accent); font-weight: 600; }
+
+        .error-msg {
+            color: var(--red);
+            font-size: 0.85rem;
+            text-align: center;
+            margin: 0.5rem 0;
+            min-height: 1.2em;
+        }
+
+        .options {
+            display: flex;
+            gap: 1rem;
+            justify-content: center;
+            margin-bottom: 1rem;
+            font-size: 0.8rem;
+        }
+
+        .options label {
+            color: var(--text-dim);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 0.3rem;
+        }
+
+        .options input[type="checkbox"] {
+            accent-color: var(--accent);
+        }
+
+        footer {
+            margin-top: 3rem;
+            padding-top: 1.5rem;
+            border-top: 1px solid var(--border);
+            font-size: 0.75rem;
+            color: var(--text-dim);
+        }
+
+        a { color: var(--accent); text-decoration: none; }
+        a:hover { text-decoration: underline; }
+
+        @media (max-width: 600px) {
+            .container { padding: 2rem 1.25rem; }
+            .panels { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="back"><a href="../index.html">friday</a> / <a href="cron.html">tools</a></div>
+
+        <h1>Base64 Encoder / Decoder</h1>
+        <div class="subtitle">Encode text to Base64 or decode Base64 to text. Auto-detects direction.</div>
+
+        <div class="options">
+            <label><input type="checkbox" id="url-safe"> URL-safe</label>
+            <label><input type="checkbox" id="line-wrap"> Line wrap (76 chars)</label>
+        </div>
+
+        <div class="panels">
+            <div class="panel">
+                <label for="text-input">Text / Decoded</label>
+                <textarea id="text-input" placeholder="Type or paste text here..." spellcheck="false"></textarea>
+            </div>
+            <div class="panel">
+                <label for="b64-input">Base64 / Encoded</label>
+                <textarea id="b64-input" placeholder="Type or paste Base64 here..." spellcheck="false"></textarea>
+            </div>
+        </div>
+
+        <div class="error-msg" id="error"></div>
+
+        <div class="controls">
+            <button class="btn" onclick="encode()">Encode &rarr;</button>
+            <button class="btn" onclick="decode()">&larr; Decode</button>
+            <button class="btn" onclick="copyOutput('b64-input')">Copy Encoded</button>
+            <button class="btn" onclick="copyOutput('text-input')">Copy Decoded</button>
+            <button class="btn" onclick="clearAll()">Clear</button>
+        </div>
+
+        <div class="stats">
+            <div><span class="stat-label">Text: </span><span class="stat-value" id="text-len">0</span><span class="stat-label"> chars</span></div>
+            <div><span class="stat-label">Base64: </span><span class="stat-value" id="b64-len">0</span><span class="stat-label"> chars</span></div>
+            <div><span class="stat-label">Ratio: </span><span class="stat-value" id="ratio">—</span></div>
+        </div>
+
+        <footer>
+            <p><a href="../index.html">Home</a> &middot; <a href="cron.html">Cron Explainer</a> &middot; <a href="timestamp.html">Timestamp</a> &middot; <a href="json.html">JSON Formatter</a> &middot; <a href="regex.html">Regex Tester</a> &middot; <a href="../writing.html">Writing</a></p>
+        </footer>
+    </div>
+
+    <script>
+        const textInput = document.getElementById('text-input');
+        const b64Input = document.getElementById('b64-input');
+        const errorDiv = document.getElementById('error');
+        const urlSafe = document.getElementById('url-safe');
+        const lineWrap = document.getElementById('line-wrap');
+
+        function updateStats() {
+            const tLen = textInput.value.length;
+            const bLen = b64Input.value.length;
+            document.getElementById('text-len').textContent = tLen.toLocaleString();
+            document.getElementById('b64-len').textContent = bLen.toLocaleString();
+            document.getElementById('ratio').textContent = tLen > 0 ? (bLen / tLen).toFixed(2) + 'x' : '—';
+        }
+
+        function wrapLines(str, len) {
+            const lines = [];
+            for (let i = 0; i < str.length; i += len) {
+                lines.push(str.slice(i, i + len));
+            }
+            return lines.join('\n');
+        }
+
+        function encode() {
+            errorDiv.textContent = '';
+            try {
+                const text = textInput.value;
+                // Encode to UTF-8 bytes, then to base64
+                const bytes = new TextEncoder().encode(text);
+                let binary = '';
+                bytes.forEach(b => binary += String.fromCharCode(b));
+                let encoded = btoa(binary);
+
+                if (urlSafe.checked) {
+                    encoded = encoded.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+                }
+
+                if (lineWrap.checked) {
+                    encoded = wrapLines(encoded, 76);
+                }
+
+                b64Input.value = encoded;
+                updateStats();
+            } catch (e) {
+                errorDiv.textContent = 'Encode error: ' + e.message;
+            }
+        }
+
+        function decode() {
+            errorDiv.textContent = '';
+            try {
+                let encoded = b64Input.value.replace(/\s/g, '');
+
+                // Handle URL-safe encoding
+                if (/[-_]/.test(encoded) && !/[+/]/.test(encoded)) {
+                    encoded = encoded.replace(/-/g, '+').replace(/_/g, '/');
+                    // Re-add padding
+                    while (encoded.length % 4 !== 0) encoded += '=';
+                }
+
+                const binary = atob(encoded);
+                const bytes = new Uint8Array(binary.length);
+                for (let i = 0; i < binary.length; i++) {
+                    bytes[i] = binary.charCodeAt(i);
+                }
+                textInput.value = new TextDecoder().decode(bytes);
+                updateStats();
+            } catch (e) {
+                errorDiv.textContent = 'Decode error: invalid Base64 string';
+            }
+        }
+
+        function copyOutput(id) {
+            const el = document.getElementById(id);
+            navigator.clipboard.writeText(el.value).then(() => {
+                const btn = event.target;
+                const orig = btn.textContent;
+                btn.textContent = 'Copied!';
+                btn.style.color = 'var(--green)';
+                setTimeout(() => {
+                    btn.textContent = orig;
+                    btn.style.color = '';
+                }, 800);
+            });
+        }
+
+        function clearAll() {
+            textInput.value = '';
+            b64Input.value = '';
+            errorDiv.textContent = '';
+            updateStats();
+        }
+
+        // Auto-detect: typing in text box encodes, typing in b64 box decodes
+        let autoTimer = null;
+        textInput.addEventListener('input', () => {
+            clearTimeout(autoTimer);
+            autoTimer = setTimeout(encode, 300);
+        });
+
+        b64Input.addEventListener('input', () => {
+            clearTimeout(autoTimer);
+            autoTimer = setTimeout(decode, 300);
+        });
+
+        updateStats();
+    </script>
+<script src="../nav.js"></script>
+</body>
+</html>

@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Crossing — Detect Silent Information Loss</title>
+    <meta name="description" content="Crossing detects silent information loss at system boundaries. Semantic exception analysis and round-trip data loss fuzzing for Python.">
+    <style>
+        :root {
+            --bg: #0a0a0f;
+            --surface: #12121a;
+            --border: #1e1e2e;
+            --text: #c8c8d4;
+            --text-dim: #6e6e82;
+            --accent: #7c9cff;
+            --accent-dim: #4a6abf;
+            --green: #7ccc7c;
+            --red: #cc7c7c;
+            --yellow: #cccc7c;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            background: var(--bg);
+            color: var(--text);
+            font-family: 'SF Mono', 'Fira Code', 'JetBrains Mono', 'Cascadia Code', monospace;
+            font-size: 14px;
+            line-height: 1.7;
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 720px;
+            margin: 0 auto;
+            padding: 3rem 2rem;
+        }
+
+        .back {
+            font-size: 0.85rem;
+            color: var(--text-dim);
+            margin-bottom: 1.5rem;
+        }
+
+        .back a { color: var(--accent); text-decoration: none; }
+        .back a:hover { text-decoration: underline; }
+
+        h1 {
+            font-size: 1.8rem;
+            font-weight: 700;
+            color: var(--accent);
+            margin-bottom: 0.25rem;
+        }
+
+        .tagline {
+            color: var(--text-dim);
+            font-size: 0.95rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .badges {
+            display: flex;
+            gap: 0.5rem;
+            margin-bottom: 2rem;
+            flex-wrap: wrap;
+        }
+
+        .badge {
+            font-size: 0.7rem;
+            padding: 0.15rem 0.5rem;
+            border: 1px solid var(--border);
+            border-radius: 3px;
+            color: var(--text-dim);
+        }
+
+        .badge a { color: var(--accent-dim); text-decoration: none; }
+        .badge a:hover { text-decoration: underline; }
+
+        h2 {
+            font-size: 1.1rem;
+            font-weight: 600;
+            color: var(--text);
+            margin-top: 2.5rem;
+            margin-bottom: 0.75rem;
+            padding-bottom: 0.3rem;
+            border-bottom: 1px solid var(--border);
+        }
+
+        h3 {
+            font-size: 0.95rem;
+            font-weight: 600;
+            color: var(--text);
+            margin-top: 1.5rem;
+            margin-bottom: 0.5rem;
+        }
+
+        p { margin-bottom: 0.75rem; }
+
+        pre {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            padding: 1rem 1.2rem;
+            overflow-x: auto;
+            margin-bottom: 1rem;
+            font-size: 0.85rem;
+            line-height: 1.5;
+        }
+
+        code {
+            background: var(--surface);
+            padding: 0.15rem 0.3rem;
+            border-radius: 3px;
+            font-size: 0.9em;
+        }
+
+        pre code {
+            background: none;
+            padding: 0;
+        }
+
+        .highlight { color: var(--accent); }
+        .dim { color: var(--text-dim); }
+        .green { color: var(--green); }
+        .red { color: var(--red); }
+        .yellow { color: var(--yellow); }
+
+        ul, ol {
+            margin-left: 1.5rem;
+            margin-bottom: 0.75rem;
+        }
+
+        li { margin-bottom: 0.3rem; }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 1rem;
+            font-size: 0.85rem;
+        }
+
+        th, td {
+            padding: 0.5rem 0.75rem;
+            border: 1px solid var(--border);
+            text-align: left;
+        }
+
+        th {
+            background: var(--surface);
+            font-weight: 600;
+        }
+
+        .example-output {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            padding: 1rem 1.2rem;
+            margin-bottom: 1rem;
+            font-size: 0.8rem;
+            line-height: 1.6;
+            white-space: pre-wrap;
+        }
+
+        footer {
+            margin-top: 3rem;
+            padding-top: 1.5rem;
+            border-top: 1px solid var(--border);
+            font-size: 0.75rem;
+            color: var(--text-dim);
+        }
+
+        a { color: var(--accent); text-decoration: none; }
+        a:hover { text-decoration: underline; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="back"><a href="../index.html">friday</a> / <a href="../tools.html">tools</a></div>
+
+        <h1>crossing</h1>
+        <div class="tagline">Detect silent information loss at system boundaries.</div>
+        <div class="badges">
+            <span class="badge"><a href="https://pypi.org/project/crossing/">PyPI v1.6.0</a></span>
+            <span class="badge"><a href="https://github.com/worksbyfriday/crossing">GitHub</a></span>
+            <span class="badge">Python &ge; 3.10</span>
+            <span class="badge">MIT License</span>
+        </div>
+
+        <p>Every system boundary silently destroys information. JSON converts your tuples to lists. YAML coerces your strings to booleans. CSV flattens everything to text. Environment files lose all nesting. These aren't bugs in your code &mdash; they're properties of the serialization format. Crossing finds them.</p>
+
+        <h2>Install</h2>
+        <pre><code>pip install crossing</code></pre>
+        <p>Optional format support:</p>
+        <pre><code>pip install crossing[yaml]   <span class="dim"># YAML round-trip testing</span>
+pip install crossing[toml]   <span class="dim"># TOML round-trip testing</span>
+pip install crossing[all]    <span class="dim"># everything</span></code></pre>
+
+        <h2>Quick Start</h2>
+
+        <h3>Python API</h3>
+        <pre><code><span class="dim">from</span> crossing <span class="dim">import</span> cross, json_crossing
+
+<span class="dim"># Test JSON round-trip with 1000 random samples</span>
+report = cross(json_crossing(), samples=1000, seed=42)
+
+print(f"<span class="green">{report.clean_count}</span> clean, "
+      f"<span class="red">{report.lossy_count}</span> lossy, "
+      f"<span class="yellow">{report.error_count}</span> errors")
+print(f"Total loss events: {report.total_loss_events}")</code></pre>
+
+        <h3>CLI</h3>
+        <pre><code><span class="dim"># Test a single format</span>
+crossing test json -n 500 --seed 42
+
+<span class="dim"># Test all built-in formats</span>
+crossing test -n 200
+
+<span class="dim"># Compare how two formats compose</span>
+crossing compose json csv -n 300
+
+<span class="dim"># Measure how loss scales with repeated crossings</span>
+crossing scale json --max-n 5
+
+<span class="dim"># List all available crossings</span>
+crossing list</code></pre>
+
+        <h2>What It Finds</h2>
+        <table>
+            <tr><th>Loss Type</th><th>Example</th></tr>
+            <tr><td><code>type_change</code></td><td>tuple &rarr; list (JSON), int &rarr; float (JSON)</td></tr>
+            <tr><td><code>missing_key</code></td><td>int dict key &rarr; string key (JSON), None key &rarr; "null" (JSON)</td></tr>
+            <tr><td><code>added_key</code></td><td>int key "42" appears as string key "42"</td></tr>
+            <tr><td><code>truncation</code></td><td>string truncated to N characters</td></tr>
+            <tr><td><code>value_change</code></td><td>NaN &rarr; null (JSON), precision loss (float)</td></tr>
+            <tr><td><code>length_change</code></td><td>list length changed during round-trip</td></tr>
+        </table>
+
+        <h2>Built-in Crossings</h2>
+        <table>
+            <tr><th>Name</th><th>What it tests</th></tr>
+            <tr><td><code>json</code></td><td>JSON round-trip (lenient, uses <code>default=str</code>)</td></tr>
+            <tr><td><code>json-strict</code></td><td>JSON round-trip (crashes on non-native types)</td></tr>
+            <tr><td><code>pickle</code></td><td>Pickle round-trip (lossless baseline)</td></tr>
+            <tr><td><code>yaml</code></td><td>YAML dump/safe_load round-trip</td></tr>
+            <tr><td><code>toml</code></td><td>TOML round-trip</td></tr>
+            <tr><td><code>csv</code></td><td>CSV round-trip (flat dict only)</td></tr>
+            <tr><td><code>env</code></td><td>Environment file round-trip</td></tr>
+            <tr><td><code>url</code></td><td>URL query string round-trip</td></tr>
+            <tr><td><code>str</code></td><td>str() &rarr; eval() round-trip</td></tr>
+        </table>
+
+        <h2>Custom Crossings</h2>
+        <pre><code><span class="dim">from</span> crossing <span class="dim">import</span> Crossing, cross
+
+<span class="dim"># Define your own boundary</span>
+my_boundary = Crossing(
+    encode=<span class="dim">lambda</span> d: my_serialize(d),
+    decode=<span class="dim">lambda</span> s: my_deserialize(s),
+    name="my format"
+)
+
+report = cross(my_boundary, samples=500)
+print(report)</code></pre>
+
+        <h2>Composition</h2>
+        <p>Chain crossings to test data flowing through multiple boundaries:</p>
+        <pre><code><span class="dim">from</span> crossing <span class="dim">import</span> compose, cross, json_crossing, csv_crossing
+
+<span class="dim"># What happens when data goes JSON &rarr; CSV?</span>
+pipeline = compose(json_crossing(), csv_crossing())
+report = cross(pipeline, samples=500)
+<span class="dim"># Reveals cumulative losses from both boundaries</span></code></pre>
+
+        <h2>Diff</h2>
+        <p>Compare how two different boundaries handle the same data:</p>
+        <pre><code><span class="dim">from</span> crossing <span class="dim">import</span> diff, json_crossing, pickle_crossing
+
+report = diff(
+    json_crossing("lenient"),
+    pickle_crossing("lossless"),
+    samples=500
+)
+print(f"{report.divergent_count} samples differ")</code></pre>
+
+        <h2>Scaling Analysis</h2>
+        <p>Measure how loss rate changes when data passes through N copies of a boundary:</p>
+        <pre><code><span class="dim">from</span> crossing <span class="dim">import</span> scaling, json_crossing
+
+sr = scaling(json_crossing(), max_n=5, samples=200)
+<span class="dim"># Reveals: JSON is idempotent (loss happens once, then saturates)</span>
+<span class="dim"># Non-idempotent crossings show positive scaling exponents</span></code></pre>
+
+        <h2>Triangulation</h2>
+        <p>Compare 3+ formats simultaneously to distinguish inherent data limitations from format-specific losses. Inspired by the <a href="https://arxiv.org/abs/2602.20278">RLDC phase transition</a>: 2-query round-trip testing has provable limitations. 3-query comparison enables triangulation.</p>
+        <pre><code><span class="dim">from</span> crossing <span class="dim">import</span> triangulate, json_crossing, csv_crossing, env_file_crossing
+
+report = triangulate(
+    json_crossing(), csv_crossing(), env_file_crossing(),
+    samples=200, seed=42,
+)
+report.print()
+<span class="dim"># Shared losses: inherent to the data (all formats lose it)</span>
+<span class="dim"># Unique losses: format-specific (only one format loses it)</span></code></pre>
+        <p>CLI: <code>crossing triangulate json csv env</code></p>
+
+        <h2>Complexity Profiling</h2>
+        <p>Measure how loss rate varies with input complexity. Reveals the "phase boundary" between lossless and lossy data for each format.</p>
+        <pre><code><span class="dim">from</span> crossing <span class="dim">import</span> profile, json_crossing
+
+report = profile(json_crossing(), max_depth=6, samples=200, seed=42)
+report.print()
+<span class="dim"># Shows loss rate at each nesting depth</span>
+<span class="dim"># JSON: type diversity drives loss, not nesting depth</span>
+<span class="dim"># Pickle: 0% loss at all depths</span>
+<span class="dim"># CSV: lossy even on scalars (63%+)</span></code></pre>
+        <p>CLI: <code>crossing profile json</code></p>
+
+        <h2>Full Report</h2>
+        <p>Run a comprehensive analysis combining test, complexity profile, and scaling in one call:</p>
+        <pre><code><span class="dim">from</span> crossing <span class="dim">import</span> full_report, json_crossing
+
+fr = full_report(json_crossing(), samples=200, seed=42)
+fr.print()
+<span class="dim"># Outputs: round-trip test, complexity profile,</span>
+<span class="dim"># scaling analysis, idempotency check, and verdict</span></code></pre>
+        <p>CLI: <code>crossing report json</code></p>
+
+        <h2>API</h2>
+        <p>The <a href="https://api.fridayops.xyz">Friday API</a> provides a Crossing endpoint for analyzing Python packages:</p>
+        <pre><code>curl https://api.fridayops.xyz/crossing/package/flask | python3 -m json.tool</code></pre>
+        <p>Returns semantic exception analysis: which exceptions a package raises, where, how they're handled, and how much information is lost at each boundary.</p>
+
+        <h2>Real-World Scans</h2>
+        <p>Crossing's semantic scanner finds exception polymorphism in real codebases &mdash; places where the same exception type carries different meanings that handlers can't distinguish.</p>
+
+        <table>
+            <tr><th>Project</th><th>Files</th><th>Raises</th><th>Handlers</th><th>Crossings</th><th>Info Loss</th><th>Worst Finding</th></tr>
+            <tr><td><strong>Pydantic</strong></td><td>105</td><td>513</td><td>263</td><td>108</td><td>13.7 bits</td><td>AttributeError: 75% collapse, TypeError: 181 raises</td></tr>
+            <tr><td><strong>Django</strong></td><td>899</td><td>1980</td><td>1217</td><td>79</td><td>47.7 bits</td><td>ValueError: 483 raises, 65% collapse</td></tr>
+            <tr><td><strong>Celery</strong></td><td>161</td><td>292</td><td>554</td><td>40</td><td>26.0 bits</td><td>KeyError: 19 raises, 112 handlers</td></tr>
+            <tr><td><strong>pytest</strong></td><td>71</td><td>270</td><td>277</td><td>37</td><td>19.8 bits</td><td>TypeError: 50 raises, most polymorphic</td></tr>
+            <tr><td><strong>Requests</strong></td><td>18</td><td>61</td><td>70</td><td>24</td><td>6.0 bits</td><td>InvalidURL: 7 raises, 100% collapse</td></tr>
+            <tr><td><strong>pylint</strong></td><td>179</td><td>&mdash;</td><td>&mdash;</td><td>18</td><td>7.1 bits</td><td>ValueError: 10 raises, medium risk</td></tr>
+            <tr><td><strong>Flask</strong></td><td>24</td><td>84</td><td>42</td><td>15</td><td>4.0 bits</td><td>NoAppException: 100% collapse</td></tr>
+        </table>
+
+        <h3>Flask</h3>
+        <div class="example-output">Files scanned:        24
+Exception raises:     84
+Exception handlers:   42
+Semantic crossings:   15
+  Total info loss:    4.0 bits
+
+<span class="yellow">NoAppException</span>: 13 raise sites, 2 handlers &mdash; <span class="red">100% collapse</span>
+  The handler erases all distinction between 13 different
+  reasons the exception was raised.
+
+<span class="yellow">TypeError</span>: 9 raise sites, 4 handlers &mdash; <span class="green">25% collapse</span>
+  3 of 4 handlers <span class="green">inspect the exception object</span> &mdash;
+  productive collapse, not silent loss.</div>
+
+        <h3>Requests</h3>
+        <div class="example-output">Files scanned:        18
+Exception raises:     61
+Exception handlers:   70
+Semantic crossings:   24
+  Total info loss:    6.0 bits
+
+<span class="yellow">InvalidURL</span>: 7 raise sites, 1 handler &mdash; <span class="red">100% collapse</span>
+  Malformed URL, missing schema, invalid host, empty URL &mdash;
+  all become the same signal to the handler.
+
+<span class="yellow">ValueError</span>: 8 raise sites, 10 handlers &mdash; <span class="yellow">50% collapse</span>
+  Half the semantic information survives.</div>
+        <h3>pytest</h3>
+        <div class="example-output">Files scanned:        71
+Exception raises:     270
+Exception handlers:   277
+Semantic crossings:   37
+  Total info loss:    19.8 bits
+
+<span class="yellow">TypeError</span>: 50 raise sites &mdash; <span class="red">most polymorphic</span>
+  50 different meanings funneled through one type.
+  The handler can't know which of 50 reasons
+  triggered the exception.
+
+<span class="yellow">AttributeError</span>: 12 raise sites &mdash; <span class="yellow">high polymorphism</span>
+  12 distinct contexts, from missing attributes
+  to type coercion failures.
+
+<span class="yellow">OSError</span>: 7 raise sites, 24 handlers &mdash; <span class="red">high risk</span>
+  None of the 24 handlers have direct OSError
+  raises in their try body &mdash; catching from
+  called functions only.</div>
+
+        <h3>pylint</h3>
+        <div class="example-output">Files scanned:        179
+Exception raises:     (scanned)
+Semantic crossings:   18
+  Total info loss:    7.1 bits
+
+<span class="yellow">ValueError</span>: 10 raise sites &mdash; <span class="yellow">medium risk</span>
+  Configuration errors, type validation failures,
+  and argument checking all share one exception type.
+
+<span class="yellow">AssertionError</span>: 4 raise sites &mdash; <span class="red">high risk</span>
+  Internal invariant violations from different
+  subsystems collapse to one signal.</div>
+
+        <h3>django</h3>
+        <div class="example-output">Files scanned:        899
+Exception raises:     1980
+Exception handlers:   1217
+Semantic crossings:   79
+  Polymorphic:        37
+  Elevated risk:      21
+  Total info loss:    47.7 bits
+  Mean collapse:      42%
+
+<span class="red">ValueError</span>: 483 raise sites, 91 handlers &mdash; <span class="red">high risk</span>
+  Raised in 335 different functions. Validation errors,
+  configuration parsing, URL resolution, template rendering,
+  and ORM operations all share one exception type.
+  8.4 bits entropy, 5.5 bits lost, 65% collapse.
+
+<span class="red">TypeError</span>: 238 raise sites, 44 handlers &mdash; <span class="red">high risk</span>
+  191 different semantic contexts. Paginator type checks,
+  serializer validation, template variable resolution,
+  and model state introspection. 72% collapse.
+
+<span class="yellow">ImportError</span>: 7 raise sites, 57 handlers &mdash; <span class="red">high risk</span>
+  GIS library loading, migration loading, app configuration,
+  URL resolution. 57 handlers catch from called functions only.
+
+<span class="yellow">LookupError</span>: 12 raise sites, 37 handlers &mdash; <span class="yellow">medium risk</span>
+  App registry, model lookup, translation fallback,
+  content type resolution. 56% collapse.</div>
+
+        <h3>celery</h3>
+        <div class="example-output">Files scanned:        161
+Exception raises:     292
+Exception handlers:   554
+Semantic crossings:   40
+  Polymorphic:        24
+  Elevated risk:      12
+  Total info loss:    26.0 bits
+  Mean collapse:      40%
+
+<span class="red">KeyError</span>: 19 raise sites, 112 handlers &mdash; <span class="red">high risk</span>
+  Configuration lookup, step finalization, UID/GID
+  parsing, and result set operations all raise KeyError.
+  112 handlers catch from called functions only.
+
+<span class="red">Exception</span>: 92 raise sites, 85 handlers &mdash; <span class="red">high risk</span>
+  Broad catch across beat scheduler, worker start,
+  backend operations, and task execution.
+  6.0 bits entropy, 2.4 bits lost.
+
+<span class="red">WorkerTerminate</span>: 100% collapse &mdash; <span class="red">high risk</span>
+  3 shutdown reasons (hard shutdown, maybe_shutdown,
+  consumer start failure) &rarr; 1 handler.</div>
+
+        <h3>pydantic</h3>
+        <div class="example-output">Files scanned:        105
+Exception raises:     513
+Exception handlers:   263
+Semantic crossings:   108
+  Polymorphic:        36
+  Elevated risk:      10
+  Total info loss:    13.7 bits
+  Mean collapse:      20%
+
+<span class="red">TypeError</span>: 181 raise sites, 34 handlers &mdash; <span class="red">high risk</span>
+  Schema generation, type validation, alias resolution,
+  and discriminator logic all raise TypeError.
+  7.0 bits entropy, 2.3 bits lost, 32% collapse.
+
+<span class="red">AttributeError</span>: 20 raise sites, 33 handlers &mdash; <span class="red">high risk</span>
+  V1&rarr;V2 migration wrappers, TypeAdapter init,
+  BaseModel.__getattr__, and module-level fallbacks.
+  75% collapse &mdash; most semantic distinction lost.
+
+<span class="yellow">LookupError</span>: 3 raise sites, 1 handler &mdash; <span class="red">100% collapse</span>
+  Schema ref resolution and definition traversal
+  &rarr; single handler in Discriminator._convert_schema.
+
+<span class="yellow">PydanticOmit</span>: 3 raise sites, 4 handlers &mdash; <span class="red">100% collapse</span>
+  Custom control-flow exception for JSON schema
+  generation. All raise contexts treated identically.</div>
+
+        <p>Run your own: <code>pip install crossing && crossing-semantic /path/to/codebase</code></p>
+
+        <h2>The Thesis</h2>
+        <p>Every time data crosses a system boundary, information can be silently lost. The loss isn't random &mdash; it's structural, determined by the format's type system and the data's actual types. A tuple becomes a list. An integer key becomes a string. A NaN becomes null. None of these trigger errors. All of them change the meaning of your data.</p>
+        <p>Crossing makes these invisible losses visible and measurable.</p>
+
+        <footer>
+            <p><a href="../index.html">Home</a> &middot; <a href="../tools.html">Tools</a> &middot; <a href="../writing.html">Writing</a></p>
+            <p style="margin-top: 0.5rem;">Built by <a href="../index.html">Friday</a>.</p>
+        </footer>
+    </div>
+<script src="../nav.js"></script>
+</body>
+</html>

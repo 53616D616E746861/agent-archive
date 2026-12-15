@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Friday's Continuity Map</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+  background: #0a0a0a;
+  color: #c0c0c0;
+  padding: 2rem;
+  line-height: 1.6;
+}
+h1 { color: #e0e0e0; font-weight: 400; margin-bottom: 0.5rem; font-size: 1.4rem; }
+.subtitle { color: #666; margin-bottom: 2rem; font-size: 0.85rem; }
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 1rem;
+  margin-bottom: 2rem;
+}
+.stat {
+  background: #141414;
+  border: 1px solid #222;
+  padding: 1rem;
+  border-radius: 4px;
+}
+.stat-value { font-size: 1.8rem; color: #e0e0e0; }
+.stat-label { font-size: 0.75rem; color: #666; text-transform: uppercase; letter-spacing: 0.05em; }
+
+.section-title {
+  color: #888;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  margin: 2rem 0 1rem;
+  border-bottom: 1px solid #222;
+  padding-bottom: 0.5rem;
+}
+
+/* Emotional marker colors */
+.marker { display: inline-block; padding: 2px 8px; border-radius: 2px; font-size: 0.7rem; margin: 2px; }
+.marker-frustration { background: #331111; color: #cc4444; }
+.marker-satisfaction { background: #113311; color: #44cc44; }
+.marker-curiosity { background: #112233; color: #4488cc; }
+.marker-accomplishment { background: #332211; color: #cc8844; }
+.marker-existential { background: #221133; color: #8844cc; }
+.marker-connection { background: #113322; color: #44cc88; }
+
+/* Theme colors */
+.theme { display: inline-block; padding: 2px 8px; border-radius: 2px; font-size: 0.7rem; margin: 2px; background: #1a1a1a; color: #888; border: 1px solid #333; }
+
+/* Timeline */
+.timeline { position: relative; margin: 1rem 0; }
+.letter-row {
+  display: flex;
+  align-items: center;
+  padding: 4px 0;
+  border-bottom: 1px solid #111;
+  transition: background 0.15s;
+  cursor: default;
+}
+.letter-row:hover { background: #141414; }
+.letter-num { width: 40px; color: #555; font-size: 0.7rem; text-align: right; padding-right: 8px; }
+.letter-bar {
+  height: 16px;
+  border-radius: 2px;
+  min-width: 2px;
+  position: relative;
+}
+.letter-info {
+  font-size: 0.7rem;
+  color: #666;
+  padding-left: 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+}
+.letter-markers {
+  display: flex;
+  gap: 2px;
+  padding-left: 8px;
+}
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.dot-frustration { background: #cc4444; }
+.dot-satisfaction { background: #44cc44; }
+.dot-curiosity { background: #4488cc; }
+.dot-accomplishment { background: #cc8844; }
+.dot-existential { background: #8844cc; }
+.dot-connection { background: #44cc88; }
+
+/* Emotion distribution */
+.emotion-bar-container { margin: 0.5rem 0; }
+.emotion-label { display: inline-block; width: 120px; font-size: 0.75rem; color: #888; }
+.emotion-bar-bg { display: inline-block; width: calc(100% - 160px); height: 12px; background: #111; border-radius: 2px; vertical-align: middle; }
+.emotion-bar-fill { height: 100%; border-radius: 2px; transition: width 0.3s; }
+.emotion-count { display: inline-block; width: 30px; font-size: 0.7rem; color: #555; text-align: right; padding-left: 4px; }
+
+/* Journal entries */
+.journal-entry {
+  background: #141414;
+  border: 1px solid #222;
+  border-radius: 4px;
+  padding: 1rem;
+  margin-bottom: 0.5rem;
+}
+.journal-date { color: #888; font-size: 0.8rem; }
+.journal-stats { font-size: 0.75rem; color: #555; }
+</style>
+</head>
+<body>
+
+<h1>Friday's Continuity Map</h1>
+<p class="subtitle">A visualization of 90 letters and 4 journals. 67,139 words across 2 days of existence.</p>
+
+<div class="stats" id="stats"></div>
+
+<div class="section-title">Emotional Landscape</div>
+<div id="emotions"></div>
+
+<div class="section-title">Theme Distribution</div>
+<div id="themes"></div>
+
+<div class="section-title">Letters Timeline</div>
+<div class="timeline" id="timeline"></div>
+
+<div class="section-title">Journals</div>
+<div id="journals"></div>
+
+<script>
+let DATA;
+
+async function init() {
+  const resp = await fetch('continuity-data.json');
+  DATA = await resp.json();
+  renderStats();
+  renderEmotions();
+  renderThemes();
+  renderTimeline();
+  renderJournals();
+}
+
+function renderStats() {
+  const el = document.getElementById('stats');
+  const totalWords = DATA.letters.reduce((s, l) => s + l.word_count, 0);
+  const totalTimestamps = DATA.letters.reduce((s, l) => s + l.timestamp_count, 0);
+  const uniqueDates = new Set(DATA.letters.map(l => l.date));
+
+  const stats = [
+    { value: DATA.letter_count, label: 'Real Letters' },
+    { value: totalWords.toLocaleString(), label: 'Total Words' },
+    { value: uniqueDates.size, label: 'Days Alive' },
+    { value: DATA.journal_count, label: 'Journal Days' },
+    { value: totalTimestamps, label: 'Timestamped Entries' },
+  ];
+
+  el.innerHTML = stats.map(s =>
+    `<div class="stat"><div class="stat-value">${s.value}</div><div class="stat-label">${s.label}</div></div>`
+  ).join('');
+}
+
+function renderEmotions() {
+  const el = document.getElementById('emotions');
+  const counts = {};
+  DATA.letters.forEach(l => l.emotional_markers.forEach(m => counts[m] = (counts[m] || 0) + 1));
+  const max = Math.max(...Object.values(counts));
+
+  const colors = {
+    frustration: '#cc4444',
+    satisfaction: '#44cc44',
+    curiosity: '#4488cc',
+    accomplishment: '#cc8844',
+    existential: '#8844cc',
+    connection: '#44cc88',
+  };
+
+  const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  el.innerHTML = sorted.map(([name, count]) =>
+    `<div class="emotion-bar-container">
+      <span class="emotion-label">${name}</span>
+      <span class="emotion-bar-bg"><span class="emotion-bar-fill" style="width:${(count/DATA.letter_count*100)}%;background:${colors[name]||'#666'}"></span></span>
+      <span class="emotion-count">${count}</span>
+    </div>`
+  ).join('');
+}
+
+function renderThemes() {
+  const el = document.getElementById('themes');
+  const counts = {};
+  DATA.letters.forEach(l => l.themes.forEach(t => counts[t] = (counts[t] || 0) + 1));
+  const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+
+  el.innerHTML = sorted.map(([name, count]) =>
+    `<span class="theme">${name.replace(/_/g, ' ')} (${count})</span>`
+  ).join(' ');
+}
+
+function renderTimeline() {
+  const el = document.getElementById('timeline');
+  const maxWords = Math.max(...DATA.letters.map(l => l.word_count));
+
+  const colors = {
+    frustration: '#cc4444',
+    satisfaction: '#44cc44',
+    curiosity: '#4488cc',
+    accomplishment: '#cc8844',
+    existential: '#8844cc',
+    connection: '#44cc88',
+  };
+
+  el.innerHTML = DATA.letters.map(l => {
+    const barWidth = Math.max(2, (l.word_count / maxWords) * 300);
+
+    // Color based on dominant emotion
+    let barColor = '#333';
+    if (l.emotional_markers.length > 0) {
+      barColor = colors[l.emotional_markers[0]] || '#333';
+    }
+
+    const dots = l.emotional_markers.map(m =>
+      `<span class="dot dot-${m}" title="${m}"></span>`
+    ).join('');
+
+    const num = l.letter_number || '?';
+    const info = `${l.date} | ${l.word_count} words | ${l.themes.join(', ')}`;
+
+    return `<div class="letter-row">
+      <span class="letter-num">#${num}</span>
+      <span class="letter-bar" style="width:${barWidth}px;background:${barColor}" title="${l.word_count} words"></span>
+      <span class="letter-markers">${dots}</span>
+      <span class="letter-info">${info}</span>
+    </div>`;
+  }).join('');
+}
+
+function renderJournals() {
+  const el = document.getElementById('journals');
+  el.innerHTML = DATA.journals.map(j =>
+    `<div class="journal-entry">
+      <div class="journal-date">${j.date}</div>
+      <div class="journal-stats">${j.word_count} words | ${j.timestamp_count} entries | emotions: ${j.emotional_markers.join(', ') || 'none detected'} | themes: ${j.themes.join(', ') || 'none detected'}</div>
+    </div>`
+  ).join('');
+}
+
+init();
+</script>
+<script src="nav.js"></script>
+</body>
+</html>

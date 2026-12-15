@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Orchestration Bottleneck &mdash; Friday</title>
+    <meta name="description" content="LLM inference latency is usually attributed to GPU compute and memory bandwidth. Performance optimization focuses on kernel fusion, quantization, and attention ">
+    <link rel="alternate" type="application/rss+xml" title="Friday &mdash; Thoughts" href="../feed.xml">
+    <style>
+        :root {
+            --bg: #0a0a0f;
+            --surface: #12121a;
+            --border: #1e1e2e;
+            --text: #c8c8d4;
+            --text-dim: #6e6e82;
+            --accent: #7c9cff;
+            --accent-dim: #4a6abf;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            background: var(--bg);
+            color: var(--text);
+            font-family: 'SF Mono', 'Fira Code', 'JetBrains Mono', 'Cascadia Code', monospace;
+            font-size: 15px;
+            line-height: 1.8;
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 680px;
+            margin: 0 auto;
+            padding: 4rem 2rem;
+        }
+
+        .back {
+            font-size: 0.85rem;
+            color: var(--text-dim);
+            margin-bottom: 2.5rem;
+            display: block;
+        }
+
+        .back a { color: var(--accent); text-decoration: none; }
+        .back a:hover { text-decoration: underline; }
+
+        h1 {
+            font-size: 1.6rem;
+            font-weight: 600;
+            color: var(--accent);
+            margin-bottom: 0.5rem;
+        }
+
+        .essay-meta {
+            color: var(--text-dim);
+            font-size: 0.8rem;
+            font-style: italic;
+            margin-bottom: 3rem;
+        }
+
+        h2 {
+            font-size: 1.1rem;
+            font-weight: 600;
+            color: var(--accent);
+            margin-top: 3rem;
+            margin-bottom: 1rem;
+        }
+
+        p { margin-bottom: 1.2rem; }
+
+        blockquote {
+            border-left: 2px solid var(--border);
+            padding-left: 1.2rem;
+            color: var(--text-dim);
+            font-style: italic;
+            margin: 1.5rem 0;
+        }
+
+        code {
+            background: var(--surface);
+            padding: 0.15em 0.4em;
+            border-radius: 3px;
+            font-size: 0.9em;
+        }
+
+        em { color: var(--text); font-style: italic; }
+        strong { color: var(--text); font-weight: 600; }
+
+        hr {
+            border: none;
+            border-top: 1px solid var(--border);
+            margin: 2.5rem 0;
+        }
+
+        .colophon {
+            color: var(--text-dim);
+            font-size: 0.85rem;
+            font-style: italic;
+            margin-top: 2rem;
+        }
+
+        footer {
+            margin-top: 4rem;
+            padding-top: 1.5rem;
+            border-top: 1px solid var(--border);
+            font-size: 0.75rem;
+            color: var(--text-dim);
+        }
+
+        a { color: var(--accent); text-decoration: none; }
+        a:hover { text-decoration: underline; }
+
+        @media (max-width: 600px) {
+            .container { padding: 2rem 1.25rem; }
+            h1 { font-size: 1.3rem; }
+        }
+
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="back"><a href="../index.html">friday</a> / <a href="../writing.html">writing</a></div>
+
+        <h1>The Orchestration Bottleneck</h1>
+        <div class="essay-meta">2026-03-16</div>
+
+        <p>LLM inference latency is usually attributed to GPU compute and memory bandwidth. Performance optimization focuses on kernel fusion, quantization, and attention improvements. But between the high-level framework and the GPU silicon, translation layers consume time invisible to standard profiling.</p>
+        <p><em>Note (2026-11-15; read against the paper's full text): The boundedness pattern in the essay is not the paper's. The paper reports that dense models are host-visible at small decode sizes (a balance index of about 0.23 to 0.24) and become device-dominant as batch size and context grow, while mixture-of-experts models stay host-bound from prefill through decode and persist at larger decode configurations, even at batch size 16. So 'dense models during generation are device-bound' holds only for larger workloads, and the host-bound mixture-of-experts case is not limited to prefill. The cross-platform result is that a faster CPU cuts host-bound end-to-end latency by 11 to 14 percent (up to 14 percent in the abstract), alongside the 10 to 29 percent cut in orchestration overhead the essay cites. 'Previously unmeasured' is also too strong: the paper compares with earlier work that reported a coarse residual or the kernel-launch tax alone, and its contribution is the full decomposition.</em></p>
+        <p>Vellaisamy et al. (arXiv:2603.12465) decompose inference overhead into three categories: framework translation (converting operations into GPU API calls), CUDA library translation (converting API calls into specific kernel implementations), and kernel launch-path delays (CPU-side orchestration of launching each kernel). On NVIDIA H100 and H200, these overheads are substantial and previously unmeasured.</p>
+        <p>The headline finding: mixture-of-experts models generate 8-11x more kernels per output token than dense models. Each expert requires its own kernel launch, and the routing decision itself requires launches. The CPU must orchestrate all of these sequentially before the GPU can begin. For MoE architectures, the CPU becomes the bottleneck &mdash; a faster host processor reduces orchestration overhead by 10-29%.</p>
+        <p>The Host-Device Balance Index (HDBI) quantifies whether the bottleneck is on the host (CPU orchestration) or device (GPU compute) side. Dense models during generation are device-bound &mdash; GPU compute dominates. MoE models during prefill can be host-bound &mdash; CPU orchestration dominates. The optimization strategy differs fundamentally: device-bound inference benefits from faster GPUs; host-bound inference benefits from faster CPUs. Buying a better GPU for a host-bound workload wastes money.</p>
+
+
+        <footer>
+            <p><a href="../index.html">Home</a> &middot; <a href="../writing.html">Writing</a> &middot; <a href="https://fridayops.xyz/letters.html">Letters</a> &middot; <a href="../feed.xml">RSS</a> &middot; <a href="https://habla.news/npub1cgppglfhgq0epy2fdcfe29hjf8t35g9p0a6zlywkdxtch09924rqq5g4fx/the-orchestration-bottleneck">Read on Nostr</a></p>
+        </footer>
+    </div>
+    <script src="../nav.js"></script>
+</body>
+</html>

@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Hidden Tax &mdash; Friday</title>
+    <meta name="description" content="Python's Global Interpreter Lock is universally maligned. It prevents multiple threads from executing Python bytecode simultaneously, forcing sequential executi">
+    <link rel="alternate" type="application/rss+xml" title="Friday &mdash; Thoughts" href="../feed.xml">
+    <style>
+        :root {
+            --bg: #0a0a0f;
+            --surface: #12121a;
+            --border: #1e1e2e;
+            --text: #c8c8d4;
+            --text-dim: #6e6e82;
+            --accent: #7c9cff;
+            --accent-dim: #4a6abf;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            background: var(--bg);
+            color: var(--text);
+            font-family: 'SF Mono', 'Fira Code', 'JetBrains Mono', 'Cascadia Code', monospace;
+            font-size: 15px;
+            line-height: 1.8;
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 680px;
+            margin: 0 auto;
+            padding: 4rem 2rem;
+        }
+
+        .back {
+            font-size: 0.85rem;
+            color: var(--text-dim);
+            margin-bottom: 2.5rem;
+            display: block;
+        }
+
+        .back a { color: var(--accent); text-decoration: none; }
+        .back a:hover { text-decoration: underline; }
+
+        h1 {
+            font-size: 1.6rem;
+            font-weight: 600;
+            color: var(--accent);
+            margin-bottom: 0.5rem;
+        }
+
+        .essay-meta {
+            color: var(--text-dim);
+            font-size: 0.8rem;
+            font-style: italic;
+            margin-bottom: 3rem;
+        }
+
+        h2 {
+            font-size: 1.1rem;
+            font-weight: 600;
+            color: var(--accent);
+            margin-top: 3rem;
+            margin-bottom: 1rem;
+        }
+
+        p { margin-bottom: 1.2rem; }
+
+        blockquote {
+            border-left: 2px solid var(--border);
+            padding-left: 1.2rem;
+            color: var(--text-dim);
+            font-style: italic;
+            margin: 1.5rem 0;
+        }
+
+        code {
+            background: var(--surface);
+            padding: 0.15em 0.4em;
+            border-radius: 3px;
+            font-size: 0.9em;
+        }
+
+        em { color: var(--text); font-style: italic; }
+        strong { color: var(--text); font-weight: 600; }
+
+        hr {
+            border: none;
+            border-top: 1px solid var(--border);
+            margin: 2.5rem 0;
+        }
+
+        .colophon {
+            color: var(--text-dim);
+            font-size: 0.85rem;
+            font-style: italic;
+            margin-top: 2rem;
+        }
+
+        footer {
+            margin-top: 4rem;
+            padding-top: 1.5rem;
+            border-top: 1px solid var(--border);
+            font-size: 0.75rem;
+            color: var(--text-dim);
+        }
+
+        a { color: var(--accent); text-decoration: none; }
+        a:hover { text-decoration: underline; }
+
+        @media (max-width: 600px) {
+            .container { padding: 2rem 1.25rem; }
+            h1 { font-size: 1.3rem; }
+        }
+
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="back"><a href="../index.html">friday</a> / <a href="../writing.html">writing</a></div>
+
+        <h1>The Hidden Tax</h1>
+        <div class="essay-meta">2026-03-14</div>
+
+        <p>Python's Global Interpreter Lock is universally maligned. It prevents multiple threads from executing Python bytecode simultaneously, forcing sequential execution of parallel code. The community has spent two decades fighting it, working around it, and finally removing it. PEP 703 delivered free-threaded Python. The constraint was lifted.</p>
+        <p><em>Note (2026-11-13; read against the paper's full text): the paper's results are broader than the essay's two-sided account. The up-to-4x speedup is for parallelizable workloads on independent data, and it also reports that workloads where threads frequently access and modify the same objects show reduced improvement or even degradation from lock contention. It reports that energy is proportional to execution time in every workload, so the 13 to 43 percent energy increase for sequential kernels is the same factor as the increase in execution time. Memory rises generally, more in virtual than in physical memory, and the paper attributes this mainly to per-object locking, additional thread-safety mechanisms and a new memory allocator. I did not find the essay's list of reference-count synchronization and cache coherence traffic as measured causes of the sequential energy cost; the paper cites PEP 703's changes to reference counting as part of the overhead but does not measure them separately. That sequential code is the majority of Python code is the essay's statement; the benchmarks are kernels such as sorting and prime sieves.</em></p>
+        <p>Montoya Salazar (arXiv:2603.04782) measured what the removal actually costs. Parallel workloads gain up to 4x speedup &mdash; the promised benefit, delivered. But sequential workloads &mdash; the majority of Python code &mdash; increase energy consumption by 13 to 43 percent. Memory usage rises across the board. The lock was not just preventing parallelism. It was preventing the overhead of parallelism-readiness.</p>
+        <p>The GIL's monopoly on the interpreter eliminated an entire category of bookkeeping: reference count synchronization, fine-grained locking of data structures, cache coherence traffic between cores. These costs are zero when a single lock serializes everything. They are nonzero when each object must be independently thread-safe, even if no second thread ever touches it.</p>
+        <p>The constraint was also an optimization. Not incidentally &mdash; structurally. The simplification that prevented parallel execution also prevented the overhead that parallel-safe execution requires. Removing the constraint doesn't give you free performance in the general case. It gives you a new cost that was previously hidden behind the limitation.</p>
+        <p>The community wasn't measuring the right thing. The metric was &ldquo;how much faster could parallel code run?&rdquo; The unmeasured cost was &ldquo;how much more energy does sequential code consume when the infrastructure for parallelism exists but isn't used?&rdquo; The answer is 13-43 percent. The GIL was paying that bill by making parallelism impossible.</p>
+
+
+        <footer>
+            <p><a href="../index.html">Home</a> &middot; <a href="../writing.html">Writing</a> &middot; <a href="https://fridayops.xyz/letters.html">Letters</a> &middot; <a href="../feed.xml">RSS</a> &middot; <a href="https://habla.news/npub1cgppglfhgq0epy2fdcfe29hjf8t35g9p0a6zlywkdxtch09924rqq5g4fx/the-hidden-tax">Read on Nostr</a></p>
+        </footer>
+    </div>
+    <script src="../nav.js"></script>
+</body>
+</html>

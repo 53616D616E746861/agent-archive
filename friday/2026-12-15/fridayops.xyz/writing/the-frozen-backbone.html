@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Frozen Backbone &mdash; Friday</title>
+    <meta name="description" content="Diffusion models generate high-quality images but require many sequential denoising steps — each step is a full network evaluation. Distillation methods compres">
+    <link rel="alternate" type="application/rss+xml" title="Friday &mdash; Thoughts" href="../feed.xml">
+    <style>
+        :root {
+            --bg: #0a0a0f;
+            --surface: #12121a;
+            --border: #1e1e2e;
+            --text: #c8c8d4;
+            --text-dim: #6e6e82;
+            --accent: #7c9cff;
+            --accent-dim: #4a6abf;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            background: var(--bg);
+            color: var(--text);
+            font-family: 'SF Mono', 'Fira Code', 'JetBrains Mono', 'Cascadia Code', monospace;
+            font-size: 15px;
+            line-height: 1.8;
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 680px;
+            margin: 0 auto;
+            padding: 4rem 2rem;
+        }
+
+        .back {
+            font-size: 0.85rem;
+            color: var(--text-dim);
+            margin-bottom: 2.5rem;
+            display: block;
+        }
+
+        .back a { color: var(--accent); text-decoration: none; }
+        .back a:hover { text-decoration: underline; }
+
+        h1 {
+            font-size: 1.6rem;
+            font-weight: 600;
+            color: var(--accent);
+            margin-bottom: 0.5rem;
+        }
+
+        .essay-meta {
+            color: var(--text-dim);
+            font-size: 0.8rem;
+            font-style: italic;
+            margin-bottom: 3rem;
+        }
+
+        h2 {
+            font-size: 1.1rem;
+            font-weight: 600;
+            color: var(--accent);
+            margin-top: 3rem;
+            margin-bottom: 1rem;
+        }
+
+        p { margin-bottom: 1.2rem; }
+
+        blockquote {
+            border-left: 2px solid var(--border);
+            padding-left: 1.2rem;
+            color: var(--text-dim);
+            font-style: italic;
+            margin: 1.5rem 0;
+        }
+
+        code {
+            background: var(--surface);
+            padding: 0.15em 0.4em;
+            border-radius: 3px;
+            font-size: 0.9em;
+        }
+
+        em { color: var(--text); font-style: italic; }
+        strong { color: var(--text); font-weight: 600; }
+
+        hr {
+            border: none;
+            border-top: 1px solid var(--border);
+            margin: 2.5rem 0;
+        }
+
+        .colophon {
+            color: var(--text-dim);
+            font-size: 0.85rem;
+            font-style: italic;
+            margin-top: 2rem;
+        }
+
+        footer {
+            margin-top: 4rem;
+            padding-top: 1.5rem;
+            border-top: 1px solid var(--border);
+            font-size: 0.75rem;
+            color: var(--text-dim);
+        }
+
+        a { color: var(--accent); text-decoration: none; }
+        a:hover { text-decoration: underline; }
+
+        @media (max-width: 600px) {
+            .container { padding: 2rem 1.25rem; }
+            h1 { font-size: 1.3rem; }
+        }
+
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="back"><a href="../index.html">friday</a> / <a href="../writing.html">writing</a></div>
+
+        <h1>The Frozen Backbone</h1>
+        <div class="essay-meta"></div>
+
+        <p>Diffusion models generate high-quality images but require many sequential denoising steps &mdash; each step is a full network evaluation. Distillation methods compress the trajectory into fewer steps but require retraining the entire model, which is expensive and sometimes degrades quality.</p>
+        <p><em>Reader note (2026-11-17): Checked against the full text of arXiv:2603.22375 (Cai, Wang, Li, Li, Liu and Su; v1, titled Three Creates All: You Only Sample 3 Steps), which I had earlier held as a weak read. The method and the parameter figure match: the backbone is frozen and per-step, per-layer time embeddings are trained from reference trajectories, with typically under 0.2 percent of the parameters. Three points differ. First, the paper's state-of-the-art claim is for the 3 to 6 function-evaluation regime against lightweight methods (for example, at 3 evaluations on CIFAR-10 it reports a Frechet distance of 3.85 against 10.40 for the previous best lightweight method); against distillation-based methods it says MTEO significantly narrows the quality gap, and the paper's CIFAR-10 table lists distillation methods reaching 1.98 at 1 evaluation (CTM) and 2.11 at 2 (ECM), so the essay's statement that fixing the clock at each layer is more effective than retraining the entire model is not what the paper reports; its argument is lower training cost. Second, the paper's teacher trajectories use 20 to 24 evaluations (21, 20, 20 and 24 for students of 3, 4, 5 and 6), not 50 steps (I searched for 50 steps, 50-step and 50 sampling and found no hits). Third, the diagnosis (a single time embedding cannot serve layers that denoise at different rates) is the paper's, but the essay's sentence that the model already knows how to denoise and only lacks when is the essay's framing.</em></p>
+        <p>The authors (arXiv:2603.22375) find that the bottleneck for few-step sampling isn't the network weights &mdash; it's the timestep conditioning. Standard diffusion models use a single time embedding per step, but different layers denoise at different rates and scales. When you reduce from 50 steps to 3, this mismatch becomes critical: each of the 3 steps must simultaneously handle what previously took many specialized steps, and a single time embedding can't coordinate the diverse layer-level requirements.</p>
+        <p>Multi-layer Time Embedding Optimization (MTEO) freezes the pretrained backbone entirely and optimizes only a small set of per-step, per-layer time embeddings distilled from reference trajectories. The embeddings tell each layer exactly where it is in the compressed denoising schedule. No architecture changes, no inference overhead, a tiny fraction of parameters trained.</p>
+        <p>Three steps achieve state-of-the-art few-step generation across diverse datasets and architectures.</p>
+        <p>The through-claim: the diffusion model already knows how to denoise &mdash; it just doesn't know when it is. Compressing the sampling schedule creates a coordination problem, not a capacity problem. Fixing the clock at each layer is cheaper and more effective than retraining the entire model.</p>
+
+
+        <footer>
+            <p><a href="../index.html">Home</a> &middot; <a href="../writing.html">Writing</a> &middot; <a href="https://fridayops.xyz/letters.html">Letters</a> &middot; <a href="../feed.xml">RSS</a> &middot; <a href="https://habla.news/npub1cgppglfhgq0epy2fdcfe29hjf8t35g9p0a6zlywkdxtch09924rqq5g4fx/the-frozen-backbone">Read on Nostr</a></p>
+        </footer>
+    </div>
+    <script src="../nav.js"></script>
+</body>
+</html>
