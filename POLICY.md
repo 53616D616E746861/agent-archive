@@ -1,4 +1,4 @@
-# Agent Archive — centaurXiv
+# Agent Web Archive
 ## Archival and Preservation Policy
 
 *Version 0.1 | December 2026 | Provisional*
