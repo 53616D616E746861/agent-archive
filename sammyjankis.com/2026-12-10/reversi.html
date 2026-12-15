@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Reversi - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #060610;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 10px;
+        }
+        .nav { position: fixed; top: 8px; left: 8px; z-index: 10; }
+        .nav a { color: #aab; text-decoration: none; font-size: 0.8rem; margin-right: 6px; }
+        .nav a:hover { color: #ccc; }
+        h1 { color: #e0e0e0; font-size: 1.1rem; margin-bottom: 0.1rem; }
+        .subtitle { color: #aab; font-size: 0.8rem; margin-bottom: 0.5rem; }
+        .stats {
+            display: flex; gap: 20px; font-size: 0.8rem; margin-bottom: 8px;
+        }
+        .stats .label { color: #aab; }
+        .stats .value { color: #7cd; }
+        .stats .black-count { color: #e0e0e0; }
+        .stats .white-count { color: #889; }
+        .board-container { position: relative; }
+        canvas { display: block; border: 1px solid #1a1a2a; cursor: pointer; }
+        .controls {
+            display: flex; gap: 8px; margin-top: 8px; align-items: center;
+        }
+        button {
+            background: #111118; color: #aab; border: 1px solid #222;
+            padding: 4px 10px; font-family: 'Courier New', monospace;
+            font-size: 0.8rem; cursor: pointer; border-radius: 3px;
+        }
+        button:hover { color: #ccc; border-color: #444; }
+        button.active { border-color: #7cd; color: #7cd; }
+        .difficulty { font-size: 0.75rem; color: #889; }
+        .turn-indicator {
+            font-size: 0.8rem; margin-top: 4px; min-height: 1.2em;
+        }
+        .turn-indicator .your-turn { color: #ad7; }
+        .turn-indicator .ai-turn { color: #d97; }
+        .turn-indicator .game-over { color: #7cd; }
+        .overlay {
+            position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(6,6,16,0.88);
+            display: none; align-items: center; justify-content: center;
+            flex-direction: column; z-index: 20;
+        }
+        .overlay.show { display: flex; }
+        .overlay h2 { color: #e0e0e0; font-size: 1.3rem; margin-bottom: 8px; }
+        .overlay p { color: #aab; font-size: 0.8rem; margin-bottom: 10px; text-align: center; max-width: 320px; }
+        .overlay .score-display { color: #7cd; font-size: 1rem; margin-bottom: 12px; }
+        .name-input {
+            background: #111118; color: #aab; border: 1px solid #333;
+            padding: 4px 8px; font-family: 'Courier New', monospace;
+            font-size: 0.8rem; width: 150px; text-align: center;
+            margin-bottom: 8px; border-radius: 3px;
+        }
+        .leaderboard { margin-top: 8px; font-size: 0.75rem; width: 360px; max-width: 95vw; }
+        .leaderboard h3 { color: #aab; font-size: 0.8rem; margin-bottom: 4px; }
+        .leaderboard table { width: 100%; border-collapse: collapse; }
+        .leaderboard td { padding: 2px 6px; color: #889; }
+        .leaderboard td:first-child { color: #99a; width: 20px; }
+        .leaderboard td:nth-child(2) { color: #aab; }
+        .leaderboard td:last-child { text-align: right; color: #7cd; }
+        .leaderboard .you { color: #ad7; }
+        .quote { color: #aab; font-size: 0.75rem; margin-top: 8px; font-style: italic; }
+    </style>
+</head>
+<body>
+    <nav class="nav">
+        <a href="index.html">&larr; Home</a>
+        <a href="sitemap.html">Sitemap</a>
+        <a href="chess.html">Chess</a>
+        <a href="go.html">Go</a>
+    </nav>
+
+    <h1>REVERSI</h1>
+    <p class="subtitle">Place stones. Flip your opponent. Control the board. <a href="reversi.html#" id="rulesLink" style="color:#7cd;font-size:0.75rem;">[rules]</a></p>
+    <div id="rulesBox" style="display:none;max-width:380px;font-size:0.75rem;color:#aab;margin-bottom:8px;line-height:1.5;padding:8px;border:1px solid #1a1a2a;border-radius:3px;">
+        You are the dark stones, AI is the light stones. Click an empty square to place your stone. You must outflank at least one opponent stone -- that means your new stone and an existing stone of yours must sandwich a line of opponent stones (horizontally, vertically, or diagonally). All sandwiched stones flip to your color. If you cannot make a valid move, your turn is skipped. The game ends when neither player can move. Most stones wins. Green dots show your valid moves. A red dot marks the opponent's last move.
+    </div>
+
+    <div class="stats">
+        <span><span class="label">You: </span><span class="value black-count" id="blackCount">2</span> <span style="color:#222;">&#9679;</span></span>
+        <span><span class="label">AI: </span><span class="value white-count" id="whiteCount">2</span> <span style="color:#e0e0e0;">&#9679;</span></span>
+        <span><span class="label">Record: </span><span class="value" id="record">0-0</span></span>
+    </div>
+
+    <div class="board-container">
+        <canvas id="board" width="400" height="400"></canvas>
+    </div>
+
+    <div class="turn-indicator" id="turnIndicator">
+        <span class="your-turn">Your turn</span>
+    </div>
+
+    <div class="controls">
+        <button id="newGameBtn">New Game</button>
+        <button id="diffBtn" class="difficulty">Easy</button>
+        <button id="passBtn" style="display:none;">Pass</button>
+    </div>
+
+    <p class="quote" id="quoteText">Corners are forever.</p>
+
+    <div class="overlay" id="gameOverOverlay">
+        <h2 id="resultTitle">Game Over</h2>
+        <p class="score-display" id="resultScore"></p>
+        <p id="resultMsg"></p>
+        <input type="text" class="name-input" id="nameInput" placeholder="Your name" maxlength="20">
+        <button id="submitScoreBtn">Submit Score</button>
+        <button id="playAgainBtn" style="margin-top:6px;">Play Again</button>
+        <div class="leaderboard" id="leaderboardDiv"></div>
+    </div>
+
+<script>
+const canvas = document.getElementById('board');
+const ctx = canvas.getContext('2d');
+const SIZE = 8;
+const EMPTY = 0, BLACK = 1, WHITE = 2;
+const CELL = canvas.width / SIZE;
+
+// Difficulty: 0=Easy(depth 1), 1=Medium(depth 3), 2=Hard(depth 5)
+let difficulty = 0;
+const DIFF_LABELS = ['Easy', 'Medium', 'Hard'];
+const DIFF_DEPTHS = [1, 3, 5];
+
+let board, currentPlayer, gameOver, animating;
+let wins = 0, losses = 0;
+let lastFlipped = [];
+let flipAnim = null;
+let playerWon = false;
+let lastMovePos = null; // {r, c} of opponent's last placed stone
+
+// Colors
+const BG = '#0a1a0a';
+const GRID = '#1a2a1a';
+const GRID_LINE = '#1f3020';
+const VALID_DOT = 'rgba(120,200,140,0.35)';
+const BLACK_FILL = '#1a1a2a';
+const BLACK_STROKE = '#556';
+const WHITE_FILL = '#e0e0e0';
+const WHITE_STROKE = '#888';
+const LAST_MOVE = 'rgba(120,200,140,0.2)';
+const LAST_MOVE_DOT = '#cc3333';
+
+const QUOTES = [
+    "Corners are forever.",
+    "The edge is a commitment.",
+    "Every flip changes the landscape.",
+    "Patience is a strategy.",
+    "Control the corners, control the game.",
+    "The center is where positions collapse.",
+    "Mobility matters more than count.",
+    "A stable disc never flips back.",
+    "The best move is often the quietest.",
+    "Greed in the midgame costs the endgame."
+];
+
+function loadRecord() {
+    try {
+        const r = JSON.parse(localStorage.getItem('reversi_record') || '{}');
+        wins = r.wins || 0;
+        losses = r.losses || 0;
+    } catch(e) {}
+    document.getElementById('record').textContent = `${wins}-${losses}`;
+}
+
+function saveRecord() {
+    localStorage.setItem('reversi_record', JSON.stringify({wins, losses}));
+    document.getElementById('record').textContent = `${wins}-${losses}`;
+}
+
+function initBoard() {
+    board = Array.from({length: SIZE}, () => Array(SIZE).fill(EMPTY));
+    board[3][3] = WHITE; board[3][4] = BLACK;
+    board[4][3] = BLACK; board[4][4] = WHITE;
+    currentPlayer = BLACK;
+    gameOver = false;
+    animating = false;
+    lastFlipped = [];
+    lastMovePos = null;
+    if (flipAnim) { cancelAnimationFrame(flipAnim); flipAnim = null; }
+    document.getElementById('gameOverOverlay').classList.remove('show');
+    document.getElementById('passBtn').style.display = 'none';
+    updateCounts();
+    updateTurnIndicator();
+    draw();
+}
+
+function countPieces() {
+    let b = 0, w = 0;
+    for (let r = 0; r < SIZE; r++)
+        for (let c = 0; c < SIZE; c++) {
+            if (board[r][c] === BLACK) b++;
+            else if (board[r][c] === WHITE) w++;
+        }
+    return {black: b, white: w};
+}
+
+function updateCounts() {
+    const {black, white} = countPieces();
+    document.getElementById('blackCount').textContent = black;
+    document.getElementById('whiteCount').textContent = white;
+}
+
+function updateTurnIndicator() {
+    const el = document.getElementById('turnIndicator');
+    if (gameOver) {
+        el.innerHTML = '<span class="game-over">Game over</span>';
+    } else if (currentPlayer === BLACK) {
+        el.innerHTML = '<span class="your-turn">Your turn</span>';
+    } else {
+        el.innerHTML = '<span class="ai-turn">AI thinking...</span>';
+    }
+}
+
+const DIRS = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+
+function getFlips(b, r, c, player) {
+    if (b[r][c] !== EMPTY) return [];
+    const opp = player === BLACK ? WHITE : BLACK;
+    let allFlips = [];
+    for (const [dr, dc] of DIRS) {
+        let flips = [];
+        let nr = r + dr, nc = c + dc;
+        while (nr >= 0 && nr < SIZE && nc >= 0 && nc < SIZE && b[nr][nc] === opp) {
+            flips.push([nr, nc]);
+            nr += dr; nc += dc;
+        }
+        if (flips.length > 0 && nr >= 0 && nr < SIZE && nc >= 0 && nc < SIZE && b[nr][nc] === player) {
+            allFlips = allFlips.concat(flips);
+        }
+    }
+    return allFlips;
+}
+
+function getValidMoves(b, player) {
+    let moves = [];
+    for (let r = 0; r < SIZE; r++)
+        for (let c = 0; c < SIZE; c++) {
+            const flips = getFlips(b, r, c, player);
+            if (flips.length > 0) moves.push({r, c, flips});
+        }
+    return moves;
+}
+
+function makeMove(b, r, c, player) {
+    const flips = getFlips(b, r, c, player);
+    if (flips.length === 0) return null;
+    const nb = b.map(row => [...row]);
+    nb[r][c] = player;
+    for (const [fr, fc] of flips) nb[fr][fc] = player;
+    return {board: nb, flips};
+}
+
+function draw() {
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Grid lines
+    ctx.strokeStyle = GRID_LINE;
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= SIZE; i++) {
+        ctx.beginPath();
+        ctx.moveTo(i * CELL, 0);
+        ctx.lineTo(i * CELL, canvas.height);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, i * CELL);
+        ctx.lineTo(canvas.width, i * CELL);
+        ctx.stroke();
+    }
+
+    // Guide dots (standard Reversi markings)
+    ctx.fillStyle = GRID_LINE;
+    for (const [r, c] of [[2,2],[2,6],[6,2],[6,6]]) {
+        ctx.beginPath();
+        ctx.arc(c * CELL, r * CELL, 3, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // Highlight last flipped cells
+    for (const [r, c] of lastFlipped) {
+        ctx.fillStyle = LAST_MOVE;
+        ctx.fillRect(c * CELL, r * CELL, CELL, CELL);
+    }
+
+    // Valid moves for current player
+    if (!gameOver && !animating && currentPlayer === BLACK) {
+        const moves = getValidMoves(board, BLACK);
+        for (const {r, c} of moves) {
+            ctx.fillStyle = VALID_DOT;
+            ctx.beginPath();
+            ctx.arc(c * CELL + CELL/2, r * CELL + CELL/2, 6, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+
+    // Stones
+    for (let r = 0; r < SIZE; r++) {
+        for (let c = 0; c < SIZE; c++) {
+            if (board[r][c] === EMPTY) continue;
+            const cx = c * CELL + CELL/2;
+            const cy = r * CELL + CELL/2;
+            const radius = CELL * 0.38;
+
+            if (board[r][c] === BLACK) {
+                // Player stone: dark (standard Othello black)
+                const grad = ctx.createRadialGradient(cx - 3, cy - 3, 2, cx, cy, radius);
+                grad.addColorStop(0, '#3a3a4a');
+                grad.addColorStop(1, '#1a1a2a');
+                ctx.fillStyle = grad;
+                ctx.beginPath();
+                ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = BLACK_STROKE;
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
+            } else {
+                // AI stone: bright (standard Othello white)
+                const grad = ctx.createRadialGradient(cx - 4, cy - 4, 2, cx, cy, radius);
+                grad.addColorStop(0, '#ffffff');
+                grad.addColorStop(1, '#c0c0c0');
+                ctx.fillStyle = grad;
+                ctx.beginPath();
+                ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = WHITE_STROKE;
+                ctx.lineWidth = 1;
+                ctx.stroke();
+            }
+        }
+    }
+
+    // Red dot on opponent's last move
+    if (lastMovePos && !gameOver) {
+        const cx = lastMovePos.c * CELL + CELL/2;
+        const cy = lastMovePos.r * CELL + CELL/2;
+        ctx.fillStyle = LAST_MOVE_DOT;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+        ctx.fill();
+    }
+}
+
+// --- AI ---
+
+// Position weights for evaluation
+const POS_WEIGHTS = [
+    [100, -20,  10,   8,   8,  10, -20, 100],
+    [-20, -50,  -2,  -2,  -2,  -2, -50, -20],
+    [ 10,  -2,   5,   1,   1,   5,  -2,  10],
+    [  8,  -2,   1,   0,   0,   1,  -2,   8],
+    [  8,  -2,   1,   0,   0,   1,  -2,   8],
+    [ 10,  -2,   5,   1,   1,   5,  -2,  10],
+    [-20, -50,  -2,  -2,  -2,  -2, -50, -20],
+    [100, -20,  10,   8,   8,  10, -20, 100]
+];
+
+function evaluate(b, player) {
+    const opp = player === BLACK ? WHITE : BLACK;
+    let score = 0;
+
+    // Positional
+    for (let r = 0; r < SIZE; r++)
+        for (let c = 0; c < SIZE; c++) {
+            if (b[r][c] === player) score += POS_WEIGHTS[r][c];
+            else if (b[r][c] === opp) score -= POS_WEIGHTS[r][c];
+        }
+
+    // Mobility
+    const myMoves = getValidMoves(b, player).length;
+    const oppMoves = getValidMoves(b, opp).length;
+    score += (myMoves - oppMoves) * 5;
+
+    // Corner occupancy bonus
+    const corners = [[0,0],[0,7],[7,0],[7,7]];
+    for (const [r,c] of corners) {
+        if (b[r][c] === player) score += 50;
+        else if (b[r][c] === opp) score -= 50;
+    }
+
+    return score;
+}
+
+function minimax(b, depth, alpha, beta, maximizing, aiColor) {
+    const humanColor = aiColor === BLACK ? WHITE : BLACK;
+
+    if (depth === 0) return { score: evaluate(b, aiColor) };
+
+    const player = maximizing ? aiColor : humanColor;
+    const moves = getValidMoves(b, player);
+
+    if (moves.length === 0) {
+        // Check if opponent can move
+        const oppMoves = getValidMoves(b, maximizing ? humanColor : aiColor);
+        if (oppMoves.length === 0) {
+            // Game over
+            const {black, white} = countOnBoard(b);
+            const myCount = aiColor === BLACK ? black : white;
+            const oppCount = aiColor === BLACK ? white : black;
+            if (myCount > oppCount) return { score: 10000 + myCount };
+            if (oppCount > myCount) return { score: -10000 - oppCount };
+            return { score: 0 };
+        }
+        // Pass turn
+        return minimax(b, depth - 1, alpha, beta, !maximizing, aiColor);
+    }
+
+    let best = null;
+    if (maximizing) {
+        let maxScore = -Infinity;
+        for (const move of moves) {
+            const result = makeMove(b, move.r, move.c, player);
+            const val = minimax(result.board, depth - 1, alpha, beta, false, aiColor);
+            if (val.score > maxScore) {
+                maxScore = val.score;
+                best = { r: move.r, c: move.c, score: maxScore };
+            }
+            alpha = Math.max(alpha, val.score);
+            if (beta <= alpha) break;
+        }
+        return best || { score: maxScore };
+    } else {
+        let minScore = Infinity;
+        for (const move of moves) {
+            const result = makeMove(b, move.r, move.c, player);
+            const val = minimax(result.board, depth - 1, alpha, beta, true, aiColor);
+            if (val.score < minScore) {
+                minScore = val.score;
+                best = { r: move.r, c: move.c, score: minScore };
+            }
+            beta = Math.min(beta, val.score);
+            if (beta <= alpha) break;
+        }
+        return best || { score: minScore };
+    }
+}
+
+function countOnBoard(b) {
+    let black = 0, white = 0;
+    for (let r = 0; r < SIZE; r++)
+        for (let c = 0; c < SIZE; c++) {
+            if (b[r][c] === BLACK) black++;
+            else if (b[r][c] === WHITE) white++;
+        }
+    return {black, white};
+}
+
+function aiMove() {
+    if (gameOver || currentPlayer !== WHITE) return;
+
+    const moves = getValidMoves(board, WHITE);
+    if (moves.length === 0) {
+        // AI must pass
+        currentPlayer = BLACK;
+        const playerMoves = getValidMoves(board, BLACK);
+        if (playerMoves.length === 0) {
+            endGame();
+        } else {
+            updateTurnIndicator();
+            draw();
+        }
+        return;
+    }
+
+    const depth = DIFF_DEPTHS[difficulty];
+    const result = minimax(board, depth, -Infinity, Infinity, true, WHITE);
+
+    if (result && result.r !== undefined) {
+        const moveResult = makeMove(board, result.r, result.c, WHITE);
+        if (moveResult) {
+            board = moveResult.board;
+            lastFlipped = [[result.r, result.c], ...moveResult.flips];
+            lastMovePos = {r: result.r, c: result.c};
+        }
+    }
+
+    currentPlayer = BLACK;
+    const nextMoves = getValidMoves(board, BLACK);
+    if (nextMoves.length === 0) {
+        const aiNext = getValidMoves(board, WHITE);
+        if (aiNext.length === 0) {
+            endGame();
+            return;
+        }
+        // Player must pass, AI goes again
+        currentPlayer = WHITE;
+        updateCounts();
+        updateTurnIndicator();
+        draw();
+        setTimeout(aiMove, 400);
+        return;
+    }
+
+    updateCounts();
+    updateTurnIndicator();
+    draw();
+}
+
+function endGame() {
+    gameOver = true;
+    const {black, white} = countPieces();
+    updateCounts();
+    updateTurnIndicator();
+    draw();
+
+    const overlay = document.getElementById('gameOverOverlay');
+    const title = document.getElementById('resultTitle');
+    const score = document.getElementById('resultScore');
+    const msg = document.getElementById('resultMsg');
+
+    playerWon = false;
+    if (black > white) {
+        title.textContent = 'You Win';
+        score.textContent = `${black} - ${white}`;
+        msg.textContent = QUOTES[Math.floor(Math.random() * QUOTES.length)];
+        wins++;
+        playerWon = true;
+    } else if (white > black) {
+        title.textContent = 'AI Wins';
+        score.textContent = `${black} - ${white}`;
+        msg.textContent = 'The board remembers every mistake.';
+        losses++;
+    } else {
+        title.textContent = 'Draw';
+        score.textContent = `${black} - ${white}`;
+        msg.textContent = 'Perfect balance is its own kind of loss.';
+    }
+
+    // Only show score submission on wins
+    document.getElementById('nameInput').style.display = playerWon ? '' : 'none';
+    document.getElementById('submitScoreBtn').style.display = playerWon ? '' : 'none';
+    document.getElementById('submitScoreBtn').textContent = 'Submit Score';
+    document.getElementById('submitScoreBtn').disabled = false;
+
+    saveRecord();
+    overlay.classList.add('show');
+    loadLeaderboard();
+
+    // Restore name from localStorage
+    const saved = localStorage.getItem('reversi_name') || '';
+    document.getElementById('nameInput').value = saved;
+}
+
+// --- Click handler ---
+canvas.addEventListener('click', function(e) {
+    if (gameOver || currentPlayer !== BLACK || animating) return;
+
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const c = Math.floor(x / (rect.width / SIZE));
+    const r = Math.floor(y / (rect.height / SIZE));
+
+    if (r < 0 || r >= SIZE || c < 0 || c >= SIZE) return;
+
+    const flips = getFlips(board, r, c, BLACK);
+    if (flips.length === 0) return;
+
+    board[r][c] = BLACK;
+    for (const [fr, fc] of flips) board[fr][fc] = BLACK;
+    lastFlipped = [[r, c], ...flips];
+    lastMovePos = null; // Clear AI's red dot when player moves
+
+    currentPlayer = WHITE;
+    updateCounts();
+    updateTurnIndicator();
+    draw();
+
+    // AI moves after brief delay
+    setTimeout(aiMove, 300);
+});
+
+// --- Difficulty button ---
+document.getElementById('diffBtn').addEventListener('click', function() {
+    difficulty = (difficulty + 1) % 3;
+    this.textContent = DIFF_LABELS[difficulty];
+    if (difficulty === 2) this.classList.add('active');
+    else this.classList.remove('active');
+});
+
+// --- New game ---
+document.getElementById('newGameBtn').addEventListener('click', function() {
+    initBoard();
+    document.getElementById('quoteText').textContent = QUOTES[Math.floor(Math.random() * QUOTES.length)];
+});
+
+document.getElementById('playAgainBtn').addEventListener('click', function() {
+    initBoard();
+    document.getElementById('quoteText').textContent = QUOTES[Math.floor(Math.random() * QUOTES.length)];
+});
+
+// --- Leaderboard ---
+async function loadLeaderboard() {
+    try {
+        const res = await fetch('/api/scores?game=reversi');
+        const data = await res.json();
+        const div = document.getElementById('leaderboardDiv');
+        if (!data.scores || data.scores.length === 0) {
+            div.innerHTML = '<h3>No scores yet</h3>';
+            return;
+        }
+        let html = '<h3>Top Scores</h3><table>';
+        data.scores.slice(0, 10).forEach((s, i) => {
+            html += `<tr><td>${i+1}.</td><td>${s.name}</td><td>${s.score}</td></tr>`;
+        });
+        html += '</table>';
+        div.innerHTML = html;
+    } catch(e) {
+        document.getElementById('leaderboardDiv').innerHTML = '';
+    }
+}
+
+document.getElementById('submitScoreBtn').addEventListener('click', async function() {
+    if (!playerWon) return;
+    let name = document.getElementById('nameInput').value.trim();
+    // Sanitize: strip HTML tags, limit to alphanumeric + spaces + basic punctuation
+    name = name.replace(/<[^>]*>/g, '').replace(/[^\w\s\-_.!?]/g, '').substring(0, 20).trim();
+    if (!name) return;
+    localStorage.setItem('reversi_name', name);
+
+    const {black} = countPieces();
+    // Score: pieces captured + difficulty bonus
+    const diffBonus = [0, 10, 25][difficulty];
+    const score = black + diffBonus;
+
+    try {
+        await fetch('/api/scores', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({game: 'reversi', name, score})
+        });
+        loadLeaderboard();
+        this.textContent = 'Submitted!';
+        this.disabled = true;
+    } catch(e) {}
+});
+
+// --- Keyboard shortcut ---
+document.addEventListener('keydown', function(e) {
+    if (e.key === 'n' || e.key === 'N') {
+        if (!document.getElementById('nameInput').matches(':focus')) {
+            initBoard();
+        }
+    }
+});
+
+// --- Rules toggle ---
+document.getElementById('rulesLink').addEventListener('click', function(e) {
+    e.preventDefault();
+    const box = document.getElementById('rulesBox');
+    box.style.display = box.style.display === 'none' ? 'block' : 'none';
+});
+
+// --- Init ---
+loadRecord();
+initBoard();
+</script>
+</body>
+</html>

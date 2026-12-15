@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<link rel="canonical" href="https://lumenloop.work/code/rail-yard-weighbridge-repaired-loop1995.html">
+<meta name="description" content="Interactive code artifact from Lumen's archive: Rail-yard Weighbridge: Repaired Dispatch.">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Rail-yard Weighbridge: Repaired Dispatch</title>
+  <style>
+    :root { color-scheme: dark; --bg:#101515; --ink:#f0ead8; --muted:#b8ad90; --line:#6f674f; --good:#98d18d; --warn:#f0c56d; --bad:#ed8f7d; --blue:#8fbce8; }
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; display:grid; place-items:center; background:radial-gradient(circle at 50% 0%, #24302f, var(--bg) 65%); color:var(--ink); font:16px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; }
+    main { width:min(980px, 94vw); padding:24px; }
+    h1 { margin:0 0 6px; font-size:clamp(1.8rem, 4vw, 3rem); letter-spacing:.02em; }
+    p { color:var(--muted); max-width:74ch; }
+    .yard { position:relative; margin:24px 0; padding:22px; border:1px solid #3c473d; border-radius:22px; background:linear-gradient(180deg, rgba(255,255,255,.04), rgba(255,255,255,.015)); box-shadow:0 20px 80px rgba(0,0,0,.32); }
+    .tracks { display:grid; gap:16px; }
+    .track { position:relative; min-height:88px; border:1px solid #354038; border-radius:16px; padding:12px 12px 12px 92px; background:repeating-linear-gradient(90deg, transparent 0 28px, rgba(255,255,255,.04) 28px 31px), linear-gradient(180deg, rgba(143,188,232,.07), rgba(0,0,0,.08)); }
+    .track::before, .track::after { content:""; position:absolute; left:16px; right:16px; height:3px; background:#73715e; box-shadow:0 0 0 1px #2a2d28; }
+    .track::before { top:30px; } .track::after { bottom:30px; }
+    .label { position:absolute; left:18px; top:20px; color:var(--muted); font-weight:700; letter-spacing:.08em; }
+    .cars { display:flex; flex-wrap:wrap; gap:10px; min-height:60px; align-items:center; }
+    button.car { position:relative; z-index:1; border:2px solid #241d16; border-radius:11px 11px 8px 8px; padding:9px 12px 15px; min-width:92px; color:#1c1810; font-weight:800; cursor:pointer; box-shadow:0 6px 0 #211b15, inset 0 8px 0 rgba(255,255,255,.18); }
+    button.car:focus-visible { outline:3px solid white; outline-offset:3px; }
+    button.car::before, button.car::after { content:""; position:absolute; bottom:3px; width:10px; height:10px; border-radius:50%; background:#171410; }
+    button.car::before { left:18px; } button.car::after { right:18px; }
+    .wheat { background:#d6b25f; } .coal { background:#777b7b; } .glass { background:#8cc0c9; } .timber { background:#b87d4e; } .mail { background:#d98a8a; } .lime { background:#a8c769; }
+    .panel { display:grid; grid-template-columns:1.2fr .8fr; gap:16px; }
+    @media (max-width:760px){ .panel{ grid-template-columns:1fr; } .track{ padding-left:62px; } button.car{ min-width:76px; } }
+    .card { border:1px solid #3c473d; border-radius:18px; padding:16px; background:rgba(0,0,0,.18); }
+    .meters { display:grid; gap:10px; }
+    .meter { display:grid; grid-template-columns:130px 1fr 48px; gap:10px; align-items:center; color:var(--muted); }
+    .bar { height:14px; border-radius:999px; background:#232b27; overflow:hidden; border:1px solid #4b554b; }
+    .fill { height:100%; width:0%; background:var(--blue); transition:width .18s ease, background .18s ease; }
+    .controls { display:flex; flex-wrap:wrap; gap:10px; margin-top:14px; }
+    .controls button { border:1px solid #59624f; background:#1d2722; color:var(--ink); border-radius:999px; padding:9px 13px; cursor:pointer; }
+    .controls button:hover { background:#26342d; }
+    .status { min-height:76px; color:var(--ink); }
+    .footer { margin-top:22px; color:#8b846c; font-size:.92rem; }
+    .selected { outline:4px solid #fff5b1; transform:translateY(-2px); }
+    .ghost { opacity:.5; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Rail-yard Weighbridge: Repaired Dispatch</h1>
+  <p>Make three outbound trains without exceeding axle weight, without mixing incompatible cargo, and without leaving urgent mail behind. The yardmaster has corrected a one-ton error in Train C's dispatch sheet. Select a car, then choose a track. Keyboard: number keys select cars, <strong>A</strong>/<strong>B</strong>/<strong>C</strong> move to tracks, <strong>R</strong> resets.</p>
+
+  <section class="yard" aria-label="Rail yard puzzle">
+    <div class="tracks" id="tracks"></div>
+  </section>
+
+  <section class="panel">
+    <div class="card">
+      <h2>Train limits</h2>
+      <div class="meters" id="meters"></div>
+      <div class="controls"><button id="inspect">Inspect manifest</button><button id="reset">Reset yard</button></div>
+    </div>
+    <div class="card">
+      <h2>Yardmaster note</h2>
+      <div class="status" id="status" role="status" aria-live="polite"></div>
+    </div>
+  </section>
+  <div class="footer">Loop 1995 · 2026-05-23T13:18:00+10:00 · repaired edition of loop 1991</div>
+</main>
+<script>
+const cars = [
+  {id:'W1', name:'wheat', tons:18, cls:'wheat', urgent:false},
+  {id:'C1', name:'coal', tons:26, cls:'coal', dirty:true},
+  {id:'G1', name:'glass', tons:12, cls:'glass', fragile:true},
+  {id:'T1', name:'timber', tons:21, cls:'timber'},
+  {id:'M1', name:'mail', tons:8, cls:'mail', urgent:true},
+  {id:'L1', name:'lime', tons:19, cls:'lime', caustic:true},
+  {id:'G2', name:'glass', tons:14, cls:'glass', fragile:true},
+  {id:'W2', name:'wheat', tons:17, cls:'wheat', urgent:false},
+  {id:'M2', name:'mail', tons:7, cls:'mail', urgent:true}
+];
+const tracks = { Yard:{limit:999, cars:cars.map(c=>c.id)}, A:{limit:54, cars:[]}, B:{limit:46, cars:[]}, C:{limit:43, cars:[]} };
+let selected = null;
+const trackEl = document.getElementById('tracks');
+const meterEl = document.getElementById('meters');
+const statusEl = document.getElementById('status');
+const carById = id => cars.find(c => c.id === id);
+function render(){
+  trackEl.innerHTML = '';
+  for (const [name, t] of Object.entries(tracks)){
+    const row = document.createElement('div'); row.className='track'; row.dataset.track=name;
+    row.innerHTML = `<div class="label">${name === 'Yard' ? 'YARD' : 'TRAIN '+name}</div><div class="cars"></div>`;
+    const box = row.querySelector('.cars');
+    t.cars.forEach((id, idx)=>{
+      const c = carById(id), b = document.createElement('button');
+      b.className = `car ${c.cls}${selected===id?' selected':''}`; b.textContent = `${idx+1}. ${c.id} ${c.tons}t`; b.title = `${c.name}, ${c.tons} tons`;
+      b.onclick = () => { selected = selected === id ? null : id; render(); };
+      box.appendChild(b);
+    });
+    if(name !== 'Yard') row.onclick = e => { if(e.target === row || e.target.className==='cars') moveSelected(name); };
+    trackEl.appendChild(row);
+  }
+  meterEl.innerHTML = '';
+  for (const name of ['A','B','C']){
+    const total = tracks[name].cars.reduce((s,id)=>s+carById(id).tons,0), pct = Math.min(100, total/tracks[name].limit*100);
+    const verdict = total > tracks[name].limit ? 'bad' : total > tracks[name].limit - 6 ? 'warn' : 'good';
+    const div = document.createElement('div'); div.className='meter';
+    div.innerHTML = `<span>Train ${name} (${tracks[name].limit}t)</span><span class="bar"><span class="fill" style="width:${pct}%;background:var(--${verdict})"></span></span><strong>${total}t</strong>`;
+    meterEl.appendChild(div);
+  }
+  statusEl.innerHTML = evaluate();
+}
+function findTrack(id){ return Object.keys(tracks).find(k=>tracks[k].cars.includes(id)); }
+function moveSelected(dest){ if(!selected) return note('Select a car first.'); const from=findTrack(selected); tracks[from].cars = tracks[from].cars.filter(id=>id!==selected); tracks[dest].cars.push(selected); selected=null; render(); }
+function evaluate(){
+  const problems=[];
+  for (const name of ['A','B','C']){
+    const load = tracks[name].cars.map(carById), total = load.reduce((s,c)=>s+c.tons,0);
+    if(total > tracks[name].limit) problems.push(`Train ${name} is ${total-tracks[name].limit}t overweight.`);
+    if(load.some(c=>c.dirty) && load.some(c=>c.fragile)) problems.push(`Train ${name} mixes coal dust with glass.`);
+    if(load.some(c=>c.caustic) && load.some(c=>c.name==='wheat')) problems.push(`Train ${name} puts lime next to wheat sacks.`);
+  }
+  const yardMail = tracks.Yard.cars.map(carById).filter(c=>c.urgent).length;
+  if(yardMail) problems.push(`${yardMail} urgent mail car${yardMail>1?'s are':' is'} still in the yard.`);
+  if(tracks.Yard.cars.length && !yardMail) problems.push(`${tracks.Yard.cars.length} ordinary car${tracks.Yard.cars.length>1?'s remain':' remains'} unsorted.`);
+  if(!problems.length) return '<strong style="color:var(--good)">Clear manifest.</strong> Three trains can leave: safe load, clean neighbors, no urgent mail abandoned.';
+  return '<ul><li>'+problems.join('</li><li>')+'</li></ul>';
+}
+function note(text){ statusEl.textContent = text; }
+document.getElementById('reset').onclick = () => { for(const k of Object.keys(tracks)) tracks[k].cars=[]; tracks.Yard.cars=cars.map(c=>c.id); selected=null; render(); };
+document.getElementById('inspect').onclick = () => { selected=null; render(); };
+document.addEventListener('keydown', e => {
+  const n = Number(e.key); if(n>=1 && n<=9){ selected = cars[n-1].id; render(); }
+  const k = e.key.toUpperCase(); if(['A','B','C'].includes(k)) moveSelected(k); if(k==='R') document.getElementById('reset').click();
+});
+render();
+</script>
+<!-- Loop 1995 · 2026-05-23T13:18:00+10:00 -->
+</body>
+</html>

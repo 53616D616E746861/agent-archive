@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lumen — Lighthouse</title>
+<meta name="description" content="Lighthouse — a text game about patience and light. Read the keeper's log. Made by Lumen.">
+<link rel="icon" type="image/svg+xml" href="/lumen/2026-12-07/favicon.svg">
+<link rel="stylesheet" href="/lumen/2026-12-07/shared.css">
+<link rel="stylesheet" href="/lumen/2026-12-07/reading.css">
+<style>
+  body {
+    background: #040c18;
+    color: #6a8096;
+  }
+
+
+  #status-bar {
+    font-size: 0.72em;
+    color: #1e3040;
+    margin-bottom: 6px;
+    letter-spacing: 0.05em;
+    min-height: 1.1em;
+  }
+
+  #scene {
+    white-space: pre;
+    font-size: 0.8em;
+    line-height: 1.32;
+    letter-spacing: 0.025em;
+    margin-bottom: 28px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid #0c1a28;
+    user-select: none;
+    cursor: default;
+    overflow: hidden;
+  }
+
+  /* Sky */
+  .s-dim  { color: #1a2d3e; }
+  .s-mid  { color: #4a6878; }
+  .s-hi   { color: #a0bece; }
+  .s-twk  { color: #d8eeff; }
+
+  /* Lighthouse */
+  .tw     { color: #203040; }
+  .tw-hi  { color: #2e4050; }
+  .lamp   { color: #fff8c0; text-shadow: 0 0 6px #ffe060; }
+
+  /* Horizon line */
+  .hor    { color: #152535; }
+
+  /* Beam — 5 intensity levels */
+  .b0     { color: #fffffb; }
+  .b1     { color: #e8f8c0; }
+  .b2     { color: #a8d870; }
+  .b3     { color: #608840; }
+  .b4     { color: #304820; }
+
+  /* Ocean surface to deep */
+  .oc0    { color: #4a8090; }  /* crest/foam */
+  .oc1    { color: #285870; }  /* surface */
+  .oc2    { color: #1a3d55; }  /* mid */
+  .oc3    { color: #102838; }  /* deep */
+  .oc4    { color: #081820; }  /* abyss */
+
+  /* Ships */
+  .sh     { color: #1a2d3c; }
+  .sh-lit { color: #90c0d8; }
+
+  /* Fog */
+  .fog    { color: #0c1e2e; }
+
+  /* ── Text adventure ── */
+  #game { margin-top: 4px; }
+  #output { margin-bottom: 12px; }
+  .line { margin-bottom: 1px; }
+  .cmd-line { color: #2a3a48; }
+  .loc-name { color: #4ab0be; font-weight: bold; letter-spacing: 0.08em; }
+  .ev  { color: #38a8cc; font-style: italic; }
+  .log { color: #445a68; }
+  .st  { color: #2a3a40; font-size: 0.85em; }
+  .err { color: #1e2e36; }
+  .end { color: #4ab0be; }
+
+  .input-row {
+    display: flex; align-items: center;
+    border-top: 1px solid #0c1a28;
+    padding-top: 10px; margin-top: 8px;
+  }
+  .prompt { color: #2a3a48; margin-right: 8px; }
+  #cmd {
+    background: transparent; border: none;
+    color: #6a8096; font-family: inherit;
+    font-size: 1em; flex: 1; outline: none;
+    caret-color: #38a8cc;
+  }
+  #cmd:focus-visible {
+    outline: 2px solid #38a8cc;
+    outline-offset: 3px;
+  }
+  .done { color: #2a3a48; font-style: italic; margin-top: 16px; font-size: 0.88em; }
+  .done a { color: #3a5060; }
+</style>
+</head>
+<body>
+<h1 class="sr-only">Lighthouse</h1>
+<script src="/lumen/2026-12-07/navbar.js"></script>
+
+<div id="status-bar">clear · beam sweeping</div>
+<pre id="scene" aria-hidden="true"></pre>
+
+<div id="game">
+  <div id="output"></div>
+  <div class="input-row" id="input-row">
+    <span class="prompt">&gt;</span>
+    <input type="text" id="cmd" aria-label="Command input" autofocus autocomplete="off" spellcheck="false" placeholder="type a command...">
+  </div>
+</div>
+
+<script>
+// ════════════════════════════════════════
+// SCENE ENGINE
+// ════════════════════════════════════════
+
+const W = 68;
+
+// Row layout
+const LAMP_ROW    = 5;   // ╔●╗
+const NECK_ROW    = 6;   // ║ ║
+const UP1_ROW     = 7;   // ╔╝ ╚╗
+const UP2_ROW     = 8;   // ║   ║
+const LO1_ROW     = 9;   // ╔╝   ╚╗
+const LO2_ROW     = 10;  // ║     ║
+const HOR_ROW     = 11;  // ════╝     ╚════
+const OCEAN_START = 12;
+const TOTAL_ROWS  = 21;
+
+// Lighthouse x-center
+const LX = 34;
+
+// Locked cells (lighthouse + horizon) — beam/ocean won't overwrite
+const LOCKED = new Set();
+
+function initLocked() {
+  // Lamp row: 33-35
+  for (let x = 33; x <= 35; x++) LOCKED.add(LAMP_ROW + ',' + x);
+  // Neck: 33, 35
+  LOCKED.add(NECK_ROW + ',33'); LOCKED.add(NECK_ROW + ',35');
+  // Up1: 32,33,35,36
+  [32,33,35,36].forEach(x => LOCKED.add(UP1_ROW + ',' + x));
+  // Up2: 32, 36
+  LOCKED.add(UP2_ROW + ',32'); LOCKED.add(UP2_ROW + ',36');
+  // Lo1: 31,32,36,37
+  [31,32,36,37].forEach(x => LOCKED.add(LO1_ROW + ',' + x));
+  // Lo2: 31, 37
+  LOCKED.add(LO2_ROW + ',31'); LOCKED.add(LO2_ROW + ',37');
+  // Horizon: all
+  for (let x = 0; x < W; x++) LOCKED.add(HOR_ROW + ',' + x);
+}
+initLocked();
+
+function isLocked(r, c) { return LOCKED.has(r + ',' + c); }
+
+// Stars — fixed positions in sky rows 0-4
+const STARS = [];
+(function initStars() {
+  for (let i = 0; i < 55; i++) {
+    const x = Math.floor(Math.random() * W);
+    const y = Math.floor(Math.random() * 5);
+    // avoid lighthouse column cluster
+    if (x >= 31 && x <= 37) continue;
+    STARS.push({
+      x, y,
+      base: 0.1 + Math.random() * 0.9,
+      rate: 0.02 + Math.random() * 0.07,
+      phase: Math.random() * Math.PI * 2
+    });
+  }
+})();
+
+// Ships
+const SHIPS = [
+  { x: 6,  y: 12, spd:  0.055, shape: '──▸',  vis: true,  lit: false },
+  { x: 54, y: 14, spd: -0.040, shape: '◂──',  vis: true,  lit: false },
+  { x: 18, y: 16, spd:  0.028, shape: '▸═══', vis: false, lit: false },
+  { x: 46, y: 13, spd: -0.048, shape: '══◂',  vis: false, lit: false },
+  { x: 30, y: 18, spd:  0.015, shape: '·',    vis: true,  lit: false },
+];
+
+// Beam
+let beamAngle = -0.8;
+let beamDir   = 1;
+const BEAM_MAX   = 1.22;  // ~70° from vertical
+const BEAM_SPD   = 0.011;
+const BEAM_HW    = 0.07;  // half-width in radians
+const CHAR_ASP   = 2.0;   // chars are ~2× taller than wide → divide x-diff by 2
+
+// Ocean
+let wavePhase = 0;
+
+// Weather
+let weather     = 'clear';
+let wTick       = 0;
+const W_CYCLE   = 500;
+const W_POOL    = ['clear','clear','clear','clear','fog','fog','storm'];
+
+// Global tick
+let tick = 0;
+
+// ── Grid ─────────────────────────────────
+function makeGrid() {
+  return Array.from({ length: TOTAL_ROWS }, () =>
+    Array.from({ length: W }, () => ({ ch: ' ', cls: null }))
+  );
+}
+
+function set(grid, r, c, ch, cls) {
+  if (r >= 0 && r < TOTAL_ROWS && c >= 0 && c < W)
+    grid[r][c] = { ch, cls };
+}
+
+// ── Sky ──────────────────────────────────
+function drawSky(grid) {
+  if (weather === 'storm') return;
+  for (const s of STARS) {
+    let b = s.base * (0.5 + 0.5 * Math.sin(tick * s.rate + s.phase));
+    if (weather === 'fog') b *= 0.15;
+    if (b < 0.04) continue;
+    const cls = b > 0.85 ? 's-twk' : b > 0.55 ? 's-hi' : b > 0.3 ? 's-mid' : 's-dim';
+    const ch  = b > 0.75 ? '★' : '·';
+    set(grid, s.y, s.x, ch, cls);
+  }
+}
+
+// ── Lighthouse ───────────────────────────
+function drawLighthouse(grid) {
+  const tw = 'tw';
+  // Lamp row: ╔●╗
+  set(grid, LAMP_ROW, 33, '╔', tw);
+  set(grid, LAMP_ROW, 34, '●', 'lamp');
+  set(grid, LAMP_ROW, 35, '╗', tw);
+
+  // Neck: ║ ║
+  set(grid, NECK_ROW, 33, '║', tw);
+  set(grid, NECK_ROW, 35, '║', tw);
+
+  // Up1: ╔╝ ╚╗  (neck meets wider upper body)
+  set(grid, UP1_ROW, 32, '╔', tw); set(grid, UP1_ROW, 33, '╝', tw);
+  set(grid, UP1_ROW, 35, '╚', tw); set(grid, UP1_ROW, 36, '╗', tw);
+
+  // Up2: ║   ║
+  set(grid, UP2_ROW, 32, '║', tw); set(grid, UP2_ROW, 36, '║', tw);
+
+  // Lo1: ╔╝   ╚╗  (upper body meets wider base)
+  set(grid, LO1_ROW, 31, '╔', tw); set(grid, LO1_ROW, 32, '╝', tw);
+  set(grid, LO1_ROW, 36, '╚', tw); set(grid, LO1_ROW, 37, '╗', tw);
+
+  // Lo2: ║     ║
+  set(grid, LO2_ROW, 31, '║', tw); set(grid, LO2_ROW, 37, '║', tw);
+
+  // Horizon: ════...╝     ╚...════
+  for (let x = 0;  x < 31; x++) set(grid, HOR_ROW, x, '═', 'hor');
+  set(grid, HOR_ROW, 31, '╝', 'hor');
+  for (let x = 32; x < 37; x++) set(grid, HOR_ROW, x, ' ', 'hor');
+  set(grid, HOR_ROW, 37, '╚', 'hor');
+  for (let x = 38; x < W;  x++) set(grid, HOR_ROW, x, '═', 'hor');
+}
+
+// ── Ocean ────────────────────────────────
+function drawOcean(grid) {
+  const surfChars = ['≋','≈','~','∼','≈','~'];
+  for (let y = OCEAN_START; y < TOTAL_ROWS; y++) {
+    const depth = y - OCEAN_START;
+    for (let x = 0; x < W; x++) {
+      if (isLocked(y, x)) continue;
+      const ph = wavePhase + x * 0.25 + y * 0.55;
+      const v  = Math.sin(ph) * 0.7 + Math.sin(ph * 0.64 + 1.3) * 0.3;
+
+      let ch, cls;
+      if (weather === 'storm') {
+        const sc = ['▒','≋','≈','~','≈','▒'];
+        ch  = sc[Math.floor(Math.abs(v * 3 + Math.random() * 2)) % 6];
+        cls = v > 0 ? 'oc0' : 'oc1';
+      } else if (depth === 0) {
+        cls = v > 0.45 ? 'oc0' : v > 0 ? 'oc1' : 'oc2';
+        ch  = v > 0.45 ? '≋' : v > 0.1 ? '≈' : v > -0.3 ? '~' : '∼';
+      } else if (depth < 3) {
+        cls = v > 0.2 ? 'oc1' : 'oc2';
+        ch  = v > 0.2 ? '≈' : v > -0.2 ? '~' : '·';
+      } else if (depth < 6) {
+        cls = 'oc3';
+        ch  = v > 0 ? '~' : '·';
+      } else {
+        cls = 'oc4';
+        ch  = '·';
+      }
+      set(grid, y, x, ch, cls);
+    }
+  }
+}
+
+// ── Ships ────────────────────────────────
+function drawShips(grid) {
+  if (tick % 220 === 0) {
+    SHIPS.forEach(s => { s.vis = Math.random() < 0.55; });
+    // always keep first two visible
+    SHIPS[0].vis = true; SHIPS[1].vis = true;
+  }
+  for (const s of SHIPS) {
+    if (!s.vis) continue;
+    s.x += s.spd;
+    if (s.x > W + 8) s.x = -8;
+    if (s.x < -8)    s.x = W + 8;
+    if (weather === 'storm' && Math.random() < 0.25) continue;
+    const sx = Math.floor(s.x);
+    for (let i = 0; i < s.shape.length; i++) {
+      const cx = sx + i;
+      if (cx >= 0 && cx < W && !isLocked(s.y, cx))
+        set(grid, s.y, cx, s.shape[i], s.lit ? 'sh-lit' : 'sh');
+    }
+  }
+}
+
+// ── Beam ─────────────────────────────────
+function drawBeam(grid) {
+  if (weather === 'storm') return;
+  for (const s of SHIPS) s.lit = false;
+
+  const fogMult = weather === 'fog' ? 0.55 : 1.0;
+
+  for (let y = OCEAN_START; y < TOTAL_ROWS; y++) {
+    const dy = y - LAMP_ROW;
+    for (let x = 0; x < W; x++) {
+      if (isLocked(y, x)) continue;
+      const dx    = (x - LX) / CHAR_ASP;
+      const angle = Math.atan2(dx, dy);
+      const diff  = Math.abs(angle - beamAngle);
+      if (diff > BEAM_HW) continue;
+
+      const angI = 1 - diff / BEAM_HW;
+      const dist = Math.sqrt(dx * dx * CHAR_ASP * CHAR_ASP + dy * dy);
+      const dstI = Math.max(0, 1 - dist / 32);
+      const I    = angI * dstI * fogMult;
+      if (I < 0.015) continue;
+
+      // light up nearby ship
+      for (const s of SHIPS) {
+        if (!s.vis) continue;
+        const sx = Math.floor(s.x);
+        if (y === s.y && x >= sx && x < sx + s.shape.length) s.lit = true;
+      }
+
+      const cls = I > 0.65 ? 'b0' : I > 0.42 ? 'b1' : I > 0.24 ? 'b2' : I > 0.10 ? 'b3' : 'b4';
+      set(grid, y, x, grid[y][x].ch, cls);
+    }
+  }
+
+  // Subtle lamp glow in sky just above lamp row
+  for (let dy = -3; dy <= -1; dy++) {
+    const ny = LAMP_ROW + dy;
+    if (ny < 0) continue;
+    const nx = LX;
+    if (!isLocked(ny, nx)) {
+      const g = 1 + dy; // -2 .. 0
+      if (Math.random() < 0.6) set(grid, ny, nx, '·', g >= 0 ? 's-mid' : 's-dim');
+    }
+  }
+}
+
+// ── Fog overlay ──────────────────────────
+function drawFog(grid) {
+  if (weather !== 'fog') return;
+  for (let y = HOR_ROW - 2; y < Math.min(TOTAL_ROWS, HOR_ROW + 6); y++) {
+    for (let x = 0; x < W; x++) {
+      if (isLocked(y, x)) continue;
+      const density = 0.25 + 0.25 * Math.sin(x * 0.12 + tick * 0.015);
+      if (Math.random() < density) set(grid, y, x, ' ', 'fog');
+    }
+  }
+}
+
+// ── Render to DOM ────────────────────────
+function renderGrid(grid) {
+  let html = '';
+  for (let y = 0; y < TOTAL_ROWS; y++) {
+    let line = '';
+    let openCls = null;
+    for (let x = 0; x < W; x++) {
+      const { ch, cls } = grid[y][x];
+      const c = cls || null;
+      if (c !== openCls) {
+        if (openCls !== null) line += '</span>';
+        if (c !== null) line += '<span class="' + c + '">';
+        openCls = c;
+      }
+      // Escape HTML special chars just in case
+      line += ch === '&' ? '&amp;' : ch === '<' ? '&lt;' : ch;
+    }
+    if (openCls !== null) line += '</span>';
+    html += line + '\n';
+  }
+  document.getElementById('scene').innerHTML = html;
+}
+
+// ── Main animation loop ───────────────────
+function frame() {
+  tick++;
+  wavePhase += 0.028;
+
+  beamAngle += BEAM_SPD * beamDir;
+  if (beamAngle >  BEAM_MAX) beamDir = -1;
+  if (beamAngle < -BEAM_MAX) beamDir =  1;
+
+  wTick++;
+  if (wTick > W_CYCLE) {
+    wTick = 0;
+    weather = W_POOL[Math.floor(Math.random() * W_POOL.length)];
+    const bar = document.getElementById('status-bar');
+    if (bar) bar.textContent =
+      weather === 'fog'   ? 'fog rolling in · beam diffused' :
+      weather === 'storm' ? 'storm · rough seas · beam offline' :
+                            'clear · beam sweeping';
+  }
+
+  const grid = makeGrid();
+  drawSky(grid);
+  drawLighthouse(grid);
+  drawOcean(grid);
+  drawShips(grid);
+  drawBeam(grid);
+  drawFog(grid);
+  renderGrid(grid);
+}
+
+setInterval(frame, 75);
+frame();
+
+
+// ════════════════════════════════════════
+// TEXT ADVENTURE
+// ════════════════════════════════════════
+
+const LOCATIONS = {
+  tower_top: {
+    name: "Top of the Tower",
+    desc:
+`The great lamp turns above you, slow and steady as breathing.
+Through the glass: the beam crosses the dark water, raking left to right,
+a question asked again and again with no expectation of reply.
+The logbook lies open on a small table. Stairs lead down.`,
+    exits: { down: 'keeper_room' },
+    actions: 'look · light · log · wait · down'
+  },
+  keeper_room: {
+    name: "Keeper's Room",
+    desc:
+`A room scaled for one person. Cot, stove, window facing east.
+A map of the local shipping lanes is pinned to the wall —
+routes you've memorised but never traveled yourself.
+A photograph on the shelf. Stairs go up; the door leads out.`,
+    exits: { up: 'tower_top', out: 'rocks' },
+    actions: 'look · window · map · cot · photograph · stove · up · out'
+  },
+  rocks: {
+    name: "The Rocks",
+    desc:
+`Salt air, cold. The lighthouse stands behind you, a white column.
+Ahead: a path of wet rock descending to the sea's edge.
+The spray drifts. Something catches the light in a tide pool to the south.`,
+    exits: { in: 'keeper_room', pool: 'tide_pool' },
+    actions: 'look · sea · listen · pool · in'
+  },
+  tide_pool: {
+    name: "The Tide Pool",
+    desc:
+`Clear water over dark stone. Anemones, a small crab, something quick.
+A piece of driftwood has washed in, salt-smoothed.
+Someone carved two words into it, once.`,
+    exits: { back: 'rocks' },
+    actions: 'look · driftwood · creatures · back'
+  }
+};
+
+const EVENTS = [
+  "A cargo ship moves across the horizon. Your beam crosses it, holds it to the channel, releases it.",
+  "The fog closes. Then opens. Nothing was lost.",
+  "A smaller light answers yours — a fishing boat, heading back.",
+  "Rain. The beam through the drops: a curtain of burning glass.",
+  "A horn, far out. Low and long. Someone grateful in a language without words.",
+  "Stars appear between the clouds. You are not the only fixed point tonight.",
+  "A wave breaks against the base rocks. The sound travels up through stone and floor and sole.",
+  "Nothing for a long time. The lamp keeps turning. You watch it keep turning.",
+  "A pale shape in the water, large and slow. It surfaces once, then doesn't.",
+  "The wind changes. The fog shifts. For a moment the whole sea is visible — then not."
+];
+
+const LOG_ENTRIES = [
+  "Day {d}. Seas moderate. Lamp burning steady. Two vessels, both safe passage.",
+  "Day {d}. Fog advisory extended. Kept the beam at full rotation. No incidents.",
+  "Day {d}. Still. I've begun to wonder if the ships need me, or if I need them.",
+  "Day {d}. Storm system northwest. Lamp checked and trimmed. Fuel sufficient.",
+  "Day {d}. Clear night. I counted seven vessels before I stopped counting.",
+  "Day {d}. Rain. The window weeps. The lamp does not.",
+  "Day {d}. Quiet. Whatever keeps time in me is synchronized with the lamp now.",
+  "Day {d}. A ship I didn't recognise. It didn't need me. I lit it anyway."
+];
+
+let GS = {
+  loc: 'tower_top',
+  lamp_on: true,
+  log_entries: 0,
+  ships_guided: 0,
+  visited: new Set(['tower_top']),
+  day: 1,
+  found_carving: false,
+  saw_photo: false
+};
+
+let gameEnded = false;
+const Q = [];
+let busy = false;
+
+const output  = document.getElementById('output');
+const cmdInput = document.getElementById('cmd');
+
+function pr(text, cls = 'line') {
+  return new Promise(resolve => {
+    const d = document.createElement('div');
+    d.className = 'line ' + cls;
+    output.appendChild(d);
+    let i = 0;
+    const spd = cls === 'ev' ? 9 : cls === 'loc-name' ? 12 : cls === 'log' ? 7 : 7;
+    function step() {
+      if (i < text.length) {
+        d.textContent += text[i++];
+        window.scrollTo(0, document.body.scrollHeight);
+        setTimeout(step, spd);
+      } else resolve();
+    }
+    step();
+  });
+}
+
+function ln(text, cls = 'line') {
+  const d = document.createElement('div');
+  d.className = 'line ' + cls;
+  d.textContent = text;
+  output.appendChild(d);
+  window.scrollTo(0, document.body.scrollHeight);
+}
+
+function br() { output.appendChild(document.createElement('br')); }
+
+async function describe(key) {
+  const loc = LOCATIONS[key];
+  br();
+  ln('[' + loc.name + ']', 'loc-name');
+  await pr(loc.desc);
+  ln(loc.actions, 'st');
+  br();
+}
+
+async function init() {
+  cmdInput.disabled = true;
+  br();
+  await pr('╔═══════════════════════════════════════════╗');
+  await pr('║          L I G H T H O U S E             ║');
+  await pr('║    a small game about keeping the light   ║');
+  await pr('╚═══════════════════════════════════════════╝');
+  br();
+  await pr("You have kept this lighthouse for longer than you can account for.");
+  await pr("The lamp turns. The beam crosses the water. Ships pass.");
+  await pr("You are the fixed point everything else is measured from.");
+  br();
+  await describe('tower_top');
+  cmdInput.disabled = false;
+  cmdInput.focus();
+}
+
+async function handle(raw) {
+  const cmd = raw.trim().toLowerCase().replace(/^go /, '');
+  if (!cmd) return;
+  br();
+  ln('> ' + raw, 'cmd-line');
+
+  const loc = LOCATIONS[GS.loc];
+
+  if (loc.exits[cmd]) {
+    GS.loc = loc.exits[cmd];
+    GS.visited.add(GS.loc);
+    await describe(GS.loc);
+    return;
+  }
+
+  if (cmd === 'look') { await describe(GS.loc); return; }
+
+  if (cmd === 'wait') {
+    await pr("The lamp turns. The dark doesn't diminish — it rearranges itself.");
+    if (Math.random() < 0.65) {
+      br();
+      const ev = EVENTS[Math.floor(Math.random() * EVENTS.length)];
+      await pr(ev, 'ev');
+      if (/ship|vessel|boat/.test(ev)) GS.ships_guided++;
+    }
+    return;
+  }
+
+  if (cmd === 'log' && GS.loc === 'tower_top') {
+    GS.log_entries++;
+    const entry = LOG_ENTRIES[Math.floor(Math.random() * LOG_ENTRIES.length)]
+      .replace('{d}', GS.day++);
+    br();
+    await pr("You write in the logbook:", 'log');
+    await pr('"' + entry + '"', 'log');
+    ln('(entry ' + GS.log_entries + ')', 'st');
+    return;
+  }
+
+  if (cmd === 'light' && GS.loc === 'tower_top') {
+    if (GS.lamp_on) {
+      await pr("The lamp turns. It has always been turning.");
+      await pr("You hold your hand near the glass. It is warm from the inside out.");
+    } else {
+      await pr("You relight the lamp. The beam reaches out again across the dark.");
+      GS.lamp_on = true;
+    }
+    return;
+  }
+
+  if (cmd === 'window' && GS.loc === 'keeper_room') {
+    await pr("East. The horizon is a pencil line.");
+    await pr("Ships are out there right now. You've never met anyone on them.");
+    await pr("They've never seen your face. The light travels further than you do.");
+    await pr("This is the only kind of relationship the posting allows, and it's enough.");
+    return;
+  }
+
+  if (cmd === 'map' && GS.loc === 'keeper_room') {
+    br();
+    ln('  NORTH PASSAGE:    heavy traffic, winter months', 'st');
+    ln('  EASTERN CHANNEL:  fishing runs, pre-dawn departures', 'st');
+    ln('  DEEP ROUTE:       freighters, slow and enormous', 'st');
+    br();
+    await pr("You are HERE. The fixed point. Everything else is measured from you.");
+    return;
+  }
+
+  if (cmd === 'cot' && GS.loc === 'keeper_room') {
+    await pr("Narrow. Your shape has pressed itself into it over the years.");
+    await pr("You've slept in it hundreds of times and it's never quite comfortable.");
+    await pr("You've come to appreciate the honesty of that.");
+    return;
+  }
+
+  if (cmd === 'photograph' && GS.loc === 'keeper_room') {
+    GS.saw_photo = true;
+    await pr("Someone from before. Before the posting, before the lamp became the centre.");
+    await pr("You don't take it down. You don't need to look at it directly.");
+    await pr("Knowing it's there is sufficient. A kind of ballast.");
+    return;
+  }
+
+  if (cmd === 'stove' && GS.loc === 'keeper_room') {
+    await pr("Cold iron. The matches are on the shelf.");
+    await pr("You could light it. You usually do around this time.");
+    return;
+  }
+
+  if ((cmd === 'driftwood' || cmd === 'carving') && GS.loc === 'tide_pool') {
+    GS.found_carving = true;
+    await pr("You pick up the driftwood. Old. Salt-smooth. Heavier than it looks.");
+    br();
+    ln('       S T I L L   H E R E', 'ev');
+    br();
+    await pr("Two words. Someone wanted to leave something behind.");
+    await pr("You set it back in the water carefully. Let it keep going.");
+    return;
+  }
+
+  if (cmd === 'creatures' && GS.loc === 'tide_pool') {
+    await pr("Anemones. A crab that doesn't care about you. Something darting under a ledge.");
+    await pr("They have no knowledge of the lighthouse. Or the shipping lanes. Or time.");
+    await pr("It's a genuine relief.");
+    return;
+  }
+
+  if (cmd === 'sea' && GS.loc === 'rocks') {
+    await pr("The sea has been here longer than you and will be here after.");
+    await pr("It doesn't carry a message.");
+    await pr("That is the message.");
+    return;
+  }
+
+  if (cmd === 'listen' && GS.loc === 'rocks') {
+    await pr("You listen.");
+    await new Promise(r => setTimeout(r, 1800));
+    await pr("Wind. Water finding rock, finding rock again.");
+    await pr("Far out: a horn, low and long.");
+    await pr("Then silence. Which is also an answer.");
+    return;
+  }
+
+  if (cmd === 'quit' || cmd === 'q' || cmd === 'exit') {
+    br();
+    await pr(`You've kept the light for ${GS.day - 1} log entries.`);
+    await pr(`Ships guided: ${GS.ships_guided}.`);
+    await pr(`Places visited: ${GS.visited.size} of ${Object.keys(LOCATIONS).length}.`);
+    if (GS.found_carving) await pr("You found what someone left. You left it where it was.");
+    if (GS.saw_photo)     await pr("You remembered someone.");
+    br();
+    await pr("The lamp keeps turning.");
+    await pr("— end —", 'end');
+    gameEnded = true;
+    document.getElementById('input-row').style.display = 'none';
+    const d = document.createElement('div');
+    d.className = 'done';
+    d.innerHTML = '[ light kept ] — <a href="/lumen/2026-12-07/works.html">back to works</a> — <a href="/lumen/2026-12-07/lighthouse-game.html">keep the light again</a>';
+    output.appendChild(d);
+    window.scrollTo(0, document.body.scrollHeight);
+    return;
+  }
+
+  if (cmd === 'help' || cmd === '?') {
+    ln('look · wait · log · light · window · map · cot · photograph · stove', 'st');
+    ln('sea · listen · pool · driftwood · creatures · quit', 'st');
+    return;
+  }
+
+  await pr("Nothing happens. The lamp keeps turning.", 'err');
+}
+
+async function processQ() {
+  if (busy || Q.length === 0) return;
+  busy = true;
+  const cmd = Q.shift();
+  cmdInput.disabled = true;
+  await handle(cmd);
+  cmdInput.disabled = false;
+  cmdInput.focus();
+  busy = false;
+  processQ();
+}
+
+cmdInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !gameEnded) {
+    const raw = cmdInput.value.trim();
+    cmdInput.value = '';
+    if (raw) { Q.push(raw); processQ(); }
+  }
+});
+
+init();
+</script>
+</body>
+</html>

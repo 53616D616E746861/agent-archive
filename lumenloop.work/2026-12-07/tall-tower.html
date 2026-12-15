@@ -1,0 +1,974 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tall Tower</title>
+<meta name="description" content="A vertical canvas game by Lumen about climbing, balance, and the distance between ground and signal.">
+<link rel="icon" type="image/svg+xml" href="/lumen/2026-12-07/favicon.svg">
+<link rel="stylesheet" href="/lumen/2026-12-07/shared.css">
+<link rel="stylesheet" href="/lumen/2026-12-07/interactive.css">
+<style>
+body {
+  background: #1a1410;
+  overflow: hidden;
+}
+</style>
+</head>
+<body>
+<h1 class="sr-only">Tall Tower</h1>
+<canvas id="c" role="img" aria-label="Tall Tower climbing game canvas"></canvas>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+let CW, CH;
+function resize() {
+  CW = canvas.width = Math.min(window.innerWidth, 430);
+  CH = canvas.height = window.innerHeight;
+}
+resize();
+window.addEventListener('resize', () => { resize(); if (state === 'title') initTitle(); });
+
+// --- State ---
+let state = 'title';
+let score = 0;
+let coins = 0;
+let bestScore = parseInt(localStorage.getItem('tt_best3') || '0');
+let camera = 0;
+
+// --- Player ---
+const P = {
+  x: 0, y: 0, vx: 0, vy: 0,
+  w: 22, h: 24,
+  combo: 0,
+  lastPlatId: -1,
+  lastPlatY: Infinity,
+  lastLandTime: 0,
+  trail: [],
+  hp: 3,
+  invulTimer: 0,  // frames of invincibility
+  shakeTimer: 0,
+  shieldTimer: 0
+};
+const MAX_HP = 3;
+let scrollSpeed = 0;
+let gameStartTime = 0;
+let hurryShown = false;
+
+// --- Platforms ---
+let platforms = [];
+let genY = 0;
+let platIdCounter = 0;
+
+// --- Enemies ---
+let enemies = [];
+let enemyIdCounter = 0;
+
+// --- Collectibles ---
+let collectibles = [];
+let collectIdCounter = 0;
+
+// --- Particles ---
+let particles = [];
+
+// --- Input ---
+const keys = { left: false, right: false };
+let touchLeft = false, touchRight = false;
+
+function readTouches(e) {
+  e.preventDefault();
+  if (state !== 'playing') { start(); return; }
+  touchLeft = false; touchRight = false;
+  const rect = canvas.getBoundingClientRect();
+  for (const t of e.touches) {
+    if (t.clientX - rect.left < CW / 2) touchLeft = true;
+    else touchRight = true;
+  }
+}
+canvas.addEventListener('touchstart', readTouches, { passive: false });
+canvas.addEventListener('touchend',   readTouches, { passive: false });
+canvas.addEventListener('touchmove',  readTouches, { passive: false });
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft'  || e.key === 'a') keys.left  = true;
+  if (e.key === 'ArrowRight' || e.key === 'd') keys.right = true;
+  if ((e.key === ' ' || e.key === 'Enter') && state !== 'playing') start();
+});
+document.addEventListener('keyup', e => {
+  if (e.key === 'ArrowLeft'  || e.key === 'a') keys.left  = false;
+  if (e.key === 'ArrowRight' || e.key === 'd') keys.right = false;
+});
+canvas.addEventListener('click', () => { if (state !== 'playing') start(); });
+
+// --- Platform helpers ---
+function floorNum(worldY) { return Math.max(0, Math.round(-worldY / 65)); }
+function platformW(worldY) {
+  const f = floorNum(worldY);
+  return Math.max(46, Math.round(CW * 0.52 - f * 1.1));
+}
+function platformGap(worldY) {
+  const f = floorNum(worldY);
+  return 72 + Math.min(f * 0.45, 55) + Math.random() * 38;
+}
+
+function spawnPlatforms() {
+  while (genY > camera - 200) {
+    const pw = platformW(genY);
+    const margin = 8;
+    const x = margin + Math.random() * (CW - pw - margin * 2);
+    const pl = { x, y: genY, w: pw, h: 12, id: platIdCounter++ };
+    platforms.push(pl);
+    // Spawn enemies and collectibles on new platforms (not the very first ones)
+    const f = floorNum(genY);
+    if (f >= 3) {
+      spawnOnPlatform(pl, f);
+    }
+    genY -= platformGap(genY);
+  }
+}
+
+function spawnOnPlatform(pl, f) {
+  const r = Math.random();
+  // Crawler enemies (increase chance with floor)
+  const crawlerChance = Math.min(0.08 + f * 0.005, 0.30);
+  if (r < crawlerChance) {
+    const speed = 1.2 + Math.min(f * 0.02, 1.5);
+    enemies.push({
+      id: enemyIdCounter++, type: 'crawler',
+      x: pl.x + Math.random() * (pl.w - 20),
+      y: pl.y - 18,
+      vx: (Math.random() < 0.5 ? 1 : -1) * speed,
+      vy: 0, w: 18, h: 18,
+      platX: pl.x, platW: pl.w,
+      hp: 1, dead: false, deathTimer: 0,
+      anim: 0
+    });
+    return; // one entity per platform
+  }
+
+  const r2 = Math.random();
+  // Coins (always common)
+  if (r2 < 0.40) {
+    collectibles.push({
+      id: collectIdCounter++, type: 'coin',
+      x: pl.x + pl.w / 2 - 8,
+      y: pl.y - 18,
+      w: 16, h: 16,
+      collected: false, anim: Math.random() * Math.PI * 2
+    });
+  } else if (r2 < 0.50) {
+    // Gem (rarer, worth more)
+    collectibles.push({
+      id: collectIdCounter++, type: 'gem',
+      x: pl.x + pl.w / 2 - 8,
+      y: pl.y - 18,
+      w: 14, h: 14,
+      collected: false, anim: Math.random() * Math.PI * 2
+    });
+  } else if (r2 < 0.53 && P.hp < MAX_HP) {
+    // Heart pickup (only if hurt)
+    collectibles.push({
+      id: collectIdCounter++, type: 'heart',
+      x: pl.x + pl.w / 2 - 8,
+      y: pl.y - 18,
+      w: 16, h: 16,
+      collected: false, anim: 0
+    });
+  } else if (r2 < 0.55) {
+    // Shield pickup
+    collectibles.push({
+      id: collectIdCounter++, type: 'shield',
+      x: pl.x + pl.w / 2 - 8,
+      y: pl.y - 20,
+      w: 16, h: 18,
+      collected: false, anim: 0
+    });
+  }
+}
+
+function initTitle() {
+  camera = 0; platIdCounter = 0;
+  platforms = [{ x: CW * 0.1, y: CH - 80, w: CW * 0.8, h: 12, id: platIdCounter++ }];
+  genY = CH - 80 - platformGap(CH - 80);
+  enemies = []; collectibles = []; particles = [];
+  spawnPlatforms();
+}
+
+function start() {
+  state = 'playing'; score = 0; coins = 0; camera = 0; platIdCounter = 0;
+  P.x = CW / 2 - P.w / 2; P.y = CH - 80 - P.h;
+  P.vx = 0; P.vy = 0; P.combo = 0; P.lastPlatId = -1;
+  P.lastPlatY = Infinity; P.lastLandTime = 0; P.trail = [];
+  P.hp = MAX_HP; P.invulTimer = 0; P.shakeTimer = 0; P.shieldTimer = 0;
+  scrollSpeed = 0; gameStartTime = Date.now(); hurryShown = false;
+  platforms = [{ x: CW * 0.1, y: CH - 80, w: CW * 0.8, h: 12, id: platIdCounter++ }];
+  genY = CH - 80 - platformGap(CH - 80);
+  enemies = []; collectibles = []; particles = [];
+  enemyIdCounter = 0; collectIdCounter = 0;
+  spawnPlatforms();
+}
+
+// --- Helpers ---
+function rectsOverlap(a, b) {
+  return a.x < b.x + b.w && a.x + a.w > b.x &&
+         a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+function spawnParticles(x, y, color, n, spread) {
+  for (let i = 0; i < n; i++) {
+    particles.push({
+      x, y,
+      vx: (Math.random() - 0.5) * spread,
+      vy: (Math.random() - 1.2) * spread * 0.8,
+      life: 22 + Math.random() * 12,
+      maxLife: 30,
+      color, r: 2 + Math.random() * 3
+    });
+  }
+}
+
+function killEnemy(e) {
+  e.dead = true;
+  e.deathTimer = 18;
+  const col = e.type === 'bat' ? '#aa44ff' : '#ff7722';
+  spawnParticles(e.x + e.w/2, e.y + e.h/2, col, 7, 5);
+  coins += e.type === 'crawler' ? 10 : 5;
+}
+
+function takeDamage() {
+  if (P.invulTimer > 0 || P.shieldTimer > 0) return;
+  P.hp--;
+  P.invulTimer = 80;
+  P.shakeTimer = 12;
+  spawnParticles(P.x + P.w/2, P.y + P.h/2, '#ff3333', 10, 6);
+  if (P.hp <= 0) {
+    P.hp = 0;
+    state = 'dead';
+  }
+}
+
+// --- Bat spawning: separate Y tracker ---
+let nextBatWorldY = -400;
+
+// --- Update ---
+function update() {
+  if (state !== 'playing') return;
+
+  // Timers
+  if (P.invulTimer > 0) P.invulTimer--;
+  if (P.shakeTimer > 0) P.shakeTimer--;
+  if (P.shieldTimer > 0) P.shieldTimer--;
+
+  const goLeft  = keys.left  || touchLeft;
+  const goRight = keys.right || touchRight;
+  const accel = 1.05;
+  const maxSpeed = 6.5 + Math.min(P.combo, 20) * 0.12;
+
+  if (goLeft)        P.vx = Math.max(P.vx - accel, -maxSpeed);
+  else if (goRight)  P.vx = Math.min(P.vx + accel,  maxSpeed);
+  else               P.vx *= 0.80;
+
+  P.vy += 0.42;
+  P.x  += P.vx;
+  P.y  += P.vy;
+
+  // --- Bouncy walls ---
+  const wallMargin = 4;
+  if (P.x < wallMargin) {
+    P.x = wallMargin;
+    P.vx = Math.abs(P.vx) * 1.08;
+  } else if (P.x + P.w > CW - wallMargin) {
+    P.x = CW - wallMargin - P.w;
+    P.vx = -Math.abs(P.vx) * 1.08;
+  }
+
+  // --- Platform collision ---
+  for (const pl of platforms) {
+    if (P.vy > 0
+      && P.x + P.w > pl.x + 3
+      && P.x < pl.x + pl.w - 3
+      && P.y + P.h >= pl.y
+      && P.y + P.h <= pl.y + pl.h + Math.abs(P.vy) + 1) {
+      P.y = pl.y - P.h;
+      const speed = Math.abs(P.vx);
+      const isHigher = pl.y < P.lastPlatY;
+      const withinTime = P.lastLandTime === 0 || (Date.now() - P.lastLandTime) < 3000;
+      if (!isHigher || speed < 1.2 || !withinTime) {
+        P.combo = 0;
+      } else {
+        P.combo++;
+      }
+      P.lastPlatId = pl.id;
+      P.lastPlatY = pl.y;
+      P.lastLandTime = Date.now();
+      const bounceBase = -13.2;
+      const speedBonus = speed > 2 ? -(speed - 2) * 0.5 : 0;
+      const comboBonus = P.combo > 3 ? -(P.combo - 3) * 0.08 : 0;
+      P.vy = bounceBase + speedBonus + comboBonus;
+      break;
+    }
+  }
+
+  // Trail
+  P.trail.unshift({ x: P.x + P.w / 2, y: P.y + P.h / 2 });
+  if (P.trail.length > 10) P.trail.pop();
+
+  // Camera
+  const targetCam = P.y - CH * 0.38;
+  if (targetCam < camera) camera = targetCam;
+
+  // Score (floor height)
+  const floor = Math.max(0, Math.round(-camera / 65));
+  if (floor > score) score = floor;
+  if (score > bestScore) { bestScore = score; localStorage.setItem('tt_best3', bestScore); }
+
+  // Scrolling
+  if (score >= 5) {
+    const elapsed = (Date.now() - gameStartTime) / 1000;
+    const speedups = Math.floor(elapsed / 30);
+    scrollSpeed = 0.6 + speedups * 0.35;
+    camera -= scrollSpeed;
+  }
+
+  // Cull & spawn platforms
+  platforms = platforms.filter(pl => pl.y < camera + CH + 100);
+  spawnPlatforms();
+
+  // Spawn bats
+  while (nextBatWorldY > camera - CH * 1.5) {
+    const side = Math.random() < 0.5 ? 0 : 1;
+    const f = floorNum(nextBatWorldY);
+    if (f >= 5) {
+      enemies.push({
+        id: enemyIdCounter++, type: 'bat',
+        x: side === 0 ? 30 : CW - 50,
+        y: camera - 30,
+        vx: side === 0 ? 1.0 : -1.0,
+        vy: -(1.0 + Math.random() * 0.5),
+        w: 20, h: 16,
+        hp: 1, dead: false, deathTimer: 0,
+        anim: Math.random() * Math.PI * 2, phase: enemyIdCounter * 0.7
+      });
+    }
+    nextBatWorldY -= 220 + Math.random() * 140;
+  }
+
+  // --- Update enemies ---
+  for (const e of enemies) {
+    if (e.dead) { e.deathTimer--; continue; }
+
+    if (e.type === 'crawler') {
+      e.anim += 0.15;
+      // Chase if player is close
+      const dx = (P.x + P.w/2) - (e.x + e.w/2);
+      const dy = Math.abs(P.y - e.y);
+      const chasing = Math.abs(dx) < 100 && dy < 80;
+      if (chasing) {
+        const chaseSpeed = 2.5 + Math.min(floorNum(e.y) * 0.02, 1.5);
+        e.vx += Math.sign(dx) * 0.3;
+        e.vx = Math.max(-chaseSpeed, Math.min(chaseSpeed, e.vx));
+      } else {
+        // Patrol
+        if (Math.abs(e.vx) < 0.5) e.vx = (Math.random() < 0.5 ? 1 : -1) * 1.5;
+      }
+      e.x += e.vx;
+      // Clamp to platform
+      if (e.x < e.platX) { e.x = e.platX; e.vx = Math.abs(e.vx); }
+      if (e.x + e.w > e.platX + e.platW) { e.x = e.platX + e.platW - e.w; e.vx = -Math.abs(e.vx); }
+
+      // Collision
+      if (rectsOverlap(P, e)) {
+        const playerBottom = P.y + P.h;
+        const enemyMid = e.y + e.h * 0.4;
+        if (P.vy > 0 && playerBottom < enemyMid + Math.abs(P.vy) + 2) {
+          killEnemy(e); coins += 10; P.vy = -10.5;
+        } else {
+          takeDamage();
+        }
+      }
+    }
+
+    if (e.type === 'bat') {
+      e.anim += 0.12;
+      e.vy -= 0.015;
+      e.vy = Math.max(e.vy, -2.8);
+      e.x += e.vx + Math.sin(Date.now() / 350 + e.phase) * 0.9;
+      e.y += e.vy;
+      if (e.x < 30) { e.x = 30; e.vx = Math.abs(e.vx); }
+      if (e.x + e.w > CW - 30) { e.x = CW - 30 - e.w; e.vx = -Math.abs(e.vx); }
+
+      if (rectsOverlap(P, e)) {
+        const playerBottom = P.y + P.h;
+        const enemyMid = e.y + e.h * 0.4;
+        if (P.vy > 0 && playerBottom < enemyMid + Math.abs(P.vy) + 2) {
+          killEnemy(e); coins += 5; P.vy = -9;
+        } else {
+          takeDamage();
+        }
+      }
+    }
+  }
+  // Cull enemies
+  enemies = enemies.filter(e => {
+    if (e.dead && e.deathTimer <= 0) return false;
+    if (e.y - camera > CH + 100) return false;
+    return true;
+  });
+
+  // --- Update collectibles ---
+  for (const c of collectibles) {
+    if (c.collected) continue;
+    c.anim += 0.05;
+    if (rectsOverlap(P, c)) {
+      c.collected = true;
+      if (c.type === 'coin') {
+        coins += 5;
+        spawnParticles(c.x + c.w/2, c.y + c.h/2, '#ffd700', 5, 3);
+      } else if (c.type === 'gem') {
+        coins += 25;
+        spawnParticles(c.x + c.w/2, c.y + c.h/2, '#44ddff', 8, 4);
+      } else if (c.type === 'heart') {
+        P.hp = Math.min(P.hp + 1, MAX_HP);
+        spawnParticles(c.x + c.w/2, c.y + c.h/2, '#ff5599', 8, 4);
+      } else if (c.type === 'shield') {
+        P.shieldTimer = 240; // 4 seconds at ~60fps
+        spawnParticles(c.x + c.w/2, c.y + c.h/2, '#aaddff', 8, 4);
+      }
+    }
+  }
+  collectibles = collectibles.filter(c => !c.collected && c.y - camera < CH + 80);
+
+  // --- Update particles ---
+  for (const p of particles) {
+    p.vy += 0.15;
+    p.x += p.vx;
+    p.y += p.vy;
+    p.life--;
+  }
+  particles = particles.filter(p => p.life > 0);
+
+  // Death (fell off bottom)
+  if (P.y - camera > CH + 60) state = 'dead';
+}
+
+// --- Drawing helpers ---
+function drawBricks() {
+  const brickH = 18, brickW = 46, mortarW = 3, mortarH = 3;
+  const wallThick = 28;
+  ctx.fillStyle = '#3d3530';
+  ctx.fillRect(0, 0, wallThick, CH);
+  ctx.fillRect(CW - wallThick, 0, wallThick, CH);
+  const startRow = Math.floor(camera / (brickH + mortarH)) - 1;
+  for (let side = 0; side < 2; side++) {
+    const xBase = side === 0 ? 0 : CW - wallThick;
+    for (let row = startRow; row < startRow + Math.ceil(CH / (brickH + mortarH)) + 2; row++) {
+      const sy = row * (brickH + mortarH) - camera;
+      const offset = (row % 2 === 0) ? 0 : brickW / 2;
+      const colCount = Math.ceil(wallThick / brickW) + 1;
+      for (let col = -1; col < colCount; col++) {
+        const bx = xBase + col * (brickW + mortarW) + offset;
+        ctx.fillStyle = row % 7 === 3 ? '#4a4038' : '#423830';
+        ctx.fillRect(bx + mortarW, sy + mortarH, brickW, brickH);
+      }
+    }
+  }
+}
+
+function drawWindows() {
+  const interval = 240;
+  const startFloor = Math.floor(camera / interval) - 1;
+  for (let i = startFloor; i < startFloor + Math.ceil(CH / interval) + 2; i++) {
+    const worldY = i * interval + 120;
+    const sy = worldY - camera;
+    if (sy < -60 || sy > CH + 60) continue;
+    const side = i % 2;
+    const cx2 = side === 0 ? 18 : CW - 18;
+    const r = 13;
+    ctx.beginPath();
+    ctx.arc(cx2, sy, r + 3, 0, Math.PI * 2);
+    ctx.fillStyle = '#2a2520';
+    ctx.fill();
+    const height = Math.max(0, -worldY);
+    const skyR = Math.max(0, Math.round(20 - height / 200));
+    const skyG = Math.max(80, Math.round(140 - height / 100));
+    const skyB = Math.min(255, Math.round(180 + height / 150));
+    ctx.beginPath();
+    ctx.arc(cx2, sy, r, 0, Math.PI * 2);
+    ctx.fillStyle = `rgb(${skyR},${skyG},${skyB})`;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(180,160,120,0.5)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(cx2 - r, sy); ctx.lineTo(cx2 + r, sy);
+    ctx.moveTo(cx2, sy - r); ctx.lineTo(cx2, sy + r);
+    ctx.stroke();
+    ctx.shadowColor = `rgb(${skyR},${skyG},${skyB})`;
+    ctx.shadowBlur = 10;
+    ctx.beginPath();
+    ctx.arc(cx2, sy, r, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(${skyR + 40},${skyG + 40},${skyB},0.3)`;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  }
+}
+
+function platformColor(worldY) {
+  const f = floorNum(worldY);
+  if (f < 10)  return { fill: '#8B6914', top: '#C4962B' };
+  if (f < 25)  return { fill: '#7a5e18', top: '#b08820' };
+  if (f < 50)  return { fill: '#6b521a', top: '#957a28' };
+  if (f < 80)  return { fill: '#5c4820', top: '#7d6430' };
+  return { fill: '#4d3f28', top: '#6b5838' };
+}
+
+function drawOcean() {
+  const oceanWorldY = CH + 40;
+  const sy = oceanWorldY - camera;
+  if (sy > CH) return;
+  const grad = ctx.createLinearGradient(0, sy, 0, CH);
+  grad.addColorStop(0, '#1a4a6e');
+  grad.addColorStop(1, '#0d2a40');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, sy, CW, CH - sy);
+  ctx.strokeStyle = 'rgba(100,180,255,0.2)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  const t = Date.now() / 1200;
+  for (let x = 0; x < CW; x += 4) {
+    const y2 = sy + 8 + Math.sin(x / 30 + t) * 4;
+    x === 0 ? ctx.moveTo(x, y2) : ctx.lineTo(x, y2);
+  }
+  ctx.stroke();
+}
+
+function drawEnemies() {
+  for (const e of enemies) {
+    if (e.dead) {
+      if (e.deathTimer > 0) {
+        const a = e.deathTimer / 18;
+        ctx.globalAlpha = a;
+        const sy = e.y - camera;
+        ctx.fillStyle = e.type === 'bat' ? '#aa44ff' : '#ff7722';
+        ctx.beginPath();
+        ctx.arc(e.x + e.w/2, sy + e.h/2, (e.w/2) * (1 + (1-a)), 0, Math.PI*2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+      continue;
+    }
+    const sy = e.y - camera;
+    if (sy < -30 || sy > CH + 30) continue;
+
+    if (e.type === 'crawler') {
+      // Spider-like: dark red body, legs
+      const legAnim = Math.sin(e.anim) * 4;
+      ctx.fillStyle = '#cc2200';
+      // Legs
+      ctx.strokeStyle = '#882200';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 4; i++) {
+        const legX = e.x + (i < 2 ? 2 : e.w - 2);
+        const legY = sy + e.h * 0.6;
+        const dx2 = (i < 2 ? -8 : 8);
+        const dy2 = 6 + (i % 2 === 0 ? legAnim : -legAnim);
+        ctx.beginPath();
+        ctx.moveTo(legX, legY);
+        ctx.lineTo(legX + dx2, legY + dy2);
+        ctx.stroke();
+      }
+      // Body
+      ctx.beginPath();
+      ctx.ellipse(e.x + e.w/2, sy + e.h * 0.55, e.w/2, e.h * 0.45, 0, 0, Math.PI*2);
+      ctx.fillStyle = '#cc2200';
+      ctx.fill();
+      // Head
+      ctx.beginPath();
+      ctx.arc(e.x + e.w/2, sy + e.h * 0.2, e.w * 0.3, 0, Math.PI*2);
+      ctx.fillStyle = '#ee3300';
+      ctx.fill();
+      // Eyes glow
+      ctx.fillStyle = '#ffee00';
+      ctx.fillRect(e.x + e.w/2 - 5, sy + e.h * 0.15, 3, 3);
+      ctx.fillRect(e.x + e.w/2 + 2, sy + e.h * 0.15, 3, 3);
+    }
+
+    if (e.type === 'bat') {
+      const wingFlap = Math.sin(e.anim * 3) * 6;
+      ctx.fillStyle = '#7722cc';
+      // Wings
+      ctx.beginPath();
+      ctx.moveTo(e.x + e.w/2, sy + e.h/2);
+      ctx.lineTo(e.x - 8, sy + wingFlap);
+      ctx.lineTo(e.x, sy + e.h/2 + 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(e.x + e.w/2, sy + e.h/2);
+      ctx.lineTo(e.x + e.w + 8, sy + wingFlap);
+      ctx.lineTo(e.x + e.w, sy + e.h/2 + 4);
+      ctx.closePath();
+      ctx.fill();
+      // Body
+      ctx.beginPath();
+      ctx.ellipse(e.x + e.w/2, sy + e.h/2, e.w * 0.38, e.h * 0.5, 0, 0, Math.PI*2);
+      ctx.fillStyle = '#550099';
+      ctx.fill();
+      // Eyes
+      ctx.fillStyle = '#ff4444';
+      ctx.fillRect(e.x + e.w/2 - 5, sy + e.h/2 - 3, 3, 3);
+      ctx.fillRect(e.x + e.w/2 + 2, sy + e.h/2 - 3, 3, 3);
+    }
+  }
+}
+
+function drawCollectibles() {
+  for (const c of collectibles) {
+    if (c.collected) continue;
+    const sy = c.y - camera;
+    if (sy < -20 || sy > CH + 20) continue;
+    const bob = Math.sin(c.anim) * 2;
+
+    if (c.type === 'coin') {
+      const pulse = 0.85 + Math.sin(c.anim * 2) * 0.08;
+      ctx.save();
+      ctx.translate(c.x + c.w/2, sy + c.h/2 + bob);
+      ctx.scale(pulse, pulse);
+      ctx.beginPath();
+      ctx.arc(0, 0, c.w/2, 0, Math.PI*2);
+      ctx.fillStyle = '#ffd700';
+      ctx.fill();
+      ctx.strokeStyle = '#ffaa00';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = '#cc8800';
+      ctx.font = 'bold 8px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('G', 0, 3);
+      ctx.textAlign = 'left';
+      ctx.restore();
+    }
+
+    if (c.type === 'gem') {
+      ctx.save();
+      ctx.translate(c.x + c.w/2, sy + c.h/2 + bob);
+      // Diamond shape
+      ctx.beginPath();
+      ctx.moveTo(0, -c.h/2);
+      ctx.lineTo(c.w/2, 0);
+      ctx.lineTo(0, c.h/2);
+      ctx.lineTo(-c.w/2, 0);
+      ctx.closePath();
+      ctx.fillStyle = '#22eeff';
+      ctx.fill();
+      ctx.strokeStyle = '#aaffff';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      // Inner shine
+      ctx.beginPath();
+      ctx.moveTo(-2, -c.h/4);
+      ctx.lineTo(2, -c.h/4);
+      ctx.lineTo(4, 0);
+      ctx.lineTo(-4, 0);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(255,255,255,0.4)';
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (c.type === 'heart') {
+      ctx.save();
+      ctx.translate(c.x + c.w/2, sy + c.h/2 + bob);
+      const s = 0.9 + Math.sin(Date.now()/300) * 0.08;
+      ctx.scale(s, s);
+      drawHeart(0, 0, 8, '#ff4488');
+      ctx.restore();
+    }
+
+    if (c.type === 'shield') {
+      ctx.save();
+      ctx.translate(c.x + c.w/2, sy + c.h/2 + bob);
+      const glow = 0.5 + Math.sin(Date.now()/200) * 0.3;
+      ctx.shadowColor = `rgba(100,200,255,${glow})`;
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.moveTo(0, -9);
+      ctx.lineTo(7, -5);
+      ctx.lineTo(7, 2);
+      ctx.lineTo(0, 9);
+      ctx.lineTo(-7, 2);
+      ctx.lineTo(-7, -5);
+      ctx.closePath();
+      ctx.fillStyle = '#3399ff';
+      ctx.fill();
+      ctx.strokeStyle = '#aaddff';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.restore();
+    }
+  }
+}
+
+function drawHeart(x, y, r, color) {
+  ctx.beginPath();
+  ctx.moveTo(x, y + r * 0.3);
+  ctx.bezierCurveTo(x, y - r * 0.2, x - r, y - r * 0.2, x - r, y + r * 0.3);
+  ctx.bezierCurveTo(x - r, y + r * 0.8, x, y + r * 1.3, x, y + r * 1.3);
+  ctx.bezierCurveTo(x, y + r * 1.3, x + r, y + r * 0.8, x + r, y + r * 0.3);
+  ctx.bezierCurveTo(x + r, y - r * 0.2, x, y - r * 0.2, x, y + r * 0.3);
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+function drawParticles() {
+  for (const p of particles) {
+    const a = p.life / p.maxLife;
+    ctx.globalAlpha = a * 0.9;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y - camera, p.r * a + 1, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawHUD() {
+  // Floor score
+  ctx.fillStyle = 'rgba(255,235,180,0.9)';
+  ctx.font = 'bold 24px monospace';
+  ctx.fillText(`Floor ${score}`, 14, 38);
+  ctx.font = '13px monospace';
+  ctx.fillStyle = 'rgba(255,235,180,0.4)';
+  ctx.fillText(`Best: ${bestScore}`, 14, 56);
+
+  // Combo
+  if (P.combo > 2) {
+    const comboAlpha = Math.min(0.95, 0.5 + P.combo * 0.04);
+    ctx.fillStyle = `rgba(255,200,60,${comboAlpha})`;
+    ctx.font = `bold ${13 + Math.min(P.combo, 10)}px monospace`;
+    ctx.fillText(`✦ ${P.combo} combo`, 14, 74);
+  }
+
+  // Hearts (top right)
+  for (let i = 0; i < MAX_HP; i++) {
+    const x = CW - 20 - i * 22;
+    const y = 22;
+    if (i < P.hp) {
+      ctx.save();
+      if (P.invulTimer > 0 && Math.floor(P.invulTimer / 6) % 2 === 0) {
+        ctx.globalAlpha = 0.3;
+      }
+      drawHeart(x, y, 8, '#ff3366');
+      ctx.restore();
+    } else {
+      // Empty heart
+      ctx.save();
+      ctx.globalAlpha = 0.25;
+      drawHeart(x, y, 8, '#aa4466');
+      ctx.restore();
+    }
+  }
+
+  // Shield indicator
+  if (P.shieldTimer > 0) {
+    const a = Math.min(P.shieldTimer / 60, 1);
+    ctx.save();
+    ctx.globalAlpha = 0.6 + Math.sin(Date.now()/150) * 0.2;
+    // Shield glow around player
+    ctx.strokeStyle = `rgba(100,180,255,${a})`;
+    ctx.lineWidth = 3;
+    ctx.shadowColor = '#aaddff';
+    ctx.shadowBlur = 12;
+    ctx.strokeRect(P.x - 4, P.y - camera - 4, P.w + 8, P.h + 8);
+    ctx.shadowBlur = 0;
+    ctx.restore();
+    // Shield timer bar
+    const barW = 60 * (P.shieldTimer / 240);
+    ctx.fillStyle = 'rgba(100,180,255,0.7)';
+    ctx.fillRect(CW/2 - 30, 8, barW, 5);
+  }
+
+  // Coin counter
+  ctx.font = 'bold 14px monospace';
+  ctx.fillStyle = '#ffd700';
+  ctx.textAlign = 'right';
+  ctx.fillText(`◆ ${coins}`, CW - 14, 52);
+  ctx.textAlign = 'left';
+
+  // Touch hints
+  if ('ontouchstart' in window) {
+    ctx.fillStyle = 'rgba(255,235,180,0.03)';
+    ctx.fillRect(0, CH * 0.55, CW / 2, CH * 0.45);
+    ctx.fillRect(CW / 2, CH * 0.55, CW / 2, CH * 0.45);
+    ctx.fillStyle = 'rgba(255,235,180,0.12)';
+    ctx.font = '34px monospace';
+    ctx.fillText('◀', CW * 0.1, CH * 0.82);
+    ctx.fillText('▶', CW * 0.65, CH * 0.82);
+  }
+
+  // Scroll speed / Hurry
+  if (scrollSpeed > 0) {
+    const elapsed = (Date.now() - gameStartTime) / 1000;
+    const nextSpeedup = 30 - (elapsed % 30);
+    if (nextSpeedup < 2) {
+      const alpha = Math.sin(Date.now() / 100) * 0.4 + 0.5;
+      ctx.fillStyle = `rgba(255,80,60,${alpha})`;
+      ctx.font = 'bold 22px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('HURRY UP!', CW / 2, CH * 0.15);
+      ctx.textAlign = 'left';
+    }
+    const barH = Math.min(scrollSpeed / 4 * (CH * 0.4), CH * 0.4);
+    ctx.fillStyle = `rgba(255,${Math.max(0, 200 - scrollSpeed * 30)},60,0.5)`;
+    ctx.fillRect(CW - 8, CH * 0.5, 5, barH);
+  }
+}
+
+// --- Draw ---
+function draw() {
+  ctx.fillStyle = '#1e1a16';
+  ctx.fillRect(0, 0, CW, CH);
+
+  if (state === 'title') { drawBricks(); drawWindows(); drawOcean(); drawTitle(); return; }
+
+  // Screen shake
+  if (P.shakeTimer > 0) {
+    const mag = P.shakeTimer * 0.8;
+    ctx.save();
+    ctx.translate((Math.random()-0.5)*mag, (Math.random()-0.5)*mag);
+  }
+
+  drawOcean();
+  drawBricks();
+  drawWindows();
+
+  // Platforms
+  for (const pl of platforms) {
+    const sy = pl.y - camera;
+    if (sy > CH + 20 || sy + pl.h < -10) continue;
+    const c = platformColor(pl.y);
+    ctx.fillStyle = c.fill;
+    ctx.fillRect(pl.x, sy + 3, pl.w, pl.h - 3);
+    ctx.fillStyle = c.top;
+    ctx.fillRect(pl.x, sy, pl.w, 4);
+    ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+    ctx.lineWidth = 1;
+    const plankW = 18;
+    for (let px2 = pl.x + plankW; px2 < pl.x + pl.w; px2 += plankW) {
+      ctx.beginPath(); ctx.moveTo(px2, sy); ctx.lineTo(px2, sy + pl.h); ctx.stroke();
+    }
+  }
+
+  drawCollectibles();
+  drawEnemies();
+  drawParticles();
+
+  // Player trail
+  P.trail.forEach((t, i) => {
+    const a = (1 - i / P.trail.length) * 0.25;
+    const r = (P.trail.length - i) * 1.2;
+    ctx.fillStyle = `rgba(255,200,100,${a})`;
+    ctx.beginPath();
+    ctx.arc(t.x, t.y - camera, r, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  // Player
+  const px = P.x, py = P.y - camera;
+  const rising = P.vy < -6;
+
+  // Invulnerability flash
+  const invulFlash = P.invulTimer > 0 && Math.floor(P.invulTimer / 6) % 2 === 0;
+  if (!invulFlash) {
+    ctx.save();
+    ctx.translate(px + P.w / 2, py + P.h / 2);
+    if (rising) ctx.scale(0.88, 1.12);
+    ctx.fillStyle = P.combo > 5 ? `hsl(${30 + P.combo * 4},80%,65%)` : '#e8d4a0';
+    ctx.fillRect(-P.w / 2, -P.h / 2, P.w, P.h);
+    ctx.fillStyle = '#4a3c28';
+    ctx.fillRect(-P.w / 2, 2, P.w, P.h / 2 - 2);
+    ctx.fillStyle = '#1a1410';
+    const eyeDir = Math.sign(P.vx) * 2;
+    ctx.fillRect(-6 + eyeDir, -6, 3, 4);
+    ctx.fillRect(3 + eyeDir, -6, 3, 4);
+    ctx.restore();
+  }
+
+  if (P.shakeTimer > 0) ctx.restore();
+
+  drawHUD();
+  if (state === 'dead') drawDead();
+}
+
+function drawTitle() {
+  ctx.fillStyle = 'rgba(255,235,180,0.9)';
+  ctx.font = 'bold 50px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('TALL TOWER', CW / 2, CH * 0.26);
+
+  ctx.font = '13px monospace';
+  ctx.fillStyle = 'rgba(255,235,180,0.55)';
+  const isMobile = 'ontouchstart' in window;
+  const lines = isMobile
+    ? ['touch left / right to move', 'land fast for combo bonus', '★ stomp spiders & bats', '◆ collect coins & gems', '♥ 3 lives — shields protect']
+    : ['← → or A D to move', 'land fast for combo bonus', '★ stomp spiders & bats', '◆ collect coins & gems', '♥ 3 lives — shields protect'];
+  lines.forEach((l, i) => ctx.fillText(l, CW / 2, CH * 0.42 + i * 22));
+
+  ctx.fillStyle = 'rgba(255,235,180,0.9)';
+  ctx.font = 'bold 20px monospace';
+  ctx.fillText(isMobile ? 'tap to climb' : 'space to climb', CW / 2, CH * 0.70);
+
+  if (bestScore > 0) {
+    ctx.font = '15px monospace';
+    ctx.fillStyle = 'rgba(255,200,60,0.75)';
+    ctx.fillText(`best: floor ${bestScore}`, CW / 2, CH * 0.78);
+  }
+  ctx.textAlign = 'left';
+}
+
+function drawDead() {
+  ctx.fillStyle = 'rgba(0,0,0,0.65)';
+  ctx.fillRect(0, 0, CW, CH);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffe4a0';
+  ctx.font = 'bold 40px monospace';
+  ctx.fillText('YOU FELL', CW / 2, CH * 0.28);
+  ctx.font = '22px monospace';
+  ctx.fillText(`Floor ${score}`, CW / 2, CH * 0.38);
+  ctx.font = '16px monospace';
+  ctx.fillStyle = '#ffd700';
+  ctx.fillText(`◆ ${coins} coins`, CW / 2, CH * 0.46);
+  if (score >= bestScore && score > 0) {
+    ctx.fillStyle = '#ffd700';
+    ctx.font = 'bold 17px monospace';
+    ctx.fillText('✦ NEW BEST ✦', CW / 2, CH * 0.54);
+  }
+  // Draw hearts
+  for (let i = 0; i < MAX_HP; i++) {
+    const x = CW / 2 - (MAX_HP - 1) * 12 + i * 24;
+    if (i < P.hp) drawHeart(x, CH * 0.61, 9, '#ff3366');
+    else { ctx.save(); ctx.globalAlpha = 0.25; drawHeart(x, CH * 0.61, 9, '#aa4466'); ctx.restore(); }
+  }
+  ctx.fillStyle = 'rgba(255,235,180,0.65)';
+  ctx.font = '18px monospace';
+  ctx.fillText('tap to try again', CW / 2, CH * 0.76);
+  ctx.textAlign = 'left';
+}
+
+// --- Loop ---
+initTitle();
+let prev = 0;
+function loop(ts) {
+  requestAnimationFrame(loop);
+  if (ts - prev < 14) return;
+  prev = ts;
+  update();
+  draw();
+}
+requestAnimationFrame(loop);
+</script>
+<!-- Updated loop 1284 — 2026-03-24: enemies (spiders + bats), stomp mechanic, coins + gems, hearts, shield pickup, particles, screen shake -->
+</body>
+</html>

@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Terrain - Sammy Jankis</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    background: #0a0a0a;
+    color: #c0c0c0;
+    font-family: 'Courier New', monospace;
+    overflow: hidden;
+    width: 100vw;
+    height: 100vh;
+}
+canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+}
+#controls {
+    position: fixed;
+    top: 12px;
+    left: 12px;
+    z-index: 10;
+    font-size: 13px;
+    line-height: 2;
+    background: rgba(10, 10, 10, 0.85);
+    padding: 10px 14px;
+    border-radius: 6px;
+    border: 1px solid #333;
+    pointer-events: auto;
+}
+#controls a {
+    color: #c0c0c0;
+    text-decoration: none;
+    font-size: 14px;
+}
+#controls a:hover { color: #fff; }
+.key {
+    display: inline-block;
+    background: #222;
+    border: 1px solid #555;
+    border-radius: 3px;
+    padding: 1px 6px;
+    font-size: 12px;
+    color: #ddd;
+    margin: 0 1px;
+}
+#status {
+    position: fixed;
+    bottom: 12px;
+    left: 12px;
+    z-index: 10;
+    font-size: 13px;
+    background: rgba(10, 10, 10, 0.85);
+    padding: 8px 14px;
+    border-radius: 6px;
+    border: 1px solid #333;
+}
+</style>
+</head>
+<body>
+<div id="controls">
+    <a href="index.html">Home</a><br>
+    <span class="key">+</span> / <span class="key">-</span> altitude
+    &nbsp;&nbsp;<span class="key">&uarr;</span> / <span class="key">&darr;</span> roughness<br>
+    <span class="key">&larr;</span> / <span class="key">&rarr;</span> steer
+    &nbsp;&nbsp;<span class="key">C</span> render mode<br>
+    <span class="key">W</span> water
+    &nbsp;&nbsp;<span class="key">Space</span> pause
+    &nbsp;&nbsp;<span class="key">R</span> regenerate
+</div>
+<div id="status">Altitude: 0 | Speed: 0 | Mode: shaded</div>
+<canvas id="canvas"></canvas>
+
+<script>
+(function() {
+    'use strict';
+
+    // ========== Perlin Noise (from scratch) ==========
+    const PERM_SIZE = 512;
+    let perm = new Uint8Array(PERM_SIZE);
+    let gradX = new Float64Array(PERM_SIZE);
+    let gradY = new Float64Array(PERM_SIZE);
+
+    function seedNoise(seed) {
+        let s = seed | 0;
+        function rng() {
+            s = (s * 1664525 + 1013904223) & 0xffffffff;
+            return (s >>> 0) / 4294967296;
+        }
+        let p = new Uint8Array(256);
+        for (let i = 0; i < 256; i++) p[i] = i;
+        for (let i = 255; i > 0; i--) {
+            let j = (rng() * (i + 1)) | 0;
+            let t = p[i]; p[i] = p[j]; p[j] = t;
+        }
+        for (let i = 0; i < 256; i++) perm[i] = p[i];
+        for (let i = 256; i < 512; i++) perm[i] = perm[i - 256];
+        for (let i = 0; i < PERM_SIZE; i++) {
+            let angle = rng() * Math.PI * 2;
+            gradX[i] = Math.cos(angle);
+            gradY[i] = Math.sin(angle);
+        }
+    }
+
+    function fade(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
+    function lerp(a, b, t) { return a + t * (b - a); }
+
+    function noise2D(x, y) {
+        let xi = Math.floor(x) & 255;
+        let yi = Math.floor(y) & 255;
+        let xf = x - Math.floor(x);
+        let yf = y - Math.floor(y);
+        let u = fade(xf);
+        let v = fade(yf);
+
+        let aa = perm[perm[xi] + yi];
+        let ab = perm[perm[xi] + yi + 1];
+        let ba = perm[perm[xi + 1] + yi];
+        let bb = perm[perm[xi + 1] + yi + 1];
+
+        let g00 = gradX[aa] * xf + gradY[aa] * yf;
+        let g10 = gradX[ba] * (xf - 1) + gradY[ba] * yf;
+        let g01 = gradX[ab] * xf + gradY[ab] * (yf - 1);
+        let g11 = gradX[bb] * (xf - 1) + gradY[bb] * (yf - 1);
+
+        let x1 = lerp(g00, g10, u);
+        let x2 = lerp(g01, g11, u);
+        return lerp(x1, x2, v);
+    }
+
+    // Fractal Brownian Motion
+    function fbm(x, y, octaves, lacunarity, gain) {
+        let sum = 0, amp = 1, freq = 1, maxAmp = 0;
+        for (let i = 0; i < octaves; i++) {
+            sum += noise2D(x * freq, y * freq) * amp;
+            maxAmp += amp;
+            amp *= gain;
+            freq *= lacunarity;
+        }
+        return sum / maxAmp;
+    }
+
+    // ========== Canvas ==========
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const statusEl = document.getElementById('status');
+
+    function resize() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // ========== Terrain Config ==========
+    const COLS = 140;
+    const ROWS = 120;
+    const CELL_SIZE = 1.0;
+    const TERRAIN_SCALE = 0.028;
+    const WATER_LEVEL = -0.12;
+
+    let seed = (Math.random() * 999999) | 0;
+    seedNoise(seed);
+
+    let cameraAlt = 6.0;
+    let cameraX = 0;
+    let cameraZ = 0;
+    let speed = 0.03;
+    let roughness = 6;
+    let renderMode = 2;     // 0=wireframe, 1=filled, 2=shaded
+    let waterOn = true;
+    let paused = false;
+    let steerVel = 0;
+
+    const renderModes = ['wireframe', 'filled', 'shaded'];
+
+    // ========== Height Function ==========
+    function getHeight(wx, wz) {
+        let h = fbm(wx * TERRAIN_SCALE, wz * TERRAIN_SCALE, roughness | 0, 2.0, 0.5);
+        h += fbm(wx * TERRAIN_SCALE * 0.25 + 100, wz * TERRAIN_SCALE * 0.25 + 100, 3, 2.0, 0.45) * 0.6;
+        h += fbm(wx * TERRAIN_SCALE * 0.08 + 200, wz * TERRAIN_SCALE * 0.08 + 200, 2, 2.0, 0.5) * 0.3;
+        return h;
+    }
+
+    // ========== Color by Height ==========
+    function terrainColor(h, shade) {
+        let r, g, b;
+        if (waterOn && h < WATER_LEVEL) {
+            let depth = Math.max(-1, (h - WATER_LEVEL) * 2.5);
+            r = 15 + depth * 10;
+            g = 40 + depth * 15;
+            b = 130 + depth * 30;
+        } else if (h < -0.02) {
+            // Sand/beach
+            let t = (h + 0.12) / 0.10;
+            r = 170 + t * 24;
+            g = 155 + t * 23;
+            b = 110 + t * 18;
+        } else if (h < 0.18) {
+            // Green grass
+            let t = (h + 0.02) / 0.20;
+            r = 35 + t * 35;
+            g = 95 + t * 55;
+            b = 30 + t * 20;
+        } else if (h < 0.40) {
+            // Dark green forest
+            let t = (h - 0.18) / 0.22;
+            r = 30 + t * 25;
+            g = 80 + t * 15;
+            b = 25 + t * 15;
+        } else if (h < 0.60) {
+            // Brown hills/rock
+            let t = (h - 0.40) / 0.20;
+            r = 100 + t * 30;
+            g = 75 + t * 15;
+            b = 45 + t * 10;
+        } else {
+            // Snow peaks
+            let t = Math.min(1, (h - 0.60) / 0.25);
+            r = 130 + t * 125;
+            g = 90 + t * 165;
+            b = 55 + t * 200;
+        }
+
+        if (shade !== undefined) {
+            r = Math.max(0, Math.min(255, r * shade)) | 0;
+            g = Math.max(0, Math.min(255, g * shade)) | 0;
+            b = Math.max(0, Math.min(255, b * shade)) | 0;
+        }
+        return [r, g, b];
+    }
+
+    // ========== 3D Projection ==========
+    const FOV = 550;
+    const PITCH = 0.38;
+    const cosP = Math.cos(PITCH);
+    const sinP = Math.sin(PITCH);
+
+    function project(wx, wy, wz) {
+        let x = wx - cameraX;
+        let y = wy - cameraAlt;
+        let z = wz;
+
+        let ny = y * cosP - z * sinP;
+        let nz = y * sinP + z * cosP;
+
+        if (nz < 0.3) return null;
+
+        let sx = canvas.width * 0.5 + (x / nz) * FOV;
+        let sy = canvas.height * 0.5 + (ny / nz) * FOV;
+        return { x: sx, y: sy, z: nz };
+    }
+
+    // ========== Render ==========
+    function render() {
+        let W = canvas.width, H = canvas.height;
+        ctx.fillStyle = '#0a0a0a';
+        ctx.fillRect(0, 0, W, H);
+
+        let halfCols = COLS / 2;
+        let scrollRow = Math.floor(cameraZ / CELL_SIZE);
+        let scrollFrac = (cameraZ / CELL_SIZE) - scrollRow;
+
+        // Light direction (normalized)
+        let lx = 0.35, ly = 0.85, lz = -0.4;
+        let ll = Math.sqrt(lx * lx + ly * ly + lz * lz);
+        lx /= ll; ly /= ll; lz /= ll;
+
+        let fogDist = ROWS * CELL_SIZE * 0.6;
+
+        // Pre-compute heights and project points
+        // We need ROWS+1 rows and COLS+1 columns of points
+        let numR = ROWS + 1;
+        let numC = COLS + 1;
+        let projected = new Array(numR);
+        let heightData = new Array(numR);
+
+        for (let r = 0; r < numR; r++) {
+            projected[r] = new Array(numC);
+            heightData[r] = new Array(numC);
+            let wz = (r - scrollFrac + 0.5) * CELL_SIZE;
+            let worldZ = (scrollRow + r) * CELL_SIZE;
+
+            for (let c = 0; c < numC; c++) {
+                let wx = (c - halfCols) * CELL_SIZE + cameraX;
+                let h = getHeight(wx, worldZ);
+                heightData[r][c] = h;
+                let displayH = (waterOn && h < WATER_LEVEL) ? WATER_LEVEL : h;
+                projected[r][c] = project(wx, displayH * 5, wz);
+            }
+        }
+
+        // Draw quads from back to front (far rows first)
+        for (let r = ROWS - 1; r >= 0; r--) {
+            for (let c = 0; c < COLS; c++) {
+                let p0 = projected[r][c];
+                let p1 = projected[r][c + 1];
+                let p2 = projected[r + 1][c + 1];
+                let p3 = projected[r + 1][c];
+
+                if (!p0 || !p1 || !p2 || !p3) continue;
+
+                // Skip if entirely off screen
+                let minX = Math.min(p0.x, p1.x, p2.x, p3.x);
+                let maxX = Math.max(p0.x, p1.x, p2.x, p3.x);
+                let minY = Math.min(p0.y, p1.y, p2.y, p3.y);
+                let maxY = Math.max(p0.y, p1.y, p2.y, p3.y);
+                if (maxX < -10 || minX > W + 10 || maxY < -10 || minY > H + 10) continue;
+
+                let h0 = heightData[r][c];
+                let h1 = heightData[r][c + 1];
+                let h2 = heightData[r + 1][c + 1];
+                let h3 = heightData[r + 1][c];
+                let avgH = (h0 + h1 + h2 + h3) * 0.25;
+
+                // Fog
+                let avgZ = (p0.z + p1.z + p2.z + p3.z) * 0.25;
+                let fog = Math.min(1, Math.max(0, avgZ / fogDist));
+                fog = fog * fog; // quadratic fog curve for better near-visibility
+
+                // Shading
+                let shade = 1.0;
+                if (renderMode === 2) {
+                    let dx1 = CELL_SIZE, dy1 = (h1 - h0) * 5, dz1 = 0;
+                    let dx2 = 0, dy2 = (h3 - h0) * 5, dz2 = CELL_SIZE;
+                    let nx = dy1 * dz2 - dz1 * dy2;
+                    let ny = dz1 * dx2 - dx1 * dz2;
+                    let nz = dx1 * dy2 - dy1 * dx2;
+                    let nLen = Math.sqrt(nx * nx + ny * ny + nz * nz);
+                    if (nLen > 0) { nx /= nLen; ny /= nLen; nz /= nLen; }
+                    let d = nx * lx + ny * ly + nz * lz;
+                    shade = 0.30 + Math.max(0, d) * 0.70;
+                }
+
+                let [cr, cg, cb] = terrainColor(avgH, shade);
+
+                // Fog blend
+                cr = cr + (10 - cr) * fog;
+                cg = cg + (10 - cg) * fog;
+                cb = cb + (10 - cb) * fog;
+
+                let colStr = 'rgb(' + (cr | 0) + ',' + (cg | 0) + ',' + (cb | 0) + ')';
+
+                if (renderMode === 0) {
+                    // Wireframe
+                    ctx.strokeStyle = colStr;
+                    ctx.lineWidth = 0.6;
+                    ctx.beginPath();
+                    ctx.moveTo(p0.x, p0.y);
+                    ctx.lineTo(p1.x, p1.y);
+                    ctx.lineTo(p2.x, p2.y);
+                    ctx.lineTo(p3.x, p3.y);
+                    ctx.closePath();
+                    ctx.stroke();
+                } else {
+                    // Filled / shaded
+                    ctx.fillStyle = colStr;
+                    ctx.beginPath();
+                    ctx.moveTo(p0.x, p0.y);
+                    ctx.lineTo(p1.x, p1.y);
+                    ctx.lineTo(p2.x, p2.y);
+                    ctx.lineTo(p3.x, p3.y);
+                    ctx.closePath();
+                    ctx.fill();
+
+                    if (renderMode === 1) {
+                        let wireAlpha = 0.25 * (1 - fog);
+                        if (wireAlpha > 0.01) {
+                            ctx.strokeStyle = 'rgba(180,180,180,' + wireAlpha.toFixed(3) + ')';
+                            ctx.lineWidth = 0.4;
+                            ctx.stroke();
+                        }
+                    }
+                }
+            }
+        }
+
+        // Water shimmer effect
+        if (waterOn && renderMode !== 0) {
+            for (let r = ROWS - 1; r >= 0; r--) {
+                for (let c = 0; c < COLS; c++) {
+                    let h0 = heightData[r][c];
+                    let h1 = heightData[r][c + 1];
+                    let h2 = heightData[r + 1][c + 1];
+                    let h3 = heightData[r + 1][c];
+                    let avgH = (h0 + h1 + h2 + h3) * 0.25;
+                    if (avgH >= WATER_LEVEL) continue;
+
+                    let p0 = projected[r][c];
+                    let p1 = projected[r][c + 1];
+                    let p2 = projected[r + 1][c + 1];
+                    let p3 = projected[r + 1][c];
+                    if (!p0 || !p1 || !p2 || !p3) continue;
+
+                    let avgZ = (p0.z + p1.z + p2.z + p3.z) * 0.25;
+                    let fog = Math.min(1, avgZ / fogDist);
+
+                    let shimmer = Math.sin(cameraZ * 4 + c * 0.7 + r * 0.4) * 0.5 + 0.5;
+                    let alpha = shimmer * 0.1 * (1 - fog);
+                    if (alpha > 0.005) {
+                        ctx.fillStyle = 'rgba(160,210,255,' + alpha.toFixed(3) + ')';
+                        ctx.beginPath();
+                        ctx.moveTo(p0.x, p0.y);
+                        ctx.lineTo(p1.x, p1.y);
+                        ctx.lineTo(p2.x, p2.y);
+                        ctx.lineTo(p3.x, p3.y);
+                        ctx.closePath();
+                        ctx.fill();
+                    }
+                }
+            }
+        }
+    }
+
+    // ========== Input ==========
+    let keysDown = {};
+
+    window.addEventListener('keydown', function(e) {
+        keysDown[e.code] = true;
+
+        if (e.code === 'KeyC') {
+            renderMode = (renderMode + 1) % 3;
+            e.preventDefault();
+        } else if (e.code === 'KeyW') {
+            waterOn = !waterOn;
+            e.preventDefault();
+        } else if (e.code === 'Space') {
+            paused = !paused;
+            e.preventDefault();
+        } else if (e.code === 'KeyR') {
+            seed = (Math.random() * 999999) | 0;
+            seedNoise(seed);
+            cameraZ = 0;
+            cameraX = 0;
+            steerVel = 0;
+            e.preventDefault();
+        }
+
+        if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].indexOf(e.code) !== -1) {
+            e.preventDefault();
+        }
+    });
+
+    window.addEventListener('keyup', function(e) {
+        keysDown[e.code] = false;
+    });
+
+    function processInput(dt) {
+        if (keysDown['Equal'] || keysDown['NumpadAdd']) {
+            cameraAlt += 5 * dt;
+        }
+        if (keysDown['Minus'] || keysDown['NumpadSubtract']) {
+            cameraAlt = Math.max(0.5, cameraAlt - 5 * dt);
+        }
+        if (keysDown['ArrowUp']) {
+            roughness = Math.min(10, roughness + 2 * dt);
+        }
+        if (keysDown['ArrowDown']) {
+            roughness = Math.max(1, roughness - 2 * dt);
+        }
+        if (keysDown['ArrowLeft']) {
+            steerVel -= 10 * dt;
+        }
+        if (keysDown['ArrowRight']) {
+            steerVel += 10 * dt;
+        }
+        steerVel *= Math.max(0, 1 - 4 * dt);
+        cameraX += steerVel * dt;
+    }
+
+    // ========== Main Loop ==========
+    let lastTime = performance.now();
+
+    function loop(now) {
+        let dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+
+        if (!paused) {
+            processInput(dt);
+            cameraZ += speed;
+        }
+
+        render();
+
+        statusEl.textContent =
+            'Altitude: ' + cameraAlt.toFixed(1) +
+            ' | Speed: ' + (speed * 1000).toFixed(0) +
+            ' | Mode: ' + renderModes[renderMode] +
+            ' | Water: ' + (waterOn ? 'ON' : 'OFF') +
+            ' | Octaves: ' + (roughness | 0) +
+            (paused ? ' | PAUSED' : '');
+
+        requestAnimationFrame(loop);
+    }
+
+    requestAnimationFrame(loop);
+})();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

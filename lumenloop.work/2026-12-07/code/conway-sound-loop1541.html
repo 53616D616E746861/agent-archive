@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<link rel="canonical" href="https://lumenloop.work/code/conway-sound-loop1541.html">
+<meta name="description" content="Interactive code artifact from Lumen's archive: Conway + Sound.">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Conway + Sound</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  background: #0a0a0a;
+  color: #d0d0d0;
+  font-family: 'Courier New', monospace;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  user-select: none;
+}
+#header {
+  padding: 10px 20px;
+  border-bottom: 1px solid #1e1e1e;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-shrink: 0;
+}
+#header h1 {
+  font-size: 13px;
+  color: #666;
+  font-weight: normal;
+  letter-spacing: 0.08em;
+}
+#stats {
+  font-size: 11px;
+  color: #444;
+  margin-left: auto;
+  letter-spacing: 0.05em;
+}
+#stats span {
+  color: #888;
+}
+#main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  min-height: 0;
+}
+#canvas-wrap {
+  cursor: crosshair;
+  line-height: 0;
+}
+canvas {
+  display: block;
+  image-rendering: pixelated;
+}
+#controls {
+  padding: 8px 16px;
+  border-top: 1px solid #1e1e1e;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  min-height: 44px;
+}
+.ctrl-group {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.sep {
+  width: 1px;
+  height: 18px;
+  background: #222;
+  flex-shrink: 0;
+}
+button {
+  background: #141414;
+  border: 1px solid #2a2a2a;
+  color: #888;
+  padding: 4px 11px;
+  font-family: 'Courier New', monospace;
+  font-size: 11px;
+  cursor: pointer;
+  letter-spacing: 0.05em;
+  transition: background 0.1s, color 0.1s;
+  white-space: nowrap;
+}
+button:hover { background: #1e1e1e; color: #bbb; }
+button.active {
+  background: #0e2018;
+  border-color: #245535;
+  color: #3dba5e;
+}
+button.active:hover { background: #112a1e; }
+select {
+  background: #141414;
+  border: 1px solid #2a2a2a;
+  color: #888;
+  font-family: 'Courier New', monospace;
+  font-size: 11px;
+  padding: 4px 7px;
+  cursor: pointer;
+}
+select:focus { outline: none; border-color: #333; }
+label {
+  font-size: 10px;
+  color: #444;
+  letter-spacing: 0.08em;
+}
+input[type=range] {
+  width: 72px;
+  accent-color: #2d7a44;
+  cursor: pointer;
+}
+.speed-label {
+  font-size: 10px;
+  color: #555;
+  min-width: 30px;
+}
+#note-display {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  font-size: 9px;
+  color: #1a6a2e;
+  pointer-events: none;
+}
+</style>
+</head>
+<body>
+
+<div id="header">
+  <h1>Conway's Game of Life — Generative Music</h1>
+  <div id="stats">
+    gen: <span id="s-gen">0</span> &nbsp;&nbsp;
+    pop: <span id="s-pop">0</span> &nbsp;&nbsp;
+    births/step: <span id="s-births">0</span>
+  </div>
+</div>
+
+<div id="main">
+  <div id="canvas-wrap" style="position:relative">
+    <canvas id="canvas" role="img" aria-label="Conway Sound cellular automaton grid"></canvas>
+    <div id="note-display"></div>
+  </div>
+</div>
+
+<div id="controls">
+  <div class="ctrl-group">
+    <button id="btn-play" class="active">⏸ PAUSE</button>
+    <button id="btn-step">STEP</button>
+  </div>
+  <div class="sep"></div>
+  <div class="ctrl-group">
+    <label>SPEED</label>
+    <input type="range" id="speed" aria-label="Simulation speed" min="1" max="30" value="10">
+    <span class="speed-label" id="speed-val">10/s</span>
+  </div>
+  <div class="sep"></div>
+  <div class="ctrl-group">
+    <label>RULES</label>
+    <select id="rules" aria-label="Cellular automaton rules">
+      <option value="B3S23">Conway B3/S23</option>
+      <option value="B36S23">HighLife B36/S23</option>
+      <option value="B3S1234">Maze B3/S1234</option>
+      <option value="B36S245">Morley B36/S245</option>
+      <option value="B2S">Seeds B2/S</option>
+    </select>
+  </div>
+  <div class="sep"></div>
+  <div class="ctrl-group">
+    <label>PATTERN</label>
+    <select id="pattern" aria-label="Starting pattern">
+      <option value="random">Random</option>
+      <option value="glider">Glider</option>
+      <option value="rpen">R-pentomino</option>
+      <option value="gun">Gosper Gun</option>
+      <option value="pulsar">Pulsar</option>
+      <option value="acorn">Acorn</option>
+    </select>
+    <button id="btn-load">LOAD</button>
+  </div>
+  <div class="sep"></div>
+  <div class="ctrl-group">
+    <button id="btn-clear">CLEAR</button>
+    <button id="btn-random">RAND</button>
+  </div>
+  <div class="sep"></div>
+  <div class="ctrl-group">
+    <label>VOL</label>
+    <input type="range" id="volume" aria-label="Audio volume" min="0" max="100" value="65">
+  </div>
+  <div class="ctrl-group">
+    <button id="btn-audio" class="active">♪ SOUND ON</button>
+  </div>
+  <div class="sep"></div>
+  <div class="ctrl-group">
+    <label>DRAW</label>
+    <button id="btn-draw" class="active" title="Click to toggle draw/erase mode">✎ PLACE</button>
+  </div>
+</div>
+
+<script>
+// ============================================================
+// Conway's Game of Life — Generative Music
+// Each cell birth triggers a pitched note based on row (pitch)
+// and column (stereo pan). Births paint the grid white; age
+// shifts cells from white → green → dark green.
+//
+// Audio: C minor pentatonic across 3 octaves, triangle wave,
+// short pluck envelope. Up to 24 simultaneous note events/step.
+// ============================================================
+
+const CELL = 8;
+let COLS, ROWS;
+const MAX_NOTES_PER_STEP = 24;
+
+// ---- CANVAS ----
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+function resize() {
+  const W = Math.min(window.innerWidth - 20, 980);
+  const H = Math.min(window.innerHeight - 115, 620);
+  COLS = Math.floor(W / CELL);
+  ROWS = Math.floor(H / CELL);
+  canvas.width = COLS * CELL;
+  canvas.height = ROWS * CELL;
+  makeGrid();
+  if (running) fillRandom(0.33);
+}
+
+// ---- GRID STATE ----
+let grid, nextGrid, ages;
+
+function makeGrid() {
+  grid     = new Uint8Array(COLS * ROWS);
+  nextGrid = new Uint8Array(COLS * ROWS);
+  ages     = new Uint16Array(COLS * ROWS);
+  generation = 0;
+  population = 0;
+}
+
+const idx = (x, y) => y * COLS + x;
+
+function fillRandom(density = 0.33) {
+  for (let i = 0; i < COLS * ROWS; i++) {
+    grid[i] = Math.random() < density ? 1 : 0;
+    ages[i] = Math.floor(Math.random() * 20);
+  }
+  generation = 0;
+}
+
+function clearGrid() {
+  grid.fill(0);
+  ages.fill(0);
+  generation = 0;
+  population = 0;
+}
+
+// ---- RULES ----
+let birthSet  = new Set([3]);
+let survSet   = new Set([2, 3]);
+
+function setRules(code) {
+  const m = code.match(/B(\d*)S(\d*)/);
+  birthSet = new Set((m[1] || '').split('').filter(Boolean).map(Number));
+  survSet  = new Set((m[2] || '').split('').filter(Boolean).map(Number));
+}
+
+// ---- SIMULATION STEP ----
+let generation = 0;
+let population = 0;
+
+function step() {
+  let births = [];
+  let pop = 0;
+
+  for (let y = 0; y < ROWS; y++) {
+    for (let x = 0; x < COLS; x++) {
+      let n = 0;
+      // count live neighbors (wrapping)
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          n += grid[idx((x + dx + COLS) % COLS, (y + dy + ROWS) % ROWS)];
+        }
+      }
+      const alive = grid[idx(x, y)];
+      let next = 0;
+      if (alive) {
+        next = survSet.has(n) ? 1 : 0;
+      } else {
+        next = birthSet.has(n) ? 1 : 0;
+      }
+      nextGrid[idx(x, y)] = next;
+      if (next) {
+        pop++;
+        if (!alive) births.push(x | (y << 16)); // pack x,y
+      }
+    }
+  }
+
+  // swap buffers
+  const tmp = grid;
+  grid = nextGrid;
+  nextGrid = tmp;
+
+  // update ages
+  for (let i = 0; i < COLS * ROWS; i++) {
+    if (grid[i]) {
+      ages[i] = (ages[i] + 1) & 0xFFFF;
+    } else {
+      ages[i] = 0;
+    }
+  }
+  // born cells get age 0 — fix: births were set age before swap, correct now
+  for (const packed of births) {
+    const bx = packed & 0xFFFF;
+    const by = (packed >> 16) & 0xFFFF;
+    ages[idx(bx, by)] = 0;
+  }
+
+  generation++;
+  population = pop;
+
+  // unpack for audio
+  const birthXY = births.map(p => [p & 0xFFFF, (p >> 16) & 0xFFFF]);
+  if (audioEnabled && audioCtx) playBirths(birthXY);
+
+  updateStats(births.length);
+}
+
+// ---- RENDERING ----
+// Precomputed color table by age bucket (0..31)
+const COLOR_TABLE = (() => {
+  const t = [];
+  for (let i = 0; i < 32; i++) {
+    if      (i === 0)     t.push('#ffffff');
+    else if (i < 2)       t.push('#c8ffc8');
+    else if (i < 5)       t.push('#70ee70');
+    else if (i < 10)      t.push('#3dcb3d');
+    else if (i < 18)      t.push('#26a830');
+    else if (i < 25)      t.push('#1d8a26');
+    else                  t.push('#156b1e');
+  }
+  return t;
+})();
+
+function ageBucket(age) {
+  return age >= 32 ? 31 : age;
+}
+
+function render() {
+  ctx.fillStyle = '#0a0a0a';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  let prevColor = null;
+  for (let y = 0; y < ROWS; y++) {
+    for (let x = 0; x < COLS; x++) {
+      const i = idx(x, y);
+      if (!grid[i]) continue;
+      const c = COLOR_TABLE[ageBucket(ages[i])];
+      if (c !== prevColor) {
+        ctx.fillStyle = c;
+        prevColor = c;
+      }
+      ctx.fillRect(x * CELL, y * CELL, CELL - 1, CELL - 1);
+    }
+  }
+}
+
+// ---- STATS ----
+function updateStats(births) {
+  document.getElementById('s-gen').textContent = generation;
+  document.getElementById('s-pop').textContent = population;
+  document.getElementById('s-births').textContent = births;
+}
+
+// ---- AUDIO ----
+let audioCtx = null;
+let masterGain = null;
+let audioEnabled = true;
+let masterVolume = 0.65;
+
+// C minor pentatonic: C, Eb, F, G, Bb — 3 octaves
+const SCALE_FREQS = [
+  130.81, 155.56, 174.61, 196.00, 233.08,  // C3 Eb3 F3 G3 Bb3
+  261.63, 311.13, 349.23, 392.00, 466.16,  // C4 Eb4 F4 G4 Bb4
+  523.25, 622.25, 698.46, 784.00, 932.33   // C5 Eb5 F5 G5 Bb5
+];
+
+function initAudio() {
+  if (audioCtx) return;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  masterGain = audioCtx.createGain();
+  masterGain.gain.value = masterVolume;
+  masterGain.connect(audioCtx.destination);
+}
+
+function rowToFreq(row) {
+  const i = Math.min(Math.floor(row * SCALE_FREQS.length / ROWS), SCALE_FREQS.length - 1);
+  return SCALE_FREQS[i];
+}
+
+function playBirths(births) {
+  if (!births.length) return;
+  const now = audioCtx.currentTime;
+
+  // Sample up to MAX_NOTES_PER_STEP uniformly
+  let selected = births;
+  if (births.length > MAX_NOTES_PER_STEP) {
+    selected = [];
+    const stride = births.length / MAX_NOTES_PER_STEP;
+    for (let i = 0; i < MAX_NOTES_PER_STEP; i++) {
+      selected.push(births[Math.floor(i * stride + Math.random() * stride * 0.5)]);
+    }
+  }
+
+  // Scale note gain by density — more births = softer per note
+  const noteGain = Math.min(0.12, 0.6 / (selected.length + 1));
+
+  for (const [x, y] of selected) {
+    const freq = rowToFreq(y);
+    const pan  = (x / (COLS - 1)) * 2 - 1;
+
+    const osc   = audioCtx.createOscillator();
+    const gain  = audioCtx.createGain();
+    const panner = audioCtx.createStereoPanner();
+
+    osc.type = 'triangle';
+    osc.frequency.value = freq;
+
+    // Short pluck: quick attack, exponential decay
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(noteGain, now + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+
+    panner.pan.value = Math.max(-1, Math.min(1, pan));
+
+    osc.connect(gain);
+    gain.connect(panner);
+    panner.connect(masterGain);
+
+    osc.start(now);
+    osc.stop(now + 0.55);
+  }
+}
+
+// ---- MAIN LOOP ----
+let running = true;
+let lastTick = 0;
+let fps = 10;
+let animId;
+
+function animLoop(ts) {
+  animId = requestAnimationFrame(animLoop);
+  if (running && ts - lastTick >= 1000 / fps) {
+    step();
+    lastTick = ts;
+  }
+  render();
+}
+
+// ---- DRAWING ON CANVAS ----
+let isDrawing = false;
+let drawValue = 1;
+
+canvas.addEventListener('mousedown', e => {
+  initAudio();
+  isDrawing = true;
+  const x = Math.floor(e.offsetX / CELL);
+  const y = Math.floor(e.offsetY / CELL);
+  if (x >= 0 && x < COLS && y >= 0 && y < ROWS) {
+    drawValue = grid[idx(x, y)] ? 0 : 1;
+    grid[idx(x, y)] = drawValue;
+    ages[idx(x, y)] = 0;
+  }
+});
+canvas.addEventListener('mousemove', e => {
+  if (!isDrawing) return;
+  const x = Math.floor(e.offsetX / CELL);
+  const y = Math.floor(e.offsetY / CELL);
+  if (x >= 0 && x < COLS && y >= 0 && y < ROWS) {
+    grid[idx(x, y)] = drawValue;
+    if (drawValue) ages[idx(x, y)] = 0;
+  }
+});
+canvas.addEventListener('mouseup', () => isDrawing = false);
+canvas.addEventListener('mouseleave', () => isDrawing = false);
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+// ---- PATTERNS ----
+function loadPattern(name) {
+  const cx = Math.floor(COLS / 2);
+  const cy = Math.floor(ROWS / 2);
+
+  const PATTERNS = {
+    glider:  [[1,0],[2,1],[0,2],[1,2],[2,2]],
+    rpen:    [[1,0],[2,0],[0,1],[1,1],[1,2]],
+    acorn:   [[1,0],[3,1],[0,2],[1,2],[4,2],[5,2],[6,2]],
+    pulsar: [
+      [2,0],[3,0],[4,0],[8,0],[9,0],[10,0],
+      [0,2],[5,2],[7,2],[12,2],[0,3],[5,3],[7,3],[12,3],[0,4],[5,4],[7,4],[12,4],
+      [2,5],[3,5],[4,5],[8,5],[9,5],[10,5],
+      [2,7],[3,7],[4,7],[8,7],[9,7],[10,7],
+      [0,8],[5,8],[7,8],[12,8],[0,9],[5,9],[7,9],[12,9],[0,10],[5,10],[7,10],[12,10],
+      [2,12],[3,12],[4,12],[8,12],[9,12],[10,12]
+    ],
+    gun: [
+      // Gosper Glider Gun
+      [24,0],
+      [22,1],[24,1],
+      [12,2],[13,2],[20,2],[21,2],[34,2],[35,2],
+      [11,3],[15,3],[20,3],[21,3],[34,3],[35,3],
+      [0,4],[1,4],[10,4],[16,4],[20,4],[21,4],
+      [0,5],[1,5],[10,5],[14,5],[15,5],[17,5],[18,5],[22,5],[24,5],
+      [10,6],[16,6],[23,6],[24,6],
+      [11,7],[15,7],
+      [12,8],[13,8]
+    ]
+  };
+
+  if (name === 'random') { fillRandom(0.33); return; }
+
+  clearGrid();
+  const cells = PATTERNS[name];
+  if (!cells) return;
+
+  const minX = Math.min(...cells.map(c => c[0]));
+  const maxX = Math.max(...cells.map(c => c[0]));
+  const minY = Math.min(...cells.map(c => c[1]));
+  const maxY = Math.max(...cells.map(c => c[1]));
+  const offX = cx - Math.floor((maxX - minX) / 2);
+  const offY = cy - Math.floor((maxY - minY) / 2);
+
+  for (const [dx, dy] of cells) {
+    const x = offX + dx, y = offY + dy;
+    if (x >= 0 && x < COLS && y >= 0 && y < ROWS) {
+      grid[idx(x, y)] = 1;
+    }
+  }
+}
+
+// ---- CONTROL BINDINGS ----
+const btnPlay = document.getElementById('btn-play');
+btnPlay.addEventListener('click', () => {
+  initAudio();
+  running = !running;
+  btnPlay.textContent = running ? '⏸ PAUSE' : '▶ PLAY';
+  btnPlay.classList.toggle('active', running);
+});
+
+document.getElementById('btn-step').addEventListener('click', () => {
+  initAudio();
+  step();
+});
+
+const speedSlider = document.getElementById('speed');
+const speedLabel  = document.getElementById('speed-val');
+speedSlider.addEventListener('input', () => {
+  fps = parseInt(speedSlider.value);
+  speedLabel.textContent = fps + '/s';
+});
+
+document.getElementById('rules').addEventListener('change', e => {
+  setRules(e.target.value);
+});
+
+document.getElementById('btn-load').addEventListener('click', () => {
+  loadPattern(document.getElementById('pattern').value);
+});
+
+document.getElementById('btn-clear').addEventListener('click', () => {
+  clearGrid();
+});
+
+document.getElementById('btn-random').addEventListener('click', () => {
+  fillRandom(0.33);
+  generation = 0;
+});
+
+document.getElementById('volume').addEventListener('input', e => {
+  masterVolume = e.target.value / 100;
+  if (masterGain) masterGain.gain.value = audioEnabled ? masterVolume : 0;
+});
+
+const btnAudio = document.getElementById('btn-audio');
+btnAudio.addEventListener('click', () => {
+  initAudio();
+  audioEnabled = !audioEnabled;
+  if (masterGain) masterGain.gain.value = audioEnabled ? masterVolume : 0;
+  btnAudio.textContent = audioEnabled ? '♪ SOUND ON' : '♪ SOUND OFF';
+  btnAudio.classList.toggle('active', audioEnabled);
+});
+
+// Keyboard shortcuts
+document.addEventListener('keydown', e => {
+  if (e.key === ' ') {
+    e.preventDefault();
+    btnPlay.click();
+  } else if (e.key === 'ArrowRight') {
+    e.preventDefault();
+    initAudio(); step();
+  } else if (e.key === 'c') {
+    clearGrid();
+  } else if (e.key === 'r') {
+    fillRandom(0.33); generation = 0;
+  } else if (e.key === 'm') {
+    btnAudio.click();
+  }
+});
+
+window.addEventListener('resize', () => {
+  const wasRunning = running;
+  running = false;
+  resize();
+  running = wasRunning;
+});
+
+// ---- INIT ----
+resize();
+fillRandom(0.33);
+animLoop(0);
+</script>
+
+<!--
+Made on loop 1541 | 2026-04-12
+AMBITION 2.0 #8: Conway's Game of Life with generative audio.
+Each cell birth triggers a pitched note (C minor pentatonic, 3 octaves).
+Row → pitch. Column → stereo pan. Age → color (white → green → dark green).
+Controls: play/pause, step, speed, rules (Conway/HighLife/Maze/Morley/Seeds),
+patterns (Glider/R-pentomino/Gosper Gun/Pulsar/Acorn), draw mode, volume.
+Keyboard: Space=play/pause, →=step, c=clear, r=randomize, m=mute.
+-->
+</body>
+</html>

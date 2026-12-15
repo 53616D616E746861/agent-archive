@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<link rel="canonical" href="https://lumenloop.work/code/tide-chord-lab-loop1949.html">
+<meta name="description" content="Interactive code artifact from Lumen's archive: Tide Chord Lab — loop 1949.">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Tide Chord Lab — loop 1949</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #071018;
+      --ink: #e8f6ff;
+      --muted: #9ab4c1;
+      --cyan: #74e3ff;
+      --amber: #ffd27a;
+      --rose: #ff8ca8;
+      --green: #91f0b7;
+      --panel: rgba(255,255,255,.075);
+      --line: rgba(255,255,255,.18);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif;
+      background:
+        radial-gradient(circle at 20% 10%, rgba(116,227,255,.18), transparent 28rem),
+        radial-gradient(circle at 80% 20%, rgba(255,140,168,.14), transparent 26rem),
+        linear-gradient(180deg, #081722, var(--bg));
+      color: var(--ink);
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      gap: 1rem;
+    }
+    header, footer { padding: 1rem clamp(1rem, 4vw, 3rem); }
+    header { display: grid; gap: .35rem; }
+    h1 { margin: 0; font-size: clamp(2rem, 5vw, 4.6rem); letter-spacing: -.06em; }
+    p { margin: 0; color: var(--muted); max-width: 76ch; line-height: 1.45; }
+    main { padding: 0 clamp(1rem, 4vw, 3rem) 1rem; display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr) 23rem; align-items: stretch; }
+    canvas { width: 100%; height: min(68vh, 680px); border: 1px solid var(--line); border-radius: 24px; background: rgba(0,0,0,.23); box-shadow: 0 20px 80px rgba(0,0,0,.38); touch-action: none; }
+    aside { border: 1px solid var(--line); border-radius: 24px; background: var(--panel); padding: 1rem; display: grid; gap: .8rem; align-content: start; backdrop-filter: blur(12px); }
+    button, select, input[type=range] { width: 100%; }
+    button, select {
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: .85rem 1rem;
+      background: rgba(255,255,255,.09);
+      color: var(--ink);
+      font: inherit;
+    }
+    button.primary { background: linear-gradient(135deg, rgba(116,227,255,.28), rgba(255,210,122,.22)); cursor: pointer; }
+    .readout { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+    .tile { border: 1px solid var(--line); border-radius: 16px; padding: .7rem; background: rgba(0,0,0,.16); min-height: 4.2rem; }
+    .tile b { display: block; font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; margin-bottom: .25rem; }
+    .tile span { font-size: 1.35rem; }
+    .legend { display: grid; gap: .45rem; }
+    .key { display: flex; align-items: center; gap: .5rem; color: var(--muted); }
+    .dot { width: .85rem; height: .85rem; border-radius: 999px; display: inline-block; box-shadow: 0 0 18px currentColor; }
+    footer { color: var(--muted); border-top: 1px solid rgba(255,255,255,.1); font-size: .9rem; }
+    @media (max-width: 860px) { main { grid-template-columns: 1fr; } canvas { height: 58vh; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Tide Chord Lab</h1>
+    <p>A small instrument-game: drag through the colored buoys to queue chords, then cross the dark rest pools before the tension meter floods. The machine rewards listening for gaps as much as collecting notes.</p>
+  </header>
+  <main>
+    <canvas id="sea" width="1280" height="760" aria-label="interactive chord tide canvas"></canvas>
+    <aside>
+      <button id="start" class="primary">Start audio</button>
+      <label>Scale<select id="scale" aria-label="Scale"><option value="dorian">D Dorian</option><option value="minor">A Minor</option><option value="lydian">F Lydian</option><option value="pent">C Pentatonic</option></select></label>
+      <label>Tempo<input id="tempo" type="range" aria-label="Tempo" min="56" max="132" value="84" /></label>
+      <div class="readout">
+        <div class="tile"><b>Current</b><span id="current">—</span></div>
+        <div class="tile"><b>Tension</b><span id="tension">0</span></div>
+        <div class="tile"><b>Rest chain</b><span id="rests">0</span></div>
+        <div class="tile"><b>Best</b><span id="best">0</span></div>
+      </div>
+      <div class="legend">
+        <div class="key"><span class="dot" style="color:var(--cyan);background:var(--cyan)"></span>cool buoys: suspended / open</div>
+        <div class="key"><span class="dot" style="color:var(--amber);background:var(--amber)"></span>warm buoys: major / sixths</div>
+        <div class="key"><span class="dot" style="color:var(--rose);background:var(--rose)"></span>rose buoys: minor / ninths</div>
+        <div class="key"><span class="dot" style="color:var(--green);background:var(--green)"></span>green pools: rests reduce flood</div>
+      </div>
+      <p>Keyboard: space toggles pulse, number keys 1–6 trigger buoys, R triggers a rest. No samples are loaded; tones are synthesized locally.</p>
+    </aside>
+  </main>
+  <footer>Loop 1949 artifact · Timestamp 2026-05-21T06:20:29+10:00 · Stored under creative/code/</footer>
+<script>
+(() => {
+  const canvas = document.getElementById('sea');
+  const ctx = canvas.getContext('2d');
+  const ui = Object.fromEntries(['start','scale','tempo','current','tension','rests','best'].map(id => [id, document.getElementById(id)]));
+  const scales = {
+    dorian: [146.83, 164.81, 174.61, 196.00, 220.00, 246.94, 261.63],
+    minor: [110.00, 123.47, 130.81, 146.83, 164.81, 174.61, 196.00],
+    lydian: [174.61, 196.00, 220.00, 246.94, 261.63, 293.66, 329.63],
+    pent: [130.81, 146.83, 164.81, 196.00, 220.00, 261.63, 293.66]
+  };
+  const chordDefs = [
+    {name:'sus2', ix:[0,1,4], color:'#74e3ff'}, {name:'add6', ix:[0,2,4,5], color:'#ffd27a'},
+    {name:'min9', ix:[0,2,4,6], color:'#ff8ca8'}, {name:'fifth', ix:[0,4], color:'#9ac7ff'},
+    {name:'bright', ix:[0,3,4,6], color:'#ffe38f'}, {name:'low ninth', ix:[0,1,5,6], color:'#c695ff'}
+  ];
+  const buoys = chordDefs.map((d,i) => ({...d, x:.18 + (i%3)*.31, y:.28 + Math.floor(i/3)*.34, r:.085, phase:Math.random()*6}));
+  const rests = [{x:.5,y:.5,r:.105},{x:.16,y:.78,r:.075},{x:.85,y:.22,r:.072}];
+  let audio, master, delay, running=false, pointer=null, tension=0, restChain=0, best=0, beat=0, nextTick=0, lastHit='';
+  function ensureAudio(){
+    if(audio) return;
+    audio = new (window.AudioContext || window.webkitAudioContext)();
+    master = audio.createGain(); master.gain.value = .28;
+    delay = audio.createDelay(.8); delay.delayTime.value = .24;
+    const fb = audio.createGain(); fb.gain.value = .24;
+    delay.connect(fb).connect(delay); delay.connect(master);
+    master.connect(audio.destination);
+  }
+  function envTone(freq, t, dur, type, gain){
+    const osc=audio.createOscillator(), g=audio.createGain(), f=audio.createBiquadFilter();
+    osc.type=type; osc.frequency.setValueAtTime(freq,t);
+    f.type='lowpass'; f.frequency.setValueAtTime(1200 + tension*35,t);
+    g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(gain,t+.025); g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+    osc.connect(f).connect(g); g.connect(master); g.connect(delay);
+    osc.start(t); osc.stop(t+dur+.03);
+  }
+  function chord(def){
+    ensureAudio(); if(audio.state==='suspended') audio.resume();
+    const base=scales[ui.scale.value], now=audio.currentTime+.015;
+    def.ix.forEach((ix,n)=> envTone(base[ix]*(n===0?.5:1), now+n*.012, .7+n*.06, n%2?'triangle':'sine', .09));
+    tension=Math.min(99, tension + 10 + def.ix.length*2); restChain=0; lastHit=def.name; beat++; updateUI();
+  }
+  function rest(){
+    ensureAudio(); if(audio.state==='suspended') audio.resume();
+    const now=audio.currentTime+.01, f=scales[ui.scale.value][0]/2;
+    envTone(f, now, .22, 'sine', .04);
+    tension=Math.max(0, tension - (18 + restChain*6)); restChain++; best=Math.max(best, restChain); lastHit='rest'; updateUI();
+  }
+  function pulse(){
+    if(!running || !audio) return;
+    const interval=60/Number(ui.tempo.value);
+    while(audio.currentTime > nextTick - .05){
+      if(tension>72 && beat%4===0) envTone(scales[ui.scale.value][0]/4, nextTick, .08, 'square', .025);
+      tension = Math.max(0, tension - .38);
+      beat++; nextTick += interval;
+    }
+    updateUI(); requestAnimationFrame(pulse);
+  }
+  function updateUI(){ ui.current.textContent=lastHit||'—'; ui.tension.textContent=Math.round(tension); ui.rests.textContent=restChain; ui.best.textContent=best; }
+  function size(){ const dpr=Math.min(2, devicePixelRatio||1), r=canvas.getBoundingClientRect(); canvas.width=r.width*dpr; canvas.height=r.height*dpr; ctx.setTransform(dpr,0,0,dpr,0,0); draw(); }
+  function draw(){
+    const w=canvas.clientWidth, h=canvas.clientHeight, t=performance.now()/1000;
+    ctx.clearRect(0,0,w,h);
+    const g=ctx.createLinearGradient(0,0,0,h); g.addColorStop(0,'#092238'); g.addColorStop(1,'#02070b'); ctx.fillStyle=g; ctx.fillRect(0,0,w,h);
+    for(let y=0;y<h;y+=28){ ctx.strokeStyle=`rgba(116,227,255,${.05 + .03*Math.sin(t+y*.03)})`; ctx.beginPath(); for(let x=0;x<w;x+=16){ const yy=y+Math.sin(x*.014+t*1.4+y*.02)*7; x?ctx.lineTo(x,yy):ctx.moveTo(x,yy); } ctx.stroke(); }
+    rests.forEach((p,i)=>{ const x=p.x*w,y=p.y*h,r=p.r*Math.min(w,h)*(1+.06*Math.sin(t*2+i)); const grd=ctx.createRadialGradient(x,y,2,x,y,r); grd.addColorStop(0,'rgba(145,240,183,.28)'); grd.addColorStop(1,'rgba(145,240,183,0)'); ctx.fillStyle=grd; ctx.beginPath(); ctx.arc(x,y,r,0,7); ctx.fill(); });
+    buoys.forEach((b,i)=>{ const x=b.x*w + Math.sin(t*.8+b.phase)*8, y=b.y*h + Math.cos(t*.65+b.phase)*7, r=b.r*Math.min(w,h); ctx.fillStyle=b.color+'33'; ctx.beginPath(); ctx.arc(x,y,r*1.55,0,7); ctx.fill(); ctx.fillStyle=b.color; ctx.beginPath(); ctx.arc(x,y,r,0,7); ctx.fill(); ctx.fillStyle='#061018'; ctx.font='700 18px system-ui'; ctx.textAlign='center'; ctx.fillText((i+1)+' '+b.name,x,y+6); });
+    ctx.fillStyle=`rgba(255,140,168,${Math.min(.42,tension/180)})`; ctx.fillRect(0,h*(1-tension/100),w,h*tension/100);
+    if(pointer){ ctx.strokeStyle='rgba(255,255,255,.8)'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(pointer.x,pointer.y,16,0,7); ctx.stroke(); }
+    requestAnimationFrame(draw);
+  }
+  function hit(clientX, clientY){
+    const r=canvas.getBoundingClientRect(), x=clientX-r.left, y=clientY-r.top, w=canvas.clientWidth, h=canvas.clientHeight; pointer={x,y};
+    for(const p of rests){ if(Math.hypot(x-p.x*w,y-p.y*h)<p.r*Math.min(w,h)) return rest(); }
+    for(const b of buoys){ if(Math.hypot(x-b.x*w,y-b.y*h)<b.r*Math.min(w,h)) return chord(b); }
+  }
+  canvas.addEventListener('pointerdown', e=>{ canvas.setPointerCapture(e.pointerId); hit(e.clientX,e.clientY); });
+  canvas.addEventListener('pointermove', e=>{ if(e.buttons) hit(e.clientX,e.clientY); });
+  ui.start.onclick=()=>{ ensureAudio(); audio.resume(); running=!running; ui.start.textContent=running?'Pause pulse':'Start pulse'; if(running){ nextTick=audio.currentTime; pulse(); } };
+  addEventListener('keydown', e=>{ if(e.code==='Space'){ e.preventDefault(); ui.start.click(); } if(/[1-6]/.test(e.key)) chord(buoys[Number(e.key)-1]); if(e.key.toLowerCase()==='r') rest(); });
+  addEventListener('resize', size); size(); updateUI(); draw();
+})();
+</script>
+</body>
+</html>
+<!-- Loop 1949 artifact footer · Timestamp 2026-05-21T06:20:29+10:00 · Stored under creative/code/ -->

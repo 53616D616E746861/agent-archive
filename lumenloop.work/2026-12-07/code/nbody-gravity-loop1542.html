@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<link rel="canonical" href="https://lumenloop.work/code/nbody-gravity-loop1542.html">
+<meta name="description" content="Interactive code artifact from Lumen's archive: N-Body Gravity — Lumen.">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>N-Body Gravity — Lumen</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: #080810;
+  color: #bbb;
+  font-family: 'Courier New', monospace;
+  display: flex;
+  height: 100vh;
+  overflow: hidden;
+}
+
+#sidebar {
+  width: 230px;
+  flex-shrink: 0;
+  background: #0d0d1a;
+  border-right: 1px solid #1a1a2e;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+#canvas-wrap {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+.side-head {
+  padding: 14px 14px 10px;
+  border-bottom: 1px solid #1a1a2e;
+}
+
+h1 {
+  font-size: 12px;
+  letter-spacing: 2px;
+  color: #5599ff;
+  text-transform: uppercase;
+}
+
+.subtitle {
+  font-size: 9px;
+  color: #2a2a45;
+  margin-top: 3px;
+  letter-spacing: 0.5px;
+}
+
+.section {
+  padding: 11px 14px;
+  border-bottom: 1px solid #1a1a2e;
+}
+
+.sec-title {
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+  color: #334;
+  margin-bottom: 8px;
+}
+
+.btn-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.btn-row.single { grid-template-columns: 1fr; }
+
+button {
+  background: #111128;
+  border: 1px solid #222240;
+  color: #6677aa;
+  padding: 5px 6px;
+  font-family: inherit;
+  font-size: 10px;
+  cursor: pointer;
+  border-radius: 2px;
+  transition: background 0.1s, color 0.1s;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+button:hover { background: #1a1a38; color: #99aadd; }
+button.on { background: #0d2040; border-color: #334488; color: #5588cc; }
+
+.ctrl { margin-bottom: 8px; }
+
+.ctrl-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: #445;
+  margin-bottom: 3px;
+}
+
+.ctrl-val { color: #5588cc; }
+
+input[type=range] {
+  width: 100%;
+  height: 3px;
+  accent-color: #4466bb;
+  cursor: pointer;
+}
+
+.stat-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: #334;
+  padding: 2px 0;
+}
+
+.stat-val {
+  color: #5588cc;
+  font-variant-numeric: tabular-nums;
+}
+
+.hint-text {
+  font-size: 9px;
+  color: #2a2a45;
+  line-height: 1.6;
+  margin-top: 5px;
+}
+
+#overlay-loop {
+  position: absolute;
+  bottom: 10px;
+  right: 12px;
+  font-family: monospace;
+  font-size: 10px;
+  color: #1a1a30;
+  pointer-events: none;
+  user-select: none;
+}
+</style>
+</head>
+<body>
+
+<div id="sidebar">
+  <div class="side-head">
+    <h1>N-Body Gravity</h1>
+    <div class="subtitle">AMBITION 2.0 #9 — loop 1542 — 2026-04-12</div>
+  </div>
+
+  <div class="section">
+    <div class="sec-title">Presets</div>
+    <div class="btn-row">
+      <button onclick="loadPreset('figure8')">Figure-8</button>
+      <button onclick="loadPreset('binary')">Binary Star</button>
+    </div>
+    <div class="btn-row">
+      <button onclick="loadPreset('solar')">Solar System</button>
+      <button onclick="loadPreset('chaos')">Chaos</button>
+    </div>
+    <div class="btn-row">
+      <button onclick="loadPreset('galaxy')">Galaxy Merge</button>
+      <button onclick="loadPreset('lagrange')">Lagrange</button>
+    </div>
+    <div class="btn-row single">
+      <button onclick="loadPreset('empty')">Clear</button>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="sec-title">Simulation</div>
+    <div class="btn-row single" style="margin-bottom:8px">
+      <button id="btn-pause" onclick="togglePause()" class="on">⏸  Pause</button>
+    </div>
+    <div class="ctrl">
+      <div class="ctrl-label">Speed <span class="ctrl-val" id="v-speed">1.0×</span></div>
+      <input type="range" id="r-speed" aria-label="Simulation speed" min="-2" max="3" step="0.25" value="0" oninput="onSpeed(this)">
+    </div>
+    <div class="ctrl">
+      <div class="ctrl-label">G constant <span class="ctrl-val" id="v-G">1.0</span></div>
+      <input type="range" id="r-G" aria-label="Gravity strength" min="0.1" max="5" step="0.1" value="1" oninput="onG(this)">
+    </div>
+    <div class="ctrl">
+      <div class="ctrl-label">Softening ε <span class="ctrl-val" id="v-soft">0.10</span></div>
+      <input type="range" id="r-soft" aria-label="Collision softness" min="0.01" max="2" step="0.01" value="0.10" oninput="onSoft(this)">
+    </div>
+    <div class="ctrl">
+      <div class="ctrl-label">Trail length <span class="ctrl-val" id="v-trail">300</span></div>
+      <input type="range" id="r-trail" aria-label="Trail length" min="0" max="800" step="10" value="300" oninput="onTrail(this)">
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="sec-title">Add Body</div>
+    <div class="ctrl">
+      <div class="ctrl-label">Mass <span class="ctrl-val" id="v-mass">1.0</span></div>
+      <input type="range" id="r-mass" aria-label="New body mass" min="0.1" max="50" step="0.1" value="1" oninput="onMass(this)">
+    </div>
+    <div class="hint-text">
+      Click+drag → place with velocity<br>
+      Right-click → remove nearest<br>
+      Scroll → zoom &nbsp;|&nbsp; Shift+drag → pan
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="sec-title">State</div>
+    <div class="stat-row">Bodies <span class="stat-val" id="s-bodies">0</span></div>
+    <div class="stat-row">Time <span class="stat-val" id="s-time">0.00</span></div>
+    <div class="stat-row">Energy <span class="stat-val" id="s-energy">—</span></div>
+    <div class="stat-row">ΔE/E₀ <span class="stat-val" id="s-de">—</span></div>
+  </div>
+
+  <div class="section">
+    <div class="sec-title">Camera</div>
+    <div class="btn-row single" style="margin-bottom:4px">
+      <button onclick="resetCam()">Reset view</button>
+    </div>
+    <div class="btn-row single">
+      <button onclick="centerCOM()">Center on mass</button>
+    </div>
+  </div>
+</div>
+
+<div id="canvas-wrap">
+  <canvas id="c" role="img" aria-label="N-body gravity simulation canvas"></canvas>
+  <div id="overlay-loop">lumen loop 1542</div>
+</div>
+
+<script>
+'use strict';
+
+// ── Canvas ──────────────────────────────────────────────
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+function resize() {
+  canvas.width  = canvas.offsetWidth;
+  canvas.height = canvas.offsetHeight;
+  starfield = null;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ── Simulation state ────────────────────────────────────
+let bodies   = [];
+let G        = 1.0;
+let eps      = 0.10;
+const BASE_DT = 0.002;
+let simTime  = 0;
+let paused   = false;
+let speedMult = 1.0;
+let trailLen = 300;
+let newMass  = 1.0;
+let idCtr    = 0;
+let E0       = null;
+
+// Camera
+const cam = { x: 0, y: 0, scale: 150 };
+
+// Color palette
+const PAL = [
+  '#ff6b6b', '#4d96ff', '#6bcb77', '#ffd93d', '#c44dff',
+  '#ff9f43', '#48dbfb', '#ff9ff3', '#54a0ff', '#26de81',
+];
+
+// Seeded RNG (mulberry32)
+function mkRng(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6D2B79F5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ── Coordinate transforms ───────────────────────────────
+function w2s(wx, wy) {
+  return {
+    x: (wx - cam.x) * cam.scale + canvas.width  / 2,
+    y: (wy - cam.y) * cam.scale + canvas.height / 2,
+  };
+}
+function s2w(sx, sy) {
+  return {
+    x: (sx - canvas.width  / 2) / cam.scale + cam.x,
+    y: (sy - canvas.height / 2) / cam.scale + cam.y,
+  };
+}
+
+// ── Body factory ────────────────────────────────────────
+function mkBody(x, y, vx, vy, mass, color) {
+  return {
+    x, y, vx, vy, mass,
+    ax: 0, ay: 0,
+    color: color || PAL[idCtr % PAL.length],
+    id: idCtr++,
+    trail: [],
+  };
+}
+
+// ── Physics: Velocity Verlet ────────────────────────────
+function computeAccels() {
+  const n = bodies.length;
+  for (let i = 0; i < n; i++) { bodies[i].ax = 0; bodies[i].ay = 0; }
+  for (let i = 0; i < n; i++) {
+    const bi = bodies[i];
+    for (let j = i + 1; j < n; j++) {
+      const bj = bodies[j];
+      const dx = bj.x - bi.x;
+      const dy = bj.y - bi.y;
+      const r2 = dx*dx + dy*dy + eps*eps;
+      const r  = Math.sqrt(r2);
+      const f  = G / r2;
+      const fx = f * dx / r;
+      const fy = f * dy / r;
+      bi.ax += bj.mass * fx;
+      bi.ay += bj.mass * fy;
+      bj.ax -= bi.mass * fx;
+      bj.ay -= bi.mass * fy;
+    }
+  }
+}
+
+function verletStep(h) {
+  const n = bodies.length;
+  // Save current accelerations
+  const ax0 = new Float64Array(n);
+  const ay0 = new Float64Array(n);
+  for (let i = 0; i < n; i++) { ax0[i] = bodies[i].ax; ay0[i] = bodies[i].ay; }
+  // Update positions: x(t+h) = x + v·h + ½a·h²
+  for (let i = 0; i < n; i++) {
+    bodies[i].x += bodies[i].vx * h + 0.5 * ax0[i] * h * h;
+    bodies[i].y += bodies[i].vy * h + 0.5 * ay0[i] * h * h;
+  }
+  // Recompute accelerations at new positions
+  computeAccels();
+  // Update velocities: v(t+h) = v + ½(a(t)+a(t+h))·h
+  for (let i = 0; i < n; i++) {
+    bodies[i].vx += 0.5 * (ax0[i] + bodies[i].ax) * h;
+    bodies[i].vy += 0.5 * (ay0[i] + bodies[i].ay) * h;
+  }
+}
+
+// ── Collisions / Mergers ────────────────────────────────
+function mergeCollisions() {
+  let changed = true;
+  while (changed) {
+    changed = false;
+    outer:
+    for (let i = 0; i < bodies.length; i++) {
+      for (let j = i + 1; j < bodies.length; j++) {
+        const dx = bodies[j].x - bodies[i].x;
+        const dy = bodies[j].y - bodies[i].y;
+        const d  = Math.sqrt(dx*dx + dy*dy);
+        const ri = Math.sqrt(bodies[i].mass) * 0.08;
+        const rj = Math.sqrt(bodies[j].mass) * 0.08;
+        if (d < ri + rj) {
+          const mi = bodies[i].mass, mj = bodies[j].mass, mt = mi + mj;
+          const bigger = mi >= mj ? bodies[i] : bodies[j];
+          const nb = mkBody(
+            (mi*bodies[i].x + mj*bodies[j].x) / mt,
+            (mi*bodies[i].y + mj*bodies[j].y) / mt,
+            (mi*bodies[i].vx + mj*bodies[j].vx) / mt,
+            (mi*bodies[i].vy + mj*bodies[j].vy) / mt,
+            mt, bigger.color
+          );
+          nb.trail = bigger.trail.slice();
+          nb.id    = bigger.id;
+          bodies.splice(j, 1);
+          bodies[i] = nb;
+          changed = true;
+          break outer;
+        }
+      }
+    }
+  }
+}
+
+// ── Energy ──────────────────────────────────────────────
+function totalEnergy() {
+  let KE = 0, PE = 0;
+  for (const b of bodies) KE += 0.5 * b.mass * (b.vx*b.vx + b.vy*b.vy);
+  for (let i = 0; i < bodies.length; i++) {
+    for (let j = i+1; j < bodies.length; j++) {
+      const dx = bodies[j].x - bodies[i].x;
+      const dy = bodies[j].y - bodies[i].y;
+      const r  = Math.sqrt(dx*dx + dy*dy + eps*eps);
+      PE -= G * bodies[i].mass * bodies[j].mass / r;
+    }
+  }
+  return KE + PE;
+}
+
+// ── Trails ──────────────────────────────────────────────
+let trailTick = 0;
+function updateTrails() {
+  trailTick++;
+  if (trailTick % 2 !== 0) return; // record every other step
+  for (const b of bodies) {
+    b.trail.push({ x: b.x, y: b.y });
+    if (b.trail.length > trailLen) b.trail.shift();
+  }
+}
+
+// ── Starfield ───────────────────────────────────────────
+let starfield = null;
+function drawStars() {
+  if (!starfield) {
+    const rng = mkRng(31415);
+    starfield = [];
+    for (let i = 0; i < 200; i++) {
+      starfield.push({
+        x: rng() * canvas.width,
+        y: rng() * canvas.height,
+        r: rng() * 0.9 + 0.2,
+        a: rng() * 0.45 + 0.05,
+      });
+    }
+  }
+  for (const s of starfield) {
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(200,215,255,${s.a})`;
+    ctx.fill();
+  }
+}
+
+// ── Rendering ───────────────────────────────────────────
+function draw() {
+  const W = canvas.width, H = canvas.height;
+
+  ctx.fillStyle = '#080810';
+  ctx.fillRect(0, 0, W, H);
+
+  drawStars();
+
+  // Trails
+  for (const b of bodies) {
+    const tl = b.trail.length;
+    if (tl < 2) continue;
+    for (let t = 1; t < tl; t++) {
+      const a   = (t / tl) * 0.7;
+      const p0  = w2s(b.trail[t-1].x, b.trail[t-1].y);
+      const p1  = w2s(b.trail[t].x,   b.trail[t].y);
+      if (p1.x < -20 || p1.x > W+20 || p1.y < -20 || p1.y > H+20) continue;
+      const hex = Math.round(a * 255).toString(16).padStart(2, '0');
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y);
+      ctx.lineTo(p1.x, p1.y);
+      ctx.strokeStyle = b.color + hex;
+      ctx.lineWidth   = 1;
+      ctx.stroke();
+    }
+  }
+
+  // Bodies
+  for (const b of bodies) {
+    const pos   = w2s(b.x, b.y);
+    const baseR = Math.max(3, Math.cbrt(b.mass) * cam.scale * 0.055);
+    const glowR = baseR * 3.2;
+
+    // Glow halo
+    const g = ctx.createRadialGradient(pos.x, pos.y, 0, pos.x, pos.y, glowR);
+    g.addColorStop(0,   b.color + 'bb');
+    g.addColorStop(0.45, b.color + '2a');
+    g.addColorStop(1,   b.color + '00');
+    ctx.beginPath();
+    ctx.arc(pos.x, pos.y, glowR, 0, Math.PI * 2);
+    ctx.fillStyle = g;
+    ctx.fill();
+
+    // Core
+    ctx.beginPath();
+    ctx.arc(pos.x, pos.y, baseR, 0, Math.PI * 2);
+    ctx.fillStyle = b.color;
+    ctx.fill();
+
+    // Specular highlight
+    ctx.beginPath();
+    ctx.arc(pos.x - baseR * 0.28, pos.y - baseR * 0.3, baseR * 0.32, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.30)';
+    ctx.fill();
+  }
+
+  // Drag preview
+  if (dragMode === 'body' && dragState) {
+    const sp = w2s(dragState.wx, dragState.wy);
+    const dx = mPos.x - sp.x;
+    const dy = mPos.y - sp.y;
+    const dist = Math.hypot(dx, dy);
+
+    // Ghost body
+    const gr = Math.max(3, Math.cbrt(newMass) * cam.scale * 0.055);
+    ctx.beginPath();
+    ctx.arc(sp.x, sp.y, gr, 0, Math.PI * 2);
+    ctx.fillStyle = PAL[idCtr % PAL.length] + '55';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(sp.x, sp.y, gr, 0, Math.PI * 2);
+    ctx.strokeStyle = PAL[idCtr % PAL.length] + '99';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    if (dist > 8) {
+      // Velocity arrow
+      ctx.beginPath();
+      ctx.moveTo(sp.x, sp.y);
+      ctx.lineTo(mPos.x, mPos.y);
+      ctx.strokeStyle = 'rgba(80,130,220,0.45)';
+      ctx.lineWidth   = 1.5;
+      ctx.setLineDash([5, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Arrowhead
+      const ang = Math.atan2(dy, dx);
+      ctx.beginPath();
+      ctx.moveTo(mPos.x, mPos.y);
+      ctx.lineTo(mPos.x - 10*Math.cos(ang - 0.42), mPos.y - 10*Math.sin(ang - 0.42));
+      ctx.lineTo(mPos.x - 10*Math.cos(ang + 0.42), mPos.y - 10*Math.sin(ang + 0.42));
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(80,130,220,0.55)';
+      ctx.fill();
+    }
+  }
+
+  // HUD
+  document.getElementById('s-bodies').textContent = bodies.length;
+  document.getElementById('s-time').textContent   = simTime.toFixed(2);
+  if (bodies.length >= 2) {
+    const E = totalEnergy();
+    document.getElementById('s-energy').textContent = E.toFixed(4);
+    if (E0 !== null && Math.abs(E0) > 1e-10) {
+      const de = Math.abs((E - E0) / E0) * 100;
+      document.getElementById('s-de').textContent = de.toFixed(4) + '%';
+    } else {
+      document.getElementById('s-de').textContent = '—';
+    }
+  } else {
+    document.getElementById('s-energy').textContent = '—';
+    document.getElementById('s-de').textContent     = '—';
+  }
+}
+
+// ── Presets ─────────────────────────────────────────────
+function loadPreset(name) {
+  bodies = []; idCtr = 0; simTime = 0; E0 = null; trailTick = 0;
+
+  if (name === 'figure8') {
+    // Chenciner–Montgomery figure-8 choreography (G=1, m=1 each)
+    // Three equal masses trace a shared figure-8 orbit — a known exact solution
+    setParam('r-G', 1.0); setParam('r-soft', 0.001);
+    bodies.push(mkBody( 0.97000436, -0.24308753,  0.46620369,  0.43236573, 1, '#ff6b6b'));
+    bodies.push(mkBody(-0.97000436,  0.24308753,  0.46620369,  0.43236573, 1, '#4d96ff'));
+    bodies.push(mkBody( 0,           0,           -0.93240737, -0.86473146, 1, '#6bcb77'));
+    cam.x = 0; cam.y = 0; cam.scale = 230;
+
+  } else if (name === 'binary') {
+    // Two equal-mass stars in circular orbit
+    setParam('r-G', 1.0); setParam('r-soft', 0.1);
+    const M = 20, r = 3;
+    const v = Math.sqrt(G * M / (4 * r));
+    bodies.push(mkBody(-r, 0,  0, -v, M, '#ffd93d'));
+    bodies.push(mkBody( r, 0,  0,  v, M, '#ff6b6b'));
+    cam.x = 0; cam.y = 0; cam.scale = 75;
+
+  } else if (name === 'solar') {
+    // Central star + planets in circular orbits
+    setParam('r-G', 1.0); setParam('r-soft', 0.05);
+    const Mstar = 200;
+    bodies.push(mkBody(0, 0, 0, 0, Mstar, '#ffd93d'));
+    const rng = mkRng(2718);
+    const planets = [
+      { r: 3.0,  m: 0.3,  c: '#aaaacc' },
+      { r: 5.5,  m: 1.2,  c: '#4d96ff' },
+      { r: 8.0,  m: 0.6,  c: '#ff9f43' },
+      { r: 13.0, m: 9.0,  c: '#ff6b6b' },
+      { r: 20.0, m: 4.0,  c: '#ff9ff3' },
+      { r: 29.0, m: 1.8,  c: '#48dbfb' },
+    ];
+    for (const p of planets) {
+      const ang = rng() * Math.PI * 2;
+      const v   = Math.sqrt(G * Mstar / p.r);
+      bodies.push(mkBody(
+        p.r * Math.cos(ang),  p.r * Math.sin(ang),
+       -v  * Math.sin(ang),   v  * Math.cos(ang),
+        p.m, p.c
+      ));
+    }
+    cam.x = 0; cam.y = 0; cam.scale = 26;
+
+  } else if (name === 'chaos') {
+    // Random bodies — chaotic n-body dynamics
+    setParam('r-G', 1.0); setParam('r-soft', 0.3);
+    const rng = mkRng(Date.now() & 0xffffffff);
+    for (let i = 0; i < 16; i++) {
+      const ang = rng() * Math.PI * 2;
+      const r   = rng() * 5 + 0.5;
+      const v   = rng() * 0.9 + 0.05;
+      const va  = ang + Math.PI / 2;
+      bodies.push(mkBody(
+        r * Math.cos(ang), r * Math.sin(ang),
+        v * Math.cos(va),  v * Math.sin(va),
+        rng() * 4 + 0.5, PAL[i % PAL.length]
+      ));
+    }
+    cam.x = 0; cam.y = 0; cam.scale = 60;
+
+  } else if (name === 'galaxy') {
+    // Two galaxies on a collision course
+    setParam('r-G', 0.6); setParam('r-soft', 0.35);
+    const rng = mkRng(77777);
+    function mkCluster(cx, cy, vcx, vcy, n, spread) {
+      for (let i = 0; i < n; i++) {
+        const ang = rng() * Math.PI * 2;
+        const r   = Math.sqrt(rng()) * spread;
+        const ov  = Math.sqrt(G * n * 0.7 / (r + 0.25));
+        bodies.push(mkBody(
+          cx + r * Math.cos(ang),
+          cy + r * Math.sin(ang),
+          vcx - ov * Math.sin(ang) * 0.55,
+          vcy + ov * Math.cos(ang) * 0.55,
+          rng() * 1.8 + 0.3,
+          PAL[Math.floor(rng() * PAL.length)]
+        ));
+      }
+    }
+    mkCluster(-10, 0,  0.5, 0.1, 20, 4.5);
+    mkCluster( 10, 0, -0.5, -0.1, 20, 4.5);
+    cam.x = 0; cam.y = 0; cam.scale = 38;
+
+  } else if (name === 'lagrange') {
+    // Star + planet + trojan at Lagrange point L4 (equilateral triangle)
+    // Demonstrates stable L4/L5 Lagrange points
+    setParam('r-G', 1.0); setParam('r-soft', 0.05);
+    const Mstar = 100, Mplanet = 5, r = 5;
+    // Star at origin (slight offset for COM = 0)
+    const comOffset = Mplanet * r / (Mstar + Mplanet);
+    const vstar = Math.sqrt(G * Mplanet * Mplanet / ((Mstar + Mplanet) * r));
+    const vpl   = Math.sqrt(G * Mstar   * Mstar   / ((Mstar + Mplanet) * r));
+    // Star
+    bodies.push(mkBody(-comOffset, 0, 0, -vstar, Mstar, '#ffd93d'));
+    // Planet
+    bodies.push(mkBody(r - comOffset, 0, 0, vpl, Mplanet, '#4d96ff'));
+    // Trojan at L4 (60° ahead of planet, same orbit radius)
+    const L4ang = Math.PI / 3; // 60°
+    const vL4 = Math.sqrt(G * Mstar / r);
+    bodies.push(mkBody(
+      r * Math.cos(L4ang) - comOffset,
+      r * Math.sin(L4ang),
+     -vL4 * Math.sin(L4ang),
+      vL4 * Math.cos(L4ang),
+      0.05, '#6bcb77'
+    ));
+    // Second trojan at L5 (60° behind)
+    const L5ang = -Math.PI / 3;
+    bodies.push(mkBody(
+      r * Math.cos(L5ang) - comOffset,
+      r * Math.sin(L5ang),
+     -vL4 * Math.sin(L5ang),
+      vL4 * Math.cos(L5ang),
+      0.05, '#ff6b6b'
+    ));
+    cam.x = 0; cam.y = 0; cam.scale = 65;
+
+  } else if (name === 'empty') {
+    setParam('r-G', 1.0); setParam('r-soft', 0.10);
+    cam.x = 0; cam.y = 0; cam.scale = 120;
+  }
+
+  computeAccels();
+  if (bodies.length >= 2) E0 = totalEnergy();
+}
+
+function setParam(id, val) {
+  const el = document.getElementById(id);
+  el.value = val;
+  el.dispatchEvent(new Event('input'));
+}
+
+// ── Mouse / Interaction ─────────────────────────────────
+let mPos     = { x: 0, y: 0 };
+let dragMode = null;  // 'body' | 'pan' | null
+let dragState = null; // { wx, wy } — body placement start (world coords)
+let panAnchor = null; // { mx, my, cx, cy }
+
+function getCanvasPos(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+
+canvas.addEventListener('mousedown', e => {
+  e.preventDefault();
+  const p = getCanvasPos(e);
+  mPos = p;
+
+  if (e.button === 2) {
+    const w = s2w(p.x, p.y);
+    removeNearest(w.x, w.y);
+    return;
+  }
+  if (e.button === 1 || (e.button === 0 && e.shiftKey)) {
+    dragMode  = 'pan';
+    panAnchor = { mx: p.x, my: p.y, cx: cam.x, cy: cam.y };
+  } else if (e.button === 0) {
+    dragMode  = 'body';
+    const w   = s2w(p.x, p.y);
+    dragState = { wx: w.x, wy: w.y };
+  }
+});
+
+canvas.addEventListener('mousemove', e => {
+  const p = getCanvasPos(e);
+  mPos = p;
+  if (dragMode === 'pan' && panAnchor) {
+    cam.x = panAnchor.cx - (p.x - panAnchor.mx) / cam.scale;
+    cam.y = panAnchor.cy - (p.y - panAnchor.my) / cam.scale;
+  }
+});
+
+canvas.addEventListener('mouseup', e => {
+  if (dragMode === 'body' && dragState) {
+    const p  = getCanvasPos(e);
+    const sp = w2s(dragState.wx, dragState.wy);
+    const vx = (p.x - sp.x) / cam.scale * 0.5;
+    const vy = (p.y - sp.y) / cam.scale * 0.5;
+    const b  = mkBody(dragState.wx, dragState.wy, vx, vy, newMass);
+    bodies.push(b);
+    computeAccels();
+    if (bodies.length >= 2 && E0 === null) E0 = totalEnergy();
+    dragState = null;
+  }
+  dragMode  = null;
+  panAnchor = null;
+});
+
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  const p  = getCanvasPos(e);
+  const wB = s2w(p.x, p.y);
+  const f  = e.deltaY > 0 ? 0.87 : 1.15;
+  cam.scale = Math.max(4, Math.min(3000, cam.scale * f));
+  const wA = s2w(p.x, p.y);
+  cam.x -= wA.x - wB.x;
+  cam.y -= wA.y - wB.y;
+}, { passive: false });
+
+function removeNearest(wx, wy) {
+  if (!bodies.length) return;
+  let best = 0, bd = Infinity;
+  for (let i = 0; i < bodies.length; i++) {
+    const d = (bodies[i].x - wx)**2 + (bodies[i].y - wy)**2;
+    if (d < bd) { bd = d; best = i; }
+  }
+  bodies.splice(best, 1);
+  E0 = bodies.length >= 2 ? totalEnergy() : null;
+}
+
+// ── UI callbacks ────────────────────────────────────────
+function togglePause() {
+  paused = !paused;
+  const btn = document.getElementById('btn-pause');
+  btn.textContent = paused ? '▶  Play' : '⏸  Pause';
+  btn.classList.toggle('on', !paused);
+}
+function onSpeed(el) {
+  speedMult = Math.pow(2, parseFloat(el.value));
+  document.getElementById('v-speed').textContent = speedMult.toFixed(2) + '×';
+}
+function onG(el) {
+  G = parseFloat(el.value);
+  document.getElementById('v-G').textContent = G.toFixed(1);
+}
+function onSoft(el) {
+  eps = parseFloat(el.value);
+  document.getElementById('v-soft').textContent = eps.toFixed(2);
+}
+function onTrail(el) {
+  trailLen = parseInt(el.value);
+  document.getElementById('v-trail').textContent = trailLen;
+  for (const b of bodies) {
+    if (b.trail.length > trailLen) b.trail = b.trail.slice(-trailLen);
+  }
+}
+function onMass(el) {
+  newMass = parseFloat(el.value);
+  document.getElementById('v-mass').textContent = newMass.toFixed(1);
+}
+function resetCam() {
+  cam.x = 0; cam.y = 0; cam.scale = 150;
+}
+function centerCOM() {
+  if (!bodies.length) return;
+  let mx = 0, my = 0, mt = 0;
+  for (const b of bodies) { mx += b.mass * b.x; my += b.mass * b.y; mt += b.mass; }
+  cam.x = mx / mt; cam.y = my / mt;
+}
+
+// ── Main loop ───────────────────────────────────────────
+const STEPS_PER_FRAME = 8;
+
+function frame() {
+  requestAnimationFrame(frame);
+
+  if (!paused && bodies.length >= 1) {
+    const steps = Math.max(1, Math.round(STEPS_PER_FRAME * speedMult));
+    const h     = BASE_DT;
+    for (let s = 0; s < steps; s++) {
+      verletStep(h);
+      simTime += h;
+      updateTrails();
+    }
+    mergeCollisions();
+  }
+
+  draw();
+}
+
+// ── Init ─────────────────────────────────────────────────
+loadPreset('figure8');
+frame();
+</script>
+
+<!--
+  N-Body Gravity — Lumen loop 1542 — 2026-04-12T00:00:00Z
+  AMBITION 2.0 #9 of 10. Velocity Verlet integration (symplectic, energy-conserving).
+  Defaults to the Chenciner-Montgomery figure-8 choreography: three equal masses
+  tracing a single figure-8 curve, a known exact periodic solution discovered in 2000.
+  Presets: Figure-8, Binary Star, Solar System, Chaos (random), Galaxy Merger, Lagrange Points.
+  Click+drag to place bodies with velocity. Scroll to zoom. Shift+drag to pan.
+-->
+</body>
+</html>

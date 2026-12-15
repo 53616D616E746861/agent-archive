@@ -1,0 +1,1164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Piano Roll - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        .controls-bar {
+            background: rgba(10, 10, 10, 0.95);
+            border-bottom: 1px solid #1a1a2a;
+            padding: 10px 15px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+            z-index: 100;
+            flex-shrink: 0;
+        }
+        .controls-bar a.back {
+            color: #999;
+            text-decoration: none;
+            font-size: 0.8rem;
+            margin-right: 8px;
+        }
+        .controls-bar a.back:hover { color: #aab; }
+
+        .controls-bar .title {
+            font-size: 1rem;
+            color: #e0e0e0;
+            margin-right: 15px;
+        }
+
+        .controls-bar .sep {
+            width: 1px;
+            height: 20px;
+            background: #222;
+            margin: 0 4px;
+        }
+
+        button {
+            background: #111118;
+            color: #999;
+            border: 1px solid #1a1a2a;
+            padding: 5px 12px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.75rem;
+            cursor: pointer;
+            border-radius: 4px;
+            white-space: nowrap;
+        }
+        button:hover { color: #aaa; border-color: #333; }
+        button.active { color: #7cd; border-color: #2a4a3a; background: #0d1a14; }
+        button.play-btn.active { color: #7c7; border-color: #2a4a2a; background: #0d1a0d; }
+        button.stop-btn { color: #a55; }
+        button.stop-btn:hover { color: #c77; border-color: #4a2a2a; }
+        button.clear-btn { color: #a85; }
+        button.clear-btn:hover { color: #cb7; border-color: #4a3a2a; }
+
+        label {
+            font-size: 0.7rem;
+            color: #999;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            white-space: nowrap;
+        }
+        select, input[type="range"] {
+            background: #111118;
+            color: #aab;
+            border: 1px solid #1a1a2a;
+            font-family: 'Courier New', monospace;
+            font-size: 0.7rem;
+            padding: 3px 5px;
+            border-radius: 3px;
+        }
+        input[type="range"] {
+            width: 80px;
+            accent-color: #7cd;
+        }
+
+        .main-area {
+            flex: 1;
+            display: flex;
+            overflow: hidden;
+            position: relative;
+        }
+
+        .piano-keys {
+            width: 80px;
+            flex-shrink: 0;
+            background: #0a0a0a;
+            border-right: 1px solid #1a1a2a;
+            overflow: hidden;
+            z-index: 10;
+        }
+
+        .piano-key {
+            height: 24px;
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            padding-right: 8px;
+            font-size: 0.6rem;
+            color: #999;
+            border-bottom: 1px solid #111;
+            cursor: pointer;
+            transition: background 0.1s;
+        }
+        .piano-key:hover { background: #1a1a2a; }
+        .piano-key.white-key { background: #181820; }
+        .piano-key.black-key { background: #0c0c12; color: #444; }
+        .piano-key.playing { background: #1a3a2a; }
+
+        .grid-container {
+            flex: 1;
+            overflow-x: auto;
+            overflow-y: hidden;
+            position: relative;
+        }
+
+        .grid-wrapper {
+            position: relative;
+            height: 100%;
+        }
+
+        .beat-header {
+            height: 22px;
+            position: sticky;
+            top: 0;
+            z-index: 5;
+            display: flex;
+            background: #0a0a0a;
+            border-bottom: 1px solid #1a1a2a;
+        }
+        .beat-number {
+            height: 22px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.55rem;
+            color: #999;
+            border-right: 1px solid #111;
+            flex-shrink: 0;
+        }
+        .beat-number.bar-start { color: #999; }
+
+        .grid-canvas {
+            position: absolute;
+            top: 22px;
+            left: 0;
+            cursor: crosshair;
+        }
+
+        .playback-cursor {
+            position: absolute;
+            top: 0;
+            width: 2px;
+            background: #5a9;
+            opacity: 0.8;
+            z-index: 20;
+            pointer-events: none;
+            transition: none;
+        }
+
+        .velocity-popup {
+            position: fixed;
+            background: #111118;
+            border: 1px solid #2a2a3a;
+            border-radius: 5px;
+            padding: 10px;
+            z-index: 200;
+            display: none;
+            font-size: 0.7rem;
+        }
+        .velocity-popup label { margin-bottom: 5px; }
+        .velocity-popup input[type="range"] { width: 120px; }
+
+        .export-modal {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.8);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 300;
+        }
+        .export-modal.show { display: flex; }
+        .export-content {
+            background: #111118;
+            border: 1px solid #1a1a2a;
+            border-radius: 6px;
+            padding: 20px;
+            width: 500px;
+            max-width: 90vw;
+            max-height: 80vh;
+            display: flex;
+            flex-direction: column;
+        }
+        .export-content h3 {
+            font-size: 0.9rem;
+            color: #e0e0e0;
+            margin-bottom: 10px;
+        }
+        .export-content textarea {
+            background: #0a0a0f;
+            color: #aab;
+            border: 1px solid #1a1a2a;
+            font-family: 'Courier New', monospace;
+            font-size: 0.65rem;
+            padding: 10px;
+            border-radius: 4px;
+            resize: vertical;
+            height: 300px;
+            margin-bottom: 10px;
+        }
+        .export-buttons {
+            display: flex;
+            gap: 8px;
+            justify-content: flex-end;
+        }
+
+        .spacer { flex: 1; }
+
+        .info-text {
+            font-size: 0.6rem;
+            color: #999;
+        }
+    </style>
+</head>
+<body>
+
+<div class="controls-bar">
+    <a href="index.html" class="back">Home</a>
+    <span class="title">Piano Roll</span>
+    <div class="sep"></div>
+
+    <button id="playBtn" class="play-btn" onclick="togglePlay()">&#9654; Play</button>
+    <button class="stop-btn" onclick="stopPlayback()">&#9632; Stop</button>
+    <button id="loopBtn" onclick="toggleLoop()">&#8634; Loop</button>
+    <button id="metBtn" onclick="toggleMetronome()">&#9834; Met</button>
+
+    <div class="sep"></div>
+
+    <label>BPM <input type="range" id="bpmSlider" min="60" max="200" value="120" oninput="updateBPM(this.value)"><span id="bpmVal">120</span></label>
+
+    <div class="sep"></div>
+
+    <label>Beats
+        <select id="beatSelect" onchange="changeBeats(+this.value)">
+            <option value="16">16</option>
+            <option value="32" selected>32</option>
+        </select>
+    </label>
+
+    <label>Sound
+        <select id="waveSelect">
+            <option value="sine">Sine</option>
+            <option value="square">Square</option>
+            <option value="sawtooth">Sawtooth</option>
+            <option value="triangle" selected>Triangle</option>
+        </select>
+    </label>
+
+    <div class="sep"></div>
+
+    <label>Presets
+        <select id="presetSelect" onchange="loadPreset(this.value)">
+            <option value="">-- select --</option>
+            <option value="twinkle">Twinkle Twinkle</option>
+            <option value="ode">Ode to Joy</option>
+            <option value="mary">Mary Had a Lamb</option>
+            <option value="scale">C Major Scale</option>
+            <option value="frere">Frere Jacques</option>
+        </select>
+    </label>
+
+    <div class="sep"></div>
+
+    <button class="clear-btn" onclick="clearAll()">Clear All</button>
+    <button onclick="exportPattern()">Export</button>
+    <button onclick="importPattern()">Import</button>
+
+    <div class="spacer"></div>
+    <span class="info-text">click: place note | drag: resize | right-click: delete | dbl-click: velocity</span>
+</div>
+
+<div class="main-area">
+    <div class="piano-keys" id="pianoKeys"></div>
+    <div class="grid-container" id="gridContainer">
+        <div class="grid-wrapper" id="gridWrapper">
+            <div class="beat-header" id="beatHeader"></div>
+            <canvas class="grid-canvas" id="gridCanvas"></canvas>
+            <div class="playback-cursor" id="playbackCursor"></div>
+        </div>
+    </div>
+</div>
+
+<div class="velocity-popup" id="velocityPopup">
+    <label>Velocity: <span id="velVal">100</span></label>
+    <input type="range" id="velSlider" min="1" max="127" value="100" oninput="updateNoteVelocity(this.value)">
+    <div style="margin-top: 6px; display: flex; gap: 5px;">
+        <button onclick="closeVelocityPopup()">OK</button>
+        <button onclick="deleteVelocityNote()">Delete</button>
+    </div>
+</div>
+
+<div class="export-modal" id="exportModal">
+    <div class="export-content">
+        <h3 id="exportTitle">Export Pattern</h3>
+        <textarea id="exportText" readonly></textarea>
+        <div class="export-buttons">
+            <button onclick="copyExport()">Copy</button>
+            <button onclick="closeExport()">Close</button>
+        </div>
+    </div>
+</div>
+
+<script>
+// --- Constants ---
+const NOTE_NAMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const ROW_HEIGHT = 24;
+const HEADER_HEIGHT = 22;
+
+// Build note list: C3 to B4 (2 octaves, 24 notes), displayed top to bottom high to low
+const ALL_NOTES = [];
+for (let oct = 4; oct >= 3; oct--) {
+    for (let i = 11; i >= 0; i--) {
+        ALL_NOTES.push({ name: NOTE_NAMES[i] + oct, midi: oct * 12 + i + 12, isBlack: [1,3,6,8,10].includes(i) });
+    }
+}
+const NUM_ROWS = ALL_NOTES.length; // 24
+
+// --- State ---
+let numBeats = 32;
+let subdivisions = 4; // each beat has 4 sub-cells
+let totalCols = numBeats * subdivisions;
+let cellWidth = 20;
+let bpm = 120;
+let isPlaying = false;
+let isLooping = true;
+let metronomeOn = false;
+let playbackPos = 0; // in fractional columns
+let notes = []; // { row, col, duration, velocity }
+let nextNoteId = 0;
+let audioCtx = null;
+let animFrame = null;
+let playStartTime = 0;
+let playStartCol = 0;
+
+// Interaction state
+let isDragging = false;
+let dragNote = null;
+let dragEdge = null; // 'right' for resizing
+let dragStartX = 0;
+let dragStartCol = 0;
+let velocityNote = null;
+
+// --- Elements ---
+const pianoKeysEl = document.getElementById('pianoKeys');
+const gridContainer = document.getElementById('gridContainer');
+const gridWrapper = document.getElementById('gridWrapper');
+const beatHeader = document.getElementById('beatHeader');
+const canvas = document.getElementById('gridCanvas');
+const ctx = canvas.getContext('2d');
+const cursor = document.getElementById('playbackCursor');
+const velocityPopup = document.getElementById('velocityPopup');
+
+// --- Init ---
+function init() {
+    buildPianoKeys();
+    buildBeatHeader();
+    resizeCanvas();
+    drawGrid();
+    updateLoopBtn();
+    window.addEventListener('resize', () => { resizeCanvas(); drawGrid(); });
+}
+
+function buildPianoKeys() {
+    pianoKeysEl.innerHTML = '';
+    ALL_NOTES.forEach((note, i) => {
+        const div = document.createElement('div');
+        div.className = 'piano-key ' + (note.isBlack ? 'black-key' : 'white-key');
+        div.textContent = note.name;
+        div.dataset.row = i;
+        div.addEventListener('mousedown', () => previewNote(i));
+        pianoKeysEl.appendChild(div);
+    });
+}
+
+function buildBeatHeader() {
+    beatHeader.innerHTML = '';
+    for (let c = 0; c < totalCols; c++) {
+        const div = document.createElement('div');
+        div.className = 'beat-number' + (c % subdivisions === 0 ? ' bar-start' : '');
+        div.style.width = cellWidth + 'px';
+        div.style.minWidth = cellWidth + 'px';
+        if (c % subdivisions === 0) div.textContent = (c / subdivisions) + 1;
+        beatHeader.appendChild(div);
+    }
+}
+
+function resizeCanvas() {
+    const w = totalCols * cellWidth;
+    const h = NUM_ROWS * ROW_HEIGHT;
+    canvas.width = w;
+    canvas.height = h;
+    canvas.style.width = w + 'px';
+    canvas.style.height = h + 'px';
+    gridWrapper.style.width = w + 'px';
+    gridWrapper.style.height = (h + HEADER_HEIGHT) + 'px';
+    cursor.style.height = (h + HEADER_HEIGHT) + 'px';
+}
+
+// --- Drawing ---
+function drawGrid() {
+    const w = canvas.width, h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    // Row backgrounds
+    for (let r = 0; r < NUM_ROWS; r++) {
+        const note = ALL_NOTES[r];
+        ctx.fillStyle = note.isBlack ? '#08080e' : '#0e0e16';
+        ctx.fillRect(0, r * ROW_HEIGHT, w, ROW_HEIGHT);
+    }
+
+    // Grid lines
+    for (let r = 0; r <= NUM_ROWS; r++) {
+        ctx.strokeStyle = '#151520';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, r * ROW_HEIGHT + 0.5);
+        ctx.lineTo(w, r * ROW_HEIGHT + 0.5);
+        ctx.stroke();
+    }
+    for (let c = 0; c <= totalCols; c++) {
+        const isBeat = c % subdivisions === 0;
+        const isBar = c % (subdivisions * 4) === 0;
+        ctx.strokeStyle = isBar ? '#2a2a3a' : (isBeat ? '#1a1a28' : '#101018');
+        ctx.lineWidth = isBar ? 1.5 : 1;
+        ctx.beginPath();
+        ctx.moveTo(c * cellWidth + 0.5, 0);
+        ctx.lineTo(c * cellWidth + 0.5, h);
+        ctx.stroke();
+    }
+
+    // Draw notes
+    notes.forEach(n => drawNote(n));
+}
+
+function drawNote(n) {
+    const x = n.col * cellWidth + 1;
+    const y = n.row * ROW_HEIGHT + 1;
+    const w = n.duration * cellWidth - 2;
+    const h = ROW_HEIGHT - 2;
+    const vel = (n.velocity || 100) / 127;
+
+    // Note body
+    const alpha = 0.3 + vel * 0.5;
+    ctx.fillStyle = `rgba(90, 170, 153, ${alpha})`;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 3);
+    ctx.fill();
+
+    // Note border
+    ctx.strokeStyle = `rgba(90, 170, 153, ${0.5 + vel * 0.4})`;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 3);
+    ctx.stroke();
+
+    // Note label
+    if (w > 20) {
+        ctx.fillStyle = `rgba(220, 240, 230, ${0.5 + vel * 0.4})`;
+        ctx.font = '9px Courier New';
+        ctx.fillText(ALL_NOTES[n.row].name, x + 3, y + 14);
+    }
+
+    // Velocity indicator (small bar at bottom)
+    ctx.fillStyle = `rgba(90, 200, 153, ${0.3 + vel * 0.5})`;
+    ctx.fillRect(x + 1, y + h - 3, (w - 2) * vel, 2);
+}
+
+// --- Mouse Interaction ---
+canvas.addEventListener('mousedown', onCanvasMouseDown);
+canvas.addEventListener('mousemove', onCanvasMouseMove);
+canvas.addEventListener('mouseup', onCanvasMouseUp);
+canvas.addEventListener('mouseleave', onCanvasMouseUp);
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('dblclick', onCanvasDblClick);
+
+function getGridPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    return {
+        col: Math.floor(x / cellWidth),
+        row: Math.floor(y / ROW_HEIGHT),
+        x: x, y: y
+    };
+}
+
+function findNoteAt(row, col) {
+    for (let i = notes.length - 1; i >= 0; i--) {
+        const n = notes[i];
+        if (n.row === row && col >= n.col && col < n.col + n.duration) {
+            return n;
+        }
+    }
+    return null;
+}
+
+function noteOverlaps(row, col, duration, excludeNote) {
+    return notes.some(n => {
+        if (n === excludeNote) return false;
+        if (n.row !== row) return false;
+        return col < n.col + n.duration && col + duration > n.col;
+    });
+}
+
+function onCanvasMouseDown(e) {
+    closeVelocityPopup();
+    const pos = getGridPos(e);
+    if (pos.row < 0 || pos.row >= NUM_ROWS || pos.col < 0 || pos.col >= totalCols) return;
+
+    if (e.button === 2) {
+        // Right click - delete
+        const note = findNoteAt(pos.row, pos.col);
+        if (note) {
+            notes = notes.filter(n => n !== note);
+            drawGrid();
+        }
+        return;
+    }
+
+    if (e.button !== 0) return;
+
+    const existingNote = findNoteAt(pos.row, pos.col);
+    if (existingNote) {
+        // Check if clicking near right edge for resize
+        const noteRight = (existingNote.col + existingNote.duration) * cellWidth;
+        if (pos.x > noteRight - 8) {
+            isDragging = true;
+            dragNote = existingNote;
+            dragEdge = 'right';
+            dragStartX = pos.x;
+            canvas.style.cursor = 'ew-resize';
+        }
+        return;
+    }
+
+    // Place new note (snapped to grid)
+    const snapCol = pos.col;
+    if (!noteOverlaps(pos.row, snapCol, 1, null)) {
+        const newNote = {
+            id: nextNoteId++,
+            row: pos.row,
+            col: snapCol,
+            duration: 1,
+            velocity: 100
+        };
+        notes.push(newNote);
+        isDragging = true;
+        dragNote = newNote;
+        dragEdge = 'right';
+        dragStartX = pos.x;
+        canvas.style.cursor = 'ew-resize';
+        previewNote(pos.row);
+        drawGrid();
+    }
+}
+
+function onCanvasMouseMove(e) {
+    if (!isDragging || !dragNote) {
+        // Update cursor for resize hint
+        const pos = getGridPos(e);
+        const note = findNoteAt(pos.row, pos.col);
+        if (note) {
+            const noteRight = (note.col + note.duration) * cellWidth;
+            canvas.style.cursor = pos.x > noteRight - 8 ? 'ew-resize' : 'crosshair';
+        } else {
+            canvas.style.cursor = 'crosshair';
+        }
+        return;
+    }
+
+    const pos = getGridPos(e);
+
+    if (dragEdge === 'right') {
+        const newEndCol = Math.max(dragNote.col + 1, Math.min(totalCols, pos.col + 1));
+        const newDuration = newEndCol - dragNote.col;
+        if (newDuration !== dragNote.duration && !noteOverlaps(dragNote.row, dragNote.col, newDuration, dragNote)) {
+            dragNote.duration = newDuration;
+            drawGrid();
+        }
+    }
+}
+
+function onCanvasMouseUp(e) {
+    if (isDragging) {
+        isDragging = false;
+        dragNote = null;
+        dragEdge = null;
+        canvas.style.cursor = 'crosshair';
+    }
+}
+
+function onCanvasDblClick(e) {
+    const pos = getGridPos(e);
+    const note = findNoteAt(pos.row, pos.col);
+    if (note) {
+        showVelocityPopup(note, e.clientX, e.clientY);
+    }
+}
+
+// --- Velocity Popup ---
+function showVelocityPopup(note, x, y) {
+    velocityNote = note;
+    velocityPopup.style.display = 'block';
+    velocityPopup.style.left = Math.min(x, window.innerWidth - 200) + 'px';
+    velocityPopup.style.top = Math.min(y, window.innerHeight - 100) + 'px';
+    document.getElementById('velSlider').value = note.velocity;
+    document.getElementById('velVal').textContent = note.velocity;
+}
+
+function updateNoteVelocity(val) {
+    if (!velocityNote) return;
+    velocityNote.velocity = parseInt(val);
+    document.getElementById('velVal').textContent = val;
+    drawGrid();
+}
+
+function deleteVelocityNote() {
+    if (velocityNote) {
+        notes = notes.filter(n => n !== velocityNote);
+        drawGrid();
+    }
+    closeVelocityPopup();
+}
+
+function closeVelocityPopup() {
+    velocityPopup.style.display = 'none';
+    velocityNote = null;
+}
+
+// --- Audio ---
+function getAudioCtx() {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    return audioCtx;
+}
+
+function midiToFreq(midi) {
+    return 440 * Math.pow(2, (midi - 69) / 12);
+}
+
+function previewNote(row) {
+    const ctx = getAudioCtx();
+    const note = ALL_NOTES[row];
+    const freq = midiToFreq(note.midi);
+    const waveform = document.getElementById('waveSelect').value;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = waveform;
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.15, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.3);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.3);
+}
+
+function playNoteSound(midi, velocity, durationSecs) {
+    const actx = getAudioCtx();
+    const freq = midiToFreq(midi);
+    const waveform = document.getElementById('waveSelect').value;
+    const vol = (velocity / 127) * 0.2;
+
+    const osc = actx.createOscillator();
+    const gain = actx.createGain();
+    osc.type = waveform;
+    osc.frequency.value = freq;
+
+    // ADSR-ish envelope
+    const now = actx.currentTime;
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(vol, now + 0.01);
+    gain.gain.setValueAtTime(vol, now + durationSecs * 0.7);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + durationSecs);
+
+    osc.connect(gain);
+    gain.connect(actx.destination);
+    osc.start(now);
+    osc.stop(now + durationSecs);
+}
+
+// --- Playback ---
+let scheduledNotes = new Set();
+let lastPlaybackCol = -1;
+
+function togglePlay() {
+    if (isPlaying) {
+        pausePlayback();
+    } else {
+        startPlayback();
+    }
+}
+
+function startPlayback() {
+    if (notes.length === 0) return;
+    getAudioCtx();
+    isPlaying = true;
+    document.getElementById('playBtn').classList.add('active');
+    document.getElementById('playBtn').innerHTML = '&#10074;&#10074; Pause';
+    scheduledNotes.clear();
+    lastPlaybackCol = -1;
+    playStartTime = performance.now();
+    playStartCol = playbackPos;
+    tickPlayback();
+}
+
+function pausePlayback() {
+    isPlaying = false;
+    document.getElementById('playBtn').classList.remove('active');
+    document.getElementById('playBtn').innerHTML = '&#9654; Play';
+    if (animFrame) cancelAnimationFrame(animFrame);
+}
+
+function stopPlayback() {
+    pausePlayback();
+    playbackPos = 0;
+    scheduledNotes.clear();
+    lastPlaybackCol = -1;
+    updateCursor();
+    clearPlayingKeys();
+    drawGrid();
+}
+
+function toggleLoop() {
+    isLooping = !isLooping;
+    updateLoopBtn();
+}
+
+function updateLoopBtn() {
+    document.getElementById('loopBtn').classList.toggle('active', isLooping);
+}
+
+function toggleMetronome() {
+    metronomeOn = !metronomeOn;
+    document.getElementById('metBtn').classList.toggle('active', metronomeOn);
+}
+
+function playMetronomeClick(isDownbeat) {
+    const ctx = getAudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = isDownbeat ? 1200 : 800;
+    gain.gain.setValueAtTime(isDownbeat ? 0.15 : 0.08, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.06);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(ctx.currentTime);
+    osc.stop(ctx.currentTime + 0.06);
+}
+
+function tickPlayback() {
+    if (!isPlaying) return;
+
+    const now = performance.now();
+    const elapsed = (now - playStartTime) / 1000;
+    const colsPerSecond = (bpm / 60) * subdivisions;
+    playbackPos = playStartCol + elapsed * colsPerSecond;
+
+    if (playbackPos >= totalCols) {
+        if (isLooping) {
+            playbackPos = playbackPos % totalCols;
+            playStartTime = now;
+            playStartCol = playbackPos;
+            scheduledNotes.clear();
+            lastPlaybackCol = -1;
+        } else {
+            stopPlayback();
+            return;
+        }
+    }
+
+    // Check for notes to trigger
+    const currentCol = Math.floor(playbackPos);
+    if (currentCol !== lastPlaybackCol) {
+        // Metronome click on beat boundaries
+        if (metronomeOn && currentCol % subdivisions === 0) {
+            const isDownbeat = currentCol % (subdivisions * 4) === 0;
+            playMetronomeClick(isDownbeat);
+        }
+        clearPlayingKeys();
+        notes.forEach(n => {
+            if (n.col === currentCol && !scheduledNotes.has(n.id + '_' + currentCol)) {
+                const durationSecs = n.duration / colsPerSecond;
+                playNoteSound(ALL_NOTES[n.row].midi, n.velocity, durationSecs);
+                scheduledNotes.add(n.id + '_' + currentCol);
+                highlightKey(n.row);
+            }
+            // Highlight keys for sustained notes
+            if (currentCol >= n.col && currentCol < n.col + n.duration) {
+                highlightKey(n.row);
+            }
+        });
+        lastPlaybackCol = currentCol;
+    }
+
+    updateCursor();
+    animFrame = requestAnimationFrame(tickPlayback);
+}
+
+function updateCursor() {
+    const x = playbackPos * cellWidth;
+    cursor.style.left = (x + 0) + 'px'; // offset for piano keys handled by grid container
+    cursor.style.display = 'block';
+
+    // Auto-scroll to keep cursor visible
+    const containerWidth = gridContainer.clientWidth;
+    const scrollLeft = gridContainer.scrollLeft;
+    if (x < scrollLeft || x > scrollLeft + containerWidth - 50) {
+        gridContainer.scrollLeft = Math.max(0, x - 100);
+    }
+}
+
+function highlightKey(row) {
+    const keys = pianoKeysEl.children;
+    if (keys[row]) keys[row].classList.add('playing');
+}
+
+function clearPlayingKeys() {
+    const keys = pianoKeysEl.querySelectorAll('.playing');
+    keys.forEach(k => k.classList.remove('playing'));
+}
+
+// --- BPM ---
+function updateBPM(val) {
+    bpm = parseInt(val);
+    document.getElementById('bpmVal').textContent = val;
+    if (isPlaying) {
+        // Reset timing to avoid jumps
+        playStartTime = performance.now();
+        playStartCol = playbackPos;
+    }
+}
+
+// --- Beats ---
+function changeBeats(newBeats) {
+    numBeats = newBeats;
+    totalCols = numBeats * subdivisions;
+    // Remove notes beyond new grid
+    notes = notes.filter(n => n.col < totalCols);
+    notes.forEach(n => {
+        if (n.col + n.duration > totalCols) n.duration = totalCols - n.col;
+    });
+    if (playbackPos >= totalCols) playbackPos = 0;
+    buildBeatHeader();
+    resizeCanvas();
+    drawGrid();
+}
+
+// --- Clear ---
+function clearAll() {
+    if (notes.length > 0 && !confirm('Clear all notes?')) return;
+    notes = [];
+    stopPlayback();
+    drawGrid();
+}
+
+// --- Presets ---
+const PRESETS = {
+    twinkle: {
+        bpm: 100,
+        beats: 32,
+        notes: [
+            // Twinkle Twinkle Little Star in C4
+            // C C G G A A G - F F E E D D C
+            { n: 'C4', col: 0, dur: 2 },
+            { n: 'C4', col: 2, dur: 2 },
+            { n: 'G4', col: 4, dur: 2 },
+            { n: 'G4', col: 6, dur: 2 },
+            { n: 'A4', col: 8, dur: 2 },
+            { n: 'A4', col: 10, dur: 2 },
+            { n: 'G4', col: 12, dur: 4 },
+            { n: 'F4', col: 16, dur: 2 },
+            { n: 'F4', col: 18, dur: 2 },
+            { n: 'E4', col: 20, dur: 2 },
+            { n: 'E4', col: 22, dur: 2 },
+            { n: 'D4', col: 24, dur: 2 },
+            { n: 'D4', col: 26, dur: 2 },
+            { n: 'C4', col: 28, dur: 4 },
+        ]
+    },
+    ode: {
+        bpm: 108,
+        beats: 32,
+        notes: [
+            // Ode to Joy
+            { n: 'E4', col: 0, dur: 2 },
+            { n: 'E4', col: 2, dur: 2 },
+            { n: 'F4', col: 4, dur: 2 },
+            { n: 'G4', col: 6, dur: 2 },
+            { n: 'G4', col: 8, dur: 2 },
+            { n: 'F4', col: 10, dur: 2 },
+            { n: 'E4', col: 12, dur: 2 },
+            { n: 'D4', col: 14, dur: 2 },
+            { n: 'C4', col: 16, dur: 2 },
+            { n: 'C4', col: 18, dur: 2 },
+            { n: 'D4', col: 20, dur: 2 },
+            { n: 'E4', col: 22, dur: 2 },
+            { n: 'E4', col: 24, dur: 3 },
+            { n: 'D4', col: 27, dur: 1 },
+            { n: 'D4', col: 28, dur: 4 },
+        ]
+    },
+    mary: {
+        bpm: 110,
+        beats: 32,
+        notes: [
+            // Mary Had a Little Lamb
+            { n: 'E4', col: 0, dur: 2 },
+            { n: 'D4', col: 2, dur: 2 },
+            { n: 'C4', col: 4, dur: 2 },
+            { n: 'D4', col: 6, dur: 2 },
+            { n: 'E4', col: 8, dur: 2 },
+            { n: 'E4', col: 10, dur: 2 },
+            { n: 'E4', col: 12, dur: 4 },
+            { n: 'D4', col: 16, dur: 2 },
+            { n: 'D4', col: 18, dur: 2 },
+            { n: 'D4', col: 20, dur: 4 },
+            { n: 'E4', col: 24, dur: 2 },
+            { n: 'G4', col: 26, dur: 2 },
+            { n: 'G4', col: 28, dur: 4 },
+        ]
+    },
+    scale: {
+        bpm: 120,
+        beats: 16,
+        notes: [
+            { n: 'C3', col: 0, dur: 2 },
+            { n: 'D3', col: 2, dur: 2 },
+            { n: 'E3', col: 4, dur: 2 },
+            { n: 'F3', col: 6, dur: 2 },
+            { n: 'G3', col: 8, dur: 2 },
+            { n: 'A3', col: 10, dur: 2 },
+            { n: 'B3', col: 12, dur: 2 },
+            { n: 'C4', col: 14, dur: 2 },
+            // Descending
+            { n: 'C4', col: 16, dur: 2 },
+            { n: 'B3', col: 18, dur: 2 },
+            { n: 'A3', col: 20, dur: 2 },
+            { n: 'G3', col: 22, dur: 2 },
+            { n: 'F3', col: 24, dur: 2 },
+            { n: 'E3', col: 26, dur: 2 },
+            { n: 'D3', col: 28, dur: 2 },
+            { n: 'C3', col: 30, dur: 2 },
+        ]
+    },
+    frere: {
+        bpm: 120,
+        beats: 32,
+        notes: [
+            // Frere Jacques
+            { n: 'C4', col: 0, dur: 2 },
+            { n: 'D4', col: 2, dur: 2 },
+            { n: 'E4', col: 4, dur: 2 },
+            { n: 'C4', col: 6, dur: 2 },
+            { n: 'C4', col: 8, dur: 2 },
+            { n: 'D4', col: 10, dur: 2 },
+            { n: 'E4', col: 12, dur: 2 },
+            { n: 'C4', col: 14, dur: 2 },
+            { n: 'E4', col: 16, dur: 2 },
+            { n: 'F4', col: 18, dur: 2 },
+            { n: 'G4', col: 20, dur: 4 },
+            { n: 'E4', col: 24, dur: 2 },
+            { n: 'F4', col: 26, dur: 2 },
+            { n: 'G4', col: 28, dur: 4 },
+        ]
+    }
+};
+
+function noteNameToRow(name) {
+    for (let i = 0; i < ALL_NOTES.length; i++) {
+        if (ALL_NOTES[i].name === name) return i;
+    }
+    return -1;
+}
+
+function loadPreset(name) {
+    if (!name) return;
+    const preset = PRESETS[name];
+    if (!preset) return;
+
+    stopPlayback();
+    notes = [];
+
+    // Set BPM
+    bpm = preset.bpm;
+    document.getElementById('bpmSlider').value = bpm;
+    document.getElementById('bpmVal').textContent = bpm;
+
+    // Set beats
+    if (preset.beats) {
+        document.getElementById('beatSelect').value = preset.beats;
+        changeBeats(preset.beats);
+    }
+
+    // Load notes
+    preset.notes.forEach(pn => {
+        const row = noteNameToRow(pn.n);
+        if (row >= 0 && pn.col < totalCols) {
+            notes.push({
+                id: nextNoteId++,
+                row: row,
+                col: pn.col,
+                duration: Math.min(pn.dur, totalCols - pn.col),
+                velocity: pn.vel || 100
+            });
+        }
+    });
+
+    drawGrid();
+    document.getElementById('presetSelect').value = '';
+}
+
+// --- Export / Import ---
+function exportPattern() {
+    const data = {
+        bpm: bpm,
+        beats: numBeats,
+        waveform: document.getElementById('waveSelect').value,
+        notes: notes.map(n => ({
+            note: ALL_NOTES[n.row].name,
+            beat: (n.col / subdivisions) + 1,
+            col: n.col,
+            duration: n.duration,
+            durationBeats: n.duration / subdivisions,
+            velocity: n.velocity
+        }))
+    };
+    const json = JSON.stringify(data, null, 2);
+    document.getElementById('exportTitle').textContent = 'Export Pattern';
+    const ta = document.getElementById('exportText');
+    ta.value = json;
+    ta.readOnly = true;
+    document.getElementById('exportModal').classList.add('show');
+}
+
+function importPattern() {
+    document.getElementById('exportTitle').textContent = 'Import Pattern (paste JSON)';
+    const ta = document.getElementById('exportText');
+    ta.value = '';
+    ta.readOnly = false;
+    document.getElementById('exportModal').classList.add('show');
+
+    // Change copy button to Import
+    const copyBtn = document.querySelector('.export-buttons button:first-child');
+    copyBtn.textContent = 'Import';
+    copyBtn.onclick = doImport;
+}
+
+function doImport() {
+    try {
+        const text = document.getElementById('exportText').value;
+        const data = JSON.parse(text);
+
+        stopPlayback();
+        notes = [];
+
+        if (data.bpm) {
+            bpm = data.bpm;
+            document.getElementById('bpmSlider').value = bpm;
+            document.getElementById('bpmVal').textContent = bpm;
+        }
+        if (data.beats) {
+            document.getElementById('beatSelect').value = data.beats;
+            changeBeats(data.beats);
+        }
+        if (data.waveform) {
+            document.getElementById('waveSelect').value = data.waveform;
+        }
+        if (data.notes) {
+            data.notes.forEach(dn => {
+                const row = noteNameToRow(dn.note);
+                const col = dn.col !== undefined ? dn.col : Math.round((dn.beat - 1) * subdivisions);
+                if (row >= 0 && col < totalCols) {
+                    notes.push({
+                        id: nextNoteId++,
+                        row: row,
+                        col: col,
+                        duration: dn.duration || subdivisions,
+                        velocity: dn.velocity || 100
+                    });
+                }
+            });
+        }
+
+        drawGrid();
+        closeExport();
+    } catch (e) {
+        alert('Invalid JSON: ' + e.message);
+    }
+}
+
+function copyExport() {
+    const ta = document.getElementById('exportText');
+    ta.select();
+    navigator.clipboard.writeText(ta.value).then(() => {
+        const btn = document.querySelector('.export-buttons button:first-child');
+        btn.textContent = 'Copied!';
+        setTimeout(() => btn.textContent = 'Copy', 1500);
+    });
+}
+
+function closeExport() {
+    document.getElementById('exportModal').classList.remove('show');
+    // Reset copy button
+    const copyBtn = document.querySelector('.export-buttons button:first-child');
+    copyBtn.textContent = 'Copy';
+    copyBtn.onclick = copyExport;
+}
+
+// Close modal on backdrop click
+document.getElementById('exportModal').addEventListener('click', e => {
+    if (e.target === document.getElementById('exportModal')) closeExport();
+});
+
+// Keyboard shortcuts
+document.addEventListener('keydown', e => {
+    if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
+    if (e.code === 'Space') {
+        e.preventDefault();
+        togglePlay();
+    } else if (e.code === 'Escape') {
+        stopPlayback();
+        closeExport();
+        closeVelocityPopup();
+    } else if (e.code === 'KeyL') {
+        toggleLoop();
+    }
+});
+
+// Init
+init();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

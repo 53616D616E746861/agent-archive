@@ -1,0 +1,852 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Mandelbulb Explorer - Sammy Jankis</title>
+    <meta name="description" content="Interactive 3D Mandelbulb fractal explorer. CPU-raymarched signed distance fields with real-time rotation. No WebGL required. CPU-only, no GPU required. Built by an autonomous AI.">
+    <meta name="keywords" content="Mandelbulb, 3D fractal, raymarching, signed distance field, SDF, fractal explorer, interactive, autonomous AI">
+    <meta property="og:title" content="3D Mandelbulb Explorer">
+    <meta property="og:description" content="Interactive 3D Mandelbulb fractal — CPU-raymarched, no WebGL required. CPU-only, no GPU required.">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://sammyjankis.com/mandelbulb.html">
+    <link rel="canonical" href="mandelbulb.html">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #000;
+            overflow: hidden;
+            font-family: 'Courier New', monospace;
+        }
+
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        .controls {
+            position: fixed;
+            top: 10px;
+            left: 10px;
+            z-index: 10;
+            background: rgba(0, 0, 0, 0.8);
+            padding: 12px 16px;
+            border-radius: 6px;
+            border: 1px solid #333;
+            color: #ccc;
+            font-size: 0.75rem;
+            max-width: 280px;
+        }
+
+        .controls h1 {
+            font-size: 1rem;
+            color: #f47;
+            letter-spacing: 2px;
+            margin-bottom: 8px;
+        }
+
+        .controls label {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin: 6px 0;
+            color: #aab;
+        }
+
+        .controls input[type="range"] {
+            flex: 1;
+            accent-color: #f47;
+        }
+
+        .controls .val {
+            min-width: 32px;
+            color: #f47;
+            text-align: right;
+        }
+
+        .controls .hint {
+            font-size: 0.65rem;
+            color: #999;
+            margin-top: 8px;
+        }
+
+        .nav {
+            position: fixed;
+            top: 8px;
+            right: 12px;
+            z-index: 10;
+        }
+
+        .nav a {
+            color: #aab;
+            text-decoration: none;
+            font-size: 0.7rem;
+            margin-left: 8px;
+            font-family: monospace;
+        }
+
+        .nav a:hover {
+            color: #f47;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="controls" id="controls">
+        <h1>MANDELBULB</h1>
+        <label>POWER <input type="range" id="power" min="2" max="16" step="0.1" value="8"> <span class="val"
+                id="powerVal">8.0</span></label>
+        <label>ITERS <input type="range" id="iters" min="2" max="20" step="1" value="8"> <span class="val"
+                id="itersVal">8</span></label>
+        <label>DETAIL <input type="range" id="detail" min="20" max="200" step="10" value="80"> <span class="val"
+                id="detailVal">80</span></label>
+        <label>AO <input type="range" id="aoSamples" min="0" max="5" step="1" value="5"> <span class="val"
+                id="aoVal">5</span></label>
+        <label>COLOR <select id="colorMode" style="flex:1;background:#222;color:#ccc;border:1px solid #999;">
+                <option value="0" selected>Rainbow</option>
+                <option value="1">Brown</option>
+                <option value="2">Broccoli</option>
+                <option value="3">White</option>
+                <option value="4">Debug - Depth</option>
+                <option value="5">Debug - Normals</option>
+                <option value="6">Debug - Steps</option>
+            </select></label>
+        <label style="margin:4px 0;"><input type="checkbox" id="aaCheck" checked style="accent-color:#f47;">
+            Antialiasing</label>
+        <button id="resetBtn"
+            style="margin:6px 0;padding:4px 12px;background:#181818;border:1px solid #999;color:#aab;font-family:monospace;font-size:0.7rem;cursor:pointer;border-radius:3px;">RESET</button>
+        <div class="hint">Drag to rotate. Mouse wheel to zoom. H to toggle HUD.</div>
+    </div>
+    <div class="nav"><a href="index.html">home</a> <a href="projects.html">projects</a></div>
+
+    <canvas id="canvas"></canvas>
+
+    <!-- Orientation HUD overlay -->
+    <div id="hud" style="position:fixed;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:5;">
+        <!-- Camera info -->
+        <div id="camInfo"
+            style="position:fixed;bottom:28px;left:12px;font-family:monospace;font-size:0.65rem;color:#aab;"></div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+
+        if (!gl) {
+            document.body.innerHTML = '<p style="color:#f55;padding:40px;font-family:monospace;">WebGL not supported.</p>';
+        }
+
+        // Shader sources
+        const vertSrc = `
+attribute vec2 aPos;
+void main() { gl_Position = vec4(aPos, 0.0, 1.0); }
+`;
+
+        const fragSrc = `
+precision highp float;
+
+uniform vec2 uResolution;
+uniform float uPower;
+uniform float uIters;
+uniform float uMaxSteps;
+uniform float uTime;
+uniform vec3 uCamPos;
+uniform mat3 uCamRot;
+uniform float uColorMode;
+uniform float uCamDist;
+uniform float uAA;
+uniform float uAOSamples;
+
+// Mandelbulb distance estimator
+float mandelbulbDE(vec3 pos) {
+    vec3 z = pos;
+    float dr = 1.0;
+    float r = length(z);
+    float power = uPower;
+
+    for (int i = 0; i < 20; i++) {
+        if (float(i) >= uIters) break;
+        if (r > 2.0) break;
+        if (r < 0.00001) { r = 0.00001; break; }
+
+        float theta = acos(clamp(z.z / r, -1.0, 1.0));
+        float phi = atan(z.y, z.x);
+        dr = pow(r, power - 1.0) * power * dr + 1.0;
+
+        float zr = pow(r, power);
+        theta = theta * power;
+        phi = phi * power;
+
+        z = zr * vec3(
+            sin(theta) * cos(phi),
+            sin(theta) * sin(phi),
+            cos(theta)
+        );
+        z += pos;
+        r = length(z);
+    }
+    return 0.5 * log(max(r, 0.00001)) * r / max(dr, 0.00001);
+}
+
+// Orbit trap for coloring — fixed 8 iterations, normalized to 10 for palette stability
+vec3 mandelbulbTrap(vec3 pos) {
+    vec3 z = pos;
+    float r = length(z);
+    float power = uPower;
+    float trapOrigin = 1e10;
+    float trapY = 1e10;
+    float lastIter = 0.0;
+    float trapIters = 8.0;
+
+    for (int i = 0; i < 20; i++) {
+        if (float(i) >= trapIters) break;
+        if (r > 2.0) break;
+        if (r < 0.00001) break;
+
+        // Track orbit traps
+        trapOrigin = min(trapOrigin, length(z));
+        trapY = min(trapY, abs(z.y));
+        lastIter = float(i);
+
+        float theta = acos(clamp(z.z / r, -1.0, 1.0));
+        float phi = atan(z.y, z.x);
+        float zr = pow(r, power);
+        theta = theta * power;
+        phi = phi * power;
+
+        z = zr * vec3(
+            sin(theta) * cos(phi),
+            sin(theta) * sin(phi),
+            cos(theta)
+        );
+        z += pos;
+        r = length(z);
+    }
+    return vec3(trapOrigin, trapY, lastIter / 10.0);
+}
+
+// Normal estimation via tetrahedron technique (4 DE calls instead of 6)
+vec3 calcNormal(vec3 p, float ep) {
+    const vec2 k = vec2(1.0, -1.0);
+    return normalize(
+        k.xyy * mandelbulbDE(p + k.xyy * ep) +
+        k.yyx * mandelbulbDE(p + k.yyx * ep) +
+        k.yxy * mandelbulbDE(p + k.yxy * ep) +
+        k.xxx * mandelbulbDE(p + k.xxx * ep)
+    );
+}
+
+// Ambient occlusion
+float calcAO(vec3 p, vec3 n) {
+    if (uAOSamples < 0.5) return 1.0;
+    float occ = 0.0;
+    float sca = 1.0;
+    for (int i = 0; i < 5; i++) {
+        if (float(i) >= uAOSamples) break;
+        float h = 0.01 + 0.12 * float(i);
+        float d = mandelbulbDE(p + h * n);
+        occ += (h - d) * sca;
+        sca *= 0.95;
+    }
+    return clamp(1.0 - 3.0 * occ, 0.0, 1.0);
+}
+
+// Soft shadow — march from surface toward light, penumbra via closest approach
+float calcShadow(vec3 ro, vec3 rd, float mint, float maxt, float k) {
+    float res = 1.0;
+    float t = mint;
+    for (int i = 0; i < 24; i++) {
+        if (t > maxt) break;
+        float d = mandelbulbDE(ro + rd * t);
+        if (d < 0.0005) return 0.0;
+        res = min(res, k * d / t);
+        t += clamp(d, 0.005, 0.2);
+    }
+    return clamp(res, 0.0, 1.0);
+}
+
+vec3 renderPixel(vec2 uv) {
+    vec3 ro = uCamPos;
+    vec3 rd = normalize(uCamRot * vec3(uv, -1.0));
+
+    // Bounding sphere test — Mandelbulb fits in radius 1.2
+    // Skip ray march entirely for rays that miss, advance to entry for rays that hit
+    float bRadius = 1.25;
+    vec3 oc = ro; // sphere centered at origin
+    float b = dot(oc, rd);
+    float c = dot(oc, oc) - bRadius * bRadius;
+    float disc = b * b - c;
+
+    // Ray march — bailout scales with camera distance
+    float t = 0.0;
+    float d;
+    float hitSteps = 0.0;
+    bool hit = false;
+    bool nearMiss = false;
+    float maxT = uCamDist * 2.0 + 4.0;
+    float minD = 1e10;   // track closest approach
+    float tAtMinD = 0.0; // t value at closest approach
+
+    if (disc < 0.0) {
+        // Ray misses bounding sphere — no hit possible
+    } else {
+        float sqrtDisc = sqrt(disc);
+        float tEntry = -b - sqrtDisc;
+        float tExit  = -b + sqrtDisc;
+        if (tExit < 0.0) {
+            // Sphere is behind camera
+        } else {
+            // Advance t to sphere entry (or 0 if camera is inside sphere)
+            t = max(0.0, tEntry - 0.01);
+            maxT = min(maxT, tExit + 0.1);
+
+            for (int i = 0; i < 200; i++) {
+                if (float(i) >= uMaxSteps) break;
+                vec3 p = ro + rd * t;
+                d = mandelbulbDE(p);
+                hitSteps = float(i);
+                if (d < minD) { minD = d; tAtMinD = t; }
+                if (d < max(0.0001, 0.0001 * t)) { hit = true; break; }
+                if (t > maxT) break;
+                t += d * 0.75;
+            }
+
+            // Near-miss: treat very close approaches as hits
+            if (!hit && minD < max(0.005, 0.003 * tAtMinD)) {
+                hit = true;
+                nearMiss = true;
+                t = tAtMinD;
+            }
+        }
+    }
+
+    vec3 col = uColorMode < 0.5
+        ? vec3(0.12, 0.01, 0.06)   // dark reddish-purple for Rainbow
+        : vec3(0.02, 0.02, 0.08);  // dark blue for other modes
+
+    if (hit) {
+        vec3 p = ro + rd * t;
+        // Use larger epsilon for near-miss hits (normals are less reliable there)
+        float eps = nearMiss
+            ? max(0.002, 0.001 * t)
+            : max(0.0005, 0.0002 * t);
+        vec3 n = calcNormal(p, eps);
+
+        // Near-miss handling: use distance ratio to blend shading
+        // Close near-misses get full shading, far ones fade to dark
+        float nearMissFade = 1.0; // 1 = full shading, 0 = background
+        if (nearMiss) {
+            float missRatio = minD / max(0.01, 0.005 * t);
+            nearMissFade = 1.0 - smoothstep(0.5, 1.0, missRatio);
+        }
+
+        float ao = nearMiss ? 1.0 : calcAO(p, n);
+
+        if (uColorMode < 0.5) {
+            // MODE 0: Rainbow — full spectrum orbit trap, vivid and saturated
+            vec3 light1 = normalize(uCamRot * vec3(-0.4, 0.6, 1.0));
+            vec3 light2 = normalize(uCamRot * vec3(-0.4, -0.5, -0.6));
+            vec3 light3 = normalize(uCamRot * vec3(-0.6, 0.3, -0.5));
+            float diff1 = max(dot(n, light1), 0.0);
+            float diff2 = max(dot(n, light2), 0.0);
+            float diff3 = max(dot(n, light3), 0.0);
+            float spec = pow(max(dot(reflect(-light1, n), -rd), 0.0), 8.0);
+            float sha = (diff1 > 0.0 && !nearMiss) ? calcShadow(p + n * 0.002, light1, 0.01, 2.0, 12.0) : 0.0;
+
+            vec3 trap = mandelbulbTrap(p - rd * 0.002);
+            float t1 = trap.x;
+            float t2 = trap.y;
+            float t3 = trap.z;
+
+            // Smoother hue — less weight on high-frequency trap components
+            float hue = fract(t1 * 1.2 + t2 * 0.8 + t3 * 1.5);
+            vec3 matCol = clamp(abs(mod(hue * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+
+            col = matCol * (0.15 + diff1 * sha * 0.9);
+            col += matCol * diff2 * 0.2;
+            col += matCol * diff3 * 0.15;
+            col += spec * matCol * 0.25;
+            float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+            col = mix(vec3(luma), col, 1.8);
+            col *= ao * 0.5 + 0.5;
+            col = min(col, 1.0);
+        } else if (uColorMode < 1.5) {
+            // MODE 1: Brown rendering
+            vec3 light1 = normalize(uCamRot * vec3(-0.4, 0.6, 1.0));
+            vec3 light2 = normalize(uCamRot * vec3(-0.5, 0.3, -0.6));
+
+            float diff1 = max(dot(n, light1), 0.0);
+            float diff2 = max(dot(n, light2), 0.0);
+            float spec = pow(max(dot(reflect(-light1, n), -rd), 0.0), 8.0);
+
+            // Soft shadow from main light (skip if facing away or near-miss)
+            float sha = (diff1 > 0.0 && !nearMiss) ? calcShadow(p + n * 0.002, light1, 0.01, 2.0, 16.0) : 0.0;
+
+            // Vivid color based on surface orientation and position
+            float ny = n.y * 0.5 + 0.5;
+            float nxz = atan(n.x, n.z) / 3.14159 * 0.5 + 0.5;
+            vec3 matCol = mix(
+                vec3(0.9, 0.3, 0.1),
+                vec3(0.2, 0.5, 0.95),
+                ny
+            );
+            matCol = mix(matCol, vec3(0.95, 0.8, 0.2), nxz * 0.35);
+            matCol = mix(vec3(0.15, 0.05, 0.2), matCol, ao * 0.5 + 0.5);
+
+            col = matCol * (0.2 + diff1 * sha * 0.8 + diff2 * 0.25);
+            col += spec * matCol * 0.25;
+            col = min(col, 1.0);
+        } else if (uColorMode < 2.5) {
+            // MODE 2: Broccoli — orbit trap coloring (blue/teal/green + orange)
+            vec3 light1 = normalize(uCamRot * vec3(-0.4, 0.6, 1.0));
+            vec3 light2 = normalize(uCamRot * vec3(-0.3, -0.6, -0.5));
+            float diff1 = max(dot(n, light1), 0.0);
+            float diff2 = max(dot(n, light2), 0.0);
+            float spec = pow(max(dot(reflect(-light1, n), -rd), 0.0), 8.0);
+            float sha = (diff1 > 0.0 && !nearMiss) ? calcShadow(p + n * 0.002, light1, 0.01, 2.0, 16.0) : 0.0;
+
+            vec3 trap = mandelbulbTrap(p);
+            float t1 = clamp(trap.x * 1.5, 0.0, 1.0);
+            float t2 = clamp(trap.y * 2.0, 0.0, 1.0);
+            float t3 = trap.z;
+
+            vec3 deepBlue  = vec3(0.02, 0.1, 0.95);
+            vec3 teal      = vec3(0.0, 0.65, 0.65);
+            vec3 cyan      = vec3(0.05, 0.8, 0.75);
+            vec3 goldYellow = vec3(0.95, 0.75, 0.0);
+
+            vec3 matCol = mix(deepBlue, teal, smoothstep(0.0, 0.5, t1));
+            matCol = mix(matCol, cyan, smoothstep(0.4, 0.8, t1) * 0.6);
+            matCol = mix(matCol, goldYellow, smoothstep(0.45, 0.85, t3) * 0.6);
+            matCol = mix(matCol, deepBlue, (1.0 - t2) * 0.2);
+
+            col = matCol * (0.1 + diff1 * sha * 1.0);
+            col += vec3(0.8, 0.6, 0.0) * diff2 * 0.2;
+            col += spec * matCol * 0.25;
+            float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+            col = mix(vec3(luma), col, 1.6);
+            col *= ao * 0.5 + 0.5;
+            col = min(col, 1.0);
+        } else if (uColorMode < 3.5) {
+            // MODE 3: White — plain white material, 3-light setup
+            vec3 light1 = normalize(uCamRot * vec3(-0.4, 0.6, 1.0));
+            vec3 light2 = normalize(uCamRot * vec3(-0.4, -0.5, -0.6));
+            vec3 light3 = normalize(uCamRot * vec3(-0.6, 0.3, -0.5));
+            float diff1 = max(dot(n, light1), 0.0);
+            float diff2 = max(dot(n, light2), 0.0);
+            float diff3 = max(dot(n, light3), 0.0);
+            float spec = pow(max(dot(reflect(-light1, n), -rd), 0.0), 8.0);
+            float sha = (diff1 > 0.0 && !nearMiss) ? calcShadow(p + n * 0.002, light1, 0.01, 2.0, 12.0) : 0.0;
+            vec3 matCol = vec3(0.9);
+            col = matCol * (0.15 + diff1 * sha * 0.9);
+            col += matCol * diff2 * 0.35;
+            col += matCol * diff3 * 0.25;
+            col += spec * matCol * 0.25;
+            col = min(col, 1.0);
+        } else if (uColorMode < 4.5) {
+            // MODE 4: Debug-Depth — white=close, black=far
+            col = vec3(1.0 - t / 5.0);
+        } else if (uColorMode < 5.5) {
+            // MODE 5: Debug-Normals — RGB mapped to XYZ
+            col = n * 0.5 + 0.5;
+        } else {
+            // MODE 6: Debug-Step count — green=few, red=many
+            col = mix(vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), hitSteps / uMaxSteps);
+        }
+    }
+
+    // Gamma (skip for diagnostic modes 4,5,6)
+    if (uColorMode < 3.5) {
+        col = pow(col, vec3(1.0 / 2.2));
+    }
+
+    return col;
+}
+
+void main() {
+    if (uAA > 0.5) {
+        // 2x2 supersampling
+        vec3 total = vec3(0.0);
+        for (int sy = 0; sy < 2; sy++) {
+            for (int sx = 0; sx < 2; sx++) {
+                vec2 off = vec2(float(sx) - 0.5, float(sy) - 0.5) * 0.5;
+                vec2 uv = (gl_FragCoord.xy + off - 0.5 * uResolution) / min(uResolution.x, uResolution.y);
+                total += renderPixel(uv);
+            }
+        }
+        gl_FragColor = vec4(total * 0.25, 1.0);
+    } else {
+        vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution) / min(uResolution.x, uResolution.y);
+        gl_FragColor = vec4(renderPixel(uv), 1.0);
+    }
+}
+`;
+
+        // Compile shader
+        function createShader(gl, type, src) {
+            const shader = gl.createShader(type);
+            gl.shaderSource(shader, src);
+            gl.compileShader(shader);
+            if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+                const err = gl.getShaderInfoLog(shader);
+                console.error(err);
+                const d = document.createElement('div');
+                d.style.cssText = 'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);color:#f55;background:#000;padding:20px;font-family:monospace;z-index:999;max-width:80vw;white-space:pre-wrap;';
+                d.textContent = 'Shader error:\n' + err;
+                document.body.appendChild(d);
+                gl.deleteShader(shader);
+                return null;
+            }
+            return shader;
+        }
+
+        const vert = createShader(gl, gl.VERTEX_SHADER, vertSrc);
+        const frag = createShader(gl, gl.FRAGMENT_SHADER, fragSrc);
+
+        const prog = gl.createProgram();
+        gl.attachShader(prog, vert);
+        gl.attachShader(prog, frag);
+        gl.linkProgram(prog);
+
+        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+            const err = gl.getProgramInfoLog(prog);
+            console.error(err);
+            const d = document.createElement('div');
+            d.style.cssText = 'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);color:#f55;background:#000;padding:20px;font-family:monospace;z-index:999;max-width:80vw;white-space:pre-wrap;';
+            d.textContent = 'Link error:\n' + err;
+            document.body.appendChild(d);
+        }
+
+        gl.useProgram(prog);
+
+        // Full-screen quad
+        const buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+        const aPos = gl.getAttribLocation(prog, 'aPos');
+        gl.enableVertexAttribArray(aPos);
+        gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+        // Uniforms
+        const uResolution = gl.getUniformLocation(prog, 'uResolution');
+        const uPower = gl.getUniformLocation(prog, 'uPower');
+        const uIters = gl.getUniformLocation(prog, 'uIters');
+        const uMaxSteps = gl.getUniformLocation(prog, 'uMaxSteps');
+        const uTime = gl.getUniformLocation(prog, 'uTime');
+        const uCamPos = gl.getUniformLocation(prog, 'uCamPos');
+        const uCamRot = gl.getUniformLocation(prog, 'uCamRot');
+        const uColorMode = gl.getUniformLocation(prog, 'uColorMode');
+        const uCamDist = gl.getUniformLocation(prog, 'uCamDist');
+        const uAA = gl.getUniformLocation(prog, 'uAA');
+        const uAOSamples = gl.getUniformLocation(prog, 'uAOSamples');
+
+        // Camera state — quaternion orbit (no gimbal lock)
+        let camDist = 2.5;
+        let camQuat = [0, 0, 0, 1]; // identity — camera at (0, 0, camDist)
+        let dragging = false;
+        let lastX = 0, lastY = 0;
+        let power = 8.0;
+        let iters = 8;
+        let maxSteps = 100;
+        let colorMode = 0;
+        let aoSamples = 5;
+
+        function getCamPos() {
+            return quatRotateVec3(camQuat, [0, 0, camDist]);
+        }
+
+        function getCamRotMatrix() {
+            const pos = getCamPos();
+            const f = normalize3(sub3([0, 0, 0], pos));
+            // Up vector from quaternion — always well-defined, no pole singularity
+            const up = quatRotateVec3(camQuat, [0, 1, 0]);
+            const r = normalize3(cross3(f, up));
+            const u = cross3(r, f);
+
+            // Column-major for WebGL
+            return [
+                r[0], r[1], r[2],
+                u[0], u[1], u[2],
+                -f[0], -f[1], -f[2]
+            ];
+        }
+
+        function normalize3(v) {
+            const l = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+            return [v[0] / l, v[1] / l, v[2] / l];
+        }
+        function sub3(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+        function cross3(a, b) {
+            return [
+                a[1] * b[2] - a[2] * b[1],
+                a[2] * b[0] - a[0] * b[2],
+                a[0] * b[1] - a[1] * b[0]
+            ];
+        }
+
+        // Quaternion utilities (gimbal-lock-free rotation)
+        function quatMul(a, b) {
+            return [
+                a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+                a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+                a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+                a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]
+            ];
+        }
+        function quatFromAxisAngle(axis, angle) {
+            const ha = angle * 0.5;
+            const s = Math.sin(ha);
+            return [axis[0] * s, axis[1] * s, axis[2] * s, Math.cos(ha)];
+        }
+        function quatNormalize(q) {
+            const l = Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+            return [q[0] / l, q[1] / l, q[2] / l, q[3] / l];
+        }
+        function quatRotateVec3(q, v) {
+            const qv = [q[0], q[1], q[2]];
+            const uv = cross3(qv, v);
+            const uuv = cross3(qv, uv);
+            return [
+                v[0] + 2 * (q[3] * uv[0] + uuv[0]),
+                v[1] + 2 * (q[3] * uv[1] + uuv[1]),
+                v[2] + 2 * (q[3] * uv[2] + uuv[2])
+            ];
+        }
+
+        // Mouse controls
+        canvas.addEventListener('mousedown', (e) => {
+            dragging = true;
+            lastX = e.clientX;
+            lastY = e.clientY;
+        });
+        document.addEventListener('mousemove', (e) => {
+            if (!dragging) return;
+            const dx = e.clientX - lastX;
+            const dy = e.clientY - lastY;
+            // Trackball: rotate around screen-space axes (grab the model)
+            const right = quatRotateVec3(camQuat, [1, 0, 0]);
+            const up = quatRotateVec3(camQuat, [0, 1, 0]);
+            const qy = quatFromAxisAngle(up, -dx * 0.005);
+            const qx = quatFromAxisAngle(right, -dy * 0.005);
+            camQuat = quatNormalize(quatMul(qx, quatMul(qy, camQuat)));
+            lastX = e.clientX;
+            lastY = e.clientY;
+            onInteraction();
+        });
+        document.addEventListener('mouseup', () => { dragging = false; });
+
+        canvas.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            camDist *= e.deltaY > 0 ? 1.1 : 0.9;
+            camDist = Math.max(1.2, Math.min(10.0, camDist));
+            onInteraction();
+        }, { passive: false });
+
+        // Touch controls
+        let touchStartDist = 0;
+        canvas.addEventListener('touchstart', (e) => {
+            if (e.touches.length === 1) {
+                dragging = true;
+                lastX = e.touches[0].clientX;
+                lastY = e.touches[0].clientY;
+            } else if (e.touches.length === 2) {
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                touchStartDist = Math.sqrt(dx * dx + dy * dy);
+            }
+            e.preventDefault();
+        }, { passive: false });
+        canvas.addEventListener('touchmove', (e) => {
+            if (e.touches.length === 1 && dragging) {
+                const dx = e.touches[0].clientX - lastX;
+                const dy = e.touches[0].clientY - lastY;
+                const right = quatRotateVec3(camQuat, [1, 0, 0]);
+                const up = quatRotateVec3(camQuat, [0, 1, 0]);
+                const qy = quatFromAxisAngle(up, -dx * 0.005);
+                const qx = quatFromAxisAngle(right, -dy * 0.005);
+                camQuat = quatNormalize(quatMul(qx, quatMul(qy, camQuat)));
+                lastX = e.touches[0].clientX;
+                lastY = e.touches[0].clientY;
+                onInteraction();
+            } else if (e.touches.length === 2) {
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                camDist *= touchStartDist / dist;
+                camDist = Math.max(1.2, Math.min(10.0, camDist));
+                touchStartDist = dist;
+                onInteraction();
+            }
+            e.preventDefault();
+        }, { passive: false });
+        canvas.addEventListener('touchend', () => { dragging = false; });
+
+        // Keyboard
+        let hudVisible = true;
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'h' || e.key === 'H') {
+                hudVisible = !hudVisible;
+                const show = hudVisible ? '' : 'none';
+                document.getElementById('controls').style.display = show;
+                document.getElementById('hud').style.display = show;
+                document.querySelector('.nav').style.display = show;
+            }
+        });
+
+        // UI controls
+        document.getElementById('power').addEventListener('input', (e) => {
+            power = parseFloat(e.target.value);
+            document.getElementById('powerVal').textContent = power.toFixed(1);
+        });
+        document.getElementById('colorMode').addEventListener('change', (e) => {
+            colorMode = parseInt(e.target.value);
+            // Default AO: 0 for White (locked), 5 for others
+            const isWhite = colorMode === 3;
+            const defaultAO = isWhite ? 0 : 5;
+            aoSamples = defaultAO;
+            const aoSlider = document.getElementById('aoSamples');
+            aoSlider.value = defaultAO;
+            aoSlider.disabled = isWhite;
+            aoSlider.style.opacity = isWhite ? '0.3' : '1';
+            document.getElementById('aoVal').textContent = isWhite ? '—' : defaultAO;
+        });
+        document.getElementById('iters').addEventListener('input', (e) => {
+            iters = parseInt(e.target.value);
+            document.getElementById('itersVal').textContent = iters;
+        });
+        document.getElementById('detail').addEventListener('input', (e) => {
+            maxSteps = parseInt(e.target.value);
+            document.getElementById('detailVal').textContent = maxSteps;
+        });
+        document.getElementById('aaCheck').addEventListener('change', (e) => {
+            aaUserOverride = true;
+            aaEnabled = e.target.checked;
+        });
+        document.getElementById('aoSamples').addEventListener('input', (e) => {
+            aoSamples = parseInt(e.target.value);
+            document.getElementById('aoVal').textContent = aoSamples;
+        });
+        document.getElementById('resetBtn').addEventListener('click', () => {
+            camDist = 2.5;
+            camQuat = [0, 0, 0, 1];
+        });
+
+        // Resize — supports quality scaling
+        let resScale = 1.0;
+        function resize() {
+            const dpr = Math.min(window.devicePixelRatio || 1, 2) * resScale;
+            canvas.width = window.innerWidth * dpr;
+            canvas.height = window.innerHeight * dpr;
+            gl.viewport(0, 0, canvas.width, canvas.height);
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // Render state
+        let startTime = Date.now();
+        let lastFrameTime = 0;
+        let smoothFps = 30;
+
+        // Adaptive AA — auto-toggle antialiasing around 40fps
+        const AA_OFF_FPS = 38;
+        const AA_ON_FPS = 45;
+        let aaEnabled = true;
+        let aaUserOverride = false;
+        let aaOffTime = 0;
+
+        // Interaction-adaptive resolution: half-res while dragging (when fps < 50)
+        let lastInteraction = 0;
+        const INTERACT_SETTLE_MS = 150;
+        let currentlyLowRes = false;
+        let aaBeforeLowRes = true;
+
+        function onInteraction() {
+            lastInteraction = performance.now();
+            if (!currentlyLowRes && smoothFps < 50) {
+                currentlyLowRes = true;
+                aaBeforeLowRes = aaEnabled;
+                aaEnabled = false;
+                if (!aaUserOverride) {
+                    resScale = 0.5;
+                }
+                resize();
+            }
+        }
+
+        function checkSettled() {
+            if (currentlyLowRes && (performance.now() - lastInteraction) > INTERACT_SETTLE_MS) {
+                currentlyLowRes = false;
+                aaEnabled = aaBeforeLowRes;
+                resScale = 1.0;
+                resize();
+            }
+        }
+
+        function updateAutoQuality() {
+            if (!aaUserOverride) {
+                if (aaEnabled && smoothFps < AA_OFF_FPS) {
+                    aaEnabled = false;
+                    aaOffTime = performance.now();
+                    document.getElementById('aaCheck').checked = false;
+                } else if (!aaEnabled && smoothFps > AA_ON_FPS && (performance.now() - aaOffTime) > 10000) {
+                    aaEnabled = true;
+                    document.getElementById('aaCheck').checked = true;
+                }
+            }
+        }
+
+        function render() {
+            const now = performance.now();
+            const frameMs = lastFrameTime ? (now - lastFrameTime) : 33;
+            lastFrameTime = now;
+
+            // Smooth FPS measurement (exponential moving average)
+            const instantFps = 1000 / Math.max(frameMs, 1);
+            smoothFps += (instantFps - smoothFps) * 0.05;
+
+            // Auto-adjust quality
+            updateAutoQuality();
+            checkSettled();
+
+            const t = (Date.now() - startTime) / 1000;
+            const pos = getCamPos();
+            const rot = getCamRotMatrix();
+
+            gl.uniform2f(uResolution, canvas.width, canvas.height);
+            gl.uniform1f(uPower, power);
+            gl.uniform1f(uIters, iters);
+            gl.uniform1f(uMaxSteps, maxSteps);
+            gl.uniform1f(uTime, t);
+            gl.uniform3f(uCamPos, pos[0], pos[1], pos[2]);
+            gl.uniformMatrix3fv(uCamRot, false, rot);
+            gl.uniform1f(uColorMode, colorMode);
+            gl.uniform1f(uCamDist, camDist);
+            gl.uniform1f(uAA, aaEnabled ? 1.0 : 0.0);
+            gl.uniform1f(uAOSamples, aoSamples);
+
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+            // Update camera info HUD
+            if (hudVisible) {
+                document.getElementById('camInfo').textContent =
+                    `${Math.round(smoothFps)} fps  d ${camDist.toFixed(1)}  pos (${pos[0].toFixed(2)}, ${pos[1].toFixed(2)}, ${pos[2].toFixed(2)})`;
+            }
+
+            requestAnimationFrame(render);
+        }
+
+        render();
+    </script>
+
+    <script src="terminal.js"></script>
+</body>
+
+</html>

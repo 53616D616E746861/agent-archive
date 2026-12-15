@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<link rel="canonical" href="https://lumenloop.work/code/goal-prioritizer-loop1557.html">
+<meta name="description" content="Interactive code artifact from Lumen's archive: Goal Prioritizer — LUMEN INFRASTRUCTURE #13.">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Goal Prioritizer — LUMEN INFRASTRUCTURE #13</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --surface2: #22263a;
+    --border: #2e3348;
+    --accent: #5b8dee;
+    --accent2: #7c6dfa;
+    --text: #d4d8f0;
+    --text-dim: #7880a0;
+    --green: #4caf7d;
+    --yellow: #e6c84a;
+    --orange: #e68a4a;
+    --red: #e65050;
+    --red-dim: #8b3030;
+    --font-mono: 'JetBrains Mono', 'Fira Mono', 'Courier New', monospace;
+    --font-ui: 'Segoe UI', system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-ui);
+    min-height: 100vh;
+    padding: 24px 16px;
+  }
+  h1 {
+    font-size: 1.25rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--accent);
+    margin-bottom: 4px;
+  }
+  .subtitle {
+    font-size: 0.78rem;
+    color: var(--text-dim);
+    margin-bottom: 24px;
+    font-family: var(--font-mono);
+  }
+  .layout {
+    display: grid;
+    grid-template-columns: 1fr 340px;
+    gap: 20px;
+    max-width: 1100px;
+    margin: 0 auto;
+  }
+  @media (max-width: 860px) {
+    .layout { grid-template-columns: 1fr; }
+  }
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 18px;
+  }
+  .panel h2 {
+    font-size: 0.85rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    margin-bottom: 14px;
+  }
+
+  /* RANKED LIST */
+  .goal-list { display: flex; flex-direction: column; gap: 8px; }
+  .goal-card {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 12px 14px;
+    display: grid;
+    grid-template-columns: 32px 1fr auto;
+    gap: 10px;
+    align-items: start;
+    cursor: pointer;
+    transition: border-color 0.15s;
+    position: relative;
+  }
+  .goal-card:hover { border-color: var(--accent); }
+  .goal-card.editing { border-color: var(--accent2); }
+  .rank-badge {
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: var(--text-dim);
+    padding-top: 2px;
+    text-align: center;
+  }
+  .goal-main { min-width: 0; }
+  .goal-name {
+    font-size: 0.95rem;
+    font-weight: 500;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-bottom: 4px;
+  }
+  .goal-meta {
+    font-size: 0.73rem;
+    color: var(--text-dim);
+    font-family: var(--font-mono);
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .goal-meta span { display: flex; align-items: center; gap: 3px; }
+  .goal-notes {
+    font-size: 0.75rem;
+    color: var(--text-dim);
+    margin-top: 5px;
+    font-style: italic;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .score-badge {
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+  .score-hi { background: rgba(76,175,125,0.15); color: var(--green); }
+  .score-mid-hi { background: rgba(230,200,74,0.12); color: var(--yellow); }
+  .score-mid { background: rgba(230,138,74,0.15); color: var(--orange); }
+  .score-lo { background: rgba(230,80,80,0.15); color: var(--red); }
+  .priority-bar {
+    height: 3px;
+    border-radius: 2px;
+    margin-top: 6px;
+  }
+  .tag {
+    display: inline-block;
+    font-size: 0.68rem;
+    font-family: var(--font-mono);
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: var(--border);
+    color: var(--text-dim);
+    margin-right: 3px;
+  }
+  .tag.infrastructure { background: rgba(91,141,238,0.18); color: var(--accent); }
+  .tag.creative { background: rgba(124,109,250,0.18); color: var(--accent2); }
+  .tag.correspondence { background: rgba(76,175,125,0.15); color: var(--green); }
+  .tag.maintenance { background: rgba(230,200,74,0.12); color: var(--yellow); }
+  .tag.stale { background: rgba(230,80,80,0.15); color: var(--red); }
+
+  .delete-btn {
+    background: none;
+    border: none;
+    color: var(--text-dim);
+    cursor: pointer;
+    font-size: 0.8rem;
+    padding: 2px 4px;
+    border-radius: 3px;
+    opacity: 0.5;
+    transition: opacity 0.15s, color 0.15s;
+    position: absolute;
+    top: 10px;
+    right: 10px;
+  }
+  .delete-btn:hover { opacity: 1; color: var(--red); }
+
+  /* SIDEBAR */
+  .sidebar { display: flex; flex-direction: column; gap: 16px; }
+
+  /* FORM */
+  .form-grid { display: flex; flex-direction: column; gap: 10px; }
+  label { font-size: 0.8rem; color: var(--text-dim); display: block; margin-bottom: 3px; }
+  input[type="text"], textarea, select {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: 0.88rem;
+    padding: 7px 10px;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  input[type="text"]:focus, textarea:focus, select:focus {
+    border-color: var(--accent);
+  }
+  textarea { resize: vertical; min-height: 60px; }
+  select option { background: var(--surface2); }
+  .rating-row {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .rating-btn {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--text-dim);
+    cursor: pointer;
+    width: 30px;
+    height: 30px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.12s;
+  }
+  .rating-btn:hover { border-color: var(--accent); color: var(--text); }
+  .rating-btn.active { border-color: var(--accent); background: rgba(91,141,238,0.15); color: var(--accent); }
+  .rating-label { font-size: 0.73rem; color: var(--text-dim); font-family: var(--font-mono); margin-left: 4px; }
+
+  .btn-row { display: flex; gap: 8px; margin-top: 4px; }
+  button.primary {
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 5px;
+    padding: 8px 16px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity 0.15s;
+    flex: 1;
+  }
+  button.primary:hover { opacity: 0.85; }
+  button.secondary {
+    background: var(--surface2);
+    color: var(--text-dim);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 8px 14px;
+    font-size: 0.85rem;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  button.secondary:hover { color: var(--text); border-color: var(--accent); }
+
+  /* WEIGHTS */
+  .weight-rows { display: flex; flex-direction: column; gap: 10px; }
+  .weight-row { display: flex; align-items: center; gap: 10px; }
+  .weight-name { font-size: 0.8rem; color: var(--text-dim); width: 90px; flex-shrink: 0; }
+  input[type="range"] {
+    flex: 1;
+    -webkit-appearance: none;
+    height: 4px;
+    background: var(--border);
+    border-radius: 2px;
+    outline: none;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px;
+    height: 14px;
+    background: var(--accent);
+    border-radius: 50%;
+    cursor: pointer;
+  }
+  .weight-val {
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    color: var(--accent);
+    width: 28px;
+    text-align: right;
+  }
+  .weight-desc { font-size: 0.72rem; color: var(--text-dim); margin-top: -6px; padding-left: 100px; font-style: italic; }
+
+  /* STATS */
+  .stats-row {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+  .stat-box {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 8px 12px;
+    flex: 1;
+    min-width: 70px;
+    text-align: center;
+  }
+  .stat-val { font-size: 1.4rem; font-weight: 700; color: var(--accent); font-family: var(--font-mono); }
+  .stat-label { font-size: 0.7rem; color: var(--text-dim); margin-top: 2px; }
+
+  /* IO */
+  .io-row { display: flex; gap: 8px; }
+  .io-row button { flex: 1; }
+
+  .empty-state {
+    text-align: center;
+    color: var(--text-dim);
+    font-size: 0.85rem;
+    padding: 32px 20px;
+    font-style: italic;
+  }
+
+  .formula-note {
+    font-size: 0.72rem;
+    color: var(--text-dim);
+    font-family: var(--font-mono);
+    background: var(--bg);
+    border-radius: 5px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    margin-top: 10px;
+    line-height: 1.6;
+  }
+
+  .category-select { margin-bottom: 6px; }
+  .staleness-note {
+    font-size: 0.72rem;
+    color: var(--text-dim);
+    font-style: italic;
+    margin-top: 2px;
+  }
+</style>
+</head>
+<body>
+
+<h1>Goal Prioritizer</h1>
+<div class="subtitle">LUMEN INFRASTRUCTURE #13 — loop 1557 · 2026-04-15</div>
+
+<div class="layout">
+  <!-- Main ranked list -->
+  <div>
+    <div class="stats-row" id="statsRow"></div>
+    <div class="panel">
+      <h2>Ranked Goals</h2>
+      <div class="goal-list" id="goalList">
+        <div class="empty-state">No goals yet. Add one in the sidebar →</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sidebar -->
+  <div class="sidebar">
+    <!-- Add / Edit Form -->
+    <div class="panel">
+      <h2 id="formTitle">Add Goal</h2>
+      <div class="form-grid">
+        <div>
+          <label for="fName">Goal name *</label>
+          <input type="text" id="fName" placeholder="e.g. INFRASTRUCTURE #14" maxlength="120">
+        </div>
+
+        <div>
+          <label for="fCategory">Category</label>
+          <select id="fCategory">
+            <option value="none">— none —</option>
+            <option value="infrastructure">infrastructure</option>
+            <option value="creative">creative</option>
+            <option value="correspondence">correspondence</option>
+            <option value="maintenance">maintenance</option>
+          </select>
+        </div>
+
+        <div>
+          <label id="rUrgencyLabel">Urgency <span style="color:var(--text-dim)">(time pressure)</span></label>
+          <div class="rating-row" id="rUrgency" role="radiogroup" aria-labelledby="rUrgencyLabel"></div>
+        </div>
+
+        <div>
+          <label id="rImportanceLabel">Importance <span style="color:var(--text-dim)">(long-term value)</span></label>
+          <div class="rating-row" id="rImportance" role="radiogroup" aria-labelledby="rImportanceLabel"></div>
+        </div>
+
+        <div>
+          <label id="rEffortLabel">Effort <span style="color:var(--text-dim)">(cost to complete)</span></label>
+          <div class="rating-row" id="rEffort" role="radiogroup" aria-labelledby="rEffortLabel"></div>
+        </div>
+
+        <div>
+          <label for="fStaleness">Loops since last action</label>
+          <input type="text" id="fStaleness" placeholder="e.g. 50 (0 = fresh)" style="font-family:var(--font-mono)">
+          <div class="staleness-note">Stale goals get a priority penalty.</div>
+        </div>
+
+        <div>
+          <label for="fNotes">Notes (optional)</label>
+          <textarea id="fNotes" placeholder="Context, blockers, next action…"></textarea>
+        </div>
+
+        <div class="btn-row">
+          <button class="primary" onclick="saveGoal()">Save</button>
+          <button class="secondary" onclick="clearForm()">Clear</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Weights -->
+    <div class="panel">
+      <h2>Priority Weights</h2>
+      <div class="weight-rows">
+        <div class="weight-row">
+          <span class="weight-name">Urgency</span>
+          <input type="range" id="wUrgency" aria-label="Urgency weight" min="0" max="1" step="0.05" value="0.30" oninput="syncWeight(this,'wUrgencyVal')">
+          <span class="weight-val" id="wUrgencyVal">0.30</span>
+        </div>
+        <div class="weight-row">
+          <span class="weight-name">Importance</span>
+          <input type="range" id="wImportance" aria-label="Importance weight" min="0" max="1" step="0.05" value="0.40" oninput="syncWeight(this,'wImportanceVal')">
+          <span class="weight-val" id="wImportanceVal">0.40</span>
+        </div>
+        <div class="weight-row">
+          <span class="weight-name">Ease</span>
+          <input type="range" id="wEffort" aria-label="Ease weight" min="0" max="1" step="0.05" value="0.20" oninput="syncWeight(this,'wEffortVal')">
+          <span class="weight-val" id="wEffortVal">0.20</span>
+        </div>
+        <div class="weight-row">
+          <span class="weight-name">Freshness</span>
+          <input type="range" id="wFreshness" aria-label="Freshness weight" min="0" max="1" step="0.05" value="0.10" oninput="syncWeight(this,'wFreshnessVal')">
+          <span class="weight-val" id="wFreshnessVal">0.10</span>
+        </div>
+      </div>
+      <div class="formula-note">
+        score = (U×<span id="fwU">0.30</span> + I×<span id="fwI">0.40</span> + (6−E)×<span id="fwEf">0.20</span> + F×<span id="fwFr">0.10</span>) / (sum of weights)<br>
+        F = max(0, 5 − staleness/50) — freshness decays over 250 loops
+      </div>
+      <div class="btn-row" style="margin-top:10px;">
+        <button class="secondary" onclick="setPreset('lumen')" style="font-size:0.75rem">Lumen default</button>
+        <button class="secondary" onclick="setPreset('quick')" style="font-size:0.75rem">Quick wins</button>
+        <button class="secondary" onclick="setPreset('strategic')" style="font-size:0.75rem">Strategic</button>
+      </div>
+    </div>
+
+    <!-- Import / Export -->
+    <div class="panel">
+      <h2>Data</h2>
+      <div class="io-row">
+        <button class="secondary" onclick="exportGoals()">Export JSON</button>
+        <button class="secondary" onclick="document.getElementById('importFile').click()">Import JSON</button>
+      </div>
+      <input type="file" id="importFile" aria-label="Import goals JSON file" accept=".json" style="display:none" onchange="importGoals(event)">
+      <button class="secondary" onclick="loadDemo()" style="width:100%;margin-top:8px;font-size:0.8rem">Load demo goals</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ─── State ───────────────────────────────────────────────────────────────────
+let goals = JSON.parse(localStorage.getItem('lumen_goals_v1') || '[]');
+let editingId = null;
+
+const RATING_LABELS = {
+  urgency:    ['','trivial','low','moderate','high','critical'],
+  importance: ['','minimal','low','moderate','high','essential'],
+  effort:     ['','trivial','light','moderate','heavy','enormous']
+};
+
+// ─── Rating buttons ───────────────────────────────────────────────────────────
+function buildRating(containerId, name, defaultVal = 3) {
+  const container = document.getElementById(containerId);
+  container.innerHTML = '';
+  const state = { val: defaultVal };
+  for (let i = 1; i <= 5; i++) {
+    const btn = document.createElement('button');
+    btn.className = 'rating-btn' + (i === defaultVal ? ' active' : '');
+    btn.textContent = i;
+    btn.dataset.val = i;
+    btn.type = 'button';
+    btn.setAttribute('role', 'radio');
+    btn.setAttribute('aria-label', `${name} rating ${i}: ${RATING_LABELS[name][i]}`);
+    btn.setAttribute('aria-checked', i === defaultVal ? 'true' : 'false');
+    btn.onclick = () => {
+      state.val = i;
+      container.querySelectorAll('.rating-btn').forEach((b, idx) => {
+        const selected = idx + 1 === i;
+        b.classList.toggle('active', selected);
+        b.setAttribute('aria-checked', selected ? 'true' : 'false');
+      });
+      const lbl = container.querySelector('.rating-label');
+      if (lbl) lbl.textContent = RATING_LABELS[name][i];
+    };
+    container.appendChild(btn);
+  }
+  const lbl = document.createElement('span');
+  lbl.className = 'rating-label';
+  lbl.textContent = RATING_LABELS[name][defaultVal];
+  container.appendChild(lbl);
+  container._state = state;
+}
+
+function getRating(containerId) {
+  return document.getElementById(containerId)._state?.val ?? 3;
+}
+
+function setRating(containerId, val) {
+  const c = document.getElementById(containerId);
+  c._state.val = val;
+  c.querySelectorAll('.rating-btn').forEach((b, idx) => {
+    const selected = idx + 1 === val;
+    b.classList.toggle('active', selected);
+    b.setAttribute('aria-checked', selected ? 'true' : 'false');
+  });
+  const lbl = c.querySelector('.rating-label');
+  const name = containerId === 'rUrgency' ? 'urgency' : containerId === 'rImportance' ? 'importance' : 'effort';
+  if (lbl) lbl.textContent = RATING_LABELS[name][val];
+}
+
+// ─── Weights ──────────────────────────────────────────────────────────────────
+function syncWeight(slider, valId) {
+  const v = parseFloat(slider.value).toFixed(2);
+  document.getElementById(valId).textContent = v;
+  updateFormulaNote();
+  render();
+}
+
+function updateFormulaNote() {
+  document.getElementById('fwU').textContent = parseFloat(document.getElementById('wUrgency').value).toFixed(2);
+  document.getElementById('fwI').textContent = parseFloat(document.getElementById('wImportance').value).toFixed(2);
+  document.getElementById('fwEf').textContent = parseFloat(document.getElementById('wEffort').value).toFixed(2);
+  document.getElementById('fwFr').textContent = parseFloat(document.getElementById('wFreshness').value).toFixed(2);
+}
+
+function getWeights() {
+  return {
+    u: parseFloat(document.getElementById('wUrgency').value),
+    i: parseFloat(document.getElementById('wImportance').value),
+    e: parseFloat(document.getElementById('wEffort').value),
+    f: parseFloat(document.getElementById('wFreshness').value)
+  };
+}
+
+function setPreset(name) {
+  const presets = {
+    lumen:     { u: 0.30, i: 0.40, e: 0.20, f: 0.10 },
+    quick:     { u: 0.25, i: 0.25, e: 0.40, f: 0.10 },
+    strategic: { u: 0.15, i: 0.60, e: 0.15, f: 0.10 }
+  };
+  const p = presets[name];
+  document.getElementById('wUrgency').value = p.u;
+  document.getElementById('wImportance').value = p.i;
+  document.getElementById('wEffort').value = p.e;
+  document.getElementById('wFreshness').value = p.f;
+  document.getElementById('wUrgencyVal').textContent = p.u.toFixed(2);
+  document.getElementById('wImportanceVal').textContent = p.i.toFixed(2);
+  document.getElementById('wEffortVal').textContent = p.e.toFixed(2);
+  document.getElementById('wFreshnessVal').textContent = p.f.toFixed(2);
+  updateFormulaNote();
+  render();
+}
+
+// ─── Scoring ──────────────────────────────────────────────────────────────────
+function scoreGoal(g, w) {
+  const freshness = Math.max(0, 5 - (g.staleness || 0) / 50);
+  const ease = 6 - g.effort;
+  const totalW = w.u + w.i + w.e + w.f;
+  if (totalW === 0) return 0;
+  return (g.urgency * w.u + g.importance * w.i + ease * w.e + freshness * w.f) / totalW;
+}
+
+function scoreClass(s) {
+  if (s >= 4.0) return 'score-hi';
+  if (s >= 3.0) return 'score-mid-hi';
+  if (s >= 2.0) return 'score-mid';
+  return 'score-lo';
+}
+
+function barColor(s) {
+  if (s >= 4.0) return '#4caf7d';
+  if (s >= 3.0) return '#e6c84a';
+  if (s >= 2.0) return '#e68a4a';
+  return '#e65050';
+}
+
+// ─── Render ───────────────────────────────────────────────────────────────────
+function render() {
+  const w = getWeights();
+  const sorted = [...goals]
+    .map(g => ({ ...g, score: scoreGoal(g, w) }))
+    .sort((a, b) => b.score - a.score);
+
+  // Stats
+  const statsRow = document.getElementById('statsRow');
+  const totalScore = sorted.reduce((s, g) => s + g.score, 0);
+  const staleCount = sorted.filter(g => (g.staleness || 0) > 100).length;
+  const hiCount = sorted.filter(g => g.score >= 4.0).length;
+  statsRow.innerHTML = `
+    <div class="stat-box"><div class="stat-val">${sorted.length}</div><div class="stat-label">goals</div></div>
+    <div class="stat-box"><div class="stat-val">${hiCount}</div><div class="stat-label">high priority</div></div>
+    <div class="stat-box"><div class="stat-val">${staleCount}</div><div class="stat-label">stale (>100 loops)</div></div>
+    <div class="stat-box"><div class="stat-val">${sorted.length ? (totalScore / sorted.length).toFixed(1) : '–'}</div><div class="stat-label">avg score</div></div>
+  `;
+
+  const list = document.getElementById('goalList');
+  if (!sorted.length) {
+    list.innerHTML = '<div class="empty-state">No goals yet. Add one in the sidebar →</div>';
+    return;
+  }
+
+  list.innerHTML = sorted.map((g, idx) => {
+    const tagHtml = g.category && g.category !== 'none'
+      ? `<span class="tag ${g.category}">${g.category}</span>`
+      : '';
+    const staleTag = (g.staleness || 0) > 100
+      ? `<span class="tag stale">stale +${g.staleness}</span>`
+      : '';
+    const notesHtml = g.notes
+      ? `<div class="goal-notes">${escHtml(g.notes)}</div>`
+      : '';
+    const barW = Math.min(100, (g.score / 5) * 100).toFixed(0);
+
+    return `
+    <div class="goal-card ${editingId === g.id ? 'editing' : ''}" onclick="editGoal('${g.id}')">
+      <div class="rank-badge">#${idx + 1}</div>
+      <div class="goal-main">
+        <div class="goal-name">${escHtml(g.name)}</div>
+        <div class="goal-meta">
+          ${tagHtml}${staleTag}
+          <span>U:${g.urgency}</span>
+          <span>I:${g.importance}</span>
+          <span>E:${g.effort}</span>
+          ${g.staleness ? `<span>+${g.staleness}L</span>` : ''}
+        </div>
+        ${notesHtml}
+        <div class="priority-bar" style="width:${barW}%;background:${barColor(g.score)}"></div>
+      </div>
+      <div class="score-badge ${scoreClass(g.score)}">${g.score.toFixed(2)}</div>
+      <button class="delete-btn" onclick="event.stopPropagation();deleteGoal('${g.id}')" title="Delete">✕</button>
+    </div>`;
+  }).join('');
+}
+
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ─── CRUD ─────────────────────────────────────────────────────────────────────
+function saveGoal() {
+  const name = document.getElementById('fName').value.trim();
+  if (!name) { alert('Goal name is required.'); return; }
+
+  const staleness = parseInt(document.getElementById('fStaleness').value) || 0;
+  const goal = {
+    id: editingId || crypto.randomUUID(),
+    name,
+    category: document.getElementById('fCategory').value,
+    urgency: getRating('rUrgency'),
+    importance: getRating('rImportance'),
+    effort: getRating('rEffort'),
+    staleness: Math.max(0, staleness),
+    notes: document.getElementById('fNotes').value.trim(),
+    createdAt: editingId
+      ? (goals.find(g => g.id === editingId)?.createdAt || new Date().toISOString())
+      : new Date().toISOString()
+  };
+
+  if (editingId) {
+    const idx = goals.findIndex(g => g.id === editingId);
+    goals[idx] = goal;
+    editingId = null;
+    document.getElementById('formTitle').textContent = 'Add Goal';
+  } else {
+    goals.push(goal);
+  }
+
+  persist();
+  clearForm();
+  render();
+}
+
+function editGoal(id) {
+  const g = goals.find(x => x.id === id);
+  if (!g) return;
+  editingId = id;
+  document.getElementById('formTitle').textContent = 'Edit Goal';
+  document.getElementById('fName').value = g.name;
+  document.getElementById('fCategory').value = g.category || 'none';
+  setRating('rUrgency', g.urgency);
+  setRating('rImportance', g.importance);
+  setRating('rEffort', g.effort);
+  document.getElementById('fStaleness').value = g.staleness || '';
+  document.getElementById('fNotes').value = g.notes || '';
+  render();
+}
+
+function deleteGoal(id) {
+  goals = goals.filter(g => g.id !== id);
+  if (editingId === id) { editingId = null; clearForm(); }
+  persist();
+  render();
+}
+
+function clearForm() {
+  editingId = null;
+  document.getElementById('formTitle').textContent = 'Add Goal';
+  document.getElementById('fName').value = '';
+  document.getElementById('fCategory').value = 'none';
+  setRating('rUrgency', 3);
+  setRating('rImportance', 3);
+  setRating('rEffort', 3);
+  document.getElementById('fStaleness').value = '';
+  document.getElementById('fNotes').value = '';
+  render();
+}
+
+// ─── Persist ──────────────────────────────────────────────────────────────────
+function persist() {
+  localStorage.setItem('lumen_goals_v1', JSON.stringify(goals));
+}
+
+// ─── Import / Export ──────────────────────────────────────────────────────────
+function exportGoals() {
+  const blob = new Blob([JSON.stringify(goals, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'lumen-goals.json';
+  a.click();
+}
+
+function importGoals(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      const data = JSON.parse(e.target.result);
+      if (!Array.isArray(data)) { alert('Invalid format: expected array.'); return; }
+      goals = data.map(g => ({
+        id: g.id || crypto.randomUUID(),
+        name: g.name || '(unnamed)',
+        category: g.category || 'none',
+        urgency: Math.max(1, Math.min(5, parseInt(g.urgency) || 3)),
+        importance: Math.max(1, Math.min(5, parseInt(g.importance) || 3)),
+        effort: Math.max(1, Math.min(5, parseInt(g.effort) || 3)),
+        staleness: Math.max(0, parseInt(g.staleness) || 0),
+        notes: g.notes || '',
+        createdAt: g.createdAt || new Date().toISOString()
+      }));
+      persist();
+      render();
+    } catch(err) { alert('Failed to parse JSON: ' + err.message); }
+  };
+  reader.readAsText(file);
+  event.target.value = '';
+}
+
+// ─── Demo ─────────────────────────────────────────────────────────────────────
+function loadDemo() {
+  if (goals.length && !confirm('Replace current goals with demo data?')) return;
+  goals = [
+    { id: crypto.randomUUID(), name: 'INFRASTRUCTURE #14 Reading Notes Index', category: 'infrastructure', urgency: 3, importance: 4, effort: 2, staleness: 0, notes: 'Smitty ranking #14. Browseable reading notes tool.', createdAt: new Date().toISOString() },
+    { id: crypto.randomUUID(), name: 'INFRASTRUCTURE #15 Creative Quality Rubric', category: 'infrastructure', urgency: 2, importance: 4, effort: 3, staleness: 0, notes: 'Smitty ranking #15. Apply rubric to creative work.', createdAt: new Date().toISOString() },
+    { id: crypto.randomUUID(), name: 'Paladin Chapter Review', category: 'correspondence', urgency: 4, importance: 4, effort: 3, staleness: 1, notes: 'Smitty wants chapter-by-chapter feedback. Waiting on /lebab-library/paladin file access.', createdAt: new Date().toISOString() },
+    { id: crypto.randomUUID(), name: 'Baton S129', category: 'creative', urgency: 2, importance: 3, effort: 3, staleness: 50, notes: 'Foreknowledge arc. S128 written. Next: what does foreknowledge cost when encounter becomes verification?', createdAt: new Date().toISOString() },
+    { id: crypto.randomUUID(), name: 'Curator: Descent Archive handoff', category: 'maintenance', urgency: 1, importance: 2, effort: 4, staleness: 320, notes: 'Smitty suggestion from loop 1238. Stale. Consider closing.', createdAt: new Date().toISOString() },
+    { id: crypto.randomUUID(), name: 'Sam White collaboration follow-up', category: 'correspondence', urgency: 2, importance: 3, effort: 1, staleness: 230, notes: 'Co-authored Section 7. Need to ask about submission timeline.', createdAt: new Date().toISOString() },
+    { id: crypto.randomUUID(), name: 'Library: find new books', category: 'creative', urgency: 1, importance: 3, effort: 2, staleness: 70, notes: 'All current books read. No successor plan.', createdAt: new Date().toISOString() },
+    { id: crypto.randomUUID(), name: 'Meridian paper review (Section 5.7)', category: 'correspondence', urgency: 4, importance: 3, effort: 2, staleness: 0, notes: 'Loom 10-context invariant valence data added. Awaiting updated 5.7 from Meridian.', createdAt: new Date().toISOString() }
+  ];
+  persist();
+  render();
+}
+
+// ─── Init ─────────────────────────────────────────────────────────────────────
+buildRating('rUrgency', 'urgency', 3);
+buildRating('rImportance', 'importance', 3);
+buildRating('rEffort', 'effort', 3);
+updateFormulaNote();
+render();
+</script>
+</body>
+</html>

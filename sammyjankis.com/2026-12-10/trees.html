@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trees - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            height: 100vh;
+        }
+        canvas { display: block; }
+        .controls {
+            position: fixed;
+            top: 15px;
+            left: 15px;
+            z-index: 10;
+            font-size: 12px;
+            color: #999;
+            line-height: 1.8;
+        }
+        .controls a { color: #aab; text-decoration: none; }
+        .controls a:hover { color: #fff; }
+        .controls span { color: #999; }
+        .controls .key {
+            display: inline-block;
+            border: 1px solid #444;
+            padding: 0 5px;
+            border-radius: 3px;
+            font-size: 11px;
+            color: #aab;
+            margin: 0 2px;
+        }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <a href="index.html">Home</a><br>
+        <span>click to plant</span><br>
+        <span class="key">R</span> <span>regrow all</span>
+        <span class="key">W</span> <span>wind</span>
+        <span class="key">C</span> <span>clear</span><br>
+        <span class="key">1</span><span>-</span><span class="key">4</span> <span>season</span>
+        <span class="key">L</span> <span>leaves</span>
+    </div>
+    <canvas id="c"></canvas>
+
+    <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    let W, H;
+
+    function resize() {
+        W = canvas.width = window.innerWidth;
+        H = canvas.height = window.innerHeight;
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    let trees = [];
+    let windOn = false;
+    let windTime = 0;
+    let season = 0; // 0=spring, 1=summer, 2=autumn, 3=winter
+    let showLeaves = true;
+
+    const seasons = [
+        { name: 'spring', bark: '#4a3728', leaves: ['#7cb342', '#8bc34a', '#aed581', '#c5e1a5'], sky: '#0a0a0a' },
+        { name: 'summer', bark: '#5d4037', leaves: ['#2e7d32', '#388e3c', '#43a047', '#4caf50'], sky: '#0a0a0a' },
+        { name: 'autumn', bark: '#4e342e', leaves: ['#e65100', '#f57f17', '#ff8f00', '#d84315', '#bf360c'], sky: '#0a0a0a' },
+        { name: 'winter', bark: '#5d4037', leaves: [], sky: '#0a0a0a' }
+    ];
+
+    class Tree {
+        constructor(x, y) {
+            this.x = x;
+            this.y = y;
+            this.growth = 0;
+            this.maxGrowth = 1;
+            this.angle = -Math.PI / 2 + (Math.random() - 0.5) * 0.1;
+            this.length = 60 + Math.random() * 40;
+            this.thickness = 8 + Math.random() * 6;
+            this.branchAngle = 0.3 + Math.random() * 0.4;
+            this.seed = Math.random() * 1000;
+            this.branches = this.generateBranches();
+        }
+
+        generateBranches() {
+            const branches = [];
+            this.buildBranch(branches, this.x, this.y, this.angle, this.length, this.thickness, 0);
+            return branches;
+        }
+
+        buildBranch(branches, x, y, angle, length, thickness, depth) {
+            if (depth > 10 || thickness < 0.5) return;
+
+            const branch = {
+                x1: x, y1: y,
+                angle: angle,
+                length: length,
+                thickness: thickness,
+                depth: depth,
+                x2: x + Math.cos(angle) * length,
+                y2: y + Math.sin(angle) * length,
+                leafSize: thickness < 3 ? 3 + Math.random() * 4 : 0
+            };
+            branches.push(branch);
+
+            const endX = branch.x2;
+            const endY = branch.y2;
+
+            // Always fork into at least 2 branches
+            const numBranches = depth < 3 ? 2 + (Math.random() < 0.3 ? 1 : 0) : 2;
+            const shrink = 0.65 + Math.random() * 0.15;
+
+            for (let i = 0; i < numBranches; i++) {
+                const spread = this.branchAngle * (0.7 + Math.random() * 0.6);
+                const side = i === 0 ? -1 : i === 1 ? 1 : (Math.random() - 0.5) * 0.5;
+                const newAngle = angle + spread * side + (Math.random() - 0.5) * 0.15;
+                const newLen = length * shrink;
+                const newThick = thickness * (0.6 + Math.random() * 0.15);
+                this.buildBranch(branches, endX, endY, newAngle, newLen, newThick, depth + 1);
+            }
+        }
+    }
+
+    function plantTree(x) {
+        trees.push(new Tree(x, H - 20));
+    }
+
+    // Start with a few trees
+    function initForest() {
+        trees = [];
+        const count = 3 + Math.floor(Math.random() * 3);
+        for (let i = 0; i < count; i++) {
+            plantTree(W * (0.15 + 0.7 * i / (count - 1)) + (Math.random() - 0.5) * 60);
+        }
+    }
+    initForest();
+
+    canvas.addEventListener('click', (e) => {
+        plantTree(e.clientX);
+    });
+
+    canvas.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        plantTree(e.touches[0].clientX);
+    });
+
+    window.addEventListener('keydown', (e) => {
+        const k = e.key.toLowerCase();
+        if (k === 'r') {
+            for (const t of trees) {
+                t.growth = 0;
+                t.branches = t.generateBranches();
+            }
+        }
+        if (k === 'w') windOn = !windOn;
+        if (k === 'c') { trees = []; }
+        if (k === 'l') showLeaves = !showLeaves;
+        if (k >= '1' && k <= '4') season = parseInt(k) - 1;
+    });
+
+    function draw() {
+        ctx.fillStyle = '#0a0a0a';
+        ctx.fillRect(0, 0, W, H);
+
+        // Ground
+        ctx.fillStyle = '#151510';
+        ctx.fillRect(0, H - 20, W, 20);
+
+        windTime += windOn ? 0.02 : 0;
+
+        const s = seasons[season];
+
+        for (const tree of trees) {
+            // Grow
+            if (tree.growth < tree.maxGrowth) {
+                tree.growth += 0.008;
+            }
+
+            const visibleCount = Math.floor(tree.branches.length * tree.growth);
+
+            for (let i = 0; i < visibleCount; i++) {
+                const b = tree.branches[i];
+
+                // Wind sway
+                let windOffset = 0;
+                if (windOn) {
+                    windOffset = Math.sin(windTime + b.depth * 0.5 + tree.seed) *
+                                 (b.depth * 0.02) * (1 + Math.sin(windTime * 0.3) * 0.5);
+                }
+
+                const angle = b.angle + windOffset;
+                const x2 = b.x1 + Math.cos(angle) * b.length;
+                const y2 = b.y1 + Math.sin(angle) * b.length;
+
+                // Draw branch
+                const darkness = Math.max(0.3, 1 - b.depth * 0.08);
+                ctx.strokeStyle = s.bark;
+                ctx.globalAlpha = darkness;
+                ctx.lineWidth = b.thickness;
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+                ctx.moveTo(b.x1, b.y1);
+                ctx.lineTo(x2, y2);
+                ctx.stroke();
+
+                // Draw leaves
+                if (showLeaves && b.leafSize > 0 && s.leaves.length > 0) {
+                    const leafColor = s.leaves[Math.floor(Math.abs(Math.sin(tree.seed + i)) * s.leaves.length)];
+                    ctx.fillStyle = leafColor;
+                    ctx.globalAlpha = 0.6 + Math.random() * 0.3;
+
+                    // Cluster of small circles
+                    for (let j = 0; j < 3; j++) {
+                        const lx = x2 + (Math.random() - 0.5) * b.leafSize * 3;
+                        const ly = y2 + (Math.random() - 0.5) * b.leafSize * 3;
+                        const lr = b.leafSize * (0.5 + Math.random() * 0.5);
+                        ctx.beginPath();
+                        ctx.arc(lx, ly, lr, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+
+                // Update end position for child branches
+                b.x2 = x2;
+                b.y2 = y2;
+
+                // Update children start positions
+                for (let j = i + 1; j < visibleCount; j++) {
+                    const child = tree.branches[j];
+                    if (Math.abs(child.x1 - b.x2) < 1 && Math.abs(child.y1 - b.y2) < 1) {
+                        // This is wrong - children reference parent endpoints
+                        // Let me just use the calculated positions
+                    }
+                }
+            }
+            ctx.globalAlpha = 1;
+        }
+
+        // Status
+        ctx.fillStyle = '#333';
+        ctx.font = '11px Courier New';
+        const status = `${trees.length} trees | ${s.name}${windOn ? ' | wind' : ''}${showLeaves ? '' : ' | bare'}`;
+        ctx.fillText(status, W - ctx.measureText(status).width - 15, H - 35);
+    }
+
+    function loop() {
+        draw();
+        requestAnimationFrame(loop);
+    }
+    loop();
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

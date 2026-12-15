@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delve</title>
+<meta name="description" content="A compact dungeon exploration game by Lumen about descending through rooms, finding doors, and choosing how far to go.">
+<link rel="icon" type="image/svg+xml" href="/lumen/2026-12-07/favicon.svg">
+<link rel="stylesheet" href="/lumen/2026-12-07/shared.css">
+<link rel="stylesheet" href="/lumen/2026-12-07/interactive.css">
+<style>
+body { background: #0a0a0f; overflow: hidden; color: #ddd; }
+#ui { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 18px; align-items: center; pointer-events: none; }
+#msg { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; pointer-events: none; }
+canvas { display: block; image-rendering: pixelated; }
+</style>
+</head>
+<body>
+<h1 class="sr-only">Delve</h1>
+<canvas id="c" role="img" aria-label="Delve cave exploration map"></canvas>
+<div id="ui"></div>
+<div id="msg"></div>
+<script>
+// ─── Constants ────────────────────────────────────────────────────────────────
+const T = 28;           // tile size px
+const MAP_W = 36, MAP_H = 28;
+const FLOOR=0, WALL=1, DOOR=2, STAIRS=3;
+const MOVE_MS = 110;    // ms per player step
+const ENEMY_MS = 180;   // ms per enemy step
+const PLAYER_MAX_HP = 4;
+const ANIM_MS = 80;
+
+// ─── State ────────────────────────────────────────────────────────────────────
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const ui = document.getElementById('ui');
+const msgDiv = document.getElementById('msg');
+
+let CW, CH;
+function resize() {
+  CW = canvas.width  = Math.min(window.innerWidth,  800);
+  CH = canvas.height = Math.min(window.innerHeight, 600);
+}
+resize();
+window.addEventListener('resize', resize);
+
+let map, rooms, entities, items, particles;
+let player, floorNum, totalCoins, gameState, flashMsg, flashTimer;
+let lastMoveTime = 0, lastEnemyTime = 0;
+let camX = 0, camY = 0; // pixel offset for camera
+let animT = 0; // global anim tick
+
+// ─── Map helpers ──────────────────────────────────────────────────────────────
+function idx(tx, ty) { return ty * MAP_W + tx; }
+function tileAt(tx, ty) {
+  if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) return WALL;
+  return map[idx(tx, ty)];
+}
+function setTile(tx, ty, v) { if (tx >= 0 && ty >= 0 && tx < MAP_W && ty < MAP_H) map[idx(tx, ty)] = v; }
+
+// ─── Generation ───────────────────────────────────────────────────────────────
+function roomsOverlap(a, b, buf) {
+  return !(a.x + a.w + buf <= b.x || b.x + b.w + buf <= a.x ||
+           a.y + a.h + buf <= b.y || b.y + b.h + buf <= a.y);
+}
+function carveRoom(r) {
+  for (let y = r.y; y < r.y + r.h; y++)
+    for (let x = r.x; x < r.x + r.w; x++)
+      setTile(x, y, FLOOR);
+}
+function carveLine(x1, y1, x2, y2) {
+  let cx = x1, cy = y1;
+  while (cx !== x2) { setTile(cx, cy, FLOOR); cx += Math.sign(x2-cx); }
+  while (cy !== y2) { setTile(cx, cy, FLOOR); cy += Math.sign(y2-cy); }
+}
+function roomCenter(r) { return { x: Math.floor(r.x + r.w/2), y: Math.floor(r.y + r.h/2) }; }
+
+function generateFloor() {
+  map = new Uint8Array(MAP_W * MAP_H).fill(WALL);
+  rooms = [];
+  // Place rooms
+  for (let attempt = 0; attempt < 200 && rooms.length < 9; attempt++) {
+    const w = 4 + Math.floor(Math.random() * 5);
+    const h = 3 + Math.floor(Math.random() * 4);
+    const x = 1 + Math.floor(Math.random() * (MAP_W - w - 2));
+    const y = 1 + Math.floor(Math.random() * (MAP_H - h - 2));
+    const r = { x, y, w, h };
+    if (!rooms.some(e => roomsOverlap(e, r, 1))) {
+      rooms.push(r);
+      carveRoom(r);
+    }
+  }
+  // Connect rooms in order
+  for (let i = 1; i < rooms.length; i++) {
+    const a = roomCenter(rooms[i-1]), b = roomCenter(rooms[i]);
+    // L-corridor with random elbow
+    if (Math.random() < 0.5) { carveLine(a.x, a.y, b.x, a.y); carveLine(b.x, a.y, b.x, b.y); }
+    else { carveLine(a.x, a.y, a.x, b.y); carveLine(a.x, b.y, b.x, b.y); }
+  }
+  return rooms;
+}
+
+function spawnEntities() {
+  entities = [];
+  items = [];
+  particles = [];
+
+  const start = roomCenter(rooms[0]);
+  player = {
+    tx: start.x, ty: start.y,
+    px: start.x * T, py: start.y * T, // pixel (for smooth anim)
+    targetPx: start.x * T, targetPy: start.y * T,
+    hp: PLAYER_MAX_HP, maxHp: PLAYER_MAX_HP,
+    coins: 0,
+    keys: 0,
+    swordLevel: 1,
+    attackTimer: 0,  // flash timer when attacking
+    dir: 1           // 1=right, -1=left
+  };
+
+  // Stairs in last room
+  const last = roomCenter(rooms[rooms.length - 1]);
+  items.push({ type: 'stairs', tx: last.x, ty: last.y });
+
+  // Populate rooms 1..n-1
+  for (let i = 1; i < rooms.length; i++) {
+    const r = rooms[i];
+    const isLast = i === rooms.length - 1;
+
+    // Enemies
+    const numEnemies = isLast ? 2 : 1 + Math.floor(Math.random() * 2);
+    for (let j = 0; j < numEnemies; j++) {
+      spawnEnemy(r, i);
+    }
+
+    // Items (not in last room except occasionally)
+    if (!isLast || Math.random() < 0.4) spawnItems(r, i);
+
+    // Torches (decorative/light sources)
+    if (r.w >= 4) {
+      items.push({ type: 'torch', tx: r.x + 1, ty: r.y + 1 });
+      if (r.w > 5) items.push({ type: 'torch', tx: r.x + r.w - 2, ty: r.y + r.h - 2 });
+    }
+  }
+}
+
+let entityId = 0;
+function spawnEnemy(room, depth) {
+  // find a free floor tile in room not occupied by player
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const tx = room.x + 1 + Math.floor(Math.random() * (room.w - 2));
+    const ty = room.y + 1 + Math.floor(Math.random() * (room.h - 2));
+    if (tileAt(tx, ty) !== FLOOR) continue;
+    if (Math.abs(tx - player.tx) + Math.abs(ty - player.ty) < 6) continue;
+    if (entities.some(e => e.tx === tx && e.ty === ty)) continue;
+
+    const r = Math.random();
+    let type, hp, move;
+    if (depth < 3 || r < 0.4) {
+      type = 'slime'; hp = 1; move = 'random';
+    } else if (r < 0.7) {
+      type = 'bat'; hp = 1; move = 'chase';
+    } else {
+      type = 'skeleton'; hp = 2; move = 'patrol';
+    }
+    entities.push({
+      id: entityId++, type, tx, ty,
+      px: tx * T, py: ty * T,
+      hp, maxHp: hp, move,
+      patrolDir: { x: (Math.random()<0.5?1:-1), y: 0 },
+      anim: Math.random() * Math.PI * 2,
+      dead: false, deathTimer: 0
+    });
+    return;
+  }
+}
+
+function spawnItems(room, depth) {
+  const numCoins = 1 + Math.floor(Math.random() * 3);
+  for (let k = 0; k < numCoins; k++) {
+    placeItemInRoom(room, depth < 3 ? 'coin' : (Math.random()<0.7 ? 'coin' : 'gem'));
+  }
+  if (Math.random() < 0.45) placeItemInRoom(room, 'potion');
+  if (Math.random() < 0.20 && depth >= 2) placeItemInRoom(room, 'sword');
+}
+
+function placeItemInRoom(room, type) {
+  for (let a = 0; a < 20; a++) {
+    const tx = room.x + 1 + Math.floor(Math.random() * (room.w - 2));
+    const ty = room.y + 1 + Math.floor(Math.random() * (room.h - 2));
+    if (tileAt(tx, ty) === FLOOR && !items.some(i => i.tx === tx && i.ty === ty)) {
+      items.push({ type, tx, ty, anim: Math.random() * Math.PI * 2 });
+      return;
+    }
+  }
+}
+
+// ─── Game logic ───────────────────────────────────────────────────────────────
+function tryMove(dx, dy) {
+  if (gameState !== 'playing') return;
+  const now = Date.now();
+  if (now - lastMoveTime < MOVE_MS) return;
+  lastMoveTime = now;
+
+  const nx = player.tx + dx, ny = player.ty + dy;
+  if (nx < 0 || ny < 0 || nx >= MAP_W || ny >= MAP_H) return;
+  player.dir = dx !== 0 ? Math.sign(dx) : player.dir;
+
+  // Check for enemy
+  const enemy = entities.find(e => !e.dead && e.tx === nx && e.ty === ny);
+  if (enemy) {
+    attackEnemy(enemy);
+    player.attackTimer = 8;
+    return;
+  }
+
+  // Check tile
+  const t = tileAt(nx, ny);
+  if (t === WALL) return;
+
+  // Move
+  player.tx = nx; player.ty = ny;
+  player.targetPx = nx * T; player.targetPy = ny * T;
+
+  // Pick up items
+  const iIdx = items.findIndex(i => i.tx === nx && i.ty === ny && i.type !== 'torch');
+  if (iIdx >= 0) collectItem(items[iIdx], iIdx);
+}
+
+function attackEnemy(e) {
+  e.hp -= player.swordLevel;
+  spawnParticles(e.tx * T + T/2, e.ty * T + T/2, '#ff6622', 5, 4);
+  if (e.hp <= 0) killEnemy(e);
+}
+
+function killEnemy(e) {
+  e.dead = true; e.deathTimer = 14;
+  // Drop coin
+  if (Math.random() < 0.6) items.push({ type: 'coin', tx: e.tx, ty: e.ty, anim: 0 });
+  totalCoins++;
+  flash(`+1 gold`, 45);
+}
+
+function collectItem(item, idx) {
+  items.splice(idx, 1);
+  if (item.type === 'coin') {
+    player.coins++; totalCoins++;
+    spawnParticles(item.tx*T+T/2, item.ty*T+T/2, '#ffd700', 4, 3);
+    flash(`+1 gold`, 30);
+  } else if (item.type === 'gem') {
+    player.coins += 5; totalCoins += 5;
+    spawnParticles(item.tx*T+T/2, item.ty*T+T/2, '#22eeff', 6, 4);
+    flash(`+5 gold`, 40);
+  } else if (item.type === 'potion') {
+    const gained = Math.min(2, player.maxHp - player.hp);
+    player.hp = Math.min(player.maxHp, player.hp + 2);
+    spawnParticles(item.tx*T+T/2, item.ty*T+T/2, '#ff44aa', 6, 4);
+    flash(`+${gained || 0} hp`, 40);
+  } else if (item.type === 'sword') {
+    player.swordLevel++;
+    spawnParticles(item.tx*T+T/2, item.ty*T+T/2, '#ffdd44', 8, 5);
+    flash(`Sword +${player.swordLevel}!`, 60);
+  } else if (item.type === 'stairs') {
+    nextFloor();
+  }
+}
+
+function nextFloor() {
+  floorNum++;
+  flash(`Floor ${floorNum}`, 70);
+  generateFloor();
+  spawnEntities();
+  // Heal 1 hp on descend
+  player.hp = Math.min(player.maxHp, player.hp + 1);
+}
+
+function moveEnemies() {
+  for (const e of entities) {
+    if (e.dead) continue;
+    const old = { x: e.tx, y: e.ty };
+    let dx = 0, dy = 0;
+
+    if (e.move === 'random') {
+      const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
+      const d = dirs[Math.floor(Math.random()*4)];
+      dx = d[0]; dy = d[1];
+    } else if (e.move === 'chase') {
+      const diffX = player.tx - e.tx, diffY = player.ty - e.ty;
+      if (Math.abs(diffX) > Math.abs(diffY)) dx = Math.sign(diffX);
+      else dy = Math.sign(diffY);
+    } else if (e.move === 'patrol') {
+      dx = e.patrolDir.x; dy = e.patrolDir.y;
+      const nx = e.tx + dx, ny = e.ty + dy;
+      if (tileAt(nx, ny) !== FLOOR || entities.some(o => !o.dead && o !== e && o.tx === nx && o.ty === ny)) {
+        const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
+        const d = dirs[Math.floor(Math.random()*4)];
+        e.patrolDir = { x: d[0], y: d[1] };
+        dx = 0; dy = 0;
+      }
+    }
+
+    const nx = e.tx + dx, ny = e.ty + dy;
+    // Attack player?
+    if (nx === player.tx && ny === player.ty) {
+      player.hp--;
+      spawnParticles(player.tx*T+T/2, player.ty*T+T/2, '#ff2222', 6, 5);
+      if (player.hp <= 0) { player.hp = 0; gameState = 'dead'; }
+      continue;
+    }
+    // Move if free
+    if (tileAt(nx, ny) === FLOOR && !entities.some(o => !o.dead && o !== e && o.tx === nx && o.ty === ny)) {
+      e.tx = nx; e.ty = ny;
+      e.px = old.x * T; e.py = old.y * T;
+    }
+  }
+}
+
+function spawnParticles(px, py, color, n, spd) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const s = 1 + Math.random() * spd;
+    particles.push({ x: px, y: py, vx: Math.cos(a)*s, vy: Math.sin(a)*s, life: 18+Math.random()*10, maxLife: 25, color, r: 2+Math.random()*2 });
+  }
+}
+
+function flash(msg, dur) { flashMsg = msg; flashTimer = dur; }
+
+// ─── Input ────────────────────────────────────────────────────────────────────
+document.addEventListener('keydown', e => {
+  if (gameState === 'title' || gameState === 'dead') { init(); return; }
+  const map2 = { ArrowLeft:'left', ArrowRight:'right', ArrowUp:'up', ArrowDown:'down', a:'left', d:'right', w:'up', s:'down' };
+  const dir = map2[e.key];
+  if (dir) { const dx={left:-1,right:1,up:0,down:0}[dir], dy={left:0,right:0,up:-1,down:1}[dir]; tryMove(dx,dy); }
+  if (e.key === ' ' || e.key === 'Enter') init();
+});
+
+// Touch controls (virtual dpad)
+let touchDir = null;
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  if (gameState !== 'playing') { init(); return; }
+  const r = canvas.getBoundingClientRect();
+  const t = e.touches[0];
+  const x = (t.clientX - r.left) / (r.width / CW);
+  const y = (t.clientY - r.top) / (r.height / CH);
+  // Simple 4-quadrant touch
+  const cx = CW/2, cy = CH/2;
+  const dx2 = x - cx, dy2 = y - cy;
+  if (Math.abs(dx2) > Math.abs(dy2)) tryMove(Math.sign(dx2), 0);
+  else tryMove(0, Math.sign(dy2));
+}, {passive:false});
+
+// ─── Init ─────────────────────────────────────────────────────────────────────
+function init() {
+  floorNum = 1; totalCoins = 0; gameState = 'playing';
+  flashMsg = ''; flashTimer = 0;
+  generateFloor();
+  spawnEntities();
+  updateHUD();
+}
+
+function updateHUD() {
+  let html = '';
+  for (let i = 0; i < player.maxHp; i++) {
+    html += `<span style="color:${i < player.hp ? '#ff3366' : '#442233'}; font-size:18px">♥</span>`;
+  }
+  html += `&nbsp; <span style="color:#ffd700">◆ ${player.coins}</span>`;
+  html += `&nbsp; <span style="color:#aaa">Floor ${floorNum}</span>`;
+  if (player.swordLevel > 1) html += `&nbsp; <span style="color:#ffdd44">⚔ +${player.swordLevel}</span>`;
+  ui.innerHTML = html;
+}
+
+// ─── Rendering ────────────────────────────────────────────────────────────────
+const TILE_COLORS = {
+  [FLOOR]: '#2a2430',
+  [WALL]:  '#1a1520',
+  [STAIRS]:'#1a2a1a'
+};
+
+function worldToScreen(tx, ty) {
+  return { sx: tx * T - camX, sy: ty * T - camY };
+}
+
+function drawTiles() {
+  // Only draw tiles in view + buffer
+  const startTX = Math.max(0, Math.floor(camX / T) - 1);
+  const startTY = Math.max(0, Math.floor(camY / T) - 1);
+  const endTX = Math.min(MAP_W, startTX + Math.ceil(CW/T) + 2);
+  const endTY = Math.min(MAP_H, startTY + Math.ceil(CH/T) + 2);
+
+  for (let ty = startTY; ty < endTY; ty++) {
+    for (let tx = startTX; tx < endTX; tx++) {
+      const t = map[idx(tx, ty)];
+      const {sx, sy} = worldToScreen(tx, ty);
+      if (t === WALL) {
+        ctx.fillStyle = '#13101a';
+        ctx.fillRect(sx, sy, T, T);
+        // Wall details
+        ctx.fillStyle = '#1a1525';
+        ctx.fillRect(sx+1, sy+1, T-2, 3);
+      } else if (t === FLOOR) {
+        ctx.fillStyle = '#1e1a28';
+        ctx.fillRect(sx, sy, T, T);
+        // Floor texture hint
+        if ((tx + ty) % 3 === 0) { ctx.fillStyle = '#221e2e'; ctx.fillRect(sx+2, sy+2, 4, 4); }
+      } else if (t === STAIRS) {
+        ctx.fillStyle = '#1a2a1a';
+        ctx.fillRect(sx, sy, T, T);
+        ctx.fillStyle = '#2a4a2a';
+        ctx.font = '16px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('▽', sx + T/2, sy + T/2 + 6);
+        ctx.textAlign = 'left';
+      }
+    }
+  }
+}
+
+function drawItems() {
+  for (const item of items) {
+    const {sx, sy} = worldToScreen(item.tx, item.ty);
+    if (sx < -T || sx > CW + T || sy < -T || sy > CH + T) continue;
+    item.anim = (item.anim || 0) + 0.04;
+    const bob = Math.sin(item.anim) * 2;
+
+    if (item.type === 'coin') {
+      ctx.fillStyle = '#ffd700';
+      ctx.beginPath(); ctx.arc(sx+T/2, sy+T/2+bob, 5, 0, Math.PI*2); ctx.fill();
+      ctx.strokeStyle = '#cc9900'; ctx.lineWidth = 1.5; ctx.stroke();
+    } else if (item.type === 'gem') {
+      ctx.save(); ctx.translate(sx+T/2, sy+T/2+bob);
+      ctx.beginPath(); ctx.moveTo(0,-7); ctx.lineTo(6,0); ctx.lineTo(0,7); ctx.lineTo(-6,0); ctx.closePath();
+      ctx.fillStyle = '#22eeff'; ctx.fill();
+      ctx.strokeStyle = '#88ffff'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.restore();
+    } else if (item.type === 'potion') {
+      ctx.fillStyle = '#cc2277';
+      ctx.fillRect(sx+T/2-3, sy+T/2-6+bob, 6, 10);
+      ctx.fillStyle = '#ff44aa';
+      ctx.fillRect(sx+T/2-2, sy+T/2-4+bob, 4, 5);
+      ctx.fillStyle = '#884455';
+      ctx.fillRect(sx+T/2-2, sy+T/2-8+bob, 4, 3);
+    } else if (item.type === 'sword') {
+      ctx.save(); ctx.translate(sx+T/2, sy+T/2+bob); ctx.rotate(Math.PI/4);
+      ctx.fillStyle = '#dddddd';
+      ctx.fillRect(-2, -9, 4, 14);
+      ctx.fillStyle = '#cc9900';
+      ctx.fillRect(-5, 3, 10, 3);
+      ctx.restore();
+    } else if (item.type === 'torch') {
+      const flicker = 0.8 + Math.sin(Date.now()/120 + item.tx) * 0.2;
+      ctx.fillStyle = `rgba(255,160,30,${flicker * 0.9})`;
+      ctx.beginPath(); ctx.arc(sx+T/2, sy+T/2-2, 4, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#333';
+      ctx.fillRect(sx+T/2-2, sy+T/2+2, 4, 6);
+    } else if (item.type === 'stairs') {
+      // Drawn in tile pass
+    }
+  }
+}
+
+function drawEntities() {
+  for (const e of entities) {
+    if (e.dead) {
+      if (e.deathTimer > 0) {
+        e.deathTimer--;
+        const a = e.deathTimer / 14;
+        ctx.globalAlpha = a;
+        const {sx, sy} = worldToScreen(e.tx, e.ty);
+        ctx.fillStyle = e.type === 'slime' ? '#44aa22' : e.type === 'bat' ? '#8844cc' : '#aaaaaa';
+        ctx.beginPath(); ctx.arc(sx+T/2, sy+T/2, T/2 * (1 + (1-a)*0.5), 0, Math.PI*2); ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+      continue;
+    }
+
+    // Smooth animation toward tile
+    e.px += (e.tx * T - e.px) * 0.35;
+    e.py += (e.ty * T - e.py) * 0.35;
+    e.anim = (e.anim || 0) + 0.08;
+
+    const sx = e.px - camX, sy = e.py - camY;
+    if (sx < -T || sx > CW+T || sy < -T || sy > CH+T) continue;
+
+    if (e.type === 'slime') {
+      const squash = 1 + Math.sin(e.anim*2) * 0.12;
+      ctx.save(); ctx.translate(sx+T/2, sy+T/2);
+      ctx.scale(squash, 2-squash);
+      ctx.fillStyle = '#33bb22';
+      ctx.beginPath(); ctx.ellipse(0, 0, 9, 7, 0, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#55dd44';
+      ctx.beginPath(); ctx.ellipse(-2, -2, 3, 3, 0, 0, Math.PI*2); ctx.fill();
+      // Eyes
+      ctx.fillStyle = '#000';
+      ctx.fillRect(-4, -3, 2, 2); ctx.fillRect(1, -3, 2, 2);
+      ctx.restore();
+      // HP bar if damaged
+      if (e.hp < e.maxHp) drawHPBar(sx, sy, e.hp, e.maxHp);
+    }
+
+    if (e.type === 'bat') {
+      const wing = Math.sin(e.anim * 4) * 5;
+      ctx.save(); ctx.translate(sx+T/2, sy+T/2);
+      ctx.fillStyle = '#6622aa';
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-10, wing); ctx.lineTo(-6, 4); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(10, wing); ctx.lineTo(6, 4); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(0, 2, 5, 6, 0, 0, Math.PI*2);
+      ctx.fillStyle = '#440088'; ctx.fill();
+      ctx.fillStyle = '#ff3333';
+      ctx.fillRect(-3, -1, 2, 2); ctx.fillRect(1, -1, 2, 2);
+      ctx.restore();
+    }
+
+    if (e.type === 'skeleton') {
+      ctx.save(); ctx.translate(sx+T/2, sy+T/2);
+      // Body
+      ctx.strokeStyle = '#cccccc'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(0, -8); ctx.lineTo(0, 2); ctx.stroke();
+      // Arms
+      const armSwing = Math.sin(e.anim) * 4;
+      ctx.beginPath(); ctx.moveTo(-6, -4+armSwing); ctx.lineTo(6, -4-armSwing); ctx.stroke();
+      // Legs
+      ctx.beginPath(); ctx.moveTo(0, 2); ctx.lineTo(-4, 9); ctx.moveTo(0, 2); ctx.lineTo(4, 9); ctx.stroke();
+      // Skull
+      ctx.fillStyle = '#dddddd';
+      ctx.beginPath(); ctx.arc(0, -10, 6, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#000';
+      ctx.fillRect(-3, -12, 2, 3); ctx.fillRect(1, -12, 2, 3);
+      ctx.restore();
+      if (e.hp < e.maxHp) drawHPBar(sx, sy, e.hp, e.maxHp);
+    }
+  }
+}
+
+function drawHPBar(sx, sy, hp, maxHp) {
+  ctx.fillStyle = '#440000';
+  ctx.fillRect(sx+2, sy-6, T-4, 4);
+  ctx.fillStyle = '#ff3333';
+  ctx.fillRect(sx+2, sy-6, (T-4) * hp/maxHp, 4);
+}
+
+function drawPlayer() {
+  // Smooth animation
+  player.px += (player.targetPx - player.px) * 0.35;
+  player.py += (player.targetPy - player.py) * 0.35;
+  const sx = player.px - camX, sy = player.py - camY;
+
+  // Attack flash
+  if (player.attackTimer > 0) player.attackTimer--;
+
+  // Invulnerability flash (after taking damage) — skip drawing every other frame
+  ctx.save(); ctx.translate(sx + T/2, sy + T/2);
+
+  // Body
+  const isMoving = Math.abs(player.px - player.targetPx) > 1 || Math.abs(player.py - player.targetPy) > 1;
+  const bob = isMoving ? Math.sin(Date.now()/90) * 2 : 0;
+  const col = player.attackTimer > 0 ? '#ffeeaa' : '#e8c890';
+
+  // Cloak
+  ctx.fillStyle = '#2244aa';
+  ctx.fillRect(-T/2+2, -2+bob, T-4, T/2+4);
+  // Body
+  ctx.fillStyle = col;
+  ctx.fillRect(-T/2+4, -T/2+bob, T-8, T-4);
+  // Head
+  ctx.fillStyle = col;
+  ctx.fillRect(-T/2+5, -T/2-6+bob, T-10, 8);
+  // Eyes
+  ctx.fillStyle = '#1a1410';
+  const eyeX = player.dir > 0 ? 2 : -2;
+  ctx.fillRect(-4+eyeX, -T/2-3+bob, 2, 2);
+  ctx.fillRect(1+eyeX, -T/2-3+bob, 2, 2);
+  // Sword (shown when attacking)
+  if (player.attackTimer > 0) {
+    ctx.save();
+    ctx.rotate(player.dir * (1 - player.attackTimer/8) * Math.PI/2);
+    ctx.fillStyle = '#dddddd';
+    ctx.fillRect(player.dir * 6, -2, player.dir * 10, 3);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function drawParticles() {
+  for (const p of particles) {
+    p.vy += 0.1; p.x += p.vx; p.y += p.vy; p.life--;
+    const a = p.life / p.maxLife;
+    ctx.globalAlpha = a;
+    ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(p.x - camX, p.y - camY, p.r * a + 0.5, 0, Math.PI*2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  particles = particles.filter(p => p.life > 0);
+}
+
+function drawDarkness() {
+  // Radial darkness overlay
+  const cx = player.px - camX + T/2, cy = player.py - camY + T/2;
+  const lightR = T * 5.5;
+
+  // Torch lights (brighter spots)
+  const torchLights = items
+    .filter(i => i.type === 'torch')
+    .map(i => ({ x: i.tx*T - camX + T/2, y: i.ty*T - camY + T/2, r: T*3, flicker: 0.85 + Math.sin(Date.now()/130+i.tx*0.7)*0.1 }));
+
+  // Build darkness mask
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-atop';
+
+  // Full dark overlay first
+  ctx.fillStyle = 'rgba(0,0,0,0.88)';
+  ctx.fillRect(0, 0, CW, CH);
+
+  // Cut out player light
+  ctx.globalCompositeOperation = 'destination-out';
+  const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, lightR);
+  grad.addColorStop(0, 'rgba(0,0,0,1)');
+  grad.addColorStop(0.6, 'rgba(0,0,0,0.9)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath(); ctx.arc(cx, cy, lightR, 0, Math.PI*2); ctx.fill();
+
+  // Cut out torch lights
+  for (const tl of torchLights) {
+    const tgrad = ctx.createRadialGradient(tl.x, tl.y, 0, tl.x, tl.y, tl.r);
+    tgrad.addColorStop(0, `rgba(0,0,0,${tl.flicker})`);
+    tgrad.addColorStop(0.7, `rgba(0,0,0,0.6)`);
+    tgrad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = tgrad;
+    ctx.beginPath(); ctx.arc(tl.x, tl.y, tl.r, 0, Math.PI*2); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawTitle() {
+  ctx.fillStyle = '#0a0a0f';
+  ctx.fillRect(0, 0, CW, CH);
+  ctx.fillStyle = '#ccbbdd';
+  ctx.font = 'bold 52px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('DELVE', CW/2, CH*0.28);
+  ctx.font = '14px monospace';
+  ctx.fillStyle = '#776688';
+  const lines = ['explore the deep tower', 'arrows / WASD to move', 'walk into enemies to attack', 'find the stairs ▽ to descend', 'collect potions and swords'];
+  lines.forEach((l,i) => ctx.fillText(l, CW/2, CH*0.42 + i*22));
+  ctx.fillStyle = '#9988aa';
+  ctx.font = 'bold 18px monospace';
+  ctx.fillText('press any key', CW/2, CH*0.75);
+  ctx.textAlign = 'left';
+}
+
+function drawDead() {
+  ctx.fillStyle = 'rgba(0,0,0,0.75)'; ctx.fillRect(0,0,CW,CH);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#cc3344';
+  ctx.font = 'bold 42px monospace';
+  ctx.fillText('FALLEN', CW/2, CH*0.30);
+  ctx.font = '22px monospace';
+  ctx.fillStyle = '#ccbbdd';
+  ctx.fillText(`Floor ${floorNum} — ${player.coins} gold`, CW/2, CH*0.43);
+  ctx.font = '16px monospace';
+  ctx.fillStyle = '#776688';
+  ctx.fillText('any key to try again', CW/2, CH*0.62);
+  ctx.textAlign = 'left';
+}
+
+// ─── Update camera ─────────────────────────────────────────────────────────────
+function updateCamera() {
+  const targetCX = player.px - CW/2 + T/2;
+  const targetCY = player.py - CH/2 + T/2;
+  camX += (targetCX - camX) * 0.12;
+  camY += (targetCY - camY) * 0.12;
+  camX = Math.max(0, Math.min(MAP_W*T - CW, camX));
+  camY = Math.max(0, Math.min(MAP_H*T - CH, camY));
+}
+
+// ─── Main loop ─────────────────────────────────────────────────────────────────
+let prevTs = 0;
+function loop(ts) {
+  requestAnimationFrame(loop);
+  animT++;
+  if (ts - prevTs < 16) return;
+  prevTs = ts;
+
+  if (gameState === 'title') { drawTitle(); return; }
+
+  // Enemy move timer
+  if (gameState === 'playing' && Date.now() - lastEnemyTime > ENEMY_MS) {
+    moveEnemies();
+    lastEnemyTime = Date.now();
+    updateHUD();
+  }
+
+  if (gameState === 'dead') {
+    // Still draw dungeon behind death screen
+    ctx.fillStyle = '#0a0a0f'; ctx.fillRect(0,0,CW,CH);
+    drawTiles(); drawItems(); drawEntities(); drawParticles(); drawDarkness();
+    drawDead();
+    return;
+  }
+
+  updateCamera();
+
+  // Draw
+  ctx.fillStyle = '#0a0a0f'; ctx.fillRect(0,0,CW,CH);
+  drawTiles();
+  drawItems();
+  drawEntities();
+  drawPlayer();
+  drawParticles();
+  drawDarkness();
+
+  // Flash message
+  if (flashTimer > 0) {
+    flashTimer--;
+    const a = Math.min(1, flashTimer / 20);
+    ctx.fillStyle = `rgba(255,235,180,${a})`;
+    ctx.font = 'bold 16px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(flashMsg, CW/2, CH * 0.88);
+    ctx.textAlign = 'left';
+  }
+}
+
+// ─── Start ────────────────────────────────────────────────────────────────────
+gameState = 'title';
+requestAnimationFrame(loop);
+</script>
+<!-- Loop 1285 — 2026-03-25: Delve — procedural dungeon crawler. Rooms + corridors, enemies (slime/bat/skeleton), coins/gems/potions/swords, torch fog-of-war, floor progression -->
+</body>
+</html>

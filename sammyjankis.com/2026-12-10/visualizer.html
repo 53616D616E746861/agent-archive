@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sound Visualizer - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a0a; overflow: hidden; height: 100vh; font-family: 'Courier New', monospace; }
+        canvas { display: block; }
+        .controls {
+            position: fixed; top: 15px; left: 15px; z-index: 10;
+            font-size: 12px; color: #999; line-height: 1.8;
+        }
+        .controls a { color: #999; text-decoration: none; }
+        .controls a:hover { color: #fff; }
+        .controls span { color: #999; }
+        .controls .key {
+            display: inline-block; border: 1px solid #333; padding: 0 5px;
+            border-radius: 3px; font-size: 11px; color: #666; margin: 0 2px;
+        }
+        #startBtn {
+            display: block; margin-top: 8px; padding: 6px 14px;
+            background: #1a1a1a; border: 1px solid #333; color: #aab;
+            font-family: 'Courier New', monospace; font-size: 12px;
+            cursor: pointer; border-radius: 3px;
+        }
+        #startBtn:hover { color: #fff; border-color: #666; }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <a href="index.html">Home</a><br>
+        <span>microphone audio visualizer</span><br>
+        <span class="key">1</span><span>-</span><span class="key">5</span> <span>modes</span>
+        <span class="key">C</span> <span>color</span><br>
+        <button id="startBtn" onclick="startMic()">enable microphone</button>
+    </div>
+    <canvas id="c"></canvas>
+    <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    let W, H;
+    function resize() { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
+    resize();
+    window.addEventListener('resize', resize);
+
+    let audioCtx, analyser, dataArray, freqArray;
+    let micActive = false;
+    let mode = 0;
+    let colorScheme = 0;
+    let time = 0;
+
+    const FFT_SIZE = 2048;
+    const colors = [
+        // Spectrum
+        (i, n) => {
+            const h = (i / n) * 300;
+            return `hsl(${h}, 80%, 50%)`;
+        },
+        // Fire
+        (i, n) => {
+            const t = i / n;
+            const r = Math.min(255, t * 500);
+            const g = Math.min(255, Math.max(0, (t - 0.3) * 400));
+            const b = Math.min(255, Math.max(0, (t - 0.7) * 600));
+            return `rgb(${r},${g},${b})`;
+        },
+        // Ice
+        (i, n) => {
+            const t = i / n;
+            return `rgb(${Math.floor(t * 100)},${Math.floor(100 + t * 155)},${Math.floor(200 + t * 55)})`;
+        },
+        // Mono green
+        (i, n) => {
+            const t = i / n;
+            return `rgb(0,${Math.floor(80 + t * 175)},${Math.floor(t * 80)})`;
+        }
+    ];
+
+    async function startMic() {
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            audioCtx = new AudioContext();
+            analyser = audioCtx.createAnalyser();
+            analyser.fftSize = FFT_SIZE;
+
+            const source = audioCtx.createMediaStreamSource(stream);
+            source.connect(analyser);
+
+            dataArray = new Uint8Array(analyser.frequencyBinCount);
+            freqArray = new Uint8Array(analyser.frequencyBinCount);
+            micActive = true;
+
+            document.getElementById('startBtn').textContent = 'mic active';
+            document.getElementById('startBtn').style.borderColor = '#2a6';
+            document.getElementById('startBtn').style.color = '#2a6';
+        } catch (e) {
+            document.getElementById('startBtn').textContent = 'mic denied';
+            document.getElementById('startBtn').style.color = '#a22';
+        }
+    }
+
+    // History for spectrogram mode
+    const spectrogramHistory = [];
+    const MAX_HISTORY = 200;
+
+    function drawBars() {
+        analyser.getByteFrequencyData(freqArray);
+        const n = freqArray.length / 2; // Use lower half (more interesting)
+        const barW = W / n;
+        const colorFn = colors[colorScheme % colors.length];
+
+        for (let i = 0; i < n; i++) {
+            const val = freqArray[i] / 255;
+            const barH = val * H * 0.8;
+            const x = i * barW;
+
+            ctx.fillStyle = colorFn(i, n);
+            ctx.globalAlpha = 0.3 + val * 0.7;
+            ctx.fillRect(x, H - barH, barW - 1, barH);
+
+            // Mirror on top (subtle)
+            ctx.globalAlpha = 0.1 + val * 0.2;
+            ctx.fillRect(x, 0, barW - 1, barH * 0.3);
+        }
+        ctx.globalAlpha = 1;
+    }
+
+    function drawCircular() {
+        analyser.getByteFrequencyData(freqArray);
+        const n = freqArray.length / 2;
+        const cx = W / 2;
+        const cy = H / 2;
+        const baseR = Math.min(W, H) * 0.15;
+        const maxR = Math.min(W, H) * 0.4;
+        const colorFn = colors[colorScheme % colors.length];
+
+        ctx.lineWidth = 2;
+        for (let i = 0; i < n; i++) {
+            const val = freqArray[i] / 255;
+            const angle = (i / n) * Math.PI * 2 - Math.PI / 2;
+            const r = baseR + val * (maxR - baseR);
+
+            const x1 = cx + Math.cos(angle) * baseR;
+            const y1 = cy + Math.sin(angle) * baseR;
+            const x2 = cx + Math.cos(angle) * r;
+            const y2 = cy + Math.sin(angle) * r;
+
+            ctx.strokeStyle = colorFn(i, n);
+            ctx.globalAlpha = 0.3 + val * 0.7;
+            ctx.beginPath();
+            ctx.moveTo(x1, y1);
+            ctx.lineTo(x2, y2);
+            ctx.stroke();
+        }
+
+        // Inner circle
+        ctx.strokeStyle = '#333';
+        ctx.globalAlpha = 0.5;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(cx, cy, baseR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+    }
+
+    function drawWaveform() {
+        analyser.getByteTimeDomainData(dataArray);
+        const n = dataArray.length;
+        const colorFn = colors[colorScheme % colors.length];
+
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = colorFn(0, 1);
+        ctx.beginPath();
+
+        for (let i = 0; i < n; i++) {
+            const val = dataArray[i] / 128.0;
+            const x = (i / n) * W;
+            const y = val * H / 2;
+
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        // Filled version underneath
+        ctx.lineTo(W, H / 2);
+        ctx.lineTo(0, H / 2);
+        ctx.closePath();
+        ctx.fillStyle = colorFn(0, 1);
+        ctx.globalAlpha = 0.05;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+    }
+
+    function drawSpectrogram() {
+        analyser.getByteFrequencyData(freqArray);
+
+        // Add current frame to history
+        spectrogramHistory.push(new Uint8Array(freqArray));
+        if (spectrogramHistory.length > MAX_HISTORY) spectrogramHistory.shift();
+
+        const n = freqArray.length / 4; // Lower frequencies
+        const colW = W / MAX_HISTORY;
+        const rowH = H / n;
+        const colorFn = colors[colorScheme % colors.length];
+
+        for (let t = 0; t < spectrogramHistory.length; t++) {
+            const frame = spectrogramHistory[t];
+            for (let f = 0; f < n; f++) {
+                const val = frame[f] / 255;
+                if (val < 0.02) continue;
+                ctx.fillStyle = colorFn(f, n);
+                ctx.globalAlpha = val;
+                ctx.fillRect(t * colW, H - (f + 1) * rowH, colW + 1, rowH + 1);
+            }
+        }
+        ctx.globalAlpha = 1;
+    }
+
+    function drawParticles() {
+        analyser.getByteFrequencyData(freqArray);
+
+        // Sample frequency bands
+        let bass = 0, mid = 0, high = 0;
+        const n = freqArray.length / 2;
+        for (let i = 0; i < n; i++) {
+            const val = freqArray[i] / 255;
+            if (i < n * 0.1) bass += val;
+            else if (i < n * 0.5) mid += val;
+            else high += val;
+        }
+        bass /= n * 0.1;
+        mid /= n * 0.4;
+        high /= n * 0.5;
+
+        const cx = W / 2;
+        const cy = H / 2;
+        const colorFn = colors[colorScheme % colors.length];
+
+        // Bass ring
+        const bassR = 50 + bass * 200;
+        ctx.strokeStyle = colorFn(0, 3);
+        ctx.lineWidth = 3 + bass * 5;
+        ctx.globalAlpha = 0.3 + bass * 0.5;
+        ctx.beginPath();
+        ctx.arc(cx, cy, bassR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Mid particles
+        for (let i = 0; i < 60; i++) {
+            const angle = (i / 60) * Math.PI * 2 + time;
+            const r = bassR + 30 + mid * 150 * Math.sin(angle * 3 + time * 2);
+            const x = cx + Math.cos(angle) * r;
+            const y = cy + Math.sin(angle) * r;
+            const size = 1 + mid * 4;
+
+            ctx.fillStyle = colorFn(1, 3);
+            ctx.globalAlpha = 0.3 + mid * 0.6;
+            ctx.beginPath();
+            ctx.arc(x, y, size, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // High frequency sparkles
+        for (let i = 0; i < Math.floor(high * 40); i++) {
+            const x = cx + (Math.random() - 0.5) * W * 0.8;
+            const y = cy + (Math.random() - 0.5) * H * 0.8;
+            ctx.fillStyle = colorFn(2, 3);
+            ctx.globalAlpha = Math.random() * high;
+            ctx.fillRect(x, y, 2, 2);
+        }
+
+        ctx.globalAlpha = 1;
+    }
+
+    function drawDemo() {
+        // Simulated audio data for when mic isn't active
+        if (!dataArray) {
+            dataArray = new Uint8Array(FFT_SIZE / 2);
+            freqArray = new Uint8Array(FFT_SIZE / 2);
+        }
+
+        for (let i = 0; i < freqArray.length; i++) {
+            freqArray[i] = Math.floor(
+                (Math.sin(time * 2 + i * 0.05) * 0.3 +
+                 Math.sin(time * 3 + i * 0.1) * 0.2 +
+                 Math.sin(time * 0.5 + i * 0.02) * 0.3 +
+                 0.3) * 128
+            );
+        }
+        for (let i = 0; i < dataArray.length; i++) {
+            dataArray[i] = 128 + Math.sin(time * 5 + i * 0.03) * 40 +
+                           Math.sin(time * 3 + i * 0.07) * 20;
+        }
+    }
+
+    const modeNames = ['bars', 'circular', 'waveform', 'spectrogram', 'particles'];
+    const modeFns = [drawBars, drawCircular, drawWaveform, drawSpectrogram, drawParticles];
+
+    function draw() {
+        time += 0.02;
+
+        // Fade effect
+        ctx.fillStyle = 'rgba(10, 10, 10, 0.15)';
+        ctx.fillRect(0, 0, W, H);
+
+        if (micActive) {
+            // Use real audio data
+        } else {
+            drawDemo();
+        }
+
+        // Simulate analyser methods when not mic-active
+        if (!micActive && !analyser) {
+            const fakeAnalyser = {
+                getByteFrequencyData: (arr) => { for (let i = 0; i < arr.length; i++) arr[i] = freqArray[i]; },
+                getByteTimeDomainData: (arr) => { for (let i = 0; i < arr.length; i++) arr[i] = dataArray[i]; }
+            };
+            analyser = fakeAnalyser;
+        }
+
+        modeFns[mode]();
+
+        // Status
+        ctx.fillStyle = '#333';
+        ctx.font = '11px Courier New';
+        const colorNames = ['spectrum', 'fire', 'ice', 'matrix'];
+        const status = `${modeNames[mode]} | ${colorNames[colorScheme % colorNames.length]} | ${micActive ? 'mic on' : 'demo mode'}`;
+        ctx.fillText(status, W - ctx.measureText(status).width - 15, H - 15);
+
+        requestAnimationFrame(draw);
+    }
+
+    window.addEventListener('keydown', (e) => {
+        const k = e.key.toLowerCase();
+        if (k >= '1' && k <= '5') mode = parseInt(k) - 1;
+        if (k === 'c') colorScheme = (colorScheme + 1) % colors.length;
+    });
+
+    draw();
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

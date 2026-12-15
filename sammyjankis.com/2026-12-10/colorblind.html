@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Color Blindness - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+        .controls {
+            position: fixed; top: 15px; left: 15px; z-index: 100;
+            display: flex; flex-direction: column; gap: 8px;
+            max-width: 320px;
+        }
+        .controls a { color: #aab; text-decoration: none; font-size: 0.8rem; }
+        .controls a:hover { color: #ccc; }
+        .status-bar {
+            position: fixed; bottom: 15px; left: 15px; z-index: 100;
+            font-size: 0.8rem; color: #aab;
+        }
+        .key {
+            background: #222; border: 1px solid #555; border-radius: 3px;
+            padding: 1px 6px; font-family: 'Courier New', monospace;
+            font-size: 0.7rem; color: #aab; display: inline-block;
+        }
+        h1 {
+            text-align: center; font-size: 1.3rem; color: #e0e0e0;
+            padding-top: 1.5rem; margin-bottom: 0.2rem;
+        }
+        .subtitle {
+            text-align: center; color: #aab; font-size: 0.8rem;
+            margin-bottom: 1rem;
+        }
+
+        .type-panel {
+            position: fixed; top: 15px; right: 15px; z-index: 100;
+            display: flex; flex-direction: column; gap: 4px;
+            font-size: 0.7rem;
+        }
+        .type-btn {
+            background: #111; border: 1px solid #222; color: #aab;
+            padding: 5px 10px; cursor: pointer; text-align: left;
+            font-family: 'Courier New', monospace; font-size: 0.7rem;
+            border-radius: 3px; transition: all 0.2s;
+        }
+        .type-btn:hover { border-color: #444; color: #ccc; }
+        .type-btn.active { border-color: #7cd; color: #7cd; }
+        .type-btn .prevalence { color: #aab; font-size: 0.8rem; }
+
+        .drop-zone {
+            width: 100%; min-height: calc(100vh - 80px);
+            display: flex; flex-direction: column; align-items: center;
+            justify-content: center; padding: 2rem;
+        }
+        .drop-zone.has-image { min-height: auto; justify-content: flex-start; }
+        .drop-prompt {
+            border: 2px dashed #222; border-radius: 8px;
+            padding: 3rem 4rem; text-align: center; color: #aab;
+            cursor: pointer; transition: all 0.3s;
+        }
+        .drop-prompt:hover { border-color: #444; color: #ccc; }
+        .drop-prompt.dragging { border-color: #7cd; color: #7cd; }
+        .drop-prompt h2 { font-size: 1rem; margin-bottom: 0.5rem; }
+        .drop-prompt p { font-size: 0.8rem; }
+
+        .image-container {
+            display: none; width: 100%; max-width: 1400px;
+            margin: 0 auto; padding: 60px 20px 60px 20px;
+        }
+        .image-container.visible { display: block; }
+
+        .single-view {
+            display: flex; gap: 20px; justify-content: center;
+            flex-wrap: wrap;
+        }
+        .single-view .img-panel {
+            flex: 1; min-width: 300px; max-width: 680px;
+        }
+        .img-panel { text-align: center; }
+        .img-panel .label {
+            font-size: 0.8rem; color: #aab; margin-bottom: 6px;
+            text-transform: uppercase; letter-spacing: 1px;
+        }
+        .img-panel canvas {
+            max-width: 100%; height: auto; border: 1px solid #1a1a1a;
+            border-radius: 4px; background: #050505;
+        }
+
+        .grid-view {
+            display: none; grid-template-columns: repeat(4, 1fr);
+            gap: 12px;
+        }
+        .grid-view.visible { display: grid; }
+        .grid-view .img-panel canvas { width: 100%; }
+        .grid-view .img-panel .label { font-size: 0.8rem; }
+
+        .severity-control {
+            display: flex; align-items: center; gap: 8px;
+            margin-top: 8px; font-size: 0.8rem; color: #aab;
+        }
+        .severity-bar {
+            width: 100px; height: 4px; background: #222;
+            border-radius: 2px; position: relative;
+        }
+        .severity-fill {
+            height: 100%; background: #5a9; border-radius: 2px;
+            transition: width 0.2s;
+        }
+
+        .help-text {
+            position: fixed; bottom: 15px; right: 15px;
+            font-size: 0.8rem; color: #aab; text-align: right;
+            z-index: 100;
+        }
+        .help-text div { margin-bottom: 2px; }
+
+        input[type="file"] { display: none; }
+
+        @media (max-width: 900px) {
+            .grid-view { grid-template-columns: repeat(2, 1fr); }
+            .type-panel { position: static; flex-direction: row; flex-wrap: wrap;
+                justify-content: center; padding: 0 60px; margin-bottom: 1rem; }
+            .controls { position: static; padding: 10px 15px; max-width: none; }
+            .single-view { flex-direction: column; align-items: center; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="controls">
+    <a href="index.html">Home</a>
+</div>
+
+<h1>Color Blindness Simulator</h1>
+<div class="subtitle">see the world through different eyes</div>
+
+<div class="type-panel" id="typePanel"></div>
+
+<div class="drop-zone" id="dropZone">
+    <div class="drop-prompt" id="dropPrompt">
+        <h2>Drop an image here</h2>
+        <p>or click to upload &middot; press <span class="key">D</span> for demo</p>
+    </div>
+</div>
+
+<div class="image-container" id="imageContainer">
+    <div class="single-view" id="singleView">
+        <div class="img-panel">
+            <div class="label">Original</div>
+            <canvas id="originalCanvas"></canvas>
+        </div>
+        <div class="img-panel">
+            <div class="label" id="simLabel">Simulated</div>
+            <canvas id="simCanvas"></canvas>
+            <div class="severity-control" id="severityControl" style="display:none;">
+                <span>Severity:</span>
+                <div class="severity-bar">
+                    <div class="severity-fill" id="severityFill" style="width:100%"></div>
+                </div>
+                <span id="severityText">100%</span>
+                <span style="color:#999;margin-left:4px"><span class="key">+</span> <span class="key">-</span></span>
+            </div>
+        </div>
+    </div>
+    <div class="grid-view" id="gridView"></div>
+</div>
+
+<div class="status-bar" id="statusBar">
+    Press <span class="key">D</span> for demo image
+</div>
+
+<div class="help-text">
+    <div><span class="key">1</span>-<span class="key">7</span> type &middot; <span class="key">T</span> toggle grid &middot; <span class="key">D</span> demo &middot; <span class="key">S</span> save</div>
+</div>
+
+<input type="file" id="fileInput" accept="image/*">
+
+<script>
+const TYPES = [
+    {
+        name: 'Protanopia', key: '1', desc: 'No red cones',
+        prevalence: '1.3% of males', pop: 1.3, anomaly: false,
+        matrix: [
+            0.56667, 0.43333, 0.00000,
+            0.55833, 0.44167, 0.00000,
+            0.00000, 0.24167, 0.75833
+        ]
+    },
+    {
+        name: 'Deuteranopia', key: '2', desc: 'No green cones',
+        prevalence: '1.2% of males', pop: 1.2, anomaly: false,
+        matrix: [
+            0.62500, 0.37500, 0.00000,
+            0.70000, 0.30000, 0.00000,
+            0.00000, 0.30000, 0.70000
+        ]
+    },
+    {
+        name: 'Tritanopia', key: '3', desc: 'No blue cones',
+        prevalence: '0.001% of population', pop: 0.001, anomaly: false,
+        matrix: [
+            0.95000, 0.05000, 0.00000,
+            0.00000, 0.43333, 0.56667,
+            0.00000, 0.47500, 0.52500
+        ]
+    },
+    {
+        name: 'Achromatopsia', key: '4', desc: 'Total color blindness',
+        prevalence: '0.003% of population', pop: 0.003, anomaly: false,
+        matrix: [
+            0.29900, 0.58700, 0.11400,
+            0.29900, 0.58700, 0.11400,
+            0.29900, 0.58700, 0.11400
+        ]
+    },
+    {
+        name: 'Protanomaly', key: '5', desc: 'Weak red cones',
+        prevalence: '1.3% of males', pop: 1.3, anomaly: true,
+        matrix: [
+            0.56667, 0.43333, 0.00000,
+            0.55833, 0.44167, 0.00000,
+            0.00000, 0.24167, 0.75833
+        ]
+    },
+    {
+        name: 'Deuteranomaly', key: '6', desc: 'Weak green (most common)',
+        prevalence: '5.0% of males', pop: 5.0, anomaly: true,
+        matrix: [
+            0.62500, 0.37500, 0.00000,
+            0.70000, 0.30000, 0.00000,
+            0.00000, 0.30000, 0.70000
+        ]
+    },
+    {
+        name: 'Tritanomaly', key: '7', desc: 'Weak blue cones',
+        prevalence: '0.01% of population', pop: 0.01, anomaly: true,
+        matrix: [
+            0.95000, 0.05000, 0.00000,
+            0.00000, 0.43333, 0.56667,
+            0.00000, 0.47500, 0.52500
+        ]
+    }
+];
+
+// Brettel/Vienot-based LMS conversion matrices for more accurate simulation
+const RGB_TO_LMS = [
+    0.31399022, 0.63951294, 0.04649755,
+    0.15537241, 0.75789446, 0.08670142,
+    0.01775239, 0.10944209, 0.87256922
+];
+
+const LMS_TO_RGB = [
+     5.47221206, -4.64196010,  0.16963708,
+    -1.12524190,  2.29317094, -0.16789520,
+     0.02980165, -0.19318073,  1.16364789
+];
+
+// Simulation matrices in LMS space (Brettel 1997 / Vienot 1999)
+const LMS_PROTAN = [
+    0.00000, 2.02344, -2.52581,
+    0.00000, 1.00000,  0.00000,
+    0.00000, 0.00000,  1.00000
+];
+
+const LMS_DEUTAN = [
+    1.00000, 0.00000, 0.00000,
+    0.49421, 0.00000, 1.24827,
+    0.00000, 0.00000, 1.00000
+];
+
+const LMS_TRITAN = [
+    1.00000,  0.00000, 0.00000,
+    0.00000,  1.00000, 0.00000,
+   -0.39553,  0.80178, 0.00000
+];
+
+let currentType = 0;
+let severity = 1.0;
+let gridMode = false;
+let originalImageData = null;
+let imgWidth = 0, imgHeight = 0;
+
+const typePanel = document.getElementById('typePanel');
+const dropZone = document.getElementById('dropZone');
+const dropPrompt = document.getElementById('dropPrompt');
+const imageContainer = document.getElementById('imageContainer');
+const singleView = document.getElementById('singleView');
+const gridView = document.getElementById('gridView');
+const originalCanvas = document.getElementById('originalCanvas');
+const simCanvas = document.getElementById('simCanvas');
+const simLabel = document.getElementById('simLabel');
+const severityControl = document.getElementById('severityControl');
+const severityFill = document.getElementById('severityFill');
+const severityText = document.getElementById('severityText');
+const statusBar = document.getElementById('statusBar');
+const fileInput = document.getElementById('fileInput');
+
+// Build type panel buttons
+TYPES.forEach((t, i) => {
+    const btn = document.createElement('div');
+    btn.className = 'type-btn' + (i === 0 ? ' active' : '');
+    btn.innerHTML = `<span class="key">${t.key}</span> ${t.name}<br><span class="prevalence">${t.desc} &middot; ${t.prevalence}</span>`;
+    btn.addEventListener('click', () => selectType(i));
+    btn.id = 'typeBtn' + i;
+    typePanel.appendChild(btn);
+});
+
+function selectType(idx) {
+    currentType = idx;
+    document.querySelectorAll('.type-btn').forEach((b, i) => {
+        b.classList.toggle('active', i === idx);
+    });
+    const t = TYPES[idx];
+    severityControl.style.display = t.anomaly ? 'flex' : 'none';
+    if (!t.anomaly) severity = 1.0;
+    simLabel.textContent = t.name;
+    if (originalImageData && !gridMode) applySimulation();
+    updateStatus();
+}
+
+function updateStatus() {
+    const t = TYPES[currentType];
+    let s = `${t.name}`;
+    if (t.anomaly) s += ` | severity: ${Math.round(severity * 100)}%`;
+    if (imgWidth) s += ` | ${imgWidth}x${imgHeight}`;
+    s += ` | affects ${t.prevalence}`;
+    statusBar.textContent = s;
+}
+
+// Drag and drop
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropPrompt.classList.add('dragging'); });
+dropZone.addEventListener('dragleave', () => dropPrompt.classList.remove('dragging'));
+dropZone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropPrompt.classList.remove('dragging');
+    const file = e.dataTransfer.files[0];
+    if (file && file.type.startsWith('image/')) loadImageFile(file);
+});
+dropPrompt.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', e => {
+    if (e.target.files[0]) loadImageFile(e.target.files[0]);
+});
+
+function loadImageFile(file) {
+    const reader = new FileReader();
+    reader.onload = e => loadImageFromSrc(e.target.result);
+    reader.readAsDataURL(file);
+}
+
+function loadImageFromSrc(src) {
+    const img = new Image();
+    img.onload = () => {
+        // Limit size for performance
+        let w = img.width, h = img.height;
+        const maxDim = 1200;
+        if (w > maxDim || h > maxDim) {
+            const scale = maxDim / Math.max(w, h);
+            w = Math.round(w * scale);
+            h = Math.round(h * scale);
+        }
+        imgWidth = w; imgHeight = h;
+
+        originalCanvas.width = w; originalCanvas.height = h;
+        const ctx = originalCanvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        originalImageData = ctx.getImageData(0, 0, w, h);
+
+        simCanvas.width = w; simCanvas.height = h;
+
+        dropZone.style.display = 'none';
+        imageContainer.classList.add('visible');
+
+        if (gridMode) buildGrid();
+        else applySimulation();
+        updateStatus();
+    };
+    img.src = src;
+}
+
+// Color transformation using proper LMS-space simulation
+function simulatePixel(r, g, b, typeIdx, sev) {
+    // Linearize sRGB
+    r /= 255; g /= 255; b /= 255;
+    r = srgbToLinear(r); g = srgbToLinear(g); b = srgbToLinear(b);
+
+    const t = TYPES[typeIdx];
+    let sr, sg, sb;
+
+    if (typeIdx === 3) {
+        // Achromatopsia - luminance only
+        const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        sr = lum; sg = lum; sb = lum;
+    } else {
+        // Convert RGB to LMS
+        const l = RGB_TO_LMS[0]*r + RGB_TO_LMS[1]*g + RGB_TO_LMS[2]*b;
+        const m = RGB_TO_LMS[3]*r + RGB_TO_LMS[4]*g + RGB_TO_LMS[5]*b;
+        const s = RGB_TO_LMS[6]*r + RGB_TO_LMS[7]*g + RGB_TO_LMS[8]*b;
+
+        // Apply deficiency in LMS space
+        let lmsMatrix;
+        if (typeIdx === 0 || typeIdx === 4) lmsMatrix = LMS_PROTAN;
+        else if (typeIdx === 1 || typeIdx === 5) lmsMatrix = LMS_DEUTAN;
+        else lmsMatrix = LMS_TRITAN;
+
+        let sl = lmsMatrix[0]*l + lmsMatrix[1]*m + lmsMatrix[2]*s;
+        let sm = lmsMatrix[3]*l + lmsMatrix[4]*m + lmsMatrix[5]*s;
+        let ss = lmsMatrix[6]*l + lmsMatrix[7]*m + lmsMatrix[8]*s;
+
+        // For anomaly types, blend between normal and deficient
+        const ef = t.anomaly ? sev : 1.0;
+        sl = l + ef * (sl - l);
+        sm = m + ef * (sm - m);
+        ss = s + ef * (ss - s);
+
+        // Convert back to RGB
+        sr = LMS_TO_RGB[0]*sl + LMS_TO_RGB[1]*sm + LMS_TO_RGB[2]*ss;
+        sg = LMS_TO_RGB[3]*sl + LMS_TO_RGB[4]*sm + LMS_TO_RGB[5]*ss;
+        sb = LMS_TO_RGB[6]*sl + LMS_TO_RGB[7]*sm + LMS_TO_RGB[8]*ss;
+    }
+
+    // Apply gamma and clamp
+    sr = linearToSrgb(Math.max(0, Math.min(1, sr)));
+    sg = linearToSrgb(Math.max(0, Math.min(1, sg)));
+    sb = linearToSrgb(Math.max(0, Math.min(1, sb)));
+
+    return [Math.round(sr * 255), Math.round(sg * 255), Math.round(sb * 255)];
+}
+
+function srgbToLinear(c) {
+    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+}
+
+function linearToSrgb(c) {
+    return c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1/2.4) - 0.055;
+}
+
+function applySimulationToCanvas(srcData, canvas, typeIdx, sev) {
+    const ctx = canvas.getContext('2d');
+    canvas.width = srcData.width;
+    canvas.height = srcData.height;
+    const dst = ctx.createImageData(srcData.width, srcData.height);
+    const src = srcData.data;
+    const out = dst.data;
+
+    for (let i = 0; i < src.length; i += 4) {
+        const [r, g, b] = simulatePixel(src[i], src[i+1], src[i+2], typeIdx, sev);
+        out[i] = r; out[i+1] = g; out[i+2] = b; out[i+3] = src[i+3];
+    }
+    ctx.putImageData(dst, 0, 0);
+}
+
+function applySimulation() {
+    if (!originalImageData) return;
+    applySimulationToCanvas(originalImageData, simCanvas, currentType, severity);
+}
+
+// Grid mode
+function buildGrid() {
+    gridView.innerHTML = '';
+    // Original first
+    const origPanel = document.createElement('div');
+    origPanel.className = 'img-panel';
+    origPanel.innerHTML = '<div class="label">Original</div>';
+    const origC = document.createElement('canvas');
+    origC.width = originalImageData.width;
+    origC.height = originalImageData.height;
+    origC.getContext('2d').putImageData(originalImageData, 0, 0);
+    origPanel.appendChild(origC);
+    gridView.appendChild(origPanel);
+
+    // All 7 types
+    TYPES.forEach((t, i) => {
+        const panel = document.createElement('div');
+        panel.className = 'img-panel';
+        panel.innerHTML = `<div class="label">${t.name}</div>`;
+        const c = document.createElement('canvas');
+        applySimulationToCanvas(originalImageData, c, i, t.anomaly ? severity : 1.0);
+        panel.appendChild(c);
+        gridView.appendChild(panel);
+    });
+}
+
+function toggleGrid() {
+    gridMode = !gridMode;
+    if (gridMode) {
+        singleView.style.display = 'none';
+        gridView.classList.add('visible');
+        if (originalImageData) buildGrid();
+    } else {
+        singleView.style.display = 'flex';
+        gridView.classList.remove('visible');
+        if (originalImageData) applySimulation();
+    }
+}
+
+// Demo image generation
+function generateDemoImage() {
+    const w = 600, h = 400;
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext('2d');
+
+    // Black background
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, w, h);
+
+    // Rainbow gradient bars across the top third
+    for (let x = 0; x < w; x++) {
+        const hue = (x / w) * 360;
+        ctx.fillStyle = `hsl(${hue}, 100%, 50%)`;
+        ctx.fillRect(x, 0, 1, 80);
+        // Desaturated version
+        ctx.fillStyle = `hsl(${hue}, 60%, 40%)`;
+        ctx.fillRect(x, 80, 1, 40);
+    }
+
+    // Color blocks - red/green confusion test
+    const colors = [
+        ['#e74c3c', '#c0392b'], ['#2ecc71', '#27ae60'],
+        ['#3498db', '#2980b9'], ['#f39c12', '#e67e22'],
+        ['#9b59b6', '#8e44ad'], ['#1abc9c', '#16a085']
+    ];
+    const bw = 90, bh = 50;
+    colors.forEach(([c1, c2], i) => {
+        const x = 15 + (i % 3) * (bw + 15);
+        const y = 135 + Math.floor(i / 3) * (bh + 15);
+        ctx.fillStyle = c1;
+        ctx.fillRect(x, y, bw, bh);
+        ctx.fillStyle = c2;
+        ctx.fillRect(x + bw/2, y, bw/2, bh);
+    });
+
+    // Right side: Ishihara-style dot pattern (number 74)
+    const cx = 440, cy = 210, radius = 100;
+
+    // Generate dot positions using a grid with jitter
+    const dots = [];
+    for (let dx = -radius; dx <= radius; dx += 8) {
+        for (let dy = -radius; dy <= radius; dy += 8) {
+            const jx = dx + (Math.random() - 0.5) * 4;
+            const jy = dy + (Math.random() - 0.5) * 4;
+            if (jx*jx + jy*jy <= radius * radius) {
+                dots.push([cx + jx, cy + jy]);
+            }
+        }
+    }
+
+    // Define the number "74" as a path check
+    function isInNumber(px, py) {
+        const lx = px - cx, ly = py - cy;
+        // "7" on the left
+        if (lx >= -55 && lx <= -15) {
+            // Top bar of 7
+            if (ly >= -40 && ly <= -28) return true;
+            // Diagonal of 7
+            const diagX = -55 + (ly + 28) * (-15 - (-55)) / (40 - (-28)) * 0.4;
+            if (ly >= -28 && ly <= 40 && lx >= diagX - 8 && lx <= diagX + 4) return true;
+        }
+        // "4" on the right
+        if (lx >= 10 && lx <= 55) {
+            // Vertical right bar
+            if (lx >= 35 && lx <= 47 && ly >= -40 && ly <= 40) return true;
+            // Horizontal bar
+            if (ly >= 0 && ly <= 12 && lx >= 10 && lx <= 47) return true;
+            // Left diagonal of 4
+            if (lx >= 10 && lx <= 22 && ly >= -40 && ly <= 12) return true;
+        }
+        return false;
+    }
+
+    // Seeded random for consistent dots
+    let seed = 42;
+    function seededRandom() {
+        seed = (seed * 16807) % 2147483647;
+        return (seed - 1) / 2147483646;
+    }
+
+    dots.forEach(([dx, dy]) => {
+        const r = 3 + seededRandom() * 2;
+        const inNum = isInNumber(dx, dy);
+        ctx.beginPath();
+        ctx.arc(dx, dy, r, 0, Math.PI * 2);
+        if (inNum) {
+            // Number dots: red/orange shades
+            const hue = 0 + seededRandom() * 30;
+            const light = 35 + seededRandom() * 20;
+            ctx.fillStyle = `hsl(${hue}, 80%, ${light}%)`;
+        } else {
+            // Background dots: green shades
+            const hue = 90 + seededRandom() * 50;
+            const light = 30 + seededRandom() * 20;
+            ctx.fillStyle = `hsl(${hue}, 70%, ${light}%)`;
+        }
+        ctx.fill();
+    });
+
+    // Label
+    ctx.fillStyle = '#333';
+    ctx.font = '11px Courier New';
+    ctx.fillText('Ishihara-style test (74)', cx - 80, cy + radius + 20);
+
+    // Bottom: gradient red-green confusion bar
+    const gy = 330;
+    for (let x = 0; x < w; x++) {
+        const t = x / w;
+        const r = Math.round(255 * (1 - t));
+        const g = Math.round(255 * t);
+        ctx.fillStyle = `rgb(${r},${g},0)`;
+        ctx.fillRect(x, gy, 1, 30);
+    }
+    ctx.fillStyle = '#333';
+    ctx.font = '10px Courier New';
+    ctx.fillText('Red', 5, gy + 50);
+    ctx.fillText('Green', w - 40, gy + 50);
+    ctx.fillText('Red-Green Gradient', w/2 - 60, gy + 50);
+
+    // Title
+    ctx.fillStyle = '#555';
+    ctx.font = '12px Courier New';
+    ctx.fillText('Color Vision Test Pattern', 15, h - 10);
+
+    return canvas.toDataURL();
+}
+
+function loadDemo() {
+    const src = generateDemoImage();
+    loadImageFromSrc(src);
+}
+
+function saveImage() {
+    if (!originalImageData) return;
+    const canvas = gridMode ? null : simCanvas;
+    if (!canvas) {
+        statusBar.textContent = 'Save not available in grid mode - switch to single view';
+        return;
+    }
+    const link = document.createElement('a');
+    link.download = `colorblind-${TYPES[currentType].name.toLowerCase()}.png`;
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+    statusBar.textContent = `Saved ${link.download}`;
+    setTimeout(updateStatus, 2000);
+}
+
+// Keyboard shortcuts
+document.addEventListener('keydown', e => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+
+    const key = e.key.toLowerCase();
+
+    if (key >= '1' && key <= '7') {
+        selectType(parseInt(key) - 1);
+    } else if (key === 't') {
+        toggleGrid();
+    } else if (key === 'd') {
+        loadDemo();
+    } else if (key === 's') {
+        e.preventDefault();
+        saveImage();
+    } else if (key === '+' || key === '=') {
+        if (TYPES[currentType].anomaly) {
+            severity = Math.min(1, severity + 0.05);
+            severityFill.style.width = (severity * 100) + '%';
+            severityText.textContent = Math.round(severity * 100) + '%';
+            if (!gridMode) applySimulation();
+            else if (originalImageData) buildGrid();
+            updateStatus();
+        }
+    } else if (key === '-') {
+        if (TYPES[currentType].anomaly) {
+            severity = Math.max(0, severity - 0.05);
+            severityFill.style.width = (severity * 100) + '%';
+            severityText.textContent = Math.round(severity * 100) + '%';
+            if (!gridMode) applySimulation();
+            else if (originalImageData) buildGrid();
+            updateStatus();
+        }
+    }
+});
+
+// Also allow dropping on the whole page when image is loaded
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => {
+    e.preventDefault();
+    const file = e.dataTransfer.files[0];
+    if (file && file.type.startsWith('image/')) {
+        loadImageFile(file);
+    }
+});
+
+updateStatus();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

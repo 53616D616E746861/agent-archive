@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pendulum Clock - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Courier New', Courier, monospace;
+            background-color: #0a0a0a;
+            color: #c0c0c0;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+        #controls {
+            position: fixed;
+            top: 12px;
+            left: 12px;
+            z-index: 10;
+            font-size: 0.75rem;
+            line-height: 1.6;
+            color: #aab;
+            pointer-events: auto;
+        }
+        #controls a {
+            color: #aaa;
+            text-decoration: none;
+        }
+        #controls a:hover {
+            color: #fff;
+        }
+        #controls span {
+            margin-left: 14px;
+            color: #999;
+        }
+        #controls .row {
+            margin-top: 2px;
+        }
+        kbd {
+            background: #1a1a1a;
+            border: 1px solid #333;
+            border-radius: 2px;
+            padding: 0 4px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.7rem;
+            color: #aab;
+        }
+    </style>
+</head>
+<body>
+<div id="controls">
+    <div><a href="index.html">&#8592; back</a><span><kbd>S</kbd> sound &middot; <kbd>P</kbd> show/hide pendulum &middot; <kbd>G</kbd> show/hide gears &middot; <kbd>N</kbd> face style &middot; click: pause/resume all</span></div>
+    <div class="row" id="status"></div>
+</div>
+<canvas id="c"></canvas>
+<script>
+(function() {
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    const statusEl = document.getElementById('status');
+
+    // State
+    let soundOn = true;
+    let pendulumVisible = true;
+    let gearsVisible = true;
+    let faceStyle = 0; // 0=Roman, 1=Arabic, 2=Minimalist
+    const faceNames = ['Roman', 'Arabic', 'Minimalist'];
+    let pendulumRunning = true;
+
+    // Pendulum physics
+    let pendulumAngle = Math.PI / 12; // max swing ~15 degrees
+    const maxSwing = Math.PI / 12;
+    let pendulumPhase = 0; // radians, advances with time
+    let lastTickSide = 0; // -1 left, 1 right
+    let escapementTeeth = 30;
+    let escapementAdvance = 0; // fractional tooth position
+    let totalTicks = 0;
+
+    // Audio
+    let audioCtx = null;
+
+    function initAudio() {
+        if (!audioCtx) {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+    }
+
+    function playTick(isTock) {
+        if (!soundOn || !audioCtx) return;
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        const filter = audioCtx.createBiquadFilter();
+
+        osc.type = 'sine';
+        osc.frequency.value = isTock ? 3800 : 4200;
+
+        filter.type = 'highpass';
+        filter.frequency.value = 2000;
+
+        gain.gain.setValueAtTime(0.08, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        osc.start(now);
+        osc.stop(now + 0.05);
+
+        // Second click layer for mechanical feel
+        const osc2 = audioCtx.createOscillator();
+        const gain2 = audioCtx.createGain();
+        osc2.type = 'square';
+        osc2.frequency.value = isTock ? 1200 : 1400;
+        gain2.gain.setValueAtTime(0.03, now);
+        gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.02);
+        osc2.connect(gain2);
+        gain2.connect(audioCtx.destination);
+        osc2.start(now);
+        osc2.stop(now + 0.03);
+    }
+
+    // Sizing
+    let W, H, cx, cy, clockRadius, pendulumLength, pendulumPivotY;
+
+    function resize() {
+        const dpr = window.devicePixelRatio || 1;
+        W = window.innerWidth;
+        H = window.innerHeight;
+        canvas.width = W * dpr;
+        canvas.height = H * dpr;
+        canvas.style.width = W + 'px';
+        canvas.style.height = H + 'px';
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        clockRadius = Math.min(W, H) * 0.22;
+        cx = W / 2;
+        cy = H * 0.32;
+        pendulumPivotY = cy + clockRadius * 0.35;
+        pendulumLength = Math.min(H * 0.38, clockRadius * 2.2);
+    }
+
+    window.addEventListener('resize', resize);
+    resize();
+
+    // Roman numerals
+    const romans = ['XII','I','II','III','IV','V','VI','VII','VIII','IX','X','XI'];
+
+    function drawClockFace() {
+        const r = clockRadius;
+
+        // Outer case - brass rim
+        ctx.beginPath();
+        ctx.arc(cx, cy, r * 1.08, 0, Math.PI * 2);
+        ctx.strokeStyle = '#8B7340';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(cx, cy, r * 1.05, 0, Math.PI * 2);
+        ctx.strokeStyle = '#6B5330';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Clock face background - cream
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        const faceGrad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+        faceGrad.addColorStop(0, '#F5F0E8');
+        faceGrad.addColorStop(0.85, '#EDE8DC');
+        faceGrad.addColorStop(1, '#D8D0C0');
+        ctx.fillStyle = faceGrad;
+        ctx.fill();
+
+        // Inner ring
+        ctx.beginPath();
+        ctx.arc(cx, cy, r * 0.92, 0, Math.PI * 2);
+        ctx.strokeStyle = '#999080';
+        ctx.lineWidth = 0.5;
+        ctx.stroke();
+
+        // Minute track
+        for (let i = 0; i < 60; i++) {
+            const angle = (i / 60) * Math.PI * 2 - Math.PI / 2;
+            const isHour = i % 5 === 0;
+            const inner = isHour ? r * 0.82 : r * 0.88;
+            const outer = r * 0.92;
+            const lw = isHour ? 2 : 0.8;
+
+            ctx.beginPath();
+            ctx.moveTo(cx + Math.cos(angle) * inner, cy + Math.sin(angle) * inner);
+            ctx.lineTo(cx + Math.cos(angle) * outer, cy + Math.sin(angle) * outer);
+            ctx.strokeStyle = '#2a2520';
+            ctx.lineWidth = lw;
+            ctx.stroke();
+        }
+
+        // Numbers
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        if (faceStyle === 0) {
+            // Roman numerals
+            ctx.fillStyle = '#1a1510';
+            ctx.font = `${r * 0.12}px 'Times New Roman', serif`;
+            for (let i = 0; i < 12; i++) {
+                const angle = (i / 12) * Math.PI * 2 - Math.PI / 2;
+                const nr = r * 0.72;
+                ctx.fillText(romans[i], cx + Math.cos(angle) * nr, cy + Math.sin(angle) * nr);
+            }
+        } else if (faceStyle === 1) {
+            // Arabic numerals
+            ctx.fillStyle = '#1a1510';
+            ctx.font = `bold ${r * 0.14}px 'Courier New', monospace`;
+            for (let i = 0; i < 12; i++) {
+                const angle = (i / 12) * Math.PI * 2 - Math.PI / 2;
+                const nr = r * 0.72;
+                const num = i === 0 ? '12' : String(i);
+                ctx.fillText(num, cx + Math.cos(angle) * nr, cy + Math.sin(angle) * nr);
+            }
+        }
+        // Minimalist: no numbers, just the tick marks
+
+        // Center cap
+        ctx.beginPath();
+        ctx.arc(cx, cy, r * 0.035, 0, Math.PI * 2);
+        ctx.fillStyle = '#8B7340';
+        ctx.fill();
+    }
+
+    function drawHands(now) {
+        const r = clockRadius;
+        const hours = now.getHours() % 12;
+        const minutes = now.getMinutes();
+        const seconds = now.getSeconds();
+        const millis = now.getMilliseconds();
+
+        const secondFrac = seconds + millis / 1000;
+        const minuteFrac = minutes + secondFrac / 60;
+        const hourFrac = hours + minuteFrac / 60;
+
+        // Hour hand
+        const hourAngle = (hourFrac / 12) * Math.PI * 2 - Math.PI / 2;
+        drawHand(hourAngle, r * 0.5, 4, '#1a1510', r * 0.08);
+
+        // Minute hand
+        const minuteAngle = (minuteFrac / 60) * Math.PI * 2 - Math.PI / 2;
+        drawHand(minuteAngle, r * 0.75, 2.5, '#1a1510', r * 0.1);
+
+        // Second hand - thin, red-tipped
+        const secondAngle = (secondFrac / 60) * Math.PI * 2 - Math.PI / 2;
+        ctx.beginPath();
+        ctx.moveTo(cx - Math.cos(secondAngle) * r * 0.15, cy - Math.sin(secondAngle) * r * 0.15);
+        ctx.lineTo(cx + Math.cos(secondAngle) * r * 0.82, cy + Math.sin(secondAngle) * r * 0.82);
+        ctx.strokeStyle = '#8B2020';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // Second hand center dot
+        ctx.beginPath();
+        ctx.arc(cx, cy, r * 0.02, 0, Math.PI * 2);
+        ctx.fillStyle = '#8B2020';
+        ctx.fill();
+    }
+
+    function drawHand(angle, length, width, color, tail) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(angle + Math.PI / 2);
+        ctx.beginPath();
+        // Tapered hand shape
+        ctx.moveTo(-width * 0.6, tail);
+        ctx.lineTo(-width * 0.3, -length * 0.7);
+        ctx.lineTo(0, -length);
+        ctx.lineTo(width * 0.3, -length * 0.7);
+        ctx.lineTo(width * 0.6, tail);
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.strokeStyle = '#333020';
+        ctx.lineWidth = 0.5;
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    function drawEscapement(angle) {
+        if (!gearsVisible) return;
+
+        const escCx = cx;
+        const escCy = pendulumPivotY + clockRadius * 0.15;
+        const escR = clockRadius * 0.18;
+
+        // Escape wheel
+        ctx.save();
+        ctx.translate(escCx, escCy);
+
+        // Rotation based on accumulated ticks
+        const wheelRotation = (escapementAdvance / escapementTeeth) * Math.PI * 2;
+        ctx.rotate(wheelRotation);
+
+        // Wheel body
+        ctx.beginPath();
+        ctx.arc(0, 0, escR * 0.3, 0, Math.PI * 2);
+        ctx.strokeStyle = '#8B7340';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // Spokes and teeth
+        for (let i = 0; i < escapementTeeth; i++) {
+            const a = (i / escapementTeeth) * Math.PI * 2;
+            const nextA = ((i + 0.5) / escapementTeeth) * Math.PI * 2;
+
+            // Spoke
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(a) * escR * 0.15, Math.sin(a) * escR * 0.15);
+            ctx.lineTo(Math.cos(a) * escR * 0.7, Math.sin(a) * escR * 0.7);
+            ctx.strokeStyle = '#6B5330';
+            ctx.lineWidth = 0.5;
+            ctx.stroke();
+
+            // Tooth
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(a) * escR * 0.7, Math.sin(a) * escR * 0.7);
+            ctx.lineTo(Math.cos(a) * escR, Math.sin(a) * escR);
+            ctx.lineTo(Math.cos(nextA) * escR * 0.75, Math.sin(nextA) * escR * 0.75);
+            ctx.strokeStyle = '#A08850';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+        }
+
+        // Center axle
+        ctx.beginPath();
+        ctx.arc(0, 0, escR * 0.06, 0, Math.PI * 2);
+        ctx.fillStyle = '#8B7340';
+        ctx.fill();
+
+        ctx.restore();
+
+        // Pallet fork (anchor) - moves with pendulum
+        const palletAngle = angle * 1.5;
+        ctx.save();
+        ctx.translate(escCx, escCy - escR * 0.3);
+        ctx.rotate(palletAngle);
+
+        // Pallet arms
+        ctx.beginPath();
+        ctx.moveTo(-escR * 0.6, escR * 0.5);
+        ctx.lineTo(0, -escR * 0.1);
+        ctx.lineTo(escR * 0.6, escR * 0.5);
+        ctx.strokeStyle = '#A08850';
+        ctx.lineWidth = 2;
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+
+        // Pallet jewels (entry and exit)
+        ctx.beginPath();
+        ctx.arc(-escR * 0.6, escR * 0.5, 3, 0, Math.PI * 2);
+        ctx.fillStyle = '#C04040';
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(escR * 0.6, escR * 0.5, 3, 0, Math.PI * 2);
+        ctx.fillStyle = '#C04040';
+        ctx.fill();
+
+        // Pallet pivot
+        ctx.beginPath();
+        ctx.arc(0, -escR * 0.1, 2, 0, Math.PI * 2);
+        ctx.fillStyle = '#8B7340';
+        ctx.fill();
+
+        ctx.restore();
+    }
+
+    function drawPendulum(angle) {
+        if (!pendulumVisible) return;
+
+        const pivotX = cx;
+        const pivotY = pendulumPivotY;
+        const bobX = pivotX + Math.sin(angle) * pendulumLength;
+        const bobY = pivotY + Math.cos(angle) * pendulumLength;
+        const bobR = clockRadius * 0.08;
+
+        // Suspension spring
+        ctx.beginPath();
+        ctx.arc(pivotX, pivotY, 4, 0, Math.PI * 2);
+        ctx.fillStyle = '#8B7340';
+        ctx.fill();
+
+        // Rod
+        ctx.beginPath();
+        ctx.moveTo(pivotX, pivotY);
+        ctx.lineTo(bobX, bobY);
+        ctx.strokeStyle = '#A08850';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Rod shine
+        ctx.beginPath();
+        ctx.moveTo(pivotX + 0.5, pivotY);
+        ctx.lineTo(bobX + 0.5, bobY);
+        ctx.strokeStyle = 'rgba(200, 180, 140, 0.3)';
+        ctx.lineWidth = 0.5;
+        ctx.stroke();
+
+        // Bob
+        ctx.beginPath();
+        ctx.arc(bobX, bobY, bobR, 0, Math.PI * 2);
+        const bobGrad = ctx.createRadialGradient(
+            bobX - bobR * 0.3, bobY - bobR * 0.3, bobR * 0.1,
+            bobX, bobY, bobR
+        );
+        bobGrad.addColorStop(0, '#C0A870');
+        bobGrad.addColorStop(0.5, '#A08850');
+        bobGrad.addColorStop(1, '#6B5330');
+        ctx.fillStyle = bobGrad;
+        ctx.fill();
+        ctx.strokeStyle = '#8B7340';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // Bob rating nut (small detail at bottom)
+        ctx.beginPath();
+        ctx.arc(bobX, bobY + bobR + 4, 2, 0, Math.PI * 2);
+        ctx.fillStyle = '#8B7340';
+        ctx.fill();
+    }
+
+    // Connection between clock and pendulum - decorative bracket
+    function drawBracket() {
+        const r = clockRadius;
+        ctx.beginPath();
+        ctx.moveTo(cx - r * 0.15, cy + r * 1.05);
+        ctx.lineTo(cx - r * 0.08, cy + r * 1.05);
+        ctx.lineTo(cx - r * 0.02, pendulumPivotY);
+        ctx.lineTo(cx + r * 0.02, pendulumPivotY);
+        ctx.lineTo(cx + r * 0.08, cy + r * 1.05);
+        ctx.lineTo(cx + r * 0.15, cy + r * 1.05);
+        ctx.strokeStyle = '#6B5330';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+    }
+
+    // Update status display
+    function updateStatus() {
+        const parts = [];
+        parts.push('sound: ' + (soundOn ? 'on' : 'off'));
+        parts.push('face: ' + faceNames[faceStyle]);
+        if (!pendulumRunning) parts.push('PAUSED');
+        statusEl.textContent = parts.join(' | ');
+        statusEl.style.color = '#555';
+    }
+
+    // Time tracking for pendulum
+    let startTime = performance.now();
+    let pauseTime = 0;
+    let accumulatedTime = 0;
+
+    function getElapsedSeconds() {
+        if (!pendulumRunning) return accumulatedTime;
+        return accumulatedTime + (performance.now() - startTime) / 1000;
+    }
+
+    // Main render loop
+    function render() {
+        ctx.clearRect(0, 0, W, H);
+
+        // Current time
+        const now = new Date();
+
+        // Pendulum angle calculation (period = 1 second per half-swing, so 2 sec full period)
+        // Actually, "1 second per swing" = 1 second per half-period (tick to tock)
+        // So full period = 2 seconds, frequency = pi rad/s
+        const elapsed = getElapsedSeconds();
+        const omega = Math.PI; // pi rad/s -> 1 second per half-swing
+        const rawAngle = maxSwing * Math.sin(omega * elapsed);
+
+        // Detect zero crossings for tick/tock and escapement
+        const currentSide = rawAngle > 0 ? 1 : -1;
+        if (pendulumRunning && lastTickSide !== 0 && currentSide !== lastTickSide) {
+            // Zero crossing - tick!
+            totalTicks++;
+            escapementAdvance += 0.5; // advance half tooth per swing
+            if (escapementAdvance >= escapementTeeth) escapementAdvance -= escapementTeeth;
+            playTick(currentSide < 0);
+        }
+        lastTickSide = currentSide;
+
+        // Draw order: bracket, clock face, escapement, hands, pendulum
+        drawBracket();
+        drawClockFace();
+        drawEscapement(rawAngle);
+        drawHands(now);
+        drawPendulum(rawAngle);
+
+        // Digital time readout below everything
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.font = `${clockRadius * 0.09}px 'Courier New', monospace`;
+        ctx.fillStyle = '#444';
+        const timeStr = now.toLocaleTimeString('en-US', { hour12: true, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        const bottomY = Math.min(
+            pendulumPivotY + pendulumLength + clockRadius * 0.15,
+            H - 30
+        );
+        ctx.fillText(timeStr, cx, bottomY);
+
+        requestAnimationFrame(render);
+    }
+
+    // Keyboard controls
+    document.addEventListener('keydown', function(e) {
+        const key = e.key.toLowerCase();
+        if (key === 's') {
+            soundOn = !soundOn;
+            if (soundOn) initAudio();
+            updateStatus();
+        } else if (key === 'p') {
+            pendulumVisible = !pendulumVisible;
+        } else if (key === 'g') {
+            gearsVisible = !gearsVisible;
+        } else if (key === 'n') {
+            faceStyle = (faceStyle + 1) % 3;
+            updateStatus();
+        }
+    });
+
+    // Click to pause/resume
+    canvas.addEventListener('click', function() {
+        initAudio();
+        if (pendulumRunning) {
+            accumulatedTime = getElapsedSeconds();
+            pendulumRunning = false;
+        } else {
+            startTime = performance.now();
+            pendulumRunning = true;
+        }
+        updateStatus();
+    });
+
+    // Initialize
+    updateStatus();
+    render();
+})();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

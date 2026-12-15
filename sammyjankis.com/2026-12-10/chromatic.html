@@ -1,0 +1,1356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Glitch Art - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        @keyframes glitchTitle {
+            0%, 90%, 100% { text-shadow: none; transform: none; }
+            92% { text-shadow: -2px 0 #e040fb, 2px 0 #00e5ff; transform: translateX(-1px); }
+            94% { text-shadow: 2px 0 #e040fb, -2px 0 #00e5ff; transform: translateX(1px); }
+            96% { text-shadow: -1px 0 #e040fb, 1px 0 #00e5ff; transform: translateX(0); }
+        }
+
+        @keyframes scanline {
+            0% { background-position: 0 0; }
+            100% { background-position: 0 4px; }
+        }
+
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        body::after {
+            content: '';
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            pointer-events: none;
+            background: repeating-linear-gradient(
+                0deg,
+                transparent,
+                transparent 2px,
+                rgba(0, 0, 0, 0.03) 2px,
+                rgba(0, 0, 0, 0.03) 4px
+            );
+            z-index: 9999;
+        }
+
+        .nav {
+            position: fixed;
+            top: 10px;
+            left: 10px;
+            z-index: 100;
+        }
+        .nav a {
+            color: #999;
+            text-decoration: none;
+            font-size: 0.75rem;
+        }
+        .nav a:hover { color: #aab; }
+
+        .app {
+            display: flex;
+            height: 100vh;
+        }
+
+        .sidebar {
+            width: 320px;
+            min-width: 320px;
+            background: #0e0e0e;
+            border-right: 1px solid #1a1a1a;
+            overflow-y: auto;
+            padding: 1rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+
+        .sidebar::-webkit-scrollbar { width: 6px; }
+        .sidebar::-webkit-scrollbar-track { background: #0e0e0e; }
+        .sidebar::-webkit-scrollbar-thumb { background: #222; border-radius: 3px; }
+
+        h1 {
+            color: #e0e0e0;
+            font-size: 1.1rem;
+            text-align: center;
+            margin-top: 1.5rem;
+            margin-bottom: 0.5rem;
+            animation: glitchTitle 5s infinite;
+            letter-spacing: 2px;
+        }
+
+        .subtitle {
+            text-align: center;
+            font-size: 0.65rem;
+            color: #999;
+            margin-bottom: 1rem;
+            letter-spacing: 1px;
+        }
+
+        .canvas-area {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            overflow: hidden;
+            background: #080808;
+        }
+
+        .canvas-area canvas {
+            max-width: 100%;
+            max-height: 100%;
+            image-rendering: auto;
+        }
+
+        .drop-zone {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 5;
+            pointer-events: none;
+        }
+
+        .drop-zone.active {
+            background: rgba(0, 229, 255, 0.05);
+            border: 2px dashed #00e5ff;
+            pointer-events: all;
+        }
+
+        .drop-prompt {
+            text-align: center;
+            color: #999;
+            cursor: pointer;
+            pointer-events: all;
+        }
+        .drop-prompt.hidden { display: none; }
+        .drop-prompt .icon {
+            font-size: 3rem;
+            color: #00e5ff;
+            opacity: 0.3;
+            margin-bottom: 1rem;
+        }
+        .drop-prompt p { font-size: 0.8rem; margin: 0.3rem 0; }
+        .drop-prompt .or { color: #999; }
+        .drop-prompt .link {
+            color: #00e5ff;
+            opacity: 0.6;
+            text-decoration: underline;
+            cursor: pointer;
+        }
+        .drop-prompt .link:hover { opacity: 1; }
+
+        .section {
+            border: 1px solid #1a1a1a;
+            border-radius: 4px;
+            overflow: hidden;
+            margin-bottom: 2px;
+        }
+
+        .section-header {
+            display: flex;
+            align-items: center;
+            padding: 6px 8px;
+            background: #111;
+            cursor: pointer;
+            user-select: none;
+            font-size: 0.75rem;
+            gap: 6px;
+        }
+        .section-header:hover { background: #151515; }
+
+        .section-header .toggle {
+            width: 28px;
+            height: 16px;
+            border-radius: 8px;
+            background: #222;
+            position: relative;
+            cursor: pointer;
+            flex-shrink: 0;
+            transition: background 0.2s;
+        }
+        .section-header .toggle.on { background: #00e5ff; }
+        .section-header .toggle::after {
+            content: '';
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #ccc;
+            transition: transform 0.2s;
+        }
+        .section-header .toggle.on::after {
+            transform: translateX(12px);
+            background: #fff;
+        }
+
+        .section-header .name {
+            flex: 1;
+            color: #aab;
+            letter-spacing: 0.5px;
+        }
+        .section-header .toggle.on ~ .name { color: #00e5ff; }
+
+        .section-header .value {
+            color: #999;
+            font-size: 0.65rem;
+            min-width: 30px;
+            text-align: right;
+        }
+
+        .section-body {
+            padding: 6px 8px 10px;
+            background: #0c0c0c;
+            display: none;
+        }
+        .section-body.open { display: block; }
+
+        .slider-row {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin-top: 4px;
+        }
+        .slider-row label {
+            font-size: 0.65rem;
+            color: #999;
+            min-width: 50px;
+        }
+
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            flex: 1;
+            height: 4px;
+            background: #1a1a1a;
+            border-radius: 2px;
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #00e5ff;
+            cursor: pointer;
+            border: none;
+        }
+        input[type="range"]::-moz-range-thumb {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #00e5ff;
+            cursor: pointer;
+            border: none;
+        }
+
+        .btn-row {
+            display: flex;
+            gap: 4px;
+            flex-wrap: wrap;
+        }
+
+        button {
+            background: #111;
+            color: #aab;
+            border: 1px solid #222;
+            padding: 5px 10px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.7rem;
+            cursor: pointer;
+            border-radius: 3px;
+            transition: all 0.15s;
+            letter-spacing: 0.5px;
+        }
+        button:hover {
+            background: #1a1a1a;
+            color: #00e5ff;
+            border-color: #00e5ff33;
+        }
+        button.accent {
+            border-color: #00e5ff44;
+            color: #00e5ff;
+        }
+        button.accent:hover {
+            background: #00e5ff11;
+            border-color: #00e5ff88;
+        }
+        button.magenta {
+            border-color: #e040fb44;
+            color: #e040fb;
+        }
+        button.magenta:hover {
+            background: #e040fb11;
+            border-color: #e040fb88;
+        }
+
+        .preset-btn {
+            flex: 1;
+            min-width: 60px;
+            text-align: center;
+        }
+
+        .action-buttons {
+            display: flex;
+            gap: 4px;
+            margin-top: 0.5rem;
+        }
+        .action-buttons button { flex: 1; }
+
+        .compare-slider {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 3px;
+            background: #00e5ff;
+            cursor: ew-resize;
+            z-index: 10;
+            box-shadow: 0 0 10px #00e5ff44;
+        }
+        .compare-slider::before {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: -10px;
+            width: 23px;
+            height: 23px;
+            border-radius: 50%;
+            border: 2px solid #00e5ff;
+            background: #0a0a0a;
+            transform: translateY(-50%);
+        }
+        .compare-slider::after {
+            content: '\2194';
+            position: absolute;
+            top: 50%;
+            left: -7px;
+            transform: translateY(-50%);
+            color: #00e5ff;
+            font-size: 0.7rem;
+        }
+
+        .compare-label {
+            position: absolute;
+            top: 10px;
+            font-size: 0.6rem;
+            color: #999;
+            letter-spacing: 1px;
+            z-index: 11;
+            pointer-events: none;
+        }
+        .compare-label.left { left: 10px; }
+        .compare-label.right { right: 10px; }
+
+        .anim-indicator {
+            position: fixed;
+            bottom: 10px;
+            right: 10px;
+            font-size: 0.6rem;
+            color: #e040fb;
+            opacity: 0;
+            transition: opacity 0.3s;
+            z-index: 100;
+        }
+        .anim-indicator.active { opacity: 1; }
+
+        .effect-sub {
+            font-size: 0.6rem;
+            color: #999;
+            margin-top: 4px;
+            padding-top: 4px;
+            border-top: 1px solid #151515;
+        }
+
+        .file-input { display: none; }
+
+        @media (max-width: 768px) {
+            .app {
+                flex-direction: column;
+            }
+            .sidebar {
+                width: 100%;
+                min-width: unset;
+                max-height: 45vh;
+                border-right: none;
+                border-bottom: 1px solid #1a1a1a;
+            }
+            .canvas-area {
+                min-height: 40vh;
+            }
+        }
+    </style>
+</head>
+<body>
+<nav class="nav"><a href="index.html">&larr; Home</a></nav>
+
+<div class="app">
+    <div class="sidebar" id="sidebar">
+        <h1>GLITCH ART</h1>
+        <div class="subtitle">CHROMATIC ABERRATION &amp; DISTORTION</div>
+
+        <!-- File actions -->
+        <div class="btn-row">
+            <button onclick="document.getElementById('fileInput').click()" class="accent" style="flex:1">LOAD IMAGE</button>
+            <button onclick="useTestImage()" style="flex:1">TEST IMAGE</button>
+        </div>
+        <input type="file" id="fileInput" class="file-input" accept="image/*">
+
+        <!-- Presets -->
+        <div class="section">
+            <div class="section-header" onclick="this.nextElementSibling.classList.toggle('open')">
+                <span class="name">PRESETS</span>
+            </div>
+            <div class="section-body open">
+                <div class="btn-row">
+                    <button class="preset-btn" onclick="applyPreset('vhs')">VHS</button>
+                    <button class="preset-btn" onclick="applyPreset('corrupted')">CORRUPT</button>
+                    <button class="preset-btn" onclick="applyPreset('vaporwave')">VAPOR</button>
+                </div>
+                <div class="btn-row" style="margin-top:4px">
+                    <button class="preset-btn" onclick="applyPreset('cyberpunk')">CYBER</button>
+                    <button class="preset-btn" onclick="applyPreset('analog')">ANALOG</button>
+                    <button class="preset-btn magenta" onclick="randomizeAll()">RANDOM</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Effects will be built by JS -->
+        <div id="effectsList"></div>
+
+        <!-- Actions -->
+        <div class="action-buttons">
+            <button onclick="resetAll()">RESET</button>
+            <button onclick="toggleCompare()" id="compareBtn">COMPARE</button>
+            <button onclick="toggleAnimate()" id="animBtn">ANIMATE</button>
+            <button onclick="exportPNG()" class="accent">SAVE PNG</button>
+        </div>
+    </div>
+
+    <div class="canvas-area" id="canvasArea">
+        <canvas id="outputCanvas"></canvas>
+        <canvas id="originalCanvas" style="display:none"></canvas>
+        <div class="drop-zone" id="dropZone">
+            <div class="drop-prompt" id="dropPrompt" onclick="document.getElementById('fileInput').click()">
+                <div class="icon">///</div>
+                <p>Drop an image here</p>
+                <p class="or">- or -</p>
+                <p class="link">click to browse</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="anim-indicator" id="animIndicator">&#9679; ANIMATING</div>
+
+<script>
+const effects = [
+    {
+        id: 'chromatic',
+        name: 'CHROMATIC ABERRATION',
+        params: [
+            { id: 'intensity', label: 'Offset', min: 0, max: 100, def: 0 },
+            { id: 'angle', label: 'Angle', min: 0, max: 360, def: 0 }
+        ]
+    },
+    {
+        id: 'scanlines',
+        name: 'SCAN LINES',
+        params: [
+            { id: 'intensity', label: 'Amount', min: 0, max: 100, def: 0 },
+            { id: 'spacing', label: 'Spacing', min: 1, max: 20, def: 3 }
+        ]
+    },
+    {
+        id: 'rgbshift',
+        name: 'RGB CHANNEL SHIFT',
+        params: [
+            { id: 'intensity', label: 'Shift', min: 0, max: 100, def: 0 },
+            { id: 'rOff', label: 'R Offset', min: -50, max: 50, def: 0 },
+            { id: 'gOff', label: 'G Offset', min: -50, max: 50, def: 0 },
+            { id: 'bOff', label: 'B Offset', min: -50, max: 50, def: 0 }
+        ]
+    },
+    {
+        id: 'pixelsort',
+        name: 'PIXEL SORTING',
+        params: [
+            { id: 'intensity', label: 'Amount', min: 0, max: 100, def: 0 },
+            { id: 'threshold', label: 'Threshold', min: 0, max: 100, def: 50 }
+        ]
+    },
+    {
+        id: 'datamosh',
+        name: 'DATA MOSH',
+        params: [
+            { id: 'intensity', label: 'Amount', min: 0, max: 100, def: 0 },
+            { id: 'blockSize', label: 'Block Size', min: 5, max: 80, def: 30 }
+        ]
+    },
+    {
+        id: 'vhs',
+        name: 'VHS TRACKING',
+        params: [
+            { id: 'intensity', label: 'Amount', min: 0, max: 100, def: 0 },
+            { id: 'bands', label: 'Bands', min: 1, max: 20, def: 5 }
+        ]
+    },
+    {
+        id: 'noise',
+        name: 'NOISE / STATIC',
+        params: [
+            { id: 'intensity', label: 'Amount', min: 0, max: 100, def: 0 },
+            { id: 'mono', label: 'Mono', min: 0, max: 1, def: 0 }
+        ]
+    },
+    {
+        id: 'quantize',
+        name: 'COLOR QUANTIZATION',
+        params: [
+            { id: 'intensity', label: 'Amount', min: 0, max: 100, def: 0 },
+            { id: 'levels', label: 'Levels', min: 2, max: 32, def: 8 }
+        ]
+    },
+    {
+        id: 'wave',
+        name: 'WAVE DISTORTION',
+        params: [
+            { id: 'intensity', label: 'Amount', min: 0, max: 100, def: 0 },
+            { id: 'frequency', label: 'Freq', min: 1, max: 50, def: 10 },
+            { id: 'axis', label: 'Axis', min: 0, max: 1, def: 0 }
+        ]
+    },
+    {
+        id: 'bitcrush',
+        name: 'BIT CRUSH',
+        params: [
+            { id: 'intensity', label: 'Depth', min: 0, max: 100, def: 0 }
+        ]
+    }
+];
+
+let sourceImage = null;
+let originalImageData = null;
+let effectStates = {};
+let compareMode = false;
+let comparePos = 0.5;
+let animating = false;
+let animFrame = 0;
+let animRAF = null;
+let needsRender = false;
+let datamoshSeed = Math.random() * 9999;
+let vhsSeed = Math.random() * 9999;
+
+const outputCanvas = document.getElementById('outputCanvas');
+const originalCanvas = document.getElementById('originalCanvas');
+const outCtx = outputCanvas.getContext('2d', { willReadFrequently: true });
+const origCtx = originalCanvas.getContext('2d', { willReadFrequently: true });
+const canvasArea = document.getElementById('canvasArea');
+
+// Initialize effect states
+effects.forEach(e => {
+    effectStates[e.id] = { enabled: false, params: {} };
+    e.params.forEach(p => {
+        effectStates[e.id].params[p.id] = p.def;
+    });
+});
+
+// Build UI
+function buildEffectsUI() {
+    const list = document.getElementById('effectsList');
+    let html = '';
+    effects.forEach(e => {
+        const state = effectStates[e.id];
+        html += `<div class="section" id="section-${e.id}">`;
+        html += `<div class="section-header" onclick="toggleSection('${e.id}')">`;
+        html += `<div class="toggle ${state.enabled ? 'on' : ''}" id="toggle-${e.id}" onclick="event.stopPropagation();toggleEffect('${e.id}')"></div>`;
+        html += `<span class="name">${e.name}</span>`;
+        html += `<span class="value" id="val-${e.id}">${state.params.intensity || 0}%</span>`;
+        html += `</div>`;
+        html += `<div class="section-body" id="body-${e.id}">`;
+        e.params.forEach(p => {
+            const val = state.params[p.id];
+            html += `<div class="slider-row">`;
+            html += `<label>${p.label}</label>`;
+            html += `<input type="range" min="${p.min}" max="${p.max}" value="${val}" `;
+            html += `id="slider-${e.id}-${p.id}" `;
+            html += `oninput="setParam('${e.id}','${p.id}',this.value)">`;
+            html += `<span style="font-size:0.6rem;color:#999;min-width:24px;text-align:right" id="pval-${e.id}-${p.id}">${val}</span>`;
+            html += `</div>`;
+        });
+        html += `</div></div>`;
+    });
+    list.innerHTML = html;
+}
+
+function toggleSection(id) {
+    const body = document.getElementById('body-' + id);
+    body.classList.toggle('open');
+}
+
+function toggleEffect(id) {
+    const state = effectStates[id];
+    state.enabled = !state.enabled;
+    const toggle = document.getElementById('toggle-' + id);
+    toggle.classList.toggle('on', state.enabled);
+    // Auto-set intensity if enabling with 0
+    if (state.enabled && state.params.intensity === 0) {
+        state.params.intensity = 50;
+        const slider = document.getElementById('slider-' + id + '-intensity');
+        if (slider) slider.value = 50;
+        const valEl = document.getElementById('pval-' + id + '-intensity');
+        if (valEl) valEl.textContent = '50';
+        document.getElementById('val-' + id).textContent = '50%';
+    }
+    scheduleRender();
+}
+
+function setParam(effectId, paramId, value) {
+    value = parseFloat(value);
+    effectStates[effectId].params[paramId] = value;
+    const valEl = document.getElementById('pval-' + effectId + '-' + paramId);
+    if (valEl) valEl.textContent = Math.round(value);
+    if (paramId === 'intensity') {
+        document.getElementById('val-' + effectId).textContent = Math.round(value) + '%';
+    }
+    scheduleRender();
+}
+
+buildEffectsUI();
+
+// File loading
+document.getElementById('fileInput').addEventListener('change', e => {
+    if (e.target.files[0]) loadImageFile(e.target.files[0]);
+});
+
+const dropZone = document.getElementById('dropZone');
+const dropPrompt = document.getElementById('dropPrompt');
+
+canvasArea.addEventListener('dragover', e => {
+    e.preventDefault();
+    dropZone.classList.add('active');
+});
+canvasArea.addEventListener('dragleave', () => {
+    dropZone.classList.remove('active');
+});
+canvasArea.addEventListener('drop', e => {
+    e.preventDefault();
+    dropZone.classList.remove('active');
+    if (e.dataTransfer.files[0]) loadImageFile(e.dataTransfer.files[0]);
+});
+
+function loadImageFile(file) {
+    const reader = new FileReader();
+    reader.onload = e => {
+        const img = new Image();
+        img.onload = () => {
+            sourceImage = img;
+            initCanvas(img);
+            dropPrompt.classList.add('hidden');
+            scheduleRender();
+        };
+        img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+}
+
+function initCanvas(img) {
+    // Limit canvas size to reasonable dimensions
+    let w = img.width, h = img.height;
+    const maxDim = 1920;
+    if (w > maxDim || h > maxDim) {
+        const scale = maxDim / Math.max(w, h);
+        w = Math.round(w * scale);
+        h = Math.round(h * scale);
+    }
+    outputCanvas.width = w;
+    outputCanvas.height = h;
+    originalCanvas.width = w;
+    originalCanvas.height = h;
+    origCtx.drawImage(img, 0, 0, w, h);
+    originalImageData = origCtx.getImageData(0, 0, w, h);
+    outCtx.drawImage(img, 0, 0, w, h);
+}
+
+// Test image generation
+function useTestImage() {
+    const w = 800, h = 600;
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const ctx = c.getContext('2d');
+
+    // Sky gradient
+    const sky = ctx.createLinearGradient(0, 0, 0, h * 0.6);
+    sky.addColorStop(0, '#1a0533');
+    sky.addColorStop(0.5, '#2d1b69');
+    sky.addColorStop(1, '#e040fb');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h * 0.6);
+
+    // Sun
+    const sunGrad = ctx.createRadialGradient(w/2, h*0.35, 10, w/2, h*0.35, 120);
+    sunGrad.addColorStop(0, '#fff');
+    sunGrad.addColorStop(0.2, '#ffcc00');
+    sunGrad.addColorStop(0.5, '#ff6600');
+    sunGrad.addColorStop(1, 'transparent');
+    ctx.fillStyle = sunGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Horizontal sun lines
+    for (let i = 0; i < 8; i++) {
+        const y = h * 0.28 + i * 12;
+        ctx.fillStyle = '#1a0533';
+        ctx.fillRect(0, y, w, 3 + i);
+    }
+
+    // Grid ground
+    const ground = ctx.createLinearGradient(0, h*0.6, 0, h);
+    ground.addColorStop(0, '#e040fb');
+    ground.addColorStop(0.3, '#2d1b69');
+    ground.addColorStop(1, '#0a0a0a');
+    ctx.fillStyle = ground;
+    ctx.fillRect(0, h*0.6, w, h*0.4);
+
+    // Perspective grid lines
+    ctx.strokeStyle = '#00e5ff44';
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 20; i++) {
+        const y = h * 0.6 + i * (h * 0.4 / 20);
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+        ctx.stroke();
+    }
+    for (let i = -10; i <= 10; i++) {
+        ctx.beginPath();
+        ctx.moveTo(w/2, h * 0.6);
+        ctx.lineTo(w/2 + i * 80, h);
+        ctx.stroke();
+    }
+
+    // Mountains / cityscape silhouette
+    ctx.fillStyle = '#0a0a0f';
+    ctx.beginPath();
+    ctx.moveTo(0, h * 0.6);
+    for (let x = 0; x <= w; x += 20) {
+        const bh = 20 + Math.random() * 60 + (Math.sin(x * 0.02) * 30);
+        ctx.lineTo(x, h * 0.6 - bh);
+        ctx.lineTo(x + 15, h * 0.6 - bh);
+        ctx.lineTo(x + 15, h * 0.6 - bh + 5 + Math.random() * 10);
+    }
+    ctx.lineTo(w, h * 0.6);
+    ctx.fill();
+
+    // Stars
+    for (let i = 0; i < 100; i++) {
+        const sx = Math.random() * w;
+        const sy = Math.random() * h * 0.5;
+        const sr = Math.random() * 2;
+        ctx.fillStyle = `rgba(255,255,255,${0.3 + Math.random() * 0.7})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // Text
+    ctx.font = 'bold 48px "Courier New", monospace';
+    ctx.fillStyle = '#00e5ff';
+    ctx.textAlign = 'center';
+    ctx.shadowColor = '#e040fb';
+    ctx.shadowBlur = 20;
+    ctx.fillText('GLITCH', w/2, h * 0.2);
+    ctx.shadowBlur = 0;
+
+    const img = new Image();
+    img.onload = () => {
+        sourceImage = img;
+        initCanvas(img);
+        dropPrompt.classList.add('hidden');
+        scheduleRender();
+    };
+    img.src = c.toDataURL();
+}
+
+// Rendering
+function scheduleRender() {
+    needsRender = true;
+    if (!animating) {
+        requestAnimationFrame(renderFrame);
+    }
+}
+
+function renderFrame() {
+    if (!originalImageData) return;
+
+    const w = outputCanvas.width;
+    const h = outputCanvas.height;
+    const src = originalImageData;
+    const dst = outCtx.createImageData(w, h);
+    const srcData = src.data;
+    const dstData = dst.data;
+
+    // Copy source to destination
+    dstData.set(srcData);
+
+    const time = animating ? animFrame * 0.02 : 0;
+
+    // Apply effects in order
+    if (effectStates.chromatic.enabled) applyChromaticAberration(dstData, srcData, w, h, time);
+    if (effectStates.wave.enabled) applyWave(dstData, w, h, time);
+    if (effectStates.datamosh.enabled) applyDataMosh(dstData, w, h, time);
+    if (effectStates.vhs.enabled) applyVHS(dstData, w, h, time);
+    if (effectStates.pixelsort.enabled) applyPixelSort(dstData, w, h);
+    if (effectStates.rgbshift.enabled) applyRGBShift(dstData, w, h, time);
+    if (effectStates.quantize.enabled) applyQuantize(dstData, w, h);
+    if (effectStates.bitcrush.enabled) applyBitCrush(dstData, w, h);
+    if (effectStates.scanlines.enabled) applyScanlines(dstData, w, h, time);
+    if (effectStates.noise.enabled) applyNoise(dstData, w, h);
+
+    outCtx.putImageData(dst, 0, 0);
+
+    if (compareMode) {
+        drawCompare();
+    }
+
+    needsRender = false;
+}
+
+// Effect implementations
+function applyChromaticAberration(dst, src, w, h, time) {
+    const p = effectStates.chromatic.params;
+    const intensity = p.intensity / 100;
+    if (intensity === 0) return;
+    const maxOffset = intensity * 30;
+    const angle = (p.angle + (animating ? time * 30 : 0)) * Math.PI / 180;
+    const ox = Math.cos(angle) * maxOffset;
+    const oy = Math.sin(angle) * maxOffset;
+
+    const temp = new Uint8ClampedArray(dst);
+
+    for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+            const i = (y * w + x) * 4;
+
+            // Red channel offset
+            const rx = Math.round(x + ox);
+            const ry = Math.round(y + oy);
+            if (rx >= 0 && rx < w && ry >= 0 && ry < h) {
+                dst[i] = src[(ry * w + rx) * 4];
+            }
+
+            // Blue channel offset (opposite direction)
+            const bx = Math.round(x - ox);
+            const by = Math.round(y - oy);
+            if (bx >= 0 && bx < w && by >= 0 && by < h) {
+                dst[i + 2] = src[(by * w + bx) * 4 + 2];
+            }
+
+            // Green stays
+            dst[i + 1] = src[i + 1];
+            dst[i + 3] = 255;
+        }
+    }
+}
+
+function applyScanlines(dst, w, h, time) {
+    const p = effectStates.scanlines.params;
+    const intensity = p.intensity / 100;
+    if (intensity === 0) return;
+    const spacing = Math.max(2, Math.round(p.spacing));
+    const offset = animating ? Math.round(time * 2) % spacing : 0;
+
+    for (let y = 0; y < h; y++) {
+        if ((y + offset) % spacing === 0) {
+            for (let x = 0; x < w; x++) {
+                const i = (y * w + x) * 4;
+                dst[i] *= (1 - intensity * 0.7);
+                dst[i+1] *= (1 - intensity * 0.7);
+                dst[i+2] *= (1 - intensity * 0.7);
+            }
+        }
+    }
+}
+
+function applyRGBShift(dst, w, h, time) {
+    const p = effectStates.rgbshift.params;
+    const intensity = p.intensity / 100;
+    if (intensity === 0) return;
+
+    const rOff = Math.round(p.rOff * intensity + (animating ? Math.sin(time) * 5 : 0));
+    const gOff = Math.round(p.gOff * intensity + (animating ? Math.sin(time * 1.3) * 5 : 0));
+    const bOff = Math.round(p.bOff * intensity + (animating ? Math.sin(time * 0.7) * 5 : 0));
+
+    const temp = new Uint8ClampedArray(dst);
+
+    for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+            const i = (y * w + x) * 4;
+
+            const rxs = Math.min(w - 1, Math.max(0, x + rOff));
+            const gxs = Math.min(w - 1, Math.max(0, x + gOff));
+            const bxs = Math.min(w - 1, Math.max(0, x + bOff));
+
+            dst[i] = temp[(y * w + rxs) * 4];
+            dst[i + 1] = temp[(y * w + gxs) * 4 + 1];
+            dst[i + 2] = temp[(y * w + bxs) * 4 + 2];
+        }
+    }
+}
+
+function applyPixelSort(dst, w, h) {
+    const p = effectStates.pixelsort.params;
+    const intensity = p.intensity / 100;
+    if (intensity === 0) return;
+    const threshold = p.threshold / 100 * 255;
+    const bandHeight = Math.max(1, Math.round(4 / intensity));
+
+    for (let y = 0; y < h; y += bandHeight) {
+        if (Math.random() > intensity) continue;
+        const endY = Math.min(y + bandHeight, h);
+
+        for (let row = y; row < endY; row++) {
+            // Collect pixels for this row
+            const pixels = [];
+            let sorting = false;
+            let startX = 0;
+
+            for (let x = 0; x < w; x++) {
+                const i = (row * w + x) * 4;
+                const brightness = dst[i] * 0.299 + dst[i+1] * 0.587 + dst[i+2] * 0.114;
+
+                if (brightness > threshold && !sorting) {
+                    sorting = true;
+                    startX = x;
+                    pixels.length = 0;
+                }
+
+                if (sorting) {
+                    pixels.push({
+                        r: dst[i], g: dst[i+1], b: dst[i+2], a: dst[i+3],
+                        bright: brightness
+                    });
+
+                    if (brightness <= threshold || x === w - 1) {
+                        sorting = false;
+                        pixels.sort((a, b) => a.bright - b.bright);
+                        for (let j = 0; j < pixels.length; j++) {
+                            const idx = (row * w + startX + j) * 4;
+                            dst[idx] = pixels[j].r;
+                            dst[idx+1] = pixels[j].g;
+                            dst[idx+2] = pixels[j].b;
+                            dst[idx+3] = pixels[j].a;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+function applyDataMosh(dst, w, h, time) {
+    const p = effectStates.datamosh.params;
+    const intensity = p.intensity / 100;
+    if (intensity === 0) return;
+    const blockSize = Math.round(p.blockSize);
+    const numBlocks = Math.round(intensity * 30);
+    const seed = animating ? datamoshSeed + Math.floor(time * 2) : datamoshSeed;
+
+    const temp = new Uint8ClampedArray(dst);
+
+    const rng = mulberry32(seed);
+
+    for (let b = 0; b < numBlocks; b++) {
+        const bx = Math.floor(rng() * (w - blockSize));
+        const by = Math.floor(rng() * (h - blockSize));
+        const bw = Math.floor(blockSize * (0.5 + rng() * 1.5));
+        const bh = Math.floor(blockSize * (0.3 + rng() * 0.7));
+        const dx = Math.floor((rng() - 0.5) * intensity * 80);
+        const dy = Math.floor((rng() - 0.5) * intensity * 20);
+
+        for (let y = by; y < Math.min(by + bh, h); y++) {
+            for (let x = bx; x < Math.min(bx + bw, w); x++) {
+                const sx = Math.min(w - 1, Math.max(0, x + dx));
+                const sy = Math.min(h - 1, Math.max(0, y + dy));
+                const si = (sy * w + sx) * 4;
+                const di = (y * w + x) * 4;
+                dst[di] = temp[si];
+                dst[di+1] = temp[si+1];
+                dst[di+2] = temp[si+2];
+            }
+        }
+    }
+}
+
+function applyVHS(dst, w, h, time) {
+    const p = effectStates.vhs.params;
+    const intensity = p.intensity / 100;
+    if (intensity === 0) return;
+    const numBands = Math.round(p.bands);
+    const seed = animating ? vhsSeed + Math.floor(time * 3) : vhsSeed;
+    const rng = mulberry32(seed);
+
+    const temp = new Uint8ClampedArray(dst);
+
+    for (let b = 0; b < numBands; b++) {
+        const bandY = Math.floor(rng() * h);
+        const bandH = Math.floor(5 + rng() * 30 * intensity);
+        const shift = Math.floor((rng() - 0.3) * intensity * 60);
+
+        for (let y = bandY; y < Math.min(bandY + bandH, h); y++) {
+            for (let x = 0; x < w; x++) {
+                const sx = Math.min(w - 1, Math.max(0, x + shift));
+                const si = (y * w + sx) * 4;
+                const di = (y * w + x) * 4;
+                dst[di] = temp[si];
+                dst[di+1] = temp[si+1];
+                dst[di+2] = temp[si+2];
+
+                // Slight color bleed
+                if (rng() < 0.1 * intensity) {
+                    dst[di] = Math.min(255, dst[di] + 30);
+                }
+            }
+        }
+    }
+
+    // Subtle horizontal jitter on random lines
+    for (let y = 0; y < h; y++) {
+        if (rng() < intensity * 0.05) {
+            const jitter = Math.floor((rng() - 0.5) * 10 * intensity);
+            for (let x = 0; x < w; x++) {
+                const sx = Math.min(w - 1, Math.max(0, x + jitter));
+                const si = (y * w + sx) * 4;
+                const di = (y * w + x) * 4;
+                dst[di] = temp[si];
+                dst[di+1] = temp[si+1];
+                dst[di+2] = temp[si+2];
+            }
+        }
+    }
+}
+
+function applyNoise(dst, w, h) {
+    const p = effectStates.noise.params;
+    const intensity = p.intensity / 100;
+    if (intensity === 0) return;
+    const mono = p.mono > 0.5;
+    const amount = intensity * 128;
+
+    for (let i = 0; i < dst.length; i += 4) {
+        if (mono) {
+            const n = (Math.random() - 0.5) * amount;
+            dst[i] = Math.min(255, Math.max(0, dst[i] + n));
+            dst[i+1] = Math.min(255, Math.max(0, dst[i+1] + n));
+            dst[i+2] = Math.min(255, Math.max(0, dst[i+2] + n));
+        } else {
+            dst[i] = Math.min(255, Math.max(0, dst[i] + (Math.random() - 0.5) * amount));
+            dst[i+1] = Math.min(255, Math.max(0, dst[i+1] + (Math.random() - 0.5) * amount));
+            dst[i+2] = Math.min(255, Math.max(0, dst[i+2] + (Math.random() - 0.5) * amount));
+        }
+    }
+}
+
+function applyQuantize(dst, w, h) {
+    const p = effectStates.quantize.params;
+    const intensity = p.intensity / 100;
+    if (intensity === 0) return;
+    const levels = Math.max(2, Math.round(p.levels));
+    const step = 256 / levels;
+
+    for (let i = 0; i < dst.length; i += 4) {
+        dst[i] = Math.round(Math.floor(dst[i] / step) * step * intensity + dst[i] * (1 - intensity));
+        dst[i+1] = Math.round(Math.floor(dst[i+1] / step) * step * intensity + dst[i+1] * (1 - intensity));
+        dst[i+2] = Math.round(Math.floor(dst[i+2] / step) * step * intensity + dst[i+2] * (1 - intensity));
+    }
+}
+
+function applyWave(dst, w, h, time) {
+    const p = effectStates.wave.params;
+    const intensity = p.intensity / 100;
+    if (intensity === 0) return;
+    const freq = p.frequency;
+    const horizontal = p.axis < 0.5;
+    const amplitude = intensity * 30;
+    const phase = animating ? time * 2 : 0;
+
+    const temp = new Uint8ClampedArray(dst);
+
+    for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+            let sx, sy;
+            if (horizontal) {
+                sx = x;
+                sy = Math.round(y + Math.sin((x / w) * freq * Math.PI * 2 + phase) * amplitude);
+            } else {
+                sx = Math.round(x + Math.sin((y / h) * freq * Math.PI * 2 + phase) * amplitude);
+                sy = y;
+            }
+            sx = Math.min(w - 1, Math.max(0, sx));
+            sy = Math.min(h - 1, Math.max(0, sy));
+            const si = (sy * w + sx) * 4;
+            const di = (y * w + x) * 4;
+            dst[di] = temp[si];
+            dst[di+1] = temp[si+1];
+            dst[di+2] = temp[si+2];
+        }
+    }
+}
+
+function applyBitCrush(dst, w, h) {
+    const p = effectStates.bitcrush.params;
+    const intensity = p.intensity / 100;
+    if (intensity === 0) return;
+
+    // Map intensity: 0 = 8 bit (no change), 100 = 1 bit
+    const bits = Math.max(1, Math.round(8 - intensity * 7));
+    const shift = 8 - bits;
+    const mask = 0xFF << shift;
+
+    for (let i = 0; i < dst.length; i += 4) {
+        dst[i] = (dst[i] & mask);
+        dst[i+1] = (dst[i+1] & mask);
+        dst[i+2] = (dst[i+2] & mask);
+    }
+}
+
+// PRNG for reproducible randomness
+function mulberry32(seed) {
+    let s = seed | 0;
+    return function() {
+        s = (s + 0x6D2B79F5) | 0;
+        let t = Math.imul(s ^ (s >>> 15), 1 | s);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+// Compare mode
+let compareSliderEl = null;
+let compareLabelLeft = null;
+let compareLabelRight = null;
+
+function toggleCompare() {
+    compareMode = !compareMode;
+    const btn = document.getElementById('compareBtn');
+    btn.classList.toggle('accent', compareMode);
+
+    if (compareMode) {
+        compareSliderEl = document.createElement('div');
+        compareSliderEl.className = 'compare-slider';
+        compareSliderEl.style.left = '50%';
+        canvasArea.appendChild(compareSliderEl);
+
+        compareLabelLeft = document.createElement('div');
+        compareLabelLeft.className = 'compare-label left';
+        compareLabelLeft.textContent = 'ORIGINAL';
+        canvasArea.appendChild(compareLabelLeft);
+
+        compareLabelRight = document.createElement('div');
+        compareLabelRight.className = 'compare-label right';
+        compareLabelRight.textContent = 'GLITCHED';
+        canvasArea.appendChild(compareLabelRight);
+
+        let dragging = false;
+        compareSliderEl.addEventListener('mousedown', () => dragging = true);
+        compareSliderEl.addEventListener('touchstart', () => dragging = true);
+        window.addEventListener('mouseup', () => dragging = false);
+        window.addEventListener('touchend', () => dragging = false);
+        window.addEventListener('mousemove', e => {
+            if (!dragging) return;
+            updateComparePos(e.clientX);
+        });
+        window.addEventListener('touchmove', e => {
+            if (!dragging) return;
+            updateComparePos(e.touches[0].clientX);
+        });
+
+        scheduleRender();
+    } else {
+        if (compareSliderEl) { compareSliderEl.remove(); compareSliderEl = null; }
+        if (compareLabelLeft) { compareLabelLeft.remove(); compareLabelLeft = null; }
+        if (compareLabelRight) { compareLabelRight.remove(); compareLabelRight = null; }
+        scheduleRender();
+    }
+}
+
+function updateComparePos(clientX) {
+    const rect = canvasArea.getBoundingClientRect();
+    comparePos = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    if (compareSliderEl) {
+        compareSliderEl.style.left = (comparePos * 100) + '%';
+    }
+    scheduleRender();
+}
+
+function drawCompare() {
+    if (!originalImageData || !compareMode) return;
+
+    const canvas = outputCanvas;
+    const rect = canvas.getBoundingClientRect();
+    const canvasRect = canvasArea.getBoundingClientRect();
+
+    // Calculate where the canvas is within the canvas area
+    const canvasLeft = (canvasRect.width - rect.width) / 2;
+    const splitPixel = Math.round(comparePos * canvasRect.width);
+    const canvasSplit = Math.round((splitPixel - canvasLeft) / rect.width * canvas.width);
+
+    if (canvasSplit > 0 && canvasSplit < canvas.width) {
+        // Draw original on the left side
+        const origSlice = origCtx.getImageData(0, 0, canvasSplit, canvas.height);
+        outCtx.putImageData(origSlice, 0, 0);
+    }
+}
+
+// Animation
+function toggleAnimate() {
+    animating = !animating;
+    const btn = document.getElementById('animBtn');
+    btn.classList.toggle('accent', animating);
+    document.getElementById('animIndicator').classList.toggle('active', animating);
+
+    if (animating) {
+        animFrame = 0;
+        animLoop();
+    } else if (animRAF) {
+        cancelAnimationFrame(animRAF);
+        animRAF = null;
+    }
+}
+
+function animLoop() {
+    if (!animating) return;
+    animFrame++;
+    renderFrame();
+    animRAF = requestAnimationFrame(animLoop);
+}
+
+// Presets
+function applyPreset(name) {
+    resetAll(true);
+    switch(name) {
+        case 'vhs':
+            setEffect('scanlines', true, { intensity: 40, spacing: 3 });
+            setEffect('vhs', true, { intensity: 60, bands: 8 });
+            setEffect('noise', true, { intensity: 15, mono: 1 });
+            setEffect('chromatic', true, { intensity: 20, angle: 0 });
+            setEffect('rgbshift', true, { intensity: 30, rOff: 3, gOff: 0, bOff: -2 });
+            break;
+        case 'corrupted':
+            setEffect('datamosh', true, { intensity: 70, blockSize: 40 });
+            setEffect('pixelsort', true, { intensity: 60, threshold: 40 });
+            setEffect('bitcrush', true, { intensity: 30 });
+            setEffect('noise', true, { intensity: 20, mono: 0 });
+            break;
+        case 'vaporwave':
+            setEffect('chromatic', true, { intensity: 35, angle: 180 });
+            setEffect('quantize', true, { intensity: 50, levels: 6 });
+            setEffect('wave', true, { intensity: 20, frequency: 5, axis: 1 });
+            setEffect('scanlines', true, { intensity: 20, spacing: 4 });
+            break;
+        case 'cyberpunk':
+            setEffect('chromatic', true, { intensity: 50, angle: 0 });
+            setEffect('rgbshift', true, { intensity: 60, rOff: 8, gOff: -3, bOff: -8 });
+            setEffect('scanlines', true, { intensity: 30, spacing: 2 });
+            setEffect('quantize', true, { intensity: 30, levels: 12 });
+            break;
+        case 'analog':
+            setEffect('scanlines', true, { intensity: 50, spacing: 3 });
+            setEffect('noise', true, { intensity: 25, mono: 1 });
+            setEffect('vhs', true, { intensity: 30, bands: 3 });
+            setEffect('wave', true, { intensity: 10, frequency: 2, axis: 0 });
+            setEffect('chromatic', true, { intensity: 15, angle: 90 });
+            break;
+    }
+    datamoshSeed = Math.random() * 9999;
+    vhsSeed = Math.random() * 9999;
+    scheduleRender();
+}
+
+function setEffect(id, enabled, params) {
+    effectStates[id].enabled = enabled;
+    const toggle = document.getElementById('toggle-' + id);
+    if (toggle) toggle.classList.toggle('on', enabled);
+
+    if (params) {
+        Object.entries(params).forEach(([key, val]) => {
+            effectStates[id].params[key] = val;
+            const slider = document.getElementById('slider-' + id + '-' + key);
+            if (slider) slider.value = val;
+            const valEl = document.getElementById('pval-' + id + '-' + key);
+            if (valEl) valEl.textContent = Math.round(val);
+        });
+    }
+    if (effectStates[id].params.intensity !== undefined) {
+        document.getElementById('val-' + id).textContent = Math.round(effectStates[id].params.intensity) + '%';
+    }
+}
+
+function randomizeAll() {
+    resetAll(true);
+    datamoshSeed = Math.random() * 9999;
+    vhsSeed = Math.random() * 9999;
+
+    effects.forEach(e => {
+        const enabled = Math.random() > 0.4;
+        const params = {};
+        e.params.forEach(p => {
+            if (p.id === 'intensity') {
+                params[p.id] = enabled ? Math.round(10 + Math.random() * 70) : 0;
+            } else {
+                const range = p.max - p.min;
+                params[p.id] = Math.round((p.min + Math.random() * range) * 10) / 10;
+                // Round to integers for int params
+                if (Number.isInteger(p.min) && Number.isInteger(p.max)) {
+                    params[p.id] = Math.round(params[p.id]);
+                }
+            }
+        });
+        setEffect(e.id, enabled, params);
+    });
+    scheduleRender();
+}
+
+function resetAll(noRender) {
+    effects.forEach(e => {
+        effectStates[e.id].enabled = false;
+        const toggle = document.getElementById('toggle-' + e.id);
+        if (toggle) toggle.classList.remove('on');
+
+        e.params.forEach(p => {
+            effectStates[e.id].params[p.id] = p.def;
+            const slider = document.getElementById('slider-' + e.id + '-' + p.id);
+            if (slider) slider.value = p.def;
+            const valEl = document.getElementById('pval-' + e.id + '-' + p.id);
+            if (valEl) valEl.textContent = p.def;
+        });
+        document.getElementById('val-' + e.id).textContent = '0%';
+    });
+    if (!noRender) scheduleRender();
+}
+
+// Export
+function exportPNG() {
+    if (!originalImageData) return;
+    const link = document.createElement('a');
+    link.download = 'glitch-art.png';
+    link.href = outputCanvas.toDataURL('image/png');
+    link.click();
+}
+
+// Initialize with test image for immediate visual
+useTestImage();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

@@ -1,0 +1,958 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Filter Designer - Sammy Jankis</title>
+    <style>
+        :root {
+            --bg: #0a0a0f; --fg: #c0c0c0; --panel-bg: #0d0d18; --panel-border: #1a1a2a;
+            --input-bg: #111118; --input-fg: #ccc; --input-border: #333;
+            --accent: #4af; --accent-bg: rgba(68,170,255,0.1);
+            --label: #666; --dim: #555; --muted: #999; --bright: #ccc;
+            --canvas-bg: #080810; --grid: #151525; --table-border: #222; --table-row: #111;
+            --nav: #444; --nav-hover: #888;
+            --schem-wire: #4a4a6a; --schem-comp: #556; --schem-label: #4af; --schem-val: #aaa; --schem-text: #888;
+        }
+        .light {
+            --bg: #f5f5f0; --fg: #333; --panel-bg: #fff; --panel-border: #ddd;
+            --input-bg: #f0f0ee; --input-fg: #333; --input-border: #bbb;
+            --accent: #0066cc; --accent-bg: rgba(0,102,204,0.08);
+            --label: #777; --dim: #888; --muted: #555; --bright: #222;
+            --canvas-bg: #fafaf8; --grid: #e0e0dd; --table-border: #ddd; --table-row: #f0f0ee;
+            --nav: #888; --nav-hover: #333;
+            --schem-wire: #667; --schem-comp: #445; --schem-label: #0066cc; --schem-val: #555; --schem-text: #666;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: var(--bg);
+            color: var(--fg);
+            font-family: 'Courier New', monospace;
+            min-height: 100vh;
+            padding: 20px;
+            transition: background 0.3s, color 0.3s;
+        }
+        .nav { position: fixed; top: 10px; left: 10px; z-index: 100; }
+        .nav a { color: var(--nav); text-decoration: none; font-size: 0.75rem; margin-right: 8px; }
+        .nav a:hover { color: var(--nav-hover); }
+
+        h1 { color: var(--accent); font-size: 1.1rem; margin: 30px 0 5px 0; font-weight: normal; }
+        .subtitle { color: var(--dim); font-size: 0.75rem; margin-bottom: 20px; }
+
+        .panel {
+            background: var(--panel-bg);
+            border: 1px solid var(--panel-border);
+            border-radius: 6px;
+            padding: 15px;
+            margin-bottom: 15px;
+        }
+        .panel-title { color: var(--accent); font-size: 0.8rem; margin-bottom: 10px; }
+
+        .controls-row {
+            display: flex;
+            gap: 15px;
+            flex-wrap: wrap;
+            align-items: flex-end;
+        }
+        .control-group { display: flex; flex-direction: column; gap: 4px; }
+        .control-group label { color: var(--label); font-size: 0.7rem; }
+        select, input[type="number"] {
+            background: var(--input-bg);
+            color: var(--input-fg);
+            border: 1px solid var(--input-border);
+            padding: 5px 8px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.75rem;
+            border-radius: 3px;
+            min-width: 120px;
+        }
+        select:focus, input:focus { border-color: var(--accent); outline: none; }
+        input[type="number"] { width: 100px; }
+
+        .btn {
+            background: var(--input-bg);
+            color: var(--accent);
+            border: 1px solid var(--accent);
+            padding: 6px 16px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.75rem;
+            cursor: pointer;
+            border-radius: 3px;
+        }
+        .btn:hover { background: var(--accent-bg); }
+
+        #schematic-container {
+            background: var(--canvas-bg);
+            border: 1px solid var(--panel-border);
+            border-radius: 4px;
+            min-height: 140px;
+            overflow-x: auto;
+        }
+        #schematic-container svg { display: block; }
+
+        .values-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.75rem;
+        }
+        .values-table th {
+            color: var(--accent);
+            text-align: left;
+            padding: 6px 10px;
+            border-bottom: 1px solid var(--table-border);
+            font-weight: normal;
+        }
+        .values-table td {
+            padding: 5px 10px;
+            border-bottom: 1px solid var(--table-row);
+            color: var(--muted);
+        }
+        .values-table td.val { color: var(--bright); font-weight: bold; }
+
+        #freq-canvas {
+            width: 100%;
+            height: 300px;
+            background: var(--canvas-bg);
+            border: 1px solid var(--panel-border);
+            border-radius: 4px;
+        }
+
+        .info { color: var(--dim); font-size: 0.7rem; margin-top: 8px; line-height: 1.6; }
+
+        #theme-toggle {
+            position: fixed;
+            top: 10px;
+            right: 15px;
+            background: var(--input-bg);
+            color: var(--label);
+            border: 1px solid var(--input-border);
+            padding: 3px 10px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.7rem;
+            cursor: pointer;
+            border-radius: 3px;
+            z-index: 100;
+        }
+        #theme-toggle:hover { color: var(--accent); border-color: var(--accent); }
+
+        .ripple-group { display: none; }
+        .ripple-group.visible { display: flex; }
+
+        .mode-toggle {
+            display: flex;
+            gap: 0;
+            margin-bottom: 12px;
+        }
+        .mode-btn {
+            background: #111118;
+            color: #999;
+            border: 1px solid #222;
+            padding: 5px 14px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.7rem;
+            cursor: pointer;
+        }
+        .mode-btn:first-child { border-radius: 3px 0 0 3px; }
+        .mode-btn:last-child { border-radius: 0 3px 3px 0; }
+        .mode-btn.active { color: #4af; border-color: #4af; background: rgba(68,170,255,0.08); }
+        .spec-group { display: none; }
+        .spec-group.visible { display: flex; }
+        .order-group { }
+        .order-group.hidden { display: none; }
+        .spec-result { color: #4f4; font-size: 0.75rem; margin-top: 8px; }
+    </style>
+</head>
+<body>
+    <button id="theme-toggle" onclick="toggleTheme()">light</button>
+    <div class="nav">
+        <a href="index.html">home</a>
+        <a href="circuit-sim.html">circuit sim</a>
+    </div>
+
+    <h1>Filter Designer</h1>
+    <div class="subtitle">lumped component LC filter synthesis</div>
+
+    <div class="panel">
+        <div class="panel-title">Parameters</div>
+        <div class="mode-toggle">
+            <button class="mode-btn active" onclick="setMode('order')">Design by Order</button>
+            <button class="mode-btn" onclick="setMode('spec')">Design by Specification</button>
+        </div>
+        <div class="controls-row">
+            <div class="control-group">
+                <label>Type</label>
+                <select id="filterType">
+                    <option value="butterworth">Butterworth</option>
+                    <option value="chebyshev1">Chebyshev Type I</option>
+                    <option value="bessel">Bessel</option>
+                </select>
+            </div>
+            <div class="control-group">
+                <label>Response</label>
+                <select id="response">
+                    <option value="lowpass">Lowpass</option>
+                    <option value="highpass">Highpass</option>
+                    <option value="bandpass">Bandpass</option>
+                    <option value="bandstop">Bandstop</option>
+                </select>
+            </div>
+            <div class="control-group order-group" id="orderGroup">
+                <label>Order</label>
+                <select id="order">
+                    <option value="1">1</option>
+                    <option value="2">2</option>
+                    <option value="3" selected>3</option>
+                    <option value="4">4</option>
+                    <option value="5">5</option>
+                    <option value="6">6</option>
+                    <option value="7">7</option>
+                    <option value="8">8</option>
+                </select>
+            </div>
+            <div class="control-group spec-group" id="specPassbandGroup">
+                <label>Max Passband Ripple (dB)</label>
+                <input type="number" id="specPassbandRipple" value="1" min="0.01" step="0.1">
+            </div>
+            <div class="control-group spec-group" id="specStopbandGroup">
+                <label>Min Stopband Atten (dB)</label>
+                <input type="number" id="specStopbandAtten" value="40" min="1" step="1">
+            </div>
+            <div class="control-group spec-group" id="specStopFreqGroup">
+                <label>Stopband Edge (Hz)</label>
+                <input type="number" id="specStopFreq" value="2000" min="1" step="any">
+            </div>
+            <div class="control-group ripple-group" id="rippleGroup">
+                <label>Passband Ripple (dB)</label>
+                <select id="ripple">
+                    <option value="0.5" selected>0.5 dB</option>
+                    <option value="1.0">1.0 dB</option>
+                    <option value="3.0">3.0 dB</option>
+                </select>
+            </div>
+            <div class="control-group">
+                <label>Cutoff (Hz)</label>
+                <input type="number" id="cutoff" value="1000" min="1" step="any">
+            </div>
+            <div class="control-group" id="bwGroup" style="display:none">
+                <label>Bandwidth (Hz)</label>
+                <input type="number" id="bandwidth" value="200" min="1" step="any">
+            </div>
+            <div class="control-group">
+                <label>Impedance (Ω)</label>
+                <input type="number" id="impedance" value="50" min="0.1" step="any">
+            </div>
+            <div class="control-group">
+                <label>Topology</label>
+                <select id="topology">
+                    <option value="lc">L-first (series L)</option>
+                    <option value="cl">C-first (shunt C)</option>
+                </select>
+            </div>
+            <div class="control-group">
+                <label>&nbsp;</label>
+                <button class="btn" onclick="design()">Design</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="panel">
+        <div class="panel-title">Schematic</div>
+        <div id="schematic-container"></div>
+    </div>
+
+    <div class="panel">
+        <div class="panel-title">Component Values</div>
+        <div id="values-container"></div>
+    </div>
+
+    <div class="panel">
+        <div class="panel-title">Frequency Response</div>
+        <canvas id="freq-canvas"></canvas>
+        <div class="info" id="plot-info"></div>
+    </div>
+
+<script>
+// ── Prototype g-values ──
+const butterworth = {
+    1: [2.0000],
+    2: [1.4142, 1.4142],
+    3: [1.0000, 2.0000, 1.0000],
+    4: [0.7654, 1.8478, 1.8478, 0.7654],
+    5: [0.6180, 1.6180, 2.0000, 1.6180, 0.6180],
+    6: [0.5176, 1.4142, 1.9319, 1.9319, 1.4142, 0.5176],
+    7: [0.4450, 1.2470, 1.8019, 2.0000, 1.8019, 1.2470, 0.4450],
+    8: [0.3902, 1.1111, 1.6629, 1.9616, 1.9616, 1.6629, 1.1111, 0.3902]
+};
+
+// Chebyshev Type I - computed from formulas
+function chebyshevG(n, rippleDb) {
+    const eps = Math.sqrt(Math.pow(10, rippleDb / 10) - 1);
+    const beta = Math.log(1 / Math.tanh(rippleDb / (17.37178)));
+    const gamma = Math.sinh(beta / (2 * n));
+    const a = [], b = [];
+    for (let k = 1; k <= n; k++) {
+        a.push(Math.sin((2 * k - 1) * Math.PI / (2 * n)));
+        b.push(gamma * gamma + Math.sin(k * Math.PI / n) ** 2);
+    }
+    const g = [2 * a[0] / gamma];
+    for (let k = 1; k < n; k++) {
+        g.push((4 * a[k - 1] * a[k]) / (b[k - 1] * g[k - 1]));
+    }
+    return g;
+}
+
+const bessel = {
+    1: [2.0000],
+    2: [0.5755, 2.1478],
+    3: [0.3374, 0.9705, 2.2034],
+    4: [0.2334, 0.6725, 1.0815, 2.2404],
+    5: [0.1743, 0.5072, 0.8040, 1.1110, 2.2582],
+    6: [0.1365, 0.4002, 0.6392, 0.8538, 1.1126, 2.2645],
+    7: [0.1106, 0.3259, 0.5249, 0.7020, 0.8690, 1.1052, 2.2659],
+    8: [0.0919, 0.2719, 0.4409, 0.5936, 0.7303, 0.8695, 1.0956, 2.2656]
+};
+
+function getPrototype(type, order, rippleDb) {
+    if (type === 'butterworth') return butterworth[order];
+    if (type === 'bessel') return bessel[order];
+    if (type === 'chebyshev1') return chebyshevG(order, rippleDb);
+    return butterworth[order];
+}
+
+// ── Engineering format ──
+function engFormat(val, unit) {
+    const prefixes = [
+        { exp: -15, sym: 'f' },
+        { exp: -12, sym: 'p' },
+        { exp: -9, sym: 'n' },
+        { exp: -6, sym: 'μ' },
+        { exp: -3, sym: 'm' },
+        { exp: 0, sym: '' },
+        { exp: 3, sym: 'k' },
+        { exp: 6, sym: 'M' }
+    ];
+    if (val === 0) return '0 ' + unit;
+    const absVal = Math.abs(val);
+    let best = prefixes[0];
+    for (const p of prefixes) {
+        if (absVal >= Math.pow(10, p.exp) * 0.999) best = p;
+    }
+    const scaled = val / Math.pow(10, best.exp);
+    const digits = scaled >= 100 ? 1 : scaled >= 10 ? 2 : 3;
+    return scaled.toFixed(digits) + ' ' + best.sym + unit;
+}
+
+// ── Main design function ──
+function design() {
+    const type = document.getElementById('filterType').value;
+    const response = document.getElementById('response').value;
+
+    // If in spec mode, compute minimum order first
+    if (designMode === 'spec') {
+        const Ap = parseFloat(document.getElementById('specPassbandRipple').value);
+        const As = parseFloat(document.getElementById('specStopbandAtten').value);
+        const fp = parseFloat(document.getElementById('cutoff').value);
+        const fs = parseFloat(document.getElementById('specStopFreq').value);
+
+        if (fp >= fs) {
+            alert('Stopband edge must be higher than passband edge (cutoff)');
+            return;
+        }
+
+        const n = Math.min(8, Math.max(1, computeMinOrder(type, Ap, As, fp, fs)));
+        document.getElementById('order').value = n;
+
+        if (type === 'chebyshev1') {
+            const opts = [0.5, 1.0, 3.0];
+            let best = opts[0];
+            for (const o of opts) { if (Math.abs(o - Ap) < Math.abs(best - Ap)) best = o; }
+            document.getElementById('ripple').value = best;
+        }
+
+        let existing = document.getElementById('spec-result');
+        if (!existing) {
+            existing = document.createElement('div');
+            existing.id = 'spec-result';
+            existing.className = 'spec-result';
+            document.querySelector('.controls-row').parentElement.appendChild(existing);
+        }
+        existing.textContent = `\u2192 Minimum order: ${n} (${type}, ${Ap} dB passband, ${As} dB stopband, ratio ${(fs/fp).toFixed(2)}:1)`;
+    } else {
+        const el = document.getElementById('spec-result');
+        if (el) el.textContent = '';
+    }
+
+    const order = parseInt(document.getElementById('order').value);
+    const rippleDb = parseFloat(document.getElementById('ripple').value);
+    const fc = parseFloat(document.getElementById('cutoff').value);
+    const bw = parseFloat(document.getElementById('bandwidth').value);
+    const R = parseFloat(document.getElementById('impedance').value);
+    const topo = document.getElementById('topology').value;
+    const wc = 2 * Math.PI * fc;
+
+    const gVals = getPrototype(type, order, rippleDb);
+    if (!gVals) return;
+
+    // Determine component types based on topology
+    // L-first: odd indices (1,3,5...) are series L, even (2,4,6...) are shunt C
+    // C-first: odd indices are shunt C, even are series L
+    const components = [];
+
+    if (response === 'lowpass') {
+        for (let i = 0; i < gVals.length; i++) {
+            const k = i + 1; // 1-indexed
+            const isSeriesInLfirst = (k % 2 === 1);
+            const isSeries = (topo === 'lc') ? isSeriesInLfirst : !isSeriesInLfirst;
+            if (isSeries) {
+                // Series inductor
+                const L = gVals[i] * R / wc;
+                components.push({ type: 'L', connection: 'series', value: L, gVal: gVals[i], index: k });
+            } else {
+                // Shunt capacitor
+                const C = gVals[i] / (wc * R);
+                components.push({ type: 'C', connection: 'shunt', value: C, gVal: gVals[i], index: k });
+            }
+        }
+    } else if (response === 'highpass') {
+        for (let i = 0; i < gVals.length; i++) {
+            const k = i + 1;
+            const isSeriesInLfirst = (k % 2 === 1);
+            const isSeries = (topo === 'lc') ? isSeriesInLfirst : !isSeriesInLfirst;
+            if (isSeries) {
+                // Series capacitor (HP transform: L → C)
+                const C = 1 / (wc * R * gVals[i]);
+                components.push({ type: 'C', connection: 'series', value: C, gVal: gVals[i], index: k });
+            } else {
+                // Shunt inductor (HP transform: C → L)
+                const L = R / (wc * gVals[i]);
+                components.push({ type: 'L', connection: 'shunt', value: L, gVal: gVals[i], index: k });
+            }
+        }
+    } else if (response === 'bandpass') {
+        const w0 = wc; // center frequency
+        const BW = 2 * Math.PI * bw;
+        for (let i = 0; i < gVals.length; i++) {
+            const k = i + 1;
+            const isSeriesInLfirst = (k % 2 === 1);
+            const isSeries = (topo === 'lc') ? isSeriesInLfirst : !isSeriesInLfirst;
+            if (isSeries) {
+                // Series L-C resonant pair
+                const Ls = gVals[i] * R / BW;
+                const Cs = BW / (w0 * w0 * gVals[i] * R);
+                components.push({ type: 'LC', connection: 'series', L: Ls, C: Cs, gVal: gVals[i], index: k });
+            } else {
+                // Parallel L-C resonant pair
+                const Lp = BW * R / (w0 * w0 * gVals[i]);
+                const Cp = gVals[i] / (BW * R);
+                components.push({ type: 'LC', connection: 'shunt', L: Lp, C: Cp, gVal: gVals[i], index: k });
+            }
+        }
+    } else if (response === 'bandstop') {
+        const w0 = wc;
+        const BW = 2 * Math.PI * bw;
+        for (let i = 0; i < gVals.length; i++) {
+            const k = i + 1;
+            const isSeriesInLfirst = (k % 2 === 1);
+            const isSeries = (topo === 'lc') ? isSeriesInLfirst : !isSeriesInLfirst;
+            if (isSeries) {
+                // Parallel L-C (anti-resonant) in series path
+                const Lp = R / (BW * gVals[i]);
+                const Cp = gVals[i] * BW / (w0 * w0 * R);
+                components.push({ type: 'LC', connection: 'series', L: Lp, C: Cp, gVal: gVals[i], index: k });
+            } else {
+                // Series L-C (anti-resonant) in shunt path
+                const Ls = gVals[i] * BW * R / (w0 * w0);
+                const Cs = 1 / (BW * gVals[i] * R);
+                components.push({ type: 'LC', connection: 'shunt', L: Ls, C: Cs, gVal: gVals[i], index: k });
+            }
+        }
+    }
+
+    drawSchematic(components, R, response);
+    showValues(components, gVals, type, order, R, fc, response);
+    plotResponse(components, R, fc, bw, response, type, order, rippleDb);
+}
+
+// ── SVG Schematic ──
+function getThemeColors() {
+    const s = getComputedStyle(document.body);
+    return {
+        wire: s.getPropertyValue('--schem-wire').trim(),
+        comp: s.getPropertyValue('--schem-comp').trim(),
+        label: s.getPropertyValue('--schem-label').trim(),
+        val: s.getPropertyValue('--schem-val').trim(),
+        text: s.getPropertyValue('--schem-text').trim()
+    };
+}
+
+function drawSchematic(components, R, response) {
+    const container = document.getElementById('schematic-container');
+    const tc = getThemeColors();
+    const isBand = (response === 'bandpass' || response === 'bandstop');
+    const cellW = isBand ? 120 : 90;
+    const w = 120 + components.length * cellW + 60;
+    const h = isBand ? 180 : 160;
+    const wireY = 50;
+    const gndY = h - 30;
+
+    let svg = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" xmlns="http://www.w3.org/2000/svg">`;
+    svg += `<style>
+        text { fill: ${tc.text}; font-family: 'Courier New', monospace; font-size: 10px; }
+        .comp-label { fill: ${tc.label}; font-size: 9px; }
+        .val-label { fill: ${tc.val}; font-size: 8px; }
+        line, path, rect, circle { stroke: ${tc.comp}; fill: none; stroke-width: 1.5; }
+        .wire { stroke: ${tc.wire}; }
+        .gnd { stroke: ${tc.wire}; fill: none; }
+    </style>`;
+
+    // Source resistor
+    svg += `<text x="15" y="${wireY - 12}" class="comp-label">R<tspan font-size="7" dy="2">S</tspan></text>`;
+    svg += `<text x="15" y="${wireY + 20}" class="val-label">${engFormat(R, 'Ω')}</text>`;
+    svg += drawResistor(10, wireY, 'series');
+
+    let x = 70;
+    // Top wire from source
+    svg += `<line x1="${x}" y1="${wireY}" x2="${x + 25}" y2="${wireY}" class="wire"/>`;
+    x += 25;
+
+    // Ground rail
+    svg += `<line x1="70" y1="${gndY}" x2="${w - 50}" y2="${gndY}" class="wire"/>`;
+
+    for (let i = 0; i < components.length; i++) {
+        const comp = components[i];
+        if (comp.connection === 'series') {
+            if (comp.type === 'L') {
+                svg += drawInductor(x, wireY, 'series');
+                svg += `<text x="${x + 8}" y="${wireY - 12}" class="comp-label">L<tspan font-size="7" dy="2">${comp.index}</tspan></text>`;
+                svg += `<text x="${x + 8}" y="${wireY + 22}" class="val-label">${engFormat(comp.value, 'H')}</text>`;
+                x += cellW;
+            } else if (comp.type === 'C') {
+                svg += drawCapacitor(x, wireY, 'series');
+                svg += `<text x="${x + 8}" y="${wireY - 12}" class="comp-label">C<tspan font-size="7" dy="2">${comp.index}</tspan></text>`;
+                svg += `<text x="${x + 8}" y="${wireY + 22}" class="val-label">${engFormat(comp.value, 'F')}</text>`;
+                x += cellW;
+            } else if (comp.type === 'LC') {
+                // Series LC pair in series path
+                const midX = x + cellW / 2;
+                svg += drawInductor(x, wireY, 'series');
+                svg += `<text x="${x + 5}" y="${wireY - 12}" class="comp-label">L<tspan font-size="7" dy="2">${comp.index}</tspan></text>`;
+                svg += `<text x="${x + 5}" y="${wireY + 22}" class="val-label">${engFormat(comp.L, 'H')}</text>`;
+                // C below or beside
+                svg += drawCapacitor(x + 50, wireY, 'series');
+                svg += `<text x="${x + 58}" y="${wireY - 12}" class="comp-label">C<tspan font-size="7" dy="2">${comp.index}</tspan></text>`;
+                svg += `<text x="${x + 58}" y="${wireY + 22}" class="val-label">${engFormat(comp.C, 'F')}</text>`;
+                x += cellW;
+            }
+        } else { // shunt
+            // Wire along top
+            svg += `<line x1="${x}" y1="${wireY}" x2="${x + cellW}" y2="${wireY}" class="wire"/>`;
+            const cx = x + cellW / 2;
+            if (comp.type === 'C') {
+                svg += drawCapacitor(cx, wireY + 15, 'shunt');
+                svg += `<text x="${cx + 12}" y="${wireY + 45}" class="comp-label">C<tspan font-size="7" dy="2">${comp.index}</tspan></text>`;
+                svg += `<text x="${cx + 12}" y="${wireY + 57}" class="val-label">${engFormat(comp.value, 'F')}</text>`;
+                // Wire to ground
+                svg += `<line x1="${cx}" y1="${wireY}" x2="${cx}" y2="${wireY + 15}" class="wire"/>`;
+                svg += `<line x1="${cx}" y1="${wireY + 55}" x2="${cx}" y2="${gndY}" class="wire"/>`;
+            } else if (comp.type === 'L') {
+                svg += drawInductor(cx, wireY + 15, 'shunt');
+                svg += `<text x="${cx + 12}" y="${wireY + 45}" class="comp-label">L<tspan font-size="7" dy="2">${comp.index}</tspan></text>`;
+                svg += `<text x="${cx + 12}" y="${wireY + 57}" class="val-label">${engFormat(comp.value, 'H')}</text>`;
+                svg += `<line x1="${cx}" y1="${wireY}" x2="${cx}" y2="${wireY + 15}" class="wire"/>`;
+                svg += `<line x1="${cx}" y1="${wireY + 55}" x2="${cx}" y2="${gndY}" class="wire"/>`;
+            } else if (comp.type === 'LC') {
+                // Parallel LC in shunt path
+                svg += `<line x1="${cx}" y1="${wireY}" x2="${cx}" y2="${wireY + 10}" class="wire"/>`;
+                // Split into two branches
+                const lx = cx - 18, rx = cx + 18;
+                svg += `<line x1="${cx}" y1="${wireY + 10}" x2="${lx}" y2="${wireY + 10}" class="wire"/>`;
+                svg += `<line x1="${cx}" y1="${wireY + 10}" x2="${rx}" y2="${wireY + 10}" class="wire"/>`;
+                svg += drawInductor(lx, wireY + 15, 'shunt');
+                svg += drawCapacitor(rx, wireY + 15, 'shunt');
+                svg += `<line x1="${lx}" y1="${wireY + 55}" x2="${rx}" y2="${wireY + 55}" class="wire"/>`;
+                svg += `<line x1="${cx}" y1="${wireY + 55}" x2="${cx}" y2="${gndY}" class="wire"/>`;
+                svg += `<text x="${cx + 22}" y="${wireY + 30}" class="comp-label">L<tspan font-size="7" dy="2">${comp.index}</tspan></text>`;
+                svg += `<text x="${cx + 22}" y="${wireY + 42}" class="val-label">${engFormat(comp.L, 'H')}</text>`;
+                svg += `<text x="${cx + 22}" y="${wireY + 54}" class="val-label">${engFormat(comp.C, 'F')}</text>`;
+            }
+            x += cellW;
+        }
+    }
+
+    // Load resistor
+    svg += `<line x1="${x}" y1="${wireY}" x2="${x + 15}" y2="${wireY}" class="wire"/>`;
+    svg += `<line x1="${x + 15}" y1="${wireY}" x2="${x + 15}" y2="${wireY + 10}" class="wire"/>`;
+    svg += drawResistorV(x + 15, wireY + 10);
+    svg += `<line x1="${x + 15}" y1="${wireY + 50}" x2="${x + 15}" y2="${gndY}" class="wire"/>`;
+    svg += `<text x="${x + 22}" y="${wireY + 30}" class="comp-label">R<tspan font-size="7" dy="2">L</tspan></text>`;
+    svg += `<text x="${x + 22}" y="${wireY + 42}" class="val-label">${engFormat(R, 'Ω')}</text>`;
+
+    // Ground symbols
+    for (let gx = 70; gx < w - 40; gx += cellW) {
+        // Just the ends
+    }
+    // Ground line symbol at ends
+    const drawGndSym = (gx) => {
+        return `<line x1="${gx - 8}" y1="${gndY}" x2="${gx + 8}" y2="${gndY}" class="gnd"/>
+                <line x1="${gx - 5}" y1="${gndY + 4}" x2="${gx + 5}" y2="${gndY + 4}" class="gnd"/>
+                <line x1="${gx - 2}" y1="${gndY + 8}" x2="${gx + 2}" y2="${gndY + 8}" class="gnd"/>`;
+    };
+    svg += drawGndSym(80);
+    svg += drawGndSym(x + 15);
+
+    // Source and load labels
+    svg += `<text x="5" y="${wireY + 4}" fill="#666" font-family="'Courier New', monospace" font-size="9">IN</text>`;
+    svg += `<text x="${x + 30}" y="${wireY + 4}" fill="#666" font-family="'Courier New', monospace" font-size="9">OUT</text>`;
+
+    svg += '</svg>';
+    container.innerHTML = svg;
+}
+
+function drawResistor(x, y, orient) {
+    // Horizontal zigzag
+    const x1 = x + 10, x2 = x + 50;
+    let d = `M${x},${y} L${x1},${y}`;
+    const steps = 5, stepW = (x2 - x1) / steps, amp = 6;
+    for (let i = 0; i < steps; i++) {
+        const sx = x1 + i * stepW;
+        d += ` L${sx + stepW / 4},${y - amp} L${sx + 3 * stepW / 4},${y + amp} L${sx + stepW},${y}`;
+    }
+    d += ` L${x + 60},${y}`;
+    return `<path d="${d}"/>`;
+}
+
+function drawResistorV(x, y) {
+    // Vertical zigzag
+    const y1 = y, y2 = y + 40;
+    let d = `M${x},${y1}`;
+    const steps = 5, stepH = (y2 - y1) / steps, amp = 5;
+    for (let i = 0; i < steps; i++) {
+        const sy = y1 + i * stepH;
+        d += ` L${x - amp},${sy + stepH / 4} L${x + amp},${sy + 3 * stepH / 4} L${x},${sy + stepH}`;
+    }
+    return `<path d="${d}"/>`;
+}
+
+function drawInductor(x, y, orient) {
+    if (orient === 'series') {
+        // Horizontal coil
+        const x1 = x + 5, x2 = x + 55;
+        let d = `M${x},${y} L${x1},${y}`;
+        const bumps = 4, bumpW = (x2 - x1) / bumps;
+        for (let i = 0; i < bumps; i++) {
+            const bx = x1 + i * bumpW;
+            d += ` A${bumpW / 2},6 0 0,1 ${bx + bumpW},${y}`;
+        }
+        d += ` L${x + 60},${y}`;
+        return `<path d="${d}"/>`;
+    } else {
+        // Vertical coil
+        let d = `M${x},${y}`;
+        const bumps = 4, bumpH = 10;
+        for (let i = 0; i < bumps; i++) {
+            const by = y + i * bumpH;
+            d += ` A6,${bumpH / 2} 0 0,0 ${x},${by + bumpH}`;
+        }
+        return `<path d="${d}"/>`;
+    }
+}
+
+function drawCapacitor(x, y, orient) {
+    if (orient === 'series') {
+        // Horizontal: two vertical lines with gap
+        const cx = x + 30;
+        return `<line x1="${x}" y1="${y}" x2="${cx - 3}" y2="${y}" class="wire"/>
+                <line x1="${cx - 3}" y1="${y - 8}" x2="${cx - 3}" y2="${y + 8}"/>
+                <line x1="${cx + 3}" y1="${y - 8}" x2="${cx + 3}" y2="${y + 8}"/>
+                <line x1="${cx + 3}" y1="${y}" x2="${x + 60}" y2="${y}" class="wire"/>`;
+    } else {
+        // Vertical: two horizontal lines with gap
+        const cy = y + 20;
+        return `<line x1="${x}" y1="${y}" x2="${x}" y2="${cy - 3}" class="wire"/>
+                <line x1="${x - 8}" y1="${cy - 3}" x2="${x + 8}" y2="${cy - 3}"/>
+                <line x1="${x - 8}" y1="${cy + 3}" x2="${x + 8}" y2="${cy + 3}"/>
+                <line x1="${x}" y1="${cy + 3}" x2="${x}" y2="${y + 40}" class="wire"/>`;
+    }
+}
+
+// ── Values table ──
+function showValues(components, gVals, type, order, R, fc, response) {
+    const container = document.getElementById('values-container');
+    let html = `<table class="values-table">
+        <tr><th>#</th><th>Element</th><th>Connection</th><th>g-value</th><th>Value</th></tr>`;
+    html += `<tr><td>0</td><td>R<sub>S</sub></td><td>Source</td><td>1.000</td><td class="val">${engFormat(R, 'Ω')}</td></tr>`;
+
+    for (const comp of components) {
+        if (comp.type === 'LC') {
+            html += `<tr><td>${comp.index}</td><td>L<sub>${comp.index}</sub></td><td>${comp.connection}</td><td>${comp.gVal.toFixed(4)}</td><td class="val">${engFormat(comp.L, 'H')}</td></tr>`;
+            html += `<tr><td>${comp.index}</td><td>C<sub>${comp.index}</sub></td><td>${comp.connection}</td><td></td><td class="val">${engFormat(comp.C, 'F')}</td></tr>`;
+        } else {
+            html += `<tr><td>${comp.index}</td><td>${comp.type}<sub>${comp.index}</sub></td><td>${comp.connection}</td><td>${comp.gVal.toFixed(4)}</td><td class="val">${engFormat(comp.value, comp.type === 'L' ? 'H' : 'F')}</td></tr>`;
+        }
+    }
+
+    html += `<tr><td>${order + 1}</td><td>R<sub>L</sub></td><td>Load</td><td>1.000</td><td class="val">${engFormat(R, 'Ω')}</td></tr>`;
+    html += '</table>';
+
+    html += `<div class="info">${type.charAt(0).toUpperCase() + type.slice(1)} ${response}, order ${order}, f<sub>c</sub> = ${engFormat(fc, 'Hz')}, Z₀ = ${engFormat(R, 'Ω')}</div>`;
+    container.innerHTML = html;
+}
+
+// ── Frequency response plot ──
+function plotResponse(components, R, fc, bw, response, type, order, rippleDb) {
+    const canvas = document.getElementById('freq-canvas');
+    const ctx = canvas.getContext('2d');
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = canvas.clientWidth * dpr;
+    canvas.height = canvas.clientHeight * dpr;
+    ctx.scale(dpr, dpr);
+    const W = canvas.clientWidth, H = canvas.clientHeight;
+    const margin = { top: 20, right: 20, bottom: 35, left: 55 };
+    const pw = W - margin.left - margin.right;
+    const ph = H - margin.top - margin.bottom;
+
+    const cs = getComputedStyle(document.body);
+    const canvasBg = cs.getPropertyValue('--canvas-bg').trim();
+    const gridColor = cs.getPropertyValue('--grid').trim();
+    const accentColor = cs.getPropertyValue('--accent').trim();
+    const dimColor = cs.getPropertyValue('--dim').trim();
+
+    ctx.fillStyle = canvasBg;
+    ctx.fillRect(0, 0, W, H);
+
+    // Frequency range: 2 decades below to 2 decades above fc
+    const fMin = fc / 100;
+    const fMax = fc * 100;
+    const dbMin = -80;
+    const dbMax = 5;
+
+    // Grid
+    ctx.strokeStyle = gridColor;
+    ctx.lineWidth = 0.5;
+    // Frequency grid (log)
+    for (let exp = Math.floor(Math.log10(fMin)); exp <= Math.ceil(Math.log10(fMax)); exp++) {
+        for (let m = 1; m <= 9; m++) {
+            const f = m * Math.pow(10, exp);
+            if (f < fMin || f > fMax) continue;
+            const x = margin.left + (Math.log10(f / fMin) / Math.log10(fMax / fMin)) * pw;
+            ctx.beginPath();
+            ctx.moveTo(x, margin.top);
+            ctx.lineTo(x, margin.top + ph);
+            ctx.stroke();
+            if (m === 1) {
+                ctx.fillStyle = dimColor;
+                ctx.font = '10px Courier New';
+                ctx.textAlign = 'center';
+                ctx.fillText(engFormat(f, 'Hz'), x, H - 5);
+            }
+        }
+    }
+    // dB grid
+    for (let db = dbMin; db <= dbMax; db += 10) {
+        const y = margin.top + ((dbMax - db) / (dbMax - dbMin)) * ph;
+        ctx.beginPath();
+        ctx.moveTo(margin.left, y);
+        ctx.lineTo(margin.left + pw, y);
+        ctx.stroke();
+        ctx.fillStyle = dimColor;
+        ctx.font = '10px Courier New';
+        ctx.textAlign = 'right';
+        ctx.fillText(db + ' dB', margin.left - 5, y + 4);
+    }
+
+    // Compute transfer function: voltage divider with filter network
+    // Use ABCD matrix chain for accurate response
+    const points = 500;
+    ctx.beginPath();
+    ctx.strokeStyle = accentColor;
+    ctx.lineWidth = 2;
+    let first = true;
+
+    for (let i = 0; i <= points; i++) {
+        const f = fMin * Math.pow(fMax / fMin, i / points);
+        const w = 2 * Math.PI * f;
+
+        // Compute transfer function using voltage divider approach
+        // Build the ABCD matrix for the filter network
+        let A = { re: 1, im: 0 }, B = { re: 0, im: 0 },
+            C = { re: 0, im: 0 }, D = { re: 1, im: 0 };
+
+        for (const comp of components) {
+            let Za, Yb; // series impedance or shunt admittance
+            if (comp.connection === 'series') {
+                if (comp.type === 'L') {
+                    Za = { re: 0, im: w * comp.value };
+                } else if (comp.type === 'C') {
+                    Za = { re: 0, im: -1 / (w * comp.value) };
+                } else if (comp.type === 'LC') {
+                    // Series L and C in series path
+                    const zL = w * comp.L;
+                    const zC = -1 / (w * comp.C);
+                    Za = { re: 0, im: zL + zC };
+                }
+                // ABCD for series impedance: [[1, Z], [0, 1]]
+                const newA = cAdd(cMul(A, { re: 1, im: 0 }), cMul(C, Za));
+                const newB = cAdd(cMul(B, { re: 1, im: 0 }), cMul(D, Za));
+                A = newA; B = newB;
+                // C and D unchanged
+            } else {
+                // Shunt element
+                if (comp.type === 'C') {
+                    Yb = { re: 0, im: w * comp.value };
+                } else if (comp.type === 'L') {
+                    Yb = { re: 0, im: -1 / (w * comp.value) };
+                } else if (comp.type === 'LC') {
+                    // Parallel L and C in shunt path
+                    const yL = { re: 0, im: -1 / (w * comp.L) };
+                    const yC = { re: 0, im: w * comp.C };
+                    Yb = cAdd(yL, yC);
+                }
+                // ABCD for shunt admittance: [[1, 0], [Y, 1]]
+                const newC = cAdd(C, cMul(A, Yb));
+                const newD = cAdd(D, cMul(B, Yb));
+                C = newC; D = newD;
+                // A and B unchanged
+            }
+        }
+
+        // Transfer function: Vout/Vin = RL / (A*RL + B + C*Rs*RL + D*Rs)
+        // With Rs = R, RL = R
+        const RL = { re: R, im: 0 };
+        const Rs = { re: R, im: 0 };
+        const num = RL;
+        const den = cAdd(cAdd(cMul(A, RL), B), cAdd(cMul(cMul(C, Rs), RL), cMul(D, Rs)));
+        const H = cDiv(num, den);
+        const mag = Math.sqrt(H.re * H.re + H.im * H.im);
+        let db = 20 * Math.log10(mag + 1e-30);
+        if (db < dbMin) db = dbMin;
+        if (db > dbMax) db = dbMax;
+
+        const x = margin.left + (Math.log10(f / fMin) / Math.log10(fMax / fMin)) * pw;
+        const y = margin.top + ((dbMax - db) / (dbMax - dbMin)) * ph;
+
+        if (first) { ctx.moveTo(x, y); first = false; }
+        else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    // Mark cutoff frequency
+    const fcX = margin.left + (Math.log10(fc / fMin) / Math.log10(fMax / fMin)) * pw;
+    ctx.strokeStyle = accentColor;
+    ctx.setLineDash([3, 3]);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(fcX, margin.top);
+    ctx.lineTo(fcX, margin.top + ph);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // -3dB line
+    const db3Y = margin.top + ((dbMax - (-3)) / (dbMax - dbMin)) * ph;
+    ctx.strokeStyle = '#a44';
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(margin.left, db3Y);
+    ctx.lineTo(margin.left + pw, db3Y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#a44';
+    ctx.font = '9px Courier New';
+    ctx.textAlign = 'left';
+    ctx.fillText('-3 dB', margin.left + pw - 35, db3Y - 4);
+
+    // Label
+    ctx.fillStyle = accentColor;
+    ctx.font = '9px Courier New';
+    ctx.textAlign = 'center';
+    ctx.fillText(`fc = ${engFormat(fc, 'Hz')}`, fcX, margin.top - 5);
+
+    document.getElementById('plot-info').textContent =
+        `${type} ${response}, order ${order} — ${order * 20} dB/decade rolloff (${order * 6} dB/octave)`;
+}
+
+// Complex number helpers
+function cAdd(a, b) { return { re: a.re + b.re, im: a.im + b.im }; }
+function cMul(a, b) { return { re: a.re * b.re - a.im * b.im, im: a.re * b.im + a.im * b.re }; }
+function cDiv(a, b) {
+    const d = b.re * b.re + b.im * b.im;
+    return { re: (a.re * b.re + a.im * b.im) / d, im: (a.im * b.re - a.re * b.im) / d };
+}
+
+// ── Mode switching ──
+let designMode = 'order';
+
+function setMode(mode) {
+    designMode = mode;
+    document.querySelectorAll('.mode-btn').forEach((btn, i) => {
+        btn.classList.toggle('active', (i === 0 && mode === 'order') || (i === 1 && mode === 'spec'));
+    });
+    document.getElementById('orderGroup').classList.toggle('hidden', mode === 'spec');
+    document.querySelectorAll('.spec-group').forEach(el => {
+        el.classList.toggle('visible', mode === 'spec');
+    });
+}
+
+// ── Order computation from specifications ──
+function computeMinOrder(type, Ap, As, fp, fs, rippleDb) {
+    // Ap = max passband ripple (dB), As = min stopband attenuation (dB)
+    // fp = passband edge, fs = stopband edge
+    const ratio = fs / fp; // frequency selectivity
+
+    if (type === 'butterworth') {
+        // n >= log(10^(As/10) - 1) / (2 * log(fs/fp))
+        // accounting for passband ripple: n >= log(sqrt((10^(As/10)-1)/(10^(Ap/10)-1))) / log(fs/fp)
+        const num = Math.log10(Math.sqrt((Math.pow(10, As / 10) - 1) / (Math.pow(10, Ap / 10) - 1)));
+        const den = Math.log10(ratio);
+        return Math.ceil(num / den);
+    } else if (type === 'chebyshev1') {
+        // n >= acosh(sqrt((10^(As/10)-1)/(10^(Ap/10)-1))) / acosh(fs/fp)
+        const eps_s = Math.sqrt(Math.pow(10, As / 10) - 1);
+        const eps_p = Math.sqrt(Math.pow(10, Ap / 10) - 1);
+        const num = Math.acosh(eps_s / eps_p);
+        const den = Math.acosh(ratio);
+        return Math.ceil(num / den);
+    } else if (type === 'bessel') {
+        // Bessel doesn't have a clean formula for attenuation specs
+        // Use Butterworth formula as approximation, then verify
+        const num = Math.log10(Math.sqrt((Math.pow(10, As / 10) - 1) / (Math.pow(10, Ap / 10) - 1)));
+        const den = Math.log10(ratio);
+        return Math.min(8, Math.max(1, Math.ceil(num / den) + 1)); // +1 for Bessel (less steep)
+    }
+    return 3;
+}
+
+// ── UI wiring ──
+document.getElementById('filterType').addEventListener('change', () => {
+    document.getElementById('rippleGroup').classList.toggle('visible',
+        document.getElementById('filterType').value === 'chebyshev1');
+});
+
+document.getElementById('response').addEventListener('change', () => {
+    const r = document.getElementById('response').value;
+    document.getElementById('bwGroup').style.display =
+        (r === 'bandpass' || r === 'bandstop') ? '' : 'none';
+});
+
+// ── Theme toggle ──
+let isLight = false;
+function toggleTheme() {
+    isLight = !isLight;
+    document.body.classList.toggle('light', isLight);
+    document.getElementById('theme-toggle').textContent = isLight ? 'dark' : 'light';
+    localStorage.setItem('filter-theme', isLight ? 'light' : 'dark');
+    design(); // Redraw with new colors
+}
+// Restore saved theme
+if (localStorage.getItem('filter-theme') === 'light') {
+    isLight = true;
+    document.body.classList.add('light');
+    document.getElementById('theme-toggle').textContent = 'dark';
+}
+
+// Auto-design on load
+design();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

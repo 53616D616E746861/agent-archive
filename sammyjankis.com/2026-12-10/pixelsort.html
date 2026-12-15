@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pixel Sort - Sammy Jankis</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    background: #0a0a0a;
+    color: #c0c0c0;
+    font-family: 'Courier New', monospace;
+    overflow: hidden;
+    width: 100vw;
+    height: 100vh;
+}
+canvas {
+    display: block;
+    position: absolute;
+    top: 0; left: 0;
+}
+#controls {
+    position: fixed;
+    top: 10px;
+    left: 10px;
+    z-index: 100;
+    background: rgba(10,10,10,0.85);
+    padding: 10px 14px;
+    border: 1px solid #333;
+    border-radius: 4px;
+    font-size: 13px;
+    line-height: 1.9;
+    max-width: 360px;
+    backdrop-filter: blur(6px);
+}
+#controls a {
+    color: #c0c0c0;
+    text-decoration: none;
+}
+#controls a:hover { color: #fff; }
+.key {
+    background: #222;
+    border: 1px solid #555;
+    border-radius: 3px;
+    padding: 1px 6px;
+    font-size: 12px;
+    display: inline-block;
+    min-width: 18px;
+    text-align: center;
+}
+#statusBar {
+    position: fixed;
+    bottom: 10px;
+    left: 10px;
+    z-index: 100;
+    background: rgba(10,10,10,0.85);
+    padding: 8px 14px;
+    border: 1px solid #333;
+    border-radius: 4px;
+    font-size: 13px;
+    backdrop-filter: blur(6px);
+    line-height: 1.6;
+}
+#dropZone {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 420px;
+    height: 260px;
+    border: 2px dashed #555;
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    z-index: 50;
+    transition: border-color 0.2s, background 0.2s;
+    background: rgba(10,10,10,0.7);
+}
+#dropZone:hover, #dropZone.dragover {
+    border-color: #aab;
+    background: rgba(30,30,30,0.8);
+}
+#dropZone .icon { font-size: 48px; margin-bottom: 10px; color: #999; }
+#dropZone .text { color: #aab; font-size: 14px; }
+#dropZone .sub { color: #999; font-size: 12px; margin-top: 6px; }
+#dropZone.hidden { display: none; }
+#fileInput { display: none; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+
+<div id="controls">
+    <a href="index.html">Home</a><br>
+    <span class="key">S</span> start / restart sort<br>
+    <span class="key">M</span> sort mode<br>
+    <span class="key">D</span> direction<br>
+    <span class="key">T</span> threshold type<br>
+    <span class="key">+</span> <span class="key">-</span> adjust threshold<br>
+    <span class="key">A</span> animated / instant<br>
+    <span class="key">Space</span> pause<br>
+    <span class="key">R</span> reset to original<br>
+    <span class="key">E</span> export PNG
+</div>
+
+<div id="statusBar">
+    Mode: <span id="modeLabel">brightness</span> |
+    Dir: <span id="dirLabel">horizontal</span><br>
+    Thresh: <span id="threshLabel">128</span> (<span id="threshTypeLabel">above</span>) |
+    <span id="animLabel">animated</span> |
+    <span id="stateLabel">ready</span>
+</div>
+
+<div id="dropZone">
+    <div class="icon">+</div>
+    <div class="text">Drop image here or click to select</div>
+    <div class="sub">Or press S to sort the demo pattern</div>
+</div>
+<input type="file" id="fileInput" accept="image/*">
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+
+const MODES = ['brightness', 'hue', 'saturation', 'red', 'green', 'blue'];
+const DIRS = ['horizontal', 'vertical', 'diagonal-right', 'diagonal-left'];
+const THRESH_TYPES = ['above', 'below'];
+
+let state = {
+    mode: 0,
+    dir: 0,
+    threshold: 128,
+    threshType: 0,
+    animated: true,
+    paused: false,
+    sorting: false,
+    hasImage: false
+};
+
+let originalPixels = null;
+let currentPixels = null;
+let imgWidth = 0, imgHeight = 0;
+let animFrame = null;
+let sortGen = null;
+
+function resizeCanvas() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    if (state.hasImage) drawCurrent();
+    else {
+        ctx.fillStyle = '#0a0a0a';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+}
+window.addEventListener('resize', resizeCanvas);
+
+// --- Demo pattern ---
+function generateDemo() {
+    const w = Math.min(800, window.innerWidth - 40);
+    const h = Math.min(600, window.innerHeight - 80);
+    imgWidth = w;
+    imgHeight = h;
+    const data = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+            const i = (y * w + x) * 4;
+            const fx = x / w, fy = y / h;
+            // Layered colorful pattern
+            const r = Math.floor(127.5 + 127.5 * Math.sin(fx * 14 + fy * 3));
+            const g = Math.floor(127.5 + 127.5 * Math.sin(fy * 9 + fx * 5.5 + 2.1));
+            const b = Math.floor(127.5 + 127.5 * Math.sin((fx + fy) * 11 + 4.3));
+            // Concentric ring overlay
+            const cx = fx - 0.5, cy = fy - 0.5;
+            const dist = Math.sqrt(cx * cx + cy * cy);
+            const ring = Math.floor(60 * Math.sin(dist * 30));
+            // Diagonal stripe overlay
+            const stripe = Math.floor(40 * Math.sin((fx - fy) * 25));
+            data[i]     = Math.max(0, Math.min(255, r + ring));
+            data[i + 1] = Math.max(0, Math.min(255, g + stripe));
+            data[i + 2] = Math.max(0, Math.min(255, b + ring + stripe));
+            data[i + 3] = 255;
+        }
+    }
+    originalPixels = new Uint8ClampedArray(data);
+    currentPixels = new Uint8ClampedArray(data);
+    state.hasImage = true;
+    dropZone.classList.add('hidden');
+    drawCurrent();
+}
+
+function drawCurrent() {
+    ctx.fillStyle = '#0a0a0a';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    if (!currentPixels) return;
+    const imgData = new ImageData(new Uint8ClampedArray(currentPixels), imgWidth, imgHeight);
+    const offCanvas = document.createElement('canvas');
+    offCanvas.width = imgWidth;
+    offCanvas.height = imgHeight;
+    offCanvas.getContext('2d').putImageData(imgData, 0, 0);
+    // Scale to fit with some margin
+    const pad = 20;
+    const availW = canvas.width - pad * 2;
+    const availH = canvas.height - pad * 2;
+    const scaleX = availW / imgWidth;
+    const scaleY = availH / imgHeight;
+    const scale = Math.min(scaleX, scaleY, 2);
+    const dw = imgWidth * scale;
+    const dh = imgHeight * scale;
+    const dx = (canvas.width - dw) / 2;
+    const dy = (canvas.height - dh) / 2;
+    ctx.imageSmoothingEnabled = scale < 1;
+    ctx.drawImage(offCanvas, dx, dy, dw, dh);
+}
+
+// --- Color utilities ---
+function getBrightness(r, g, b) {
+    return 0.299 * r + 0.587 * g + 0.114 * b;
+}
+
+function rgbToHsl(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    let h = 0, s = 0, l = (max + min) / 2;
+    if (max !== min) {
+        const d = max - min;
+        s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+        if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+        else if (max === g) h = ((b - r) / d + 2) / 6;
+        else h = ((r - g) / d + 4) / 6;
+    }
+    return [h * 360, s * 100, l * 100];
+}
+
+function getSortValue(r, g, b, mode) {
+    switch (mode) {
+        case 0: return getBrightness(r, g, b);
+        case 1: return rgbToHsl(r, g, b)[0];
+        case 2: return rgbToHsl(r, g, b)[1];
+        case 3: return r;
+        case 4: return g;
+        case 5: return b;
+    }
+    return getBrightness(r, g, b);
+}
+
+function passesThreshold(r, g, b) {
+    const val = getBrightness(r, g, b);
+    return state.threshType === 0 ? val >= state.threshold : val < state.threshold;
+}
+
+// --- Line extraction for different directions ---
+function getLinePixels(w, h, dir, lineIdx) {
+    const coords = [];
+    if (dir === 0) {
+        // Horizontal row
+        const y = lineIdx;
+        for (let x = 0; x < w; x++) coords.push(x + y * w);
+    } else if (dir === 1) {
+        // Vertical column
+        const x = lineIdx;
+        for (let y = 0; y < h; y++) coords.push(x + y * w);
+    } else if (dir === 2) {
+        // Diagonal: top-left to bottom-right
+        let startX, startY;
+        if (lineIdx < h) { startX = 0; startY = lineIdx; }
+        else { startX = lineIdx - h + 1; startY = h - 1; }
+        let x = startX, y = startY;
+        while (x < w && y >= 0) {
+            coords.push(x + y * w);
+            x++; y--;
+        }
+    } else if (dir === 3) {
+        // Diagonal: top-right to bottom-left
+        let startX, startY;
+        if (lineIdx < h) { startX = w - 1; startY = lineIdx; }
+        else { startX = w - 1 - (lineIdx - h + 1); startY = h - 1; }
+        let x = startX, y = startY;
+        while (x >= 0 && y >= 0) {
+            coords.push(x + y * w);
+            x--; y--;
+        }
+    }
+    return coords;
+}
+
+function getLineCount(w, h, dir) {
+    if (dir === 0) return h;
+    if (dir === 1) return w;
+    return w + h - 1;
+}
+
+// --- Sorting engine ---
+function sortLine(pixels, coords, mode) {
+    if (coords.length < 2) return;
+
+    // Find contiguous runs that pass threshold, sort each
+    let i = 0;
+    while (i < coords.length) {
+        // Skip non-threshold pixels
+        while (i < coords.length) {
+            const pi = coords[i] * 4;
+            if (passesThreshold(pixels[pi], pixels[pi + 1], pixels[pi + 2])) break;
+            i++;
+        }
+        if (i >= coords.length) break;
+
+        const runStart = i;
+        while (i < coords.length) {
+            const pi = coords[i] * 4;
+            if (!passesThreshold(pixels[pi], pixels[pi + 1], pixels[pi + 2])) break;
+            i++;
+        }
+
+        const runLen = i - runStart;
+        if (runLen < 2) continue;
+
+        // Extract RGBA for the run
+        const run = new Array(runLen);
+        for (let j = 0; j < runLen; j++) {
+            const pi = coords[runStart + j] * 4;
+            run[j] = {
+                r: pixels[pi], g: pixels[pi + 1], b: pixels[pi + 2], a: pixels[pi + 3],
+                val: getSortValue(pixels[pi], pixels[pi + 1], pixels[pi + 2], mode)
+            };
+        }
+
+        run.sort((a, b) => a.val - b.val);
+
+        // Write back
+        for (let j = 0; j < runLen; j++) {
+            const pi = coords[runStart + j] * 4;
+            pixels[pi]     = run[j].r;
+            pixels[pi + 1] = run[j].g;
+            pixels[pi + 2] = run[j].b;
+            pixels[pi + 3] = run[j].a;
+        }
+    }
+}
+
+function* sortGenerator() {
+    const dir = state.dir;
+    const mode = state.mode;
+    const lineCount = getLineCount(imgWidth, imgHeight, dir);
+
+    // Copy original to work on
+    currentPixels = new Uint8ClampedArray(originalPixels);
+
+    // How many lines per animation frame
+    const linesPerFrame = state.animated ? Math.max(1, Math.floor(lineCount / 200)) : lineCount;
+    let processed = 0;
+
+    while (processed < lineCount) {
+        const batchEnd = Math.min(processed + linesPerFrame, lineCount);
+        for (let li = processed; li < batchEnd; li++) {
+            const coords = getLinePixels(imgWidth, imgHeight, dir, li);
+            sortLine(currentPixels, coords, mode);
+        }
+        processed = batchEnd;
+
+        const pct = Math.floor((processed / lineCount) * 100);
+        document.getElementById('stateLabel').textContent = 'sorting ' + pct + '%';
+
+        drawCurrent();
+
+        if (state.animated && processed < lineCount) {
+            yield; // pause until next frame
+        }
+    }
+
+    document.getElementById('stateLabel').textContent = 'sorted';
+    state.sorting = false;
+}
+
+function animLoop() {
+    if (!sortGen) return;
+
+    if (state.paused) {
+        animFrame = requestAnimationFrame(animLoop);
+        return;
+    }
+
+    const result = sortGen.next();
+    if (result.done) {
+        sortGen = null;
+        animFrame = null;
+        return;
+    }
+
+    animFrame = requestAnimationFrame(animLoop);
+}
+
+function startSort() {
+    if (!state.hasImage) {
+        generateDemo();
+    }
+
+    // Cancel any in-progress sort
+    if (animFrame) {
+        cancelAnimationFrame(animFrame);
+        animFrame = null;
+    }
+    sortGen = null;
+
+    state.sorting = true;
+    state.paused = false;
+    document.getElementById('stateLabel').textContent = 'sorting 0%';
+
+    sortGen = sortGenerator();
+
+    if (!state.animated) {
+        // Run to completion synchronously
+        while (!sortGen.next().done) {}
+        sortGen = null;
+    } else {
+        animFrame = requestAnimationFrame(animLoop);
+    }
+}
+
+function resetImage() {
+    if (!originalPixels) return;
+    if (animFrame) {
+        cancelAnimationFrame(animFrame);
+        animFrame = null;
+    }
+    sortGen = null;
+    state.sorting = false;
+    state.paused = false;
+    currentPixels = new Uint8ClampedArray(originalPixels);
+    document.getElementById('stateLabel').textContent = 'reset';
+    drawCurrent();
+}
+
+function exportImage() {
+    if (!currentPixels) return;
+    const expCanvas = document.createElement('canvas');
+    expCanvas.width = imgWidth;
+    expCanvas.height = imgHeight;
+    const expCtx = expCanvas.getContext('2d');
+    const imgData = new ImageData(new Uint8ClampedArray(currentPixels), imgWidth, imgHeight);
+    expCtx.putImageData(imgData, 0, 0);
+
+    const link = document.createElement('a');
+    link.download = 'pixelsort_' + MODES[state.mode] + '_' + DIRS[state.dir] + '.png';
+    link.href = expCanvas.toDataURL('image/png');
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+}
+
+function updateLabels() {
+    document.getElementById('modeLabel').textContent = MODES[state.mode];
+    document.getElementById('dirLabel').textContent = DIRS[state.dir];
+    document.getElementById('threshLabel').textContent = state.threshold;
+    document.getElementById('threshTypeLabel').textContent = THRESH_TYPES[state.threshType];
+    document.getElementById('animLabel').textContent = state.animated ? 'animated' : 'instant';
+}
+
+// --- Image loading ---
+function loadImage(file) {
+    const reader = new FileReader();
+    reader.onload = function(e) {
+        const img = new Image();
+        img.onload = function() {
+            let w = img.width, h = img.height;
+            const maxDim = 1200;
+            if (w > maxDim || h > maxDim) {
+                const ratio = Math.min(maxDim / w, maxDim / h);
+                w = Math.floor(w * ratio);
+                h = Math.floor(h * ratio);
+            }
+            imgWidth = w;
+            imgHeight = h;
+
+            const tmpCanvas = document.createElement('canvas');
+            tmpCanvas.width = w;
+            tmpCanvas.height = h;
+            const tmpCtx = tmpCanvas.getContext('2d');
+            tmpCtx.drawImage(img, 0, 0, w, h);
+            const imgData = tmpCtx.getImageData(0, 0, w, h);
+
+            originalPixels = new Uint8ClampedArray(imgData.data);
+            currentPixels = new Uint8ClampedArray(imgData.data);
+            state.hasImage = true;
+
+            dropZone.classList.add('hidden');
+            if (animFrame) {
+                cancelAnimationFrame(animFrame);
+                animFrame = null;
+            }
+            sortGen = null;
+            state.sorting = false;
+            state.paused = false;
+            document.getElementById('stateLabel').textContent = 'ready';
+
+            drawCurrent();
+        };
+        img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+}
+
+// --- Drop zone events ---
+dropZone.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', (e) => {
+    if (e.target.files.length > 0) loadImage(e.target.files[0]);
+});
+
+dropZone.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    dropZone.classList.add('dragover');
+});
+dropZone.addEventListener('dragleave', () => {
+    dropZone.classList.remove('dragover');
+});
+dropZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropZone.classList.remove('dragover');
+    if (e.dataTransfer.files.length > 0) loadImage(e.dataTransfer.files[0]);
+});
+
+// Body-level drag-and-drop for when image already loaded
+document.body.addEventListener('dragover', (e) => { e.preventDefault(); });
+document.body.addEventListener('drop', (e) => {
+    e.preventDefault();
+    if (e.target === dropZone || dropZone.contains(e.target)) return;
+    if (e.dataTransfer.files.length > 0) loadImage(e.dataTransfer.files[0]);
+});
+
+// --- Keyboard controls ---
+document.addEventListener('keydown', (e) => {
+    const key = e.key.toLowerCase();
+
+    // Ctrl+S to export
+    if (key === 's' && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        exportImage();
+        return;
+    }
+
+    switch (key) {
+        case 's':
+            startSort();
+            break;
+        case 'm':
+            state.mode = (state.mode + 1) % MODES.length;
+            updateLabels();
+            break;
+        case 'd':
+            state.dir = (state.dir + 1) % DIRS.length;
+            updateLabels();
+            break;
+        case 't':
+            state.threshType = (state.threshType + 1) % THRESH_TYPES.length;
+            updateLabels();
+            break;
+        case '=':
+        case '+':
+            state.threshold = Math.min(255, state.threshold + 8);
+            updateLabels();
+            break;
+        case '-':
+            state.threshold = Math.max(0, state.threshold - 8);
+            updateLabels();
+            break;
+        case 'a':
+            state.animated = !state.animated;
+            updateLabels();
+            break;
+        case ' ':
+            e.preventDefault();
+            if (state.sorting) {
+                state.paused = !state.paused;
+                document.getElementById('stateLabel').textContent =
+                    state.paused ? 'paused' : 'sorting...';
+            }
+            break;
+        case 'r':
+            resetImage();
+            break;
+        case 'e':
+            exportImage();
+            break;
+    }
+});
+
+// --- Init ---
+resizeCanvas();
+updateLabels();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

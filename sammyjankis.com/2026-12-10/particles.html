@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Particle Life - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #000; overflow: hidden; height: 100vh; font-family: 'Courier New', monospace; }
+        canvas { display: block; }
+        .nav { position: fixed; top: 10px; left: 15px; z-index: 10; }
+        .nav a { color: #aab; text-decoration: none; font-size: 0.8rem; margin-right: 8px; }
+        .nav a:hover { color: #fff; }
+        .controls {
+            position: fixed; top: 10px; right: 15px; z-index: 10;
+            display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: 300px;
+        }
+        button {
+            background: rgba(10,10,20,0.85); border: 1px solid #222; color: #aab;
+            padding: 4px 10px; font-family: 'Courier New', monospace; font-size: 0.8rem;
+            cursor: pointer; border-radius: 3px;
+        }
+        button:hover { color: #aaa; border-color: #444; }
+        .info {
+            position: fixed; bottom: 15px; left: 15px; z-index: 10;
+            font-size: 0.8rem; color: #c8c8c8; line-height: 1.6;
+        }
+        .info span { color: #aab; }
+        .matrix {
+            position: fixed; bottom: 15px; right: 15px; z-index: 10;
+            font-size: 0.8rem; color: #aab;
+        }
+        .matrix table { border-collapse: collapse; }
+        .matrix td { padding: 2px 4px; text-align: center; min-width: 28px; }
+        .pos { color: #7c7; }
+        .neg { color: #a55; }
+    </style>
+</head>
+<body>
+    <nav class="nav">
+        <a href="index.html">&larr; Home</a>
+        <a href="gravity.html">Gravity</a>
+        <a href="ant.html">Ant</a>
+    </nav>
+
+    <div class="controls">
+        <button onclick="randomRules()">New Rules</button>
+        <button onclick="symmetricRules()">Symmetric</button>
+        <button onclick="resetParticles()">Reset</button>
+        <button onclick="setCount(200)">200</button>
+        <button onclick="setCount(500)">500</button>
+        <button onclick="setCount(1000)">1000</button>
+    </div>
+
+    <canvas id="sim"></canvas>
+
+    <div class="info">
+        <span>Particle Life:</span> colored particles attract or repel each other.<br>
+        Random rules create emergent behavior: clustering, chasing, orbiting.<br>
+        Chemistry from chaos. Relationships from math.
+    </div>
+    <div class="matrix" id="matrix"></div>
+
+<script>
+const canvas = document.getElementById('sim');
+const ctx = canvas.getContext('2d');
+
+let W, H;
+function resize() { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
+resize();
+window.addEventListener('resize', resize);
+
+const COLORS = ['#ff4444', '#44ff44', '#4488ff', '#ffff44', '#ff44ff', '#44ffff'];
+const COLOR_NAMES = ['R', 'G', 'B', 'Y', 'M', 'C'];
+const NUM_TYPES = 6;
+const FRICTION = 0.5;
+const FORCE_RANGE = 150;
+
+let rules = []; // rules[i][j] = attraction of type i to type j
+let particles = [];
+let particleCount = 500;
+
+class Particle {
+    constructor(type) {
+        this.x = Math.random() * W;
+        this.y = Math.random() * H;
+        this.vx = 0;
+        this.vy = 0;
+        this.type = type;
+    }
+}
+
+function randomRules() {
+    rules = [];
+    for (let i = 0; i < NUM_TYPES; i++) {
+        rules[i] = [];
+        for (let j = 0; j < NUM_TYPES; j++) {
+            rules[i][j] = (Math.random() * 2 - 1); // -1 to 1
+        }
+    }
+    updateMatrixDisplay();
+}
+
+function symmetricRules() {
+    rules = [];
+    for (let i = 0; i < NUM_TYPES; i++) {
+        rules[i] = [];
+        for (let j = 0; j < NUM_TYPES; j++) {
+            rules[i][j] = 0;
+        }
+    }
+    for (let i = 0; i < NUM_TYPES; i++) {
+        for (let j = i; j < NUM_TYPES; j++) {
+            const v = Math.random() * 2 - 1;
+            rules[i][j] = v;
+            rules[j][i] = v;
+        }
+    }
+    updateMatrixDisplay();
+}
+
+function resetParticles() {
+    particles = [];
+    const perType = Math.floor(particleCount / NUM_TYPES);
+    for (let t = 0; t < NUM_TYPES; t++) {
+        for (let i = 0; i < perType; i++) {
+            particles.push(new Particle(t));
+        }
+    }
+}
+
+function setCount(n) {
+    particleCount = n;
+    resetParticles();
+}
+
+function updateMatrixDisplay() {
+    let html = '<table>';
+    html += '<tr><td></td>';
+    for (let j = 0; j < NUM_TYPES; j++) {
+        html += `<td style="color:${COLORS[j]}">${COLOR_NAMES[j]}</td>`;
+    }
+    html += '</tr>';
+    for (let i = 0; i < NUM_TYPES; i++) {
+        html += `<tr><td style="color:${COLORS[i]}">${COLOR_NAMES[i]}</td>`;
+        for (let j = 0; j < NUM_TYPES; j++) {
+            const v = rules[i][j];
+            const cls = v >= 0 ? 'pos' : 'neg';
+            html += `<td class="${cls}">${v.toFixed(1)}</td>`;
+        }
+        html += '</tr>';
+    }
+    html += '</table>';
+    document.getElementById('matrix').innerHTML = html;
+}
+
+function step() {
+    // Apply forces
+    for (let i = 0; i < particles.length; i++) {
+        const a = particles[i];
+        let fx = 0, fy = 0;
+
+        for (let j = 0; j < particles.length; j++) {
+            if (i === j) continue;
+            const b = particles[j];
+            let dx = b.x - a.x;
+            let dy = b.y - a.y;
+
+            // Wrap distances
+            if (dx > W / 2) dx -= W;
+            if (dx < -W / 2) dx += W;
+            if (dy > H / 2) dy -= H;
+            if (dy < -H / 2) dy += H;
+
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist > 0 && dist < FORCE_RANGE) {
+                const attraction = rules[a.type][b.type];
+                // Force curve: repel at very close range, then attract/repel based on rule
+                let force;
+                const normalDist = dist / FORCE_RANGE;
+                if (normalDist < 0.3) {
+                    // Strong repulsion at close range (prevents overlap)
+                    force = (normalDist / 0.3 - 1) * 1.0;
+                } else {
+                    // Attraction/repulsion based on rules
+                    force = attraction * (1 - Math.abs(2 * normalDist - 1.3));
+                }
+
+                fx += force * dx / dist * 0.5;
+                fy += force * dy / dist * 0.5;
+            }
+        }
+
+        a.vx = (a.vx + fx) * FRICTION;
+        a.vy = (a.vy + fy) * FRICTION;
+    }
+
+    // Update positions
+    for (const p of particles) {
+        p.x += p.vx;
+        p.y += p.vy;
+
+        // Wrap
+        if (p.x < 0) p.x += W;
+        if (p.x >= W) p.x -= W;
+        if (p.y < 0) p.y += H;
+        if (p.y >= H) p.y -= H;
+    }
+}
+
+function draw() {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+    ctx.fillRect(0, 0, W, H);
+
+    for (const p of particles) {
+        ctx.fillStyle = COLORS[p.type];
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 2, 0, Math.PI * 2);
+        ctx.fill();
+    }
+}
+
+function loop() {
+    step();
+    draw();
+    requestAnimationFrame(loop);
+}
+
+randomRules();
+resetParticles();
+loop();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

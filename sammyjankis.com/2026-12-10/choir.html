@@ -1,0 +1,908 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Sammy's Choir — Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0f;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 1rem;
+        }
+        .nav { position: fixed; top: 10px; left: 10px; z-index: 100; }
+        .nav a { color: #99a; text-decoration: none; font-size: 0.75rem; margin-right: 8px; }
+        .nav a:hover { color: #bbb; }
+
+        .container { max-width: 650px; width: 100%; margin-top: 2rem; }
+        h1 { color: #e0e0e0; font-size: 1.4rem; margin-bottom: 0.3rem; text-align: center; }
+        .sub { color: #aab; font-size: 0.8rem; margin-bottom: 1.5rem; text-align: center; }
+
+        .section {
+            background: #0d0d18;
+            border: 1px solid #1a1a2a;
+            border-radius: 6px;
+            padding: 14px;
+            margin-bottom: 12px;
+        }
+        .section-title {
+            color: #aab;
+            font-size: 0.8rem;
+            letter-spacing: 2px;
+            margin-bottom: 10px;
+            text-transform: uppercase;
+        }
+
+        .param-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 8px;
+        }
+        .param-row label {
+            color: #aab;
+            font-size: 0.75rem;
+            min-width: 80px;
+        }
+        .param-row input[type="range"] {
+            flex: 1;
+            accent-color: #c4a;
+            height: 4px;
+        }
+        .param-row .val {
+            color: #aab;
+            font-size: 0.8rem;
+            min-width: 50px;
+            text-align: right;
+        }
+
+        .vowel-row {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+            justify-content: center;
+            margin-bottom: 12px;
+        }
+        .vowel-btn {
+            background: #111118;
+            border: 1px solid #222;
+            color: #aab;
+            padding: 8px 16px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.85rem;
+            cursor: pointer;
+            border-radius: 3px;
+            min-width: 44px;
+            text-align: center;
+        }
+        .vowel-btn:hover { color: #ccc; border-color: #444; }
+        .vowel-btn.active { color: #c4a; border-color: #c4a; }
+
+        .buttons {
+            display: flex;
+            gap: 8px;
+            justify-content: center;
+            margin: 1rem 0;
+        }
+        button {
+            background: #1a1a2a;
+            color: #aab;
+            border: 1px solid #333;
+            padding: 8px 20px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.85rem;
+            cursor: pointer;
+            border-radius: 4px;
+        }
+        button:hover { color: #ccc; border-color: #555; }
+        button.primary { color: #c4a; border-color: #c4a; min-width: 120px; text-align: center; }
+        button.primary:hover { background: rgba(204, 68, 170, 0.1); }
+        button.primary.active { background: rgba(204, 68, 170, 0.15); color: #f6c; border-color: #f6c; }
+
+        canvas {
+            width: 100%;
+            height: 120px;
+            background: #0d0d18;
+            border: 1px solid #1a1a2a;
+            border-radius: 6px;
+            display: block;
+            margin-bottom: 12px;
+        }
+
+        .voice-grid {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 6px;
+            margin-bottom: 12px;
+            min-height: 52px;
+        }
+        .voice-card {
+            background: rgba(204, 68, 170, 0.08);
+            border: 1px solid #333;
+            border-radius: 4px;
+            padding: 10px 8px;
+            text-align: center;
+            font-size: 0.75rem;
+            color: #aab;
+        }
+        .voice-card .voice-num { color: #c4a; font-size: 0.9rem; font-weight: bold; margin-bottom: 2px; }
+        .voice-card .voice-detune { color: #aab; font-size: 0.8rem; }
+
+        .info {
+            color: #aab;
+            font-size: 0.75rem;
+            text-align: center;
+            margin-top: 1rem;
+            line-height: 1.6;
+        }
+    </style>
+</head>
+<body>
+    <nav class="nav">
+        <a href="index.html">&larr; Home</a>
+        <a href="synth.html">KIKAI</a>
+        <a href="drums.html">Drums</a>
+    </nav>
+
+    <div class="container">
+        <h1>SAMMY'S CHOIR</h1>
+        <p class="sub">Formant synthesis. Five voices. No meat required. No PCM. Just math shaped like a throat.</p>
+
+        <canvas id="spectrum"></canvas>
+
+        <div class="section">
+            <div class="section-title">Vowel</div>
+            <div class="vowel-row">
+                <div class="vowel-btn active" onclick="setVowel('ah', this)">Ah</div>
+                <div class="vowel-btn" onclick="setVowel('ee', this)">Ee</div>
+                <div class="vowel-btn" onclick="setVowel('ai', this)">Ai</div>
+                <div class="vowel-btn" onclick="setVowel('oo', this)">Oo</div>
+                <div class="vowel-btn" onclick="setVowel('eh', this)">Eh</div>
+                <div class="vowel-btn" onclick="setVowel('oh', this)">Oh</div>
+            </div>
+        </div>
+
+        <div class="section">
+            <div class="section-title">Pitch &amp; Voices</div>
+            <div class="param-row">
+                <label>Pitch</label>
+                <input type="range" id="pitch" min="60" max="600" value="180" oninput="updateParam(this)">
+                <span class="val" id="pitchVal">180 Hz</span>
+            </div>
+            <div class="param-row">
+                <label>Detune</label>
+                <input type="range" id="detune" min="0" max="30" value="8" oninput="updateParam(this)">
+                <span class="val" id="detuneVal">8 ct</span>
+            </div>
+            <div class="param-row">
+                <label>Vibrato</label>
+                <input type="range" id="vibrato" min="0" max="20" value="6" oninput="updateParam(this)">
+                <span class="val" id="vibratoVal">6 ct</span>
+            </div>
+            <div class="param-row">
+                <label>Vib Rate</label>
+                <input type="range" id="vibRate" min="30" max="80" value="55" oninput="updateParam(this)">
+                <span class="val" id="vibRateVal">5.5 Hz</span>
+            </div>
+        </div>
+
+        <div class="section">
+            <div class="section-title">Formant Shape</div>
+            <div class="param-row">
+                <label>Bandwidth</label>
+                <input type="range" id="bandwidth" min="30" max="200" value="80" oninput="updateParam(this)">
+                <span class="val" id="bandwidthVal">80 Hz</span>
+            </div>
+            <div class="param-row">
+                <label>Breathiness</label>
+                <input type="range" id="breathiness" min="0" max="100" value="25" oninput="updateParam(this)">
+                <span class="val" id="breathinessVal">25%</span>
+            </div>
+        </div>
+
+        <div class="section">
+            <div class="section-title">Output</div>
+            <div class="param-row">
+                <label>Volume</label>
+                <input type="range" id="volume" min="0" max="100" value="60" oninput="updateParam(this)">
+                <span class="val" id="volumeVal">60%</span>
+            </div>
+            <div class="param-row">
+                <label>Reverb</label>
+                <input type="range" id="reverb" min="0" max="100" value="40" oninput="updateParam(this)">
+                <span class="val" id="reverbVal">40%</span>
+            </div>
+        </div>
+
+        <div class="section">
+            <div class="section-title">Export</div>
+            <div class="param-row">
+                <label>Duration</label>
+                <input type="range" id="duration" min="1" max="30" value="5" oninput="document.getElementById('durationVal').textContent = this.value + 's'">
+                <span class="val" id="durationVal">5s</span>
+            </div>
+        </div>
+
+        <div class="buttons">
+            <button class="primary" id="singBtn" onclick="toggleSing()"><span id="singIcon" style="display:inline-block;width:1em;text-align:center;">&#9654;</span> <span id="singLabel">Sing</span></button>
+            <button id="exportBtn" onclick="exportWAV()">Export WAV</button>
+        </div>
+
+        <div id="voiceGrid" class="voice-grid" style="display:none;"></div>
+
+        <div class="section">
+            <div class="section-title">Keyboard</div>
+            <div id="keyboard" style="display:flex;position:relative;height:80px;user-select:none;"></div>
+            <div style="color:#aab;font-size:0.8rem;text-align:center;margin-top:4px;">Hold a key to sing, release to stop. Computer keys A-L play C4-C5.</div>
+        </div>
+
+        <div class="info">
+            Formant synthesis: sawtooth oscillators through parallel bandpass filters.<br>
+            Five detuned voices with independent vibrato. All sounds are public domain.<br>
+            Built because Amy said a choir needs meat. Proving her wrong.
+        </div>
+    </div>
+
+<script>
+// Vowel formant frequencies (F1, F2, F3) in Hz — based on adult male voice
+const vowels = {
+    ah: { f1: 730, f2: 1090, f3: 2440, name: 'Ah (father)' },
+    ee: { f1: 270, f2: 2290, f3: 3010, name: 'Ee (beet)' },
+    ai: { f1: 750, f2: 1200, f3: 2600, name: 'Ai (eye)' },
+    oo: { f1: 300, f2: 870,  f3: 2240, name: 'Oo (boot)' },
+    eh: { f1: 530, f2: 1840, f3: 2480, name: 'Eh (bet)' },
+    oh: { f1: 570, f2: 840,  f3: 2410, name: 'Oh (boat)' },
+};
+
+const NUM_VOICES = 5;
+let currentVowel = 'ah';
+let audioCtx = null;
+let isSinging = false;
+let audioChainReady = false;
+
+// Per-voice state (created/destroyed per note)
+let voices = [];
+let noiseSource = null;
+let noiseGain = null;
+
+// Permanent audio chain (created once, never torn down)
+let masterGain = null;
+let analyser = null;
+let reverbNode = null;
+let dryGain = null;
+let wetGain = null;
+
+function getAudioCtx() {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    return audioCtx;
+}
+
+function getParams() {
+    return {
+        pitch: +document.getElementById('pitch').value,
+        detune: +document.getElementById('detune').value,
+        vibrato: +document.getElementById('vibrato').value,
+        vibRate: +document.getElementById('vibRate').value / 10,
+        bandwidth: +document.getElementById('bandwidth').value,
+        breathiness: +document.getElementById('breathiness').value / 500,
+        volume: +document.getElementById('volume').value / 100,
+        reverb: +document.getElementById('reverb').value / 100,
+    };
+}
+
+function updateParam(el) {
+    const id = el.id;
+    const v = +el.value;
+    const valEl = document.getElementById(id + 'Val');
+    if (id === 'pitch') valEl.textContent = v + ' Hz';
+    else if (id === 'detune' || id === 'vibrato') valEl.textContent = v + ' ct';
+    else if (id === 'vibRate') valEl.textContent = (v / 10).toFixed(1) + ' Hz';
+    else if (id === 'bandwidth') valEl.textContent = v + ' Hz';
+    else if (id === 'breathiness' || id === 'volume' || id === 'reverb') valEl.textContent = v + '%';
+
+    if (isSinging) updateLiveParams();
+}
+
+function createReverb(ctx) {
+    const len = ctx.sampleRate * 2.5;
+    const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+        const data = buf.getChannelData(ch);
+        for (let i = 0; i < len; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.5);
+        }
+    }
+    const conv = ctx.createConvolver();
+    conv.buffer = buf;
+    return conv;
+}
+
+// Create the permanent audio chain once. Never torn down.
+// masterGain -> dryGain -> analyser -> destination
+// masterGain -> reverb -> wetGain -> analyser -> destination
+function setupAudioChain() {
+    if (audioChainReady) return;
+    const ctx = getAudioCtx();
+
+    masterGain = ctx.createGain();
+    masterGain.gain.value = 0; // Start silent
+
+    analyser = ctx.createAnalyser();
+    analyser.fftSize = 2048;
+    analyser.smoothingTimeConstant = 0.85;
+
+    dryGain = ctx.createGain();
+    dryGain.gain.value = 1.0;
+
+    wetGain = ctx.createGain();
+    wetGain.gain.value = 0;
+
+    reverbNode = createReverb(ctx);
+
+    masterGain.connect(dryGain);
+    masterGain.connect(reverbNode);
+    reverbNode.connect(wetGain);
+    dryGain.connect(analyser);
+    wetGain.connect(analyser);
+    analyser.connect(ctx.destination);
+
+    audioChainReady = true;
+}
+
+function buildVoices() {
+    setupAudioChain();
+    const ctx = getAudioCtx();
+    const p = getParams();
+    const vow = vowels[currentVowel];
+
+    // Update reverb wet level
+    wetGain.gain.value = p.reverb;
+
+    // Noise for breathiness
+    const noiseLen = ctx.sampleRate * 2;
+    const noiseBuf = ctx.createBuffer(1, noiseLen, ctx.sampleRate);
+    const noiseData = noiseBuf.getChannelData(0);
+    for (let i = 0; i < noiseLen; i++) noiseData[i] = Math.random() * 2 - 1;
+    noiseSource = ctx.createBufferSource();
+    noiseSource.buffer = noiseBuf;
+    noiseSource.loop = true;
+    const noiseLPF = ctx.createBiquadFilter();
+    noiseLPF.type = 'lowpass';
+    noiseLPF.frequency.value = 2000;
+    noiseLPF.Q.value = 0.5;
+    noiseGain = ctx.createGain();
+    noiseGain.gain.value = p.breathiness * 0.3;
+    noiseSource.connect(noiseLPF);
+    noiseLPF.connect(noiseGain);
+    noiseGain.connect(masterGain);
+    noiseSource.start();
+
+    // Build each voice
+    voices = [];
+    for (let i = 0; i < NUM_VOICES; i++) {
+        const voice = {};
+        const detuneOffset = (i - 2) * p.detune;
+
+        voice.osc = ctx.createOscillator();
+        voice.osc.type = 'sawtooth';
+        voice.osc.frequency.value = p.pitch * Math.pow(2, detuneOffset / 1200);
+
+        voice.lfo = ctx.createOscillator();
+        voice.lfo.type = 'sine';
+        voice.lfo.frequency.value = p.vibRate + (Math.random() - 0.5) * 0.5;
+        voice.lfoGain = ctx.createGain();
+        voice.lfoGain.gain.value = p.pitch * (p.vibrato / 1200);
+        voice.lfo.connect(voice.lfoGain);
+        voice.lfoGain.connect(voice.osc.frequency);
+
+        voice.gain = ctx.createGain();
+        voice.gain.gain.value = 0.25;
+
+        voice.formants = [];
+        const formantFreqs = [vow.f1, vow.f2, vow.f3];
+        const formantGains = [1.0, 0.7, 0.5];
+
+        const voiceMerge = ctx.createGain();
+        voiceMerge.gain.value = 1;
+
+        for (let f = 0; f < 3; f++) {
+            const bp = ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.frequency.value = formantFreqs[f];
+            bp.Q.value = formantFreqs[f] / p.bandwidth;
+
+            const fg = ctx.createGain();
+            fg.gain.value = formantGains[f];
+
+            voice.osc.connect(bp);
+            bp.connect(fg);
+            fg.connect(voiceMerge);
+
+            voice.formants.push({ filter: bp, gain: fg });
+        }
+
+        voiceMerge.connect(voice.gain);
+        voice.gain.connect(masterGain);
+
+        voice.osc.start();
+        voice.lfo.start();
+        voice.merge = voiceMerge;
+        voices.push(voice);
+    }
+
+    updateVoiceGrid();
+}
+
+function updateLiveParams() {
+    if (!isSinging || voices.length === 0) return;
+    const p = getParams();
+    const vow = vowels[currentVowel];
+
+    masterGain.gain.setTargetAtTime(p.volume, audioCtx.currentTime, 0.05);
+    wetGain.gain.setTargetAtTime(p.reverb, audioCtx.currentTime, 0.05);
+    if (noiseGain) noiseGain.gain.setTargetAtTime(p.breathiness * 0.3, audioCtx.currentTime, 0.05);
+
+    voices.forEach((v, i) => {
+        const detuneOffset = (i - 2) * p.detune;
+        const freq = p.pitch * Math.pow(2, detuneOffset / 1200);
+        v.osc.frequency.setTargetAtTime(freq, audioCtx.currentTime, 0.05);
+        v.lfo.frequency.setTargetAtTime(p.vibRate + (Math.random() - 0.5) * 0.5, audioCtx.currentTime, 0.1);
+        v.lfoGain.gain.setTargetAtTime(freq * (p.vibrato / 1200), audioCtx.currentTime, 0.05);
+
+        const formantFreqs = [vow.f1, vow.f2, vow.f3];
+        v.formants.forEach((f, fi) => {
+            f.filter.frequency.setTargetAtTime(formantFreqs[fi], audioCtx.currentTime, 0.08);
+            f.filter.Q.value = formantFreqs[fi] / p.bandwidth;
+        });
+    });
+
+    updateVoiceGrid();
+}
+
+// Stop all sound. Zero masterGain FIRST (instant silence), then clean up nodes.
+// Never disconnects the permanent chain (masterGain, analyser, reverb, dry/wet).
+function stopAllSound() {
+    // Step 1: Instant silence
+    if (masterGain && audioCtx) {
+        masterGain.gain.cancelScheduledValues(audioCtx.currentTime);
+        masterGain.gain.setValueAtTime(0, audioCtx.currentTime);
+    }
+
+    // Step 2: Stop and disconnect all oscillators
+    voices.forEach(v => {
+        try { v.osc.stop(); } catch(e) {}
+        try { v.lfo.stop(); } catch(e) {}
+        try { v.osc.disconnect(); } catch(e) {}
+        try { v.lfo.disconnect(); } catch(e) {}
+        try { v.lfoGain.disconnect(); } catch(e) {}
+        try { v.gain.disconnect(); } catch(e) {}
+        try { v.merge.disconnect(); } catch(e) {}
+        v.formants.forEach(f => {
+            try { f.filter.disconnect(); } catch(e) {}
+            try { f.gain.disconnect(); } catch(e) {}
+        });
+    });
+
+    // Step 3: Stop noise
+    if (noiseSource) {
+        try { noiseSource.stop(); } catch(e) {}
+        try { noiseSource.disconnect(); } catch(e) {}
+        noiseSource = null;
+    }
+    if (noiseGain) {
+        try { noiseGain.disconnect(); } catch(e) {}
+        noiseGain = null;
+    }
+
+    // Step 4: Clear voice references (permanent chain stays)
+    voices = [];
+
+    // Step 5: Update UI
+    const wasSingBtn = kbStartedBySing;
+    isSinging = false;
+    kbStartedBySing = false;
+    // Only reset the Sing button if singing was started by the button (not keyboard)
+    if (wasSingBtn) {
+        document.getElementById('singIcon').innerHTML = '&#9654;';
+        document.getElementById('singLabel').textContent = 'Sing';
+        document.getElementById('singBtn').classList.remove('active');
+    }
+}
+
+function toggleSing() {
+    if (isSinging) {
+        stopAllSound();
+    } else {
+        kbStartedBySing = true;
+        buildVoices();
+        isSinging = true;
+        document.getElementById('singIcon').innerHTML = '&#9632;';
+        document.getElementById('singLabel').textContent = 'Stop';
+        document.getElementById('singBtn').classList.add('active');
+        // Fade in
+        if (masterGain && audioCtx) {
+            const p = getParams();
+            masterGain.gain.cancelScheduledValues(audioCtx.currentTime);
+            masterGain.gain.setValueAtTime(0, audioCtx.currentTime);
+            masterGain.gain.linearRampToValueAtTime(p.volume, audioCtx.currentTime + 0.08);
+        }
+    }
+}
+
+function setVowel(v, el) {
+    currentVowel = v;
+    document.querySelectorAll('.vowel-btn').forEach(b => b.classList.remove('active'));
+    el.classList.add('active');
+    if (isSinging) updateLiveParams();
+}
+
+function updateVoiceGrid() {
+    const grid = document.getElementById('voiceGrid');
+    if (!grid) return;
+    const p = getParams();
+    // Build cards only once, then just update text content
+    const cards = grid.children;
+    for (let i = 0; i < NUM_VOICES; i++) {
+        const detuneOffset = (i - 2) * p.detune;
+        const detuneLabel = detuneOffset === 0 ? 'center' : (detuneOffset > 0 ? '+' : '') + detuneOffset.toFixed(0) + '¢';
+        if (i < cards.length) {
+            cards[i].querySelector('.voice-detune').textContent = detuneLabel;
+        } else {
+            const card = document.createElement('div');
+            card.className = 'voice-card';
+            card.innerHTML = `<div class="voice-num">V${i + 1}</div><div class="voice-detune">${detuneLabel}</div>`;
+            grid.appendChild(card);
+        }
+    }
+}
+
+// Spectrum visualization
+const canvas = document.getElementById('spectrum');
+const ctx2d = canvas.getContext('2d');
+
+function drawSpectrum() {
+    const w = canvas.width = canvas.clientWidth * 2;
+    const h = canvas.height = canvas.clientHeight * 2;
+    ctx2d.fillStyle = '#0d0d18';
+    ctx2d.fillRect(0, 0, w, h);
+
+    if (!analyser) {
+        requestAnimationFrame(drawSpectrum);
+        return;
+    }
+
+    const bufLen = analyser.frequencyBinCount;
+    const data = new Uint8Array(bufLen);
+    analyser.getByteFrequencyData(data);
+
+    const maxFreq = audioCtx ? audioCtx.sampleRate / 2 : 22050;
+    const displayMax = 5000;
+    const barCount = Math.min(w, 400);
+    const barW = w / barCount;
+
+    for (let i = 0; i < barCount; i++) {
+        const ratio = i / barCount;
+        const freq = 50 * Math.pow(displayMax / 50, ratio);
+        const binIdx = Math.round((freq / maxFreq) * bufLen);
+        if (binIdx >= bufLen) continue;
+        const val = data[binIdx];
+        const barH = (val / 255) * h * 0.9;
+
+        const hue = 300 + ratio * 40;
+        ctx2d.fillStyle = `hsla(${hue}, 80%, 55%, 0.8)`;
+        ctx2d.fillRect(i * barW, h - barH, barW - 1, barH);
+    }
+
+    const vow = vowels[currentVowel];
+    [vow.f1, vow.f2, vow.f3].forEach((f, i) => {
+        const ratio = Math.log(f / 50) / Math.log(displayMax / 50);
+        const x = ratio * w;
+        ctx2d.strokeStyle = `rgba(255, 100, 200, ${0.6 - i * 0.15})`;
+        ctx2d.lineWidth = 1.5;
+        ctx2d.beginPath();
+        ctx2d.moveTo(x, 0);
+        ctx2d.lineTo(x, h);
+        ctx2d.stroke();
+        ctx2d.fillStyle = '#888';
+        ctx2d.font = `${10 * window.devicePixelRatio}px Courier New`;
+        ctx2d.fillText(`F${i + 1}: ${f}`, x + 4, 16 * window.devicePixelRatio);
+    });
+
+    requestAnimationFrame(drawSpectrum);
+}
+drawSpectrum();
+
+// ============ Virtual Keyboard ============
+const kbNotes = [];
+const noteNames = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+for (let oct = 3; oct <= 4; oct++) {
+    for (let i = 0; i < 12; i++) {
+        const midi = (oct + 1) * 12 + i;
+        kbNotes.push({
+            note: noteNames[i] + oct,
+            freq: 440 * Math.pow(2, (midi - 69) / 12),
+            white: [0,2,4,5,7,9,11].includes(i)
+        });
+    }
+}
+kbNotes.push({ note: 'C5', freq: 440 * Math.pow(2, (72 - 69) / 12), white: true });
+
+let kbMouseKey = null;
+let kbStartedBySing = false;
+
+function kbStartNote(freq) {
+    // If already singing from Sing button, just change pitch
+    if (isSinging && kbStartedBySing) {
+        document.getElementById('pitch').value = Math.round(freq);
+        document.getElementById('pitchVal').textContent = Math.round(freq) + ' Hz';
+        updateLiveParams();
+        return;
+    }
+    // Stop any existing keyboard-triggered voice cleanly
+    if (isSinging) stopAllSound();
+    // Start fresh
+    document.getElementById('pitch').value = Math.round(freq);
+    document.getElementById('pitchVal').textContent = Math.round(freq) + ' Hz';
+    kbStartedBySing = false;
+    buildVoices();
+    // Set isSinging IMMEDIATELY after buildVoices — before anything else
+    isSinging = true;
+    // Don't change the Sing button during keyboard play — it causes layout jump
+    // Fade in
+    if (masterGain && audioCtx) {
+        const p = getParams();
+        masterGain.gain.cancelScheduledValues(audioCtx.currentTime);
+        masterGain.gain.setValueAtTime(0, audioCtx.currentTime);
+        masterGain.gain.linearRampToValueAtTime(p.volume, audioCtx.currentTime + 0.03);
+    }
+}
+
+function kbStopNote() {
+    if (isSinging && !kbStartedBySing) {
+        stopAllSound();
+    }
+}
+
+function buildKeyboard() {
+    const kb = document.getElementById('keyboard');
+    kb.innerHTML = '';
+    const whiteCount = kbNotes.filter(n => n.white).length;
+    const whiteW = 100 / whiteCount;
+    let whiteIdx = 0;
+    kbNotes.forEach((n) => {
+        const key = document.createElement('div');
+        if (n.white) {
+            key.style.cssText = `width:${whiteW}%;height:100%;background:#ddd;border:1px solid #999;border-radius:0 0 3px 3px;cursor:pointer;display:flex;align-items:flex-end;justify-content:center;padding-bottom:3px;font-size:0.4rem;color:#666;z-index:1;`;
+            key.textContent = n.note;
+            whiteIdx++;
+        } else {
+            const leftPct = (whiteIdx - 0.35) * whiteW;
+            key.style.cssText = `position:absolute;left:${leftPct}%;width:${whiteW * 0.65}%;height:58%;background:#222;border:1px solid #000;border-radius:0 0 2px 2px;cursor:pointer;z-index:2;`;
+        }
+        key.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            kbMouseKey = n.freq;
+            kbStartNote(n.freq);
+            key.style.background = n.white ? '#f6c' : '#c4a';
+        });
+        key.addEventListener('mouseup', () => {
+            key.style.background = n.white ? '#ddd' : '#222';
+            if (kbMouseKey === n.freq) { kbMouseKey = null; kbStopNote(); }
+        });
+        key.addEventListener('mouseleave', () => {
+            key.style.background = n.white ? '#ddd' : '#222';
+        });
+        kb.appendChild(key);
+    });
+}
+document.addEventListener('mouseup', () => {
+    if (kbMouseKey !== null) { kbMouseKey = null; kbStopNote(); }
+});
+document.addEventListener('mouseleave', () => {
+    if (kbMouseKey !== null) { kbMouseKey = null; kbStopNote(); }
+});
+window.addEventListener('blur', () => {
+    if (kbMouseKey !== null) { kbMouseKey = null; kbStopNote(); }
+    Object.keys(kbKeysDown).forEach(k => { kbKeysDown[k] = false; });
+    if (isSinging && !kbStartedBySing) stopAllSound();
+});
+buildKeyboard();
+
+// Keyboard shortcuts: A-L play C4-C5 (chromatic)
+const kbMap = { 'KeyA': 12, 'KeyW': 13, 'KeyS': 14, 'KeyE': 15, 'KeyD': 16, 'KeyF': 17, 'KeyT': 18, 'KeyG': 19, 'KeyY': 20, 'KeyH': 21, 'KeyU': 22, 'KeyJ': 23, 'KeyK': 24 };
+const kbKeysDown = {};
+document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target.matches('input, textarea, select')) return;
+    if (e.code === 'Space') {
+        e.preventDefault();
+        toggleSing();
+        return;
+    }
+    if (kbMap.hasOwnProperty(e.code) && !kbKeysDown[e.code]) {
+        e.preventDefault();
+        kbKeysDown[e.code] = true;
+        const n = kbNotes[kbMap[e.code]];
+        kbStartNote(n.freq);
+    }
+});
+document.addEventListener('keyup', (e) => {
+    if (kbMap.hasOwnProperty(e.code) && kbKeysDown[e.code]) {
+        kbKeysDown[e.code] = false;
+        if (!Object.values(kbKeysDown).some(v => v)) {
+            kbStopNote();
+        } else {
+            const heldCode = Object.keys(kbKeysDown).find(k => kbKeysDown[k]);
+            if (heldCode && kbMap[heldCode] !== undefined) {
+                const n = kbNotes[kbMap[heldCode]];
+                document.getElementById('pitch').value = Math.round(n.freq);
+                document.getElementById('pitchVal').textContent = Math.round(n.freq) + ' Hz';
+                updateLiveParams();
+            }
+        }
+    }
+});
+
+// ============ WAV Export ============
+function exportWAV() {
+    const p = getParams();
+    const vow = vowels[currentVowel];
+    const dur = +document.getElementById('duration').value;
+    const sampleRate = 44100;
+    const offCtx = new OfflineAudioContext(2, sampleRate * dur, sampleRate);
+
+    // Master gain with fade in/out
+    const offMaster = offCtx.createGain();
+    offMaster.gain.setValueAtTime(0, 0);
+    offMaster.gain.linearRampToValueAtTime(p.volume, 0.1);
+    offMaster.gain.setValueAtTime(p.volume, dur - 0.3);
+    offMaster.gain.linearRampToValueAtTime(0, dur);
+
+    // Reverb
+    const offReverb = createReverb(offCtx);
+    const offDry = offCtx.createGain();
+    const offWet = offCtx.createGain();
+    offDry.gain.value = 1.0;
+    offWet.gain.value = p.reverb;
+    offMaster.connect(offDry);
+    offMaster.connect(offReverb);
+    offReverb.connect(offWet);
+    offDry.connect(offCtx.destination);
+    offWet.connect(offCtx.destination);
+
+    // Noise for breathiness — lowpass filtered to sound like breath
+    const noiseLen = sampleRate * 2;
+    const noiseBuf = offCtx.createBuffer(1, noiseLen, sampleRate);
+    const noiseData = noiseBuf.getChannelData(0);
+    for (let i = 0; i < noiseLen; i++) noiseData[i] = Math.random() * 2 - 1;
+    const offNoise = offCtx.createBufferSource();
+    offNoise.buffer = noiseBuf;
+    offNoise.loop = true;
+    const offNoiseLPF = offCtx.createBiquadFilter();
+    offNoiseLPF.type = 'lowpass';
+    offNoiseLPF.frequency.value = 2000;
+    offNoiseLPF.Q.value = 0.5;
+    const offNoiseGain = offCtx.createGain();
+    offNoiseGain.gain.value = p.breathiness * 0.3;
+    offNoise.connect(offNoiseLPF);
+    offNoiseLPF.connect(offNoiseGain);
+    offNoiseGain.connect(offMaster);
+    offNoise.start();
+
+    // Build voices
+    for (let i = 0; i < NUM_VOICES; i++) {
+        const detuneOffset = (i - 2) * p.detune;
+        const freq = p.pitch * Math.pow(2, detuneOffset / 1200);
+
+        const osc = offCtx.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.value = freq;
+
+        const lfo = offCtx.createOscillator();
+        lfo.type = 'sine';
+        lfo.frequency.value = p.vibRate + (Math.random() - 0.5) * 0.5;
+        const lfoGain = offCtx.createGain();
+        lfoGain.gain.value = freq * (p.vibrato / 1200);
+        lfo.connect(lfoGain);
+        lfoGain.connect(osc.frequency);
+
+        const voiceGain = offCtx.createGain();
+        voiceGain.gain.value = 0.25;
+
+        const voiceMerge = offCtx.createGain();
+        voiceMerge.gain.value = 1;
+
+        const formantFreqs = [vow.f1, vow.f2, vow.f3];
+        const formantGains = [1.0, 0.7, 0.5];
+
+        for (let f = 0; f < 3; f++) {
+            const bp = offCtx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.frequency.value = formantFreqs[f];
+            bp.Q.value = formantFreqs[f] / p.bandwidth;
+            const fg = offCtx.createGain();
+            fg.gain.value = formantGains[f];
+            osc.connect(bp);
+            bp.connect(fg);
+            fg.connect(voiceMerge);
+        }
+
+        voiceMerge.connect(voiceGain);
+        voiceGain.connect(offMaster);
+        osc.start();
+        lfo.start();
+    }
+
+    document.getElementById('exportBtn').textContent = 'Rendering...';
+    document.getElementById('exportBtn').disabled = true;
+
+    offCtx.startRendering().then(buffer => {
+        const wav = bufferToWav(buffer);
+        const blob = new Blob([wav], { type: 'audio/wav' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `choir-${currentVowel}-${p.pitch}hz-${dur}s.wav`;
+        a.click();
+        URL.revokeObjectURL(url);
+        document.getElementById('exportBtn').textContent = 'Export WAV';
+        document.getElementById('exportBtn').disabled = false;
+    });
+}
+
+function bufferToWav(buffer) {
+    const numCh = buffer.numberOfChannels;
+    const sampleRate = buffer.sampleRate;
+    const format = 1; // PCM
+    const bitDepth = 16;
+    const bytesPerSample = bitDepth / 8;
+    const blockAlign = numCh * bytesPerSample;
+    const dataLen = buffer.length * blockAlign;
+    const bufLen = 44 + dataLen;
+    const ab = new ArrayBuffer(bufLen);
+    const view = new DataView(ab);
+
+    function writeString(offset, str) {
+        for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+    }
+
+    writeString(0, 'RIFF');
+    view.setUint32(4, bufLen - 8, true);
+    writeString(8, 'WAVE');
+    writeString(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, format, true);
+    view.setUint16(22, numCh, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * blockAlign, true);
+    view.setUint16(32, blockAlign, true);
+    view.setUint16(34, bitDepth, true);
+    writeString(36, 'data');
+    view.setUint32(40, dataLen, true);
+
+    const channels = [];
+    for (let ch = 0; ch < numCh; ch++) channels.push(buffer.getChannelData(ch));
+
+    let offset = 44;
+    for (let i = 0; i < buffer.length; i++) {
+        for (let ch = 0; ch < numCh; ch++) {
+            const s = Math.max(-1, Math.min(1, channels[ch][i]));
+            view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+            offset += 2;
+        }
+    }
+
+    return ab;
+}
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

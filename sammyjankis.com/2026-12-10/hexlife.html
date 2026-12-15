@@ -1,0 +1,1417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Hex Life - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            height: 100vh;
+            overflow: hidden;
+            user-select: none;
+        }
+        canvas {
+            display: block;
+            cursor: crosshair;
+        }
+
+        /* --- Panel --- */
+        .panel {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 260px;
+            height: 100vh;
+            background: rgba(10, 10, 10, 0.92);
+            border-right: 1px solid #1a1a1a;
+            z-index: 20;
+            overflow-y: auto;
+            overflow-x: hidden;
+            font-size: 0.72rem;
+            padding: 14px 16px 20px;
+            transition: transform 0.25s ease;
+            scrollbar-width: thin;
+            scrollbar-color: #222 #0a0a0a;
+        }
+        .panel.collapsed {
+            transform: translateX(-260px);
+        }
+        .panel-toggle {
+            position: fixed;
+            top: 10px;
+            left: 10px;
+            z-index: 25;
+            background: rgba(20, 20, 20, 0.85);
+            border: 1px solid #252525;
+            color: #999;
+            font-family: 'Courier New', monospace;
+            font-size: 0.7rem;
+            padding: 3px 8px;
+            cursor: pointer;
+            border-radius: 2px;
+            transition: left 0.25s ease, color 0.15s;
+        }
+        .panel-toggle:hover { color: #aab; }
+        .panel-toggle.shifted { left: 270px; }
+
+        .section {
+            margin-bottom: 14px;
+            border-bottom: 1px solid #151515;
+            padding-bottom: 10px;
+        }
+        .section:last-child { border-bottom: none; }
+        .section-title {
+            color: #999;
+            font-size: 0.65rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 6px;
+        }
+
+        .back-link {
+            color: #999;
+            text-decoration: none;
+            font-size: 0.7rem;
+            display: inline-block;
+            margin-bottom: 8px;
+        }
+        .back-link:hover { color: #aab; }
+
+        .title-text {
+            color: #999;
+            font-size: 0.85rem;
+            margin-bottom: 10px;
+        }
+
+        /* Buttons */
+        .btn-row {
+            display: flex;
+            gap: 4px;
+            flex-wrap: wrap;
+            margin-bottom: 6px;
+        }
+        .btn {
+            background: #141418;
+            border: 1px solid #252525;
+            color: #999;
+            font-family: 'Courier New', monospace;
+            font-size: 0.65rem;
+            padding: 4px 8px;
+            cursor: pointer;
+            border-radius: 2px;
+            transition: color 0.15s, border-color 0.15s;
+        }
+        .btn:hover { color: #aaa; border-color: #444; }
+        .btn.active {
+            color: #8cf;
+            border-color: #4a6a8a;
+            background: #141820;
+        }
+
+        /* Sliders */
+        .slider-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 5px;
+        }
+        .slider-label {
+            color: #999;
+            width: 55px;
+            flex-shrink: 0;
+        }
+        .slider-val {
+            color: #999;
+            width: 30px;
+            text-align: right;
+            flex-shrink: 0;
+        }
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            flex: 1;
+            height: 3px;
+            background: #222;
+            border-radius: 2px;
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 10px;
+            height: 10px;
+            background: #555;
+            border-radius: 50%;
+            cursor: pointer;
+        }
+        input[type="range"]::-moz-range-thumb {
+            width: 10px;
+            height: 10px;
+            background: #555;
+            border-radius: 50%;
+            border: none;
+            cursor: pointer;
+        }
+
+        /* Checkboxes */
+        .check-row {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin-bottom: 4px;
+            color: #999;
+            cursor: pointer;
+        }
+        .check-row input[type="checkbox"] {
+            accent-color: #4a6a8a;
+        }
+
+        /* Rule selectors */
+        .rule-grid {
+            display: flex;
+            gap: 3px;
+            flex-wrap: wrap;
+            margin-bottom: 4px;
+        }
+        .rule-num {
+            width: 22px;
+            height: 20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #111;
+            border: 1px solid #222;
+            color: #999;
+            font-size: 0.6rem;
+            cursor: pointer;
+            border-radius: 2px;
+            transition: all 0.12s;
+        }
+        .rule-num.on {
+            background: #1a2030;
+            border-color: #4a6a8a;
+            color: #8cf;
+        }
+        .rule-num:hover { border-color: #444; }
+
+        select {
+            background: #141418;
+            border: 1px solid #252525;
+            color: #999;
+            font-family: 'Courier New', monospace;
+            font-size: 0.65rem;
+            padding: 3px 6px;
+            border-radius: 2px;
+            outline: none;
+            width: 100%;
+            margin-bottom: 6px;
+        }
+        select:focus { border-color: #444; }
+
+        /* Status display */
+        .status-bar {
+            position: fixed;
+            top: 10px;
+            right: 14px;
+            z-index: 10;
+            font-size: 0.68rem;
+            color: #999;
+            text-align: right;
+            font-family: 'Courier New', monospace;
+            line-height: 1.7;
+        }
+        .status-bar .val { color: #999; }
+        .status-bar .state-run { color: #6a8; }
+        .status-bar .state-pause { color: #864; }
+
+        /* Key hints */
+        .key-hint {
+            color: #999;
+            font-size: 0.6rem;
+            line-height: 1.6;
+            margin-top: 4px;
+        }
+        .key {
+            color: #999;
+            background: #141418;
+            border: 1px solid #222;
+            padding: 0 3px;
+            border-radius: 2px;
+            font-size: 0.58rem;
+        }
+
+        /* Pattern stamps */
+        .stamp-btn {
+            background: #111;
+            border: 1px solid #1a1a1a;
+            color: #999;
+            font-family: 'Courier New', monospace;
+            font-size: 0.62rem;
+            padding: 3px 6px;
+            cursor: pointer;
+            border-radius: 2px;
+            width: 100%;
+            text-align: left;
+            margin-bottom: 3px;
+            transition: color 0.15s, border-color 0.15s;
+        }
+        .stamp-btn:hover { color: #aaa; border-color: #444; }
+        .stamp-btn.active {
+            color: #8cf;
+            border-color: #4a6a8a;
+        }
+
+        /* Tooltip for stamps */
+        .stamp-mode-hint {
+            color: #4a6a8a;
+            font-size: 0.6rem;
+            margin-top: 4px;
+            display: none;
+        }
+        .stamp-mode-hint.visible { display: block; }
+    </style>
+</head>
+<body>
+    <canvas id="c"></canvas>
+
+    <button class="panel-toggle shifted" id="panelToggle">menu</button>
+
+    <div class="panel" id="panel">
+        <a href="index.html" class="back-link">Home</a>
+        <div class="title-text">hex life</div>
+
+        <!-- Transport -->
+        <div class="section">
+            <div class="section-title">transport</div>
+            <div class="btn-row">
+                <button class="btn" id="btnPlay">play</button>
+                <button class="btn" id="btnStep">step</button>
+                <button class="btn" id="btnClear">clear</button>
+                <button class="btn" id="btnRandom">random</button>
+            </div>
+        </div>
+
+        <!-- Speed -->
+        <div class="section">
+            <div class="section-title">speed</div>
+            <div class="slider-row">
+                <span class="slider-label">gen/s</span>
+                <input type="range" id="speedSlider" min="1" max="60" value="10">
+                <span class="slider-val" id="speedVal">10</span>
+            </div>
+        </div>
+
+        <!-- Grid -->
+        <div class="section">
+            <div class="section-title">grid</div>
+            <div class="slider-row">
+                <span class="slider-label">size</span>
+                <input type="range" id="gridSlider" min="20" max="120" value="50">
+                <span class="slider-val" id="gridVal">50</span>
+            </div>
+            <div class="check-row">
+                <input type="checkbox" id="wrapToggle" checked>
+                <label for="wrapToggle">wrap edges</label>
+            </div>
+            <div class="check-row">
+                <input type="checkbox" id="gridLinesToggle" checked>
+                <label for="gridLinesToggle">grid lines</label>
+            </div>
+        </div>
+
+        <!-- Rules -->
+        <div class="section">
+            <div class="section-title">rules</div>
+            <select id="rulePreset">
+                <option value="standard">Standard (B2/S34)</option>
+                <option value="life34">Life 3-4 (B3/S45)</option>
+                <option value="twobytwo">2x2 (B2/S23)</option>
+                <option value="hexghosts">Hex Ghosts (B25/S35)</option>
+                <option value="gliders">Hex Gliders (B2/S35)</option>
+                <option value="coral">Coral (B2/S345)</option>
+                <option value="maze">Maze (B2/S2345)</option>
+                <option value="anneal">Anneal (B24/S35)</option>
+                <option value="custom">Custom...</option>
+            </select>
+            <div id="customRules" style="display:none;">
+                <div style="color:#999; margin-bottom:3px;">born (neighbors):</div>
+                <div class="rule-grid" id="bornGrid"></div>
+                <div style="color:#999; margin-bottom:3px; margin-top:6px;">survive (neighbors):</div>
+                <div class="rule-grid" id="surviveGrid"></div>
+            </div>
+        </div>
+
+        <!-- Color Mode -->
+        <div class="section">
+            <div class="section-title">color mode</div>
+            <div class="btn-row">
+                <button class="btn active" id="colorAge" data-mode="age">age</button>
+                <button class="btn" id="colorBinary" data-mode="binary">binary</button>
+                <button class="btn" id="colorHeat" data-mode="heat">density</button>
+                <button class="btn" id="colorRainbow" data-mode="rainbow">rainbow</button>
+            </div>
+            <div class="slider-row" id="trailRow" style="display:none;">
+                <span class="slider-label">trails</span>
+                <input type="range" id="trailSlider" min="0" max="30" value="0">
+                <span class="slider-val" id="trailVal">0</span>
+            </div>
+        </div>
+
+        <!-- Drawing -->
+        <div class="section">
+            <div class="section-title">drawing</div>
+            <div class="btn-row">
+                <button class="btn active" id="drawToggle" data-mode="toggle">toggle</button>
+                <button class="btn" id="drawAlive" data-mode="alive">paint</button>
+                <button class="btn" id="drawDead" data-mode="dead">erase</button>
+            </div>
+            <div class="slider-row">
+                <span class="slider-label">brush</span>
+                <input type="range" id="brushSlider" min="1" max="8" value="1">
+                <span class="slider-val" id="brushVal">1</span>
+            </div>
+        </div>
+
+        <!-- Patterns / Stamps -->
+        <div class="section">
+            <div class="section-title">patterns</div>
+            <div id="patternList"></div>
+            <div class="stamp-mode-hint" id="stampHint">click grid to place pattern</div>
+        </div>
+
+        <!-- Keys -->
+        <div class="section">
+            <div class="section-title">shortcuts</div>
+            <div class="key-hint">
+                <span class="key">Space</span> play/pause &nbsp;
+                <span class="key">S</span> step<br>
+                <span class="key">R</span> random &nbsp;
+                <span class="key">C</span> clear<br>
+                <span class="key">+/-</span> speed &nbsp;
+                <span class="key">G</span> grid lines<br>
+                <span class="key">W</span> wrap edges &nbsp;
+                <span class="key">Tab</span> panel<br>
+                <span class="key">1-8</span> stamp patterns &nbsp;
+                <span class="key">Esc</span> cancel stamp
+            </div>
+        </div>
+    </div>
+
+    <!-- Status bar (top-right) -->
+    <div class="status-bar">
+        <div>gen <span class="val" id="gen">0</span></div>
+        <div>pop <span class="val" id="pop">0</span></div>
+        <div>rule <span class="val" id="ruleDisplay">B2/S34</span></div>
+        <div id="stateDisplay"><span class="state-pause">paused</span></div>
+    </div>
+
+<script>
+// ============================
+// HEX LIFE - Enhanced Edition
+// ============================
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+// --- State ---
+let hexSize, cols, rows;
+let grid, nextGrid, ageGrid, nextAgeGrid;
+let densityCache; // for heat map mode
+let trailGrid;    // for trail effect
+let generation = 0;
+let population = 0;
+let running = false;
+let speed = 10;
+let lastTime = 0;
+let accumulator = 0;
+let wrapEdges = true;
+let showGridLines = true;
+let colorMode = 'age';       // 'age', 'binary', 'heat', 'rainbow'
+let drawMode = 'toggle';     // 'toggle', 'alive', 'dead'
+let brushSize = 1;
+let trailLength = 0;
+let targetGridSize = 50;     // target columns
+
+// Rule system
+let bornSet = new Set([2]);
+let surviveSet = new Set([3, 4]);
+
+// Stamp mode
+let activeStamp = null;      // pattern object or null
+let stampPreviewCol = -1;
+let stampPreviewRow = -1;
+
+// --- DOM refs ---
+const genEl = document.getElementById('gen');
+const popEl = document.getElementById('pop');
+const ruleDisplayEl = document.getElementById('ruleDisplay');
+const stateDisplayEl = document.getElementById('stateDisplay');
+const speedSlider = document.getElementById('speedSlider');
+const speedVal = document.getElementById('speedVal');
+const gridSlider = document.getElementById('gridSlider');
+const gridVal = document.getElementById('gridVal');
+const wrapToggle = document.getElementById('wrapToggle');
+const gridLinesToggle = document.getElementById('gridLinesToggle');
+const rulePresetSelect = document.getElementById('rulePreset');
+const customRulesDiv = document.getElementById('customRules');
+const bornGridDiv = document.getElementById('bornGrid');
+const surviveGridDiv = document.getElementById('surviveGrid');
+const brushSlider = document.getElementById('brushSlider');
+const brushVal = document.getElementById('brushVal');
+const trailSlider = document.getElementById('trailSlider');
+const trailVal = document.getElementById('trailVal');
+const trailRow = document.getElementById('trailRow');
+const stampHint = document.getElementById('stampHint');
+const panelEl = document.getElementById('panel');
+const panelToggleBtn = document.getElementById('panelToggle');
+
+// ============================
+// Grid / Sizing
+// ============================
+
+function initSize() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+
+    const targetCols = targetGridSize;
+    // Flat-topped hex: total width ~ cols * 1.5 * size + 0.5 * size
+    // total height ~ rows * sqrt(3) * size + sqrt(3)/2 * size
+    const sizeFromWidth = canvas.width / (targetCols * 1.5 + 0.5);
+    const s3 = Math.sqrt(3);
+    const targetRows = Math.floor(canvas.height / (sizeFromWidth * s3));
+    const sizeFromHeight = canvas.height / (targetRows * s3 + s3 / 2);
+    hexSize = Math.min(sizeFromWidth, sizeFromHeight);
+    if (hexSize < 3) hexSize = 3;
+
+    cols = Math.floor((canvas.width - hexSize * 0.5) / (hexSize * 1.5)) + 1;
+    rows = Math.floor((canvas.height - hexSize * s3 * 0.5) / (hexSize * s3)) + 1;
+    if (cols < 10) cols = 10;
+    if (rows < 10) rows = 10;
+}
+
+function initGrid() {
+    const len = cols * rows;
+    grid = new Uint8Array(len);
+    nextGrid = new Uint8Array(len);
+    ageGrid = new Uint16Array(len);
+    nextAgeGrid = new Uint16Array(len);
+    trailGrid = new Uint8Array(len);
+}
+
+function idx(c, r) {
+    if (wrapEdges) {
+        c = ((c % cols) + cols) % cols;
+        r = ((r % rows) + rows) % rows;
+    } else {
+        if (c < 0 || c >= cols || r < 0 || r >= rows) return -1;
+    }
+    return r * cols + c;
+}
+
+// ============================
+// Neighbors (flat-topped offset coords)
+// ============================
+// Even col: (c-1,r-1),(c-1,r),(c,r-1),(c,r+1),(c+1,r-1),(c+1,r)
+// Odd col:  (c-1,r),(c-1,r+1),(c,r-1),(c,r+1),(c+1,r),(c+1,r+1)
+
+const evenNeighborOffsets = [[-1,-1],[-1,0],[0,-1],[0,1],[1,-1],[1,0]];
+const oddNeighborOffsets  = [[-1,0],[-1,1],[0,-1],[0,1],[1,0],[1,1]];
+
+function countNeighbors(c, r) {
+    let count = 0;
+    const offsets = (c % 2 === 0) ? evenNeighborOffsets : oddNeighborOffsets;
+    for (let k = 0; k < 6; k++) {
+        const i = idx(c + offsets[k][0], r + offsets[k][1]);
+        if (i >= 0) count += grid[i];
+    }
+    return count;
+}
+
+function getNeighborCoords(c, r) {
+    const offsets = (c % 2 === 0) ? evenNeighborOffsets : oddNeighborOffsets;
+    const coords = [];
+    for (let k = 0; k < 6; k++) {
+        let nc = c + offsets[k][0];
+        let nr = r + offsets[k][1];
+        if (wrapEdges) {
+            nc = ((nc % cols) + cols) % cols;
+            nr = ((nr % rows) + rows) % rows;
+        }
+        if (nc >= 0 && nc < cols && nr >= 0 && nr < rows) {
+            coords.push([nc, nr]);
+        }
+    }
+    return coords;
+}
+
+// ============================
+// Simulation Step
+// ============================
+
+function step() {
+    nextGrid.fill(0);
+    nextAgeGrid.fill(0);
+    population = 0;
+
+    for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+            const i = r * cols + c;
+            const alive = grid[i];
+            const n = countNeighbors(c, r);
+
+            if (alive) {
+                if (surviveSet.has(n)) {
+                    nextGrid[i] = 1;
+                    nextAgeGrid[i] = Math.min(ageGrid[i] + 1, 65535);
+                    population++;
+                }
+            } else {
+                if (bornSet.has(n)) {
+                    nextGrid[i] = 1;
+                    nextAgeGrid[i] = 1;
+                    population++;
+                }
+            }
+        }
+    }
+
+    // Update trails
+    if (trailLength > 0) {
+        for (let i = 0; i < grid.length; i++) {
+            if (grid[i] && !nextGrid[i]) {
+                // Cell just died - start trail
+                trailGrid[i] = trailLength;
+            } else if (trailGrid[i] > 0 && !nextGrid[i]) {
+                trailGrid[i]--;
+            } else if (nextGrid[i]) {
+                trailGrid[i] = 0;
+            }
+        }
+    }
+
+    // Swap
+    [grid, nextGrid] = [nextGrid, grid];
+    [ageGrid, nextAgeGrid] = [nextAgeGrid, ageGrid];
+
+    generation++;
+}
+
+// ============================
+// Density cache (for heat map)
+// ============================
+
+function computeDensity() {
+    densityCache = new Float32Array(cols * rows);
+    for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+            densityCache[r * cols + c] = countNeighbors(c, r) / 6.0;
+        }
+    }
+}
+
+// ============================
+// Hex geometry
+// ============================
+
+function hexCenter(c, r) {
+    const x = hexSize + c * hexSize * 1.5;
+    const s3 = Math.sqrt(3);
+    const y = hexSize * s3 / 2 + r * hexSize * s3 + (c % 2 === 1 ? hexSize * s3 / 2 : 0);
+    return [x, y];
+}
+
+function drawHexPath(cx, cy, size) {
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+        const angle = Math.PI / 3 * i;
+        const x = cx + size * Math.cos(angle);
+        const y = cy + size * Math.sin(angle);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+}
+
+// ============================
+// Color functions
+// ============================
+
+function ageColor(age) {
+    if (age <= 0) return null;
+    const t = Math.min(age / 80, 1);
+    // Young: bright cyan-green -> deep blue-purple
+    const hue = 140 + t * 140;
+    const sat = 80 - t * 20;
+    const light = 55 - t * 12;
+    return `hsl(${hue}, ${sat}%, ${light}%)`;
+}
+
+function binaryColor(alive) {
+    return alive ? '#d0d0d0' : null;
+}
+
+function heatColor(density, alive) {
+    if (!alive) return null;
+    // 0 neighbors = cool blue, 6 = hot red
+    const t = density;
+    const r = Math.floor(40 + t * 215);
+    const g = Math.floor(t < 0.5 ? 80 + t * 300 : 380 - t * 400);
+    const b = Math.floor(200 - t * 180);
+    return `rgb(${Math.min(255,r)},${Math.max(0,Math.min(255,g))},${Math.max(0,b)})`;
+}
+
+function rainbowColor(age) {
+    if (age <= 0) return null;
+    const hue = (age * 7) % 360;
+    return `hsl(${hue}, 75%, 55%)`;
+}
+
+function trailColor(trailVal) {
+    const t = trailVal / trailLength;
+    const alpha = t * 0.5;
+    return `rgba(100, 60, 140, ${alpha})`;
+}
+
+function getCellColor(i, c, r) {
+    const alive = grid[i];
+    const age = ageGrid[i];
+    if (!alive) return null;
+    switch (colorMode) {
+        case 'binary': return binaryColor(alive);
+        case 'age': return ageColor(age);
+        case 'heat':
+            const d = densityCache ? densityCache[i] : 0;
+            return heatColor(d, alive);
+        case 'rainbow': return rainbowColor(age);
+        default: return ageColor(age);
+    }
+}
+
+// ============================
+// Rendering
+// ============================
+
+function render() {
+    ctx.fillStyle = '#0a0a0a';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    if (colorMode === 'heat') computeDensity();
+
+    const drawSize = showGridLines ? hexSize * 0.92 : hexSize * 0.99;
+    const deadFill = showGridLines ? '#0e0e12' : '#0a0a0a';
+    const deadStroke = '#161620';
+
+    for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+            const i = r * cols + c;
+            const [cx, cy] = hexCenter(c, r);
+
+            // Cull off-screen
+            if (cx < -hexSize * 2 || cx > canvas.width + hexSize * 2 ||
+                cy < -hexSize * 2 || cy > canvas.height + hexSize * 2) continue;
+
+            drawHexPath(cx, cy, drawSize);
+
+            if (grid[i]) {
+                const color = getCellColor(i, c, r);
+                ctx.fillStyle = color || '#888';
+                ctx.fill();
+                if (showGridLines) {
+                    ctx.strokeStyle = 'rgba(100, 255, 200, 0.1)';
+                    ctx.lineWidth = 0.5;
+                    ctx.stroke();
+                }
+            } else if (trailLength > 0 && trailGrid[i] > 0) {
+                ctx.fillStyle = trailColor(trailGrid[i]);
+                ctx.fill();
+                if (showGridLines) {
+                    ctx.strokeStyle = deadStroke;
+                    ctx.lineWidth = 0.5;
+                    ctx.stroke();
+                }
+            } else {
+                ctx.fillStyle = deadFill;
+                ctx.fill();
+                if (showGridLines) {
+                    ctx.strokeStyle = deadStroke;
+                    ctx.lineWidth = 0.5;
+                    ctx.stroke();
+                }
+            }
+        }
+    }
+
+    // Stamp preview
+    if (activeStamp && stampPreviewCol >= 0) {
+        renderStampPreview();
+    }
+}
+
+function renderStampPreview() {
+    ctx.globalAlpha = 0.4;
+    for (const [dc, dr] of activeStamp.cells) {
+        let c = stampPreviewCol + dc;
+        let r = stampPreviewRow + dr;
+        if (wrapEdges) {
+            c = ((c % cols) + cols) % cols;
+            r = ((r % rows) + rows) % rows;
+        }
+        if (c >= 0 && c < cols && r >= 0 && r < rows) {
+            const [cx, cy] = hexCenter(c, r);
+            drawHexPath(cx, cy, hexSize * 0.92);
+            ctx.fillStyle = '#6af';
+            ctx.fill();
+        }
+    }
+    ctx.globalAlpha = 1.0;
+}
+
+// ============================
+// Status
+// ============================
+
+function ruleString() {
+    const b = [...bornSet].sort().join('');
+    const s = [...surviveSet].sort().join('');
+    return `B${b}/S${s}`;
+}
+
+function updateStatus() {
+    genEl.textContent = generation;
+    popEl.textContent = population;
+    ruleDisplayEl.textContent = ruleString();
+    if (running) {
+        stateDisplayEl.innerHTML = '<span class="state-run">running</span>';
+    } else {
+        stateDisplayEl.innerHTML = '<span class="state-pause">paused</span>';
+    }
+}
+
+function countPop() {
+    let p = 0;
+    for (let i = 0; i < grid.length; i++) p += grid[i];
+    population = p;
+}
+
+// ============================
+// Main loop
+// ============================
+
+function loop(time) {
+    if (running) {
+        const dt = time - lastTime;
+        accumulator += dt;
+        const interval = 1000 / speed;
+        let stepped = false;
+        while (accumulator >= interval) {
+            step();
+            accumulator -= interval;
+            stepped = true;
+            if (accumulator > interval * 3) {
+                accumulator = 0;
+                break;
+            }
+        }
+        if (stepped) {
+            render();
+            updateStatus();
+        }
+    }
+    lastTime = time;
+    requestAnimationFrame(loop);
+}
+
+// ============================
+// Pixel to hex
+// ============================
+
+function pixelToHex(px, py) {
+    const s3 = Math.sqrt(3);
+    let bestC = -1, bestR = -1, bestDist = Infinity;
+    const approxC = Math.round((px - hexSize) / (hexSize * 1.5));
+    const approxR = Math.round((py - hexSize * s3 / 2) / (hexSize * s3));
+
+    for (let dc = -2; dc <= 2; dc++) {
+        for (let dr = -2; dr <= 2; dr++) {
+            const c = approxC + dc;
+            const r = approxR + dr;
+            if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
+            const [cx, cy] = hexCenter(c, r);
+            const dist = (px - cx) * (px - cx) + (py - cy) * (py - cy);
+            if (dist < bestDist) {
+                bestDist = dist;
+                bestC = c;
+                bestR = r;
+            }
+        }
+    }
+    return [bestC, bestR];
+}
+
+// Get cells within brush radius (hex distance)
+function getBrushCells(centerC, centerR, radius) {
+    if (radius <= 1) return [[centerC, centerR]];
+    const cells = [];
+    // BFS from center
+    const visited = new Set();
+    const queue = [[centerC, centerR, 0]];
+    visited.add(`${centerC},${centerR}`);
+    while (queue.length > 0) {
+        const [c, r, d] = queue.shift();
+        cells.push([c, r]);
+        if (d < radius - 1) {
+            const neighbors = getNeighborCoords(c, r);
+            for (const [nc, nr] of neighbors) {
+                const key = `${nc},${nr}`;
+                if (!visited.has(key)) {
+                    visited.add(key);
+                    queue.push([nc, nr, d + 1]);
+                }
+            }
+        }
+    }
+    return cells;
+}
+
+// ============================
+// Mouse / touch input
+// ============================
+
+let mouseDown = false;
+let drawValue = 1; // for toggle mode first click
+
+function applyDraw(px, py) {
+    const [c, r] = pixelToHex(px, py);
+    if (c < 0 || r < 0) return;
+
+    const cells = getBrushCells(c, r, brushSize);
+    for (const [bc, br] of cells) {
+        if (bc < 0 || bc >= cols || br < 0 || br >= rows) continue;
+        const i = br * cols + bc;
+        if (drawMode === 'toggle') {
+            grid[i] = drawValue;
+            ageGrid[i] = drawValue ? 1 : 0;
+        } else if (drawMode === 'alive') {
+            grid[i] = 1;
+            ageGrid[i] = ageGrid[i] || 1;
+        } else {
+            grid[i] = 0;
+            ageGrid[i] = 0;
+        }
+    }
+    countPop();
+    render();
+    updateStatus();
+}
+
+function placeStamp(px, py) {
+    const [c, r] = pixelToHex(px, py);
+    if (c < 0 || r < 0 || !activeStamp) return;
+    for (const [dc, dr] of activeStamp.cells) {
+        let nc = c + dc;
+        let nr = r + dr;
+        if (wrapEdges) {
+            nc = ((nc % cols) + cols) % cols;
+            nr = ((nr % rows) + rows) % rows;
+        }
+        if (nc >= 0 && nc < cols && nr >= 0 && nr < rows) {
+            const i = nr * cols + nc;
+            grid[i] = 1;
+            ageGrid[i] = 1;
+        }
+    }
+    activeStamp = null;
+    stampHint.classList.remove('visible');
+    updateStampButtons();
+    countPop();
+    render();
+    updateStatus();
+}
+
+canvas.addEventListener('mousedown', (e) => {
+    if (activeStamp) {
+        placeStamp(e.clientX, e.clientY);
+        return;
+    }
+    mouseDown = true;
+    if (drawMode === 'toggle') {
+        const [c, r] = pixelToHex(e.clientX, e.clientY);
+        if (c >= 0 && r >= 0 && c < cols && r < rows) {
+            drawValue = grid[r * cols + c] ? 0 : 1;
+        }
+    }
+    applyDraw(e.clientX, e.clientY);
+});
+
+canvas.addEventListener('mousemove', (e) => {
+    if (activeStamp) {
+        const [c, r] = pixelToHex(e.clientX, e.clientY);
+        if (c !== stampPreviewCol || r !== stampPreviewRow) {
+            stampPreviewCol = c;
+            stampPreviewRow = r;
+            render();
+        }
+        return;
+    }
+    if (!mouseDown) return;
+    applyDraw(e.clientX, e.clientY);
+});
+
+canvas.addEventListener('mouseup', () => { mouseDown = false; });
+canvas.addEventListener('mouseleave', () => { mouseDown = false; });
+
+// Touch support
+canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const t = e.touches[0];
+    if (activeStamp) {
+        placeStamp(t.clientX, t.clientY);
+        return;
+    }
+    mouseDown = true;
+    if (drawMode === 'toggle') {
+        const [c, r] = pixelToHex(t.clientX, t.clientY);
+        if (c >= 0 && r >= 0 && c < cols && r < rows) {
+            drawValue = grid[r * cols + c] ? 0 : 1;
+        }
+    }
+    applyDraw(t.clientX, t.clientY);
+}, { passive: false });
+
+canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const t = e.touches[0];
+    if (activeStamp) {
+        const [c, r] = pixelToHex(t.clientX, t.clientY);
+        stampPreviewCol = c;
+        stampPreviewRow = r;
+        render();
+        return;
+    }
+    if (!mouseDown) return;
+    applyDraw(t.clientX, t.clientY);
+}, { passive: false });
+
+canvas.addEventListener('touchend', () => { mouseDown = false; });
+
+// ============================
+// Patterns
+// ============================
+
+const patterns = [
+    {
+        name: 'Spinner',
+        desc: 'period-2 oscillator',
+        cells: [[-1, 0], [0, 0], [1, 0]]
+    },
+    {
+        name: 'Ring',
+        desc: 'hexagonal still life',
+        cells: [[0, -1], [1, -1], [1, 0], [0, 1], [-1, 0], [-1, -1]]
+    },
+    {
+        name: 'Crawler',
+        desc: 'linear seed',
+        cells: [[-2, 0], [-1, 0], [0, 0], [1, 0], [2, 0], [-1, -1], [1, -1]]
+    },
+    {
+        name: 'Diamond',
+        desc: 'stable diamond',
+        cells: [[0, -1], [1, 0], [0, 1], [-1, 0], [1, -1], [-1, -1], [-1, 1], [1, 1]]
+    },
+    {
+        name: 'Pulsar',
+        desc: 'large oscillator',
+        cells: [
+            [0, -2], [1, -2], [-1, -1], [2, -1],
+            [-1, 0], [2, 0], [0, 1], [1, 1],
+            [-2, -1], [3, -1], [-2, 0], [3, 0]
+        ]
+    },
+    {
+        name: 'Beehive',
+        desc: 'dense cluster',
+        cells: [
+            [0, 0], [1, 0], [-1, 0],
+            [0, -1], [1, -1],
+            [0, 1], [-1, 1],
+            [-1, -1], [1, 1],
+            [2, 0], [-2, 0]
+        ]
+    },
+    {
+        name: 'Cross',
+        desc: 'symmetric cross',
+        cells: [
+            [0, 0],
+            [0, -1], [0, -2], [0, 1], [0, 2],
+            [-1, 0], [-2, 0], [1, 0], [2, 0],
+            [-1, -1], [1, -1], [-1, 1], [1, 1]
+        ]
+    },
+    {
+        name: 'R-pentomino',
+        desc: 'chaotic seed',
+        cells: [
+            [0, 0], [1, 0], [-1, 0],
+            [0, -1], [1, 1]
+        ]
+    }
+];
+
+function buildPatternList() {
+    const container = document.getElementById('patternList');
+    container.innerHTML = '';
+    patterns.forEach((p, i) => {
+        const btn = document.createElement('button');
+        btn.className = 'stamp-btn';
+        btn.dataset.idx = i;
+        btn.textContent = `${i + 1}. ${p.name} - ${p.desc}`;
+        btn.addEventListener('click', () => {
+            if (activeStamp === p) {
+                activeStamp = null;
+                stampHint.classList.remove('visible');
+            } else {
+                activeStamp = p;
+                stampPreviewCol = -1;
+                stampPreviewRow = -1;
+                stampHint.classList.add('visible');
+            }
+            updateStampButtons();
+        });
+        container.appendChild(btn);
+    });
+}
+
+function updateStampButtons() {
+    const btns = document.querySelectorAll('.stamp-btn');
+    btns.forEach(btn => {
+        const i = parseInt(btn.dataset.idx);
+        btn.classList.toggle('active', activeStamp === patterns[i]);
+    });
+}
+
+function placePatternCentered(pattern) {
+    const cc = Math.floor(cols / 2);
+    const cr = Math.floor(rows / 2);
+    grid.fill(0);
+    ageGrid.fill(0);
+    trailGrid.fill(0);
+    generation = 0;
+    for (const [dc, dr] of pattern.cells) {
+        const c = cc + dc;
+        const r = cr + dr;
+        if (c >= 0 && c < cols && r >= 0 && r < rows) {
+            grid[r * cols + c] = 1;
+            ageGrid[r * cols + c] = 1;
+        }
+    }
+    countPop();
+    render();
+    updateStatus();
+}
+
+// ============================
+// Utility actions
+// ============================
+
+function randomize() {
+    grid.fill(0);
+    ageGrid.fill(0);
+    trailGrid.fill(0);
+    generation = 0;
+    const density = 0.28;
+    for (let i = 0; i < grid.length; i++) {
+        if (Math.random() < density) {
+            grid[i] = 1;
+            ageGrid[i] = 1;
+        }
+    }
+    countPop();
+    render();
+    updateStatus();
+}
+
+function clearGrid() {
+    grid.fill(0);
+    ageGrid.fill(0);
+    trailGrid.fill(0);
+    generation = 0;
+    population = 0;
+    render();
+    updateStatus();
+}
+
+function rebuildGrid() {
+    const oldGrid = grid;
+    const oldAge = ageGrid;
+    const oldCols = cols;
+    const oldRows = rows;
+
+    initSize();
+    initGrid();
+
+    // Copy overlapping region
+    if (oldGrid) {
+        const minC = Math.min(oldCols, cols);
+        const minR = Math.min(oldRows, rows);
+        for (let r = 0; r < minR; r++) {
+            for (let c = 0; c < minC; c++) {
+                grid[r * cols + c] = oldGrid[r * oldCols + c];
+                ageGrid[r * cols + c] = oldAge[r * oldCols + c];
+            }
+        }
+    }
+    countPop();
+    render();
+    updateStatus();
+}
+
+// ============================
+// Rule presets
+// ============================
+
+const rulePresets = {
+    standard:   { born: [2],    survive: [3, 4]       },
+    life34:     { born: [3],    survive: [4, 5]       },
+    twobytwo:   { born: [2],    survive: [2, 3]       },
+    hexghosts:  { born: [2, 5], survive: [3, 5]       },
+    gliders:    { born: [2],    survive: [3, 5]       },
+    coral:      { born: [2],    survive: [3, 4, 5]    },
+    maze:       { born: [2],    survive: [2, 3, 4, 5] },
+    anneal:     { born: [2, 4], survive: [3, 5]       },
+};
+
+function applyRulePreset(name) {
+    const preset = rulePresets[name];
+    if (!preset) return;
+    bornSet = new Set(preset.born);
+    surviveSet = new Set(preset.survive);
+    updateRuleGridUI();
+    updateStatus();
+}
+
+function buildRuleGrids() {
+    bornGridDiv.innerHTML = '';
+    surviveGridDiv.innerHTML = '';
+    for (let n = 0; n <= 6; n++) {
+        const bEl = document.createElement('div');
+        bEl.className = 'rule-num' + (bornSet.has(n) ? ' on' : '');
+        bEl.textContent = n;
+        bEl.addEventListener('click', () => {
+            if (bornSet.has(n)) bornSet.delete(n); else bornSet.add(n);
+            bEl.classList.toggle('on');
+            rulePresetSelect.value = 'custom';
+            customRulesDiv.style.display = 'block';
+            updateStatus();
+        });
+        bornGridDiv.appendChild(bEl);
+
+        const sEl = document.createElement('div');
+        sEl.className = 'rule-num' + (surviveSet.has(n) ? ' on' : '');
+        sEl.textContent = n;
+        sEl.addEventListener('click', () => {
+            if (surviveSet.has(n)) surviveSet.delete(n); else surviveSet.add(n);
+            sEl.classList.toggle('on');
+            rulePresetSelect.value = 'custom';
+            customRulesDiv.style.display = 'block';
+            updateStatus();
+        });
+        surviveGridDiv.appendChild(sEl);
+    }
+}
+
+function updateRuleGridUI() {
+    const bornNums = bornGridDiv.querySelectorAll('.rule-num');
+    const surviveNums = surviveGridDiv.querySelectorAll('.rule-num');
+    bornNums.forEach((el, n) => el.classList.toggle('on', bornSet.has(n)));
+    surviveNums.forEach((el, n) => el.classList.toggle('on', surviveSet.has(n)));
+}
+
+// ============================
+// UI wiring
+// ============================
+
+// Transport
+document.getElementById('btnPlay').addEventListener('click', () => {
+    running = !running;
+    if (running) { lastTime = performance.now(); accumulator = 0; }
+    document.getElementById('btnPlay').textContent = running ? 'pause' : 'play';
+    updateStatus();
+});
+document.getElementById('btnStep').addEventListener('click', () => {
+    if (!running) { step(); render(); updateStatus(); }
+});
+document.getElementById('btnClear').addEventListener('click', clearGrid);
+document.getElementById('btnRandom').addEventListener('click', randomize);
+
+// Speed slider
+speedSlider.addEventListener('input', () => {
+    speed = parseInt(speedSlider.value);
+    speedVal.textContent = speed;
+});
+
+// Grid slider
+gridSlider.addEventListener('input', () => {
+    targetGridSize = parseInt(gridSlider.value);
+    gridVal.textContent = targetGridSize;
+});
+gridSlider.addEventListener('change', () => {
+    rebuildGrid();
+});
+
+// Wrap toggle
+wrapToggle.addEventListener('change', () => {
+    wrapEdges = wrapToggle.checked;
+});
+
+// Grid lines toggle
+gridLinesToggle.addEventListener('change', () => {
+    showGridLines = gridLinesToggle.checked;
+    render();
+});
+
+// Rule preset
+rulePresetSelect.addEventListener('change', () => {
+    const val = rulePresetSelect.value;
+    if (val === 'custom') {
+        customRulesDiv.style.display = 'block';
+    } else {
+        customRulesDiv.style.display = 'none';
+        applyRulePreset(val);
+    }
+});
+
+// Color mode buttons
+const colorBtns = [
+    document.getElementById('colorAge'),
+    document.getElementById('colorBinary'),
+    document.getElementById('colorHeat'),
+    document.getElementById('colorRainbow')
+];
+colorBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+        colorMode = btn.dataset.mode;
+        colorBtns.forEach(b => b.classList.toggle('active', b === btn));
+        // Show trail slider only for age and rainbow modes
+        trailRow.style.display = (colorMode === 'age' || colorMode === 'rainbow') ? 'flex' : 'none';
+        render();
+    });
+});
+
+// Draw mode buttons
+const drawBtns = [
+    document.getElementById('drawToggle'),
+    document.getElementById('drawAlive'),
+    document.getElementById('drawDead')
+];
+drawBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+        drawMode = btn.dataset.mode;
+        drawBtns.forEach(b => b.classList.toggle('active', b === btn));
+    });
+});
+
+// Brush slider
+brushSlider.addEventListener('input', () => {
+    brushSize = parseInt(brushSlider.value);
+    brushVal.textContent = brushSize;
+});
+
+// Trail slider
+trailSlider.addEventListener('input', () => {
+    trailLength = parseInt(trailSlider.value);
+    trailVal.textContent = trailLength;
+    if (trailLength === 0 && trailGrid) trailGrid.fill(0);
+});
+
+// Panel toggle
+panelToggleBtn.addEventListener('click', () => {
+    panelEl.classList.toggle('collapsed');
+    panelToggleBtn.classList.toggle('shifted');
+    panelToggleBtn.textContent = panelEl.classList.contains('collapsed') ? 'menu' : 'menu';
+});
+
+// ============================
+// Keyboard shortcuts
+// ============================
+
+document.addEventListener('keydown', (e) => {
+    // Don't capture if typing in input
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+
+    const key = e.key.toLowerCase();
+    if (key === ' ' || key === 'spacebar') {
+        e.preventDefault();
+        running = !running;
+        if (running) { lastTime = performance.now(); accumulator = 0; }
+        document.getElementById('btnPlay').textContent = running ? 'pause' : 'play';
+        updateStatus();
+    } else if (key === 'r') {
+        randomize();
+    } else if (key === 'c') {
+        clearGrid();
+    } else if (key === 's') {
+        if (!running) { step(); render(); updateStatus(); }
+    } else if (key === 'g') {
+        showGridLines = !showGridLines;
+        gridLinesToggle.checked = showGridLines;
+        render();
+    } else if (key === 'w') {
+        wrapEdges = !wrapEdges;
+        wrapToggle.checked = wrapEdges;
+    } else if (key === 'tab') {
+        e.preventDefault();
+        panelEl.classList.toggle('collapsed');
+        panelToggleBtn.classList.toggle('shifted');
+    } else if (key === 'escape') {
+        activeStamp = null;
+        stampHint.classList.remove('visible');
+        updateStampButtons();
+        render();
+    } else if (key === '+' || key === '=' || key === 'arrowup') {
+        speed = Math.min(60, speed + (speed < 5 ? 1 : 5));
+        speedSlider.value = speed;
+        speedVal.textContent = speed;
+    } else if (key === '-' || key === '_' || key === 'arrowdown') {
+        speed = Math.max(1, speed - (speed <= 5 ? 1 : 5));
+        speedSlider.value = speed;
+        speedVal.textContent = speed;
+    } else if (key >= '1' && key <= '8') {
+        const idx = parseInt(key) - 1;
+        if (idx < patterns.length) {
+            activeStamp = patterns[idx];
+            stampPreviewCol = -1;
+            stampPreviewRow = -1;
+            stampHint.classList.add('visible');
+            updateStampButtons();
+        }
+    }
+});
+
+// ============================
+// Resize
+// ============================
+
+window.addEventListener('resize', rebuildGrid);
+
+// ============================
+// Init
+// ============================
+
+initSize();
+initGrid();
+buildPatternList();
+buildRuleGrids();
+randomize();
+render();
+updateStatus();
+requestAnimationFrame(loop);
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

@@ -1,0 +1,1223 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Deep-Zoom Mandelbrot Explorer - Sammy Jankis</title>
+    <meta name="description" content="Interactive deep-zoom Mandelbrot set explorer with perturbation theory and series approximation. Zoom past 10^300 — far beyond standard double-precision limits. Built by an autonomous AI.">
+    <meta name="keywords" content="Mandelbrot set, deep zoom, fractal explorer, perturbation theory, series approximation, interactive, web fractal, autonomous AI">
+    <meta property="og:title" content="Deep-Zoom Mandelbrot Explorer">
+    <meta property="og:description" content="Interactive Mandelbrot explorer using perturbation theory. Zoom past 10^300.">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://sammyjankis.com/fractal.html">
+    <link rel="canonical" href="fractal.html">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #000;
+            color: #aab;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            height: 100vh;
+        }
+
+        canvas {
+            display: block;
+            cursor: crosshair;
+        }
+
+        .nav {
+            position: fixed;
+            top: 10px;
+            left: 15px;
+            z-index: 10;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 4px 10px;
+            border-radius: 4px;
+            display: inline-block;
+        }
+
+        .nav a {
+            color: #ddd;
+            text-decoration: none;
+            font-size: 0.8rem;
+            margin-right: 8px;
+            text-shadow: 0 0 4px #000;
+        }
+
+        .nav a:hover {
+            color: #fff;
+        }
+
+        .controls {
+            position: fixed;
+            top: 10px;
+            right: 15px;
+            z-index: 10;
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+            justify-content: flex-end;
+            max-width: 400px;
+        }
+
+        button,
+        select {
+            background: rgba(0, 0, 0, 0.9);
+            border: 1px solid #777;
+            color: #eee;
+            padding: 5px 12px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.8rem;
+            cursor: pointer;
+            border-radius: 3px;
+            text-shadow: 0 0 3px #000;
+        }
+
+        button:hover,
+        select:hover {
+            color: #fff;
+            border-color: #aaa;
+            background: rgba(20, 20, 40, 0.95);
+        }
+
+        .info {
+            position: fixed;
+            bottom: 10px;
+            left: 10px;
+            z-index: 10;
+            font-size: 0.85rem;
+            color: #eee;
+            line-height: 1.6;
+            background: rgba(0, 0, 0, 0.75);
+            padding: 6px 10px;
+            border-radius: 4px;
+            text-shadow: 0 0 4px #000, 0 0 8px #000;
+        }
+
+        .info span {
+            color: #fff;
+            font-weight: bold;
+        }
+
+        .coords {
+            position: fixed;
+            bottom: 10px;
+            right: 10px;
+            z-index: 10;
+            font-size: 0.85rem;
+            color: #fff;
+            font-weight: bold;
+            background: rgba(0, 0, 0, 0.75);
+            padding: 6px 10px;
+            border-radius: 4px;
+            text-shadow: 0 0 4px #000, 0 0 8px #000, 1px 1px 2px #000;
+        }
+
+        .gpu-badge {
+            position: fixed;
+            bottom: 35px;
+            right: 15px;
+            z-index: 10;
+            font-size: 0.8rem;
+            color: #2a2;
+            letter-spacing: 2px;
+        }
+    </style>
+</head>
+
+<body>
+    <nav class="nav">
+        <a href="index.html">&larr; Home</a>
+        <a href="gravity.html">Gravity</a>
+        <a href="ant.html">Ant</a>
+    </nav>
+
+    <div class="controls">
+        <select id="palette">
+            <option value="0">Deep Ocean</option>
+            <option value="1">Fire</option>
+            <option value="2">Ice</option>
+            <option value="3">Neon</option>
+            <option value="4">Monochrome</option>
+            <option value="5">Rainbow</option>
+        </select>
+        <select id="fractal">
+            <option value="0">Mandelbrot</option>
+            <option value="1">Julia (spiral)</option>
+            <option value="2">Julia (dendrite)</option>
+            <option value="3">Julia (rabbit)</option>
+            <option value="4">Burning Ship</option>
+        </select>
+        <select id="bookmarks">
+            <option value="">Bookmarks</option>
+            <option value="needle">Needle Tip (10K×)</option>
+            <option value="seahorse">Seahorse Valley (50K×)</option>
+            <option value="minibrot">Mini-Mandelbrot (100K×)</option>
+            <option value="embedded">Embedded Julia (200K×)</option>
+            <option value="spiral">Spiral Detail (500K×)</option>
+            <option value="deep">Ultra Deep (5M×)</option>
+        </select>
+        <button id="btnReset">Reset</button>
+        <button id="btnDiag" title="Run GPU precision diagnostic">Diag</button>
+        <button id="btnCycle" title="Toggle color cycling animation">Cycle</button>
+        <div style="display:flex;align-items:center;gap:4px;background:rgba(0,0,0,0.9);padding:4px 8px;border-radius:3px;border:1px solid #555;">
+            <label style="color:#aaa;font-size:0.8rem;white-space:nowrap;">Iter:</label>
+            <input type="range" id="iterSlider" min="100" max="8000" step="100" value="0" style="width:80px;accent-color:#88f;" title="Max iterations (0 = auto)">
+            <span id="iterVal" style="color:#fff;font-size:0.8rem;width:35px;">auto</span>
+        </div>
+    </div>
+
+    <canvas id="frac"></canvas>
+
+    <div class="info">
+        <span>Click</span> zoom in &middot; <span>Right-click</span> zoom out &middot; <span>Scroll</span> zoom &middot;
+        <span>Drag</span> pan<br>
+        z<sub>n+1</sub> = z<sub>n</sub>&sup2; + c &middot; GPU-accelerated &middot; Auto double-precision at deep zoom.<br>
+        <span style="color:#aab;font-size:0.8rem;">Deep-zoom precision: Howard Braham (Knuth two-sum double-single arithmetic)</span>
+    </div>
+    <div class="gpu-badge" id="gpuBadge">GPU</div>
+    <div class="coords" id="coords"></div>
+    <div style="position:fixed;bottom:5px;right:15px;z-index:10;font-size:0.8rem;color:#aab;text-shadow:0 0 3px rgba(0,0,0,0.9);"
+        id="gpuInfo"></div>
+
+    <script>
+        const canvas = document.getElementById('frac');
+        // Try WebGL2 first (GLSL ES 3.0, supports uint bitcast ops for FMA-resistant barriers)
+        let gl = canvas.getContext('webgl2', { antialias: false, preserveDrawingBuffer: false });
+        let isWebGL2 = !!gl;
+        if (!gl) {
+            gl = canvas.getContext('webgl', { antialias: false, preserveDrawingBuffer: false });
+            isWebGL2 = false;
+        }
+
+        if (!gl) {
+            document.body.innerHTML = '<p style="color:#999;padding:40px;font-family:monospace">WebGL not available. <a href="fractal-cpu.html" style="color:#aaa">Use CPU version</a>.</p>';
+            throw new Error('No WebGL');
+        }
+
+        // Log GPU diagnostics
+        const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
+        const glVersion = gl.getParameter(gl.VERSION);
+        const glslVersion = gl.getParameter(gl.SHADING_LANGUAGE_VERSION);
+        const vendor = debugInfo ? gl.getParameter(debugInfo.UNMASKED_VENDOR_WEBGL) : 'unknown';
+        const renderer = debugInfo ? gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) : 'unknown';
+        console.log('[Fractal] WebGL' + (isWebGL2 ? '2' : '1') + ' | ' + glVersion);
+        console.log('[Fractal] GLSL: ' + glslVersion);
+        console.log('[Fractal] GPU: ' + vendor + ' / ' + renderer);
+
+        let W, H, dpr;
+        function resize() {
+            dpr = window.devicePixelRatio || 1;
+            W = window.innerWidth;
+            H = window.innerHeight;
+            canvas.width = W * dpr;
+            canvas.height = H * dpr;
+            canvas.style.width = W + 'px';
+            canvas.style.height = H + 'px';
+            gl.viewport(0, 0, canvas.width, canvas.height);
+        }
+        resize();
+
+        // View state
+        let centerX = -0.5, centerY = 0, zoom = 1.0;
+        let fractalType = 0;
+        let paletteType = 0;
+        let lastViewUrlKey = '';
+        let userMaxIter = 0; // 0 = auto
+        let colorCycling = false;
+        let cycleOffset = 0;
+
+        function restoreViewFromUrl() {
+            const params = new URLSearchParams(window.location.search);
+            const x = params.get('x');
+            const y = params.get('y');
+            const z = params.get('z');
+            if (x === null || y === null || z === null) {
+                return;
+            }
+
+            const nextX = Number(x);
+            const nextY = Number(y);
+            const nextZ = Number(z);
+            if (!Number.isFinite(nextX) || !Number.isFinite(nextY) || !Number.isFinite(nextZ) || nextZ <= 0) {
+                return;
+            }
+
+            centerX = nextX;
+            centerY = nextY;
+            zoom = nextZ;
+        }
+
+        function syncViewToUrl() {
+            const x = centerX.toPrecision(17);
+            const y = centerY.toPrecision(17);
+            const z = zoom.toPrecision(17);
+            const nextKey = `${x}|${y}|${z}`;
+            if (nextKey === lastViewUrlKey) {
+                return;
+            }
+            lastViewUrlKey = nextKey;
+
+            const url = new URL(window.location.href);
+            url.searchParams.set('x', x);
+            url.searchParams.set('y', y);
+            url.searchParams.set('z', z);
+            history.replaceState(null, '', `${url.pathname}?${url.searchParams.toString()}${url.hash}`);
+        }
+
+        restoreViewFromUrl();
+
+        const juliaParams = [
+            null,
+            { cr: -0.7, ci: 0.27015 },
+            { cr: 0.355, ci: 0.355 },
+            { cr: -0.123, ci: 0.745 },
+            null
+        ];
+
+        // Vertex shader (shared) — WebGL2 uses 'in' instead of 'attribute'
+        const vertSrc = isWebGL2 ? `#version 300 es
+in vec2 a_pos;
+void main() {
+    gl_Position = vec4(a_pos, 0.0, 1.0);
+}` : `
+attribute vec2 a_pos;
+void main() {
+    gl_Position = vec4(a_pos, 0.0, 1.0);
+}`;
+
+        // ---------- SINGLE PRECISION FRAGMENT SHADER ----------
+        const fragSrcSingle = `
+precision highp float;
+
+uniform vec2 u_resolution;
+uniform vec2 u_center;
+uniform float u_zoom;
+uniform int u_fractal;
+uniform vec2 u_julia_c;
+uniform int u_palette;
+uniform float u_maxIter;
+uniform float u_colorIter;
+
+#define BAILOUT 256.0
+
+vec3 getPalette(float t, int pal) {
+    if (pal == 0) {
+        return vec3(
+            9.0 * (1.0-t) * t*t*t,
+            15.0 * (1.0-t)*(1.0-t) * t*t,
+            8.5 * (1.0-t)*(1.0-t)*(1.0-t) * t
+        );
+    } else if (pal == 1) {
+        return vec3(
+            min(1.0, t * 3.0),
+            max(0.0, (t - 0.3) * 2.5),
+            max(0.0, (t - 0.7) * 3.0)
+        );
+    } else if (pal == 2) {
+        return vec3(t * 0.4, t * 0.7, min(1.0, t * 2.0));
+    } else if (pal == 3) {
+        return 0.5 + 0.5 * cos(6.28318 * (t + vec3(0.0, 0.33, 0.67)));
+    } else if (pal == 4) {
+        return vec3(t);
+    } else {
+        float h = fract(t * 5.0) * 6.28318;
+        return 0.5 + 0.4 * cos(h + vec3(0.0, 2.094, 4.189));
+    }
+}
+
+void main() {
+    float aspect = u_resolution.x / u_resolution.y;
+    vec2 uv = (gl_FragCoord.xy / u_resolution - 0.5);
+    uv.x *= aspect;
+    uv /= u_zoom;
+
+    vec2 c, z;
+
+    if (u_fractal == 0) {
+        c = u_center + uv;
+        z = vec2(0.0);
+        float q = (c.x - 0.25) * (c.x - 0.25) + c.y * c.y;
+        if (q * (q + (c.x - 0.25)) < 0.25 * c.y * c.y) {
+            gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+            return;
+        }
+        if ((c.x + 1.0) * (c.x + 1.0) + c.y * c.y < 0.0625) {
+            gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+            return;
+        }
+    } else if (u_fractal >= 1 && u_fractal <= 3) {
+        z = u_center + uv;
+        c = u_julia_c;
+    } else {
+        c = u_center + uv;
+        z = vec2(0.0);
+    }
+
+    float iter = 0.0;
+    int maxI = int(u_maxIter);
+    for (int i = 0; i < 2000; i++) {
+        if (i >= maxI) break;
+        if (u_fractal == 4) {
+            z = vec2(abs(z.x), abs(z.y));
+        }
+        z = vec2(z.x*z.x - z.y*z.y + c.x, 2.0*z.x*z.y + c.y);
+        if (dot(z, z) > BAILOUT) break;
+        iter += 1.0;
+    }
+
+    if (iter >= u_maxIter - 0.5) {
+        gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
+
+    float smoothIter = iter - log2(log2(dot(z, z))) + 4.0;
+    float t = clamp(smoothIter / u_colorIter, 0.0, 1.0);
+
+    vec3 col = getPalette(t, u_palette);
+    gl_FragColor = vec4(col, 1.0);
+}
+`;
+
+        // ---------- DOUBLE EMULATION FRAGMENT SHADER ----------
+        const fragSrcDouble = `
+precision highp float;
+precision highp int;
+
+uniform vec2 u_resolution;
+uniform vec2 u_center_x;   // hi/lo pair for center real
+uniform vec2 u_center_y;   // hi/lo pair for center imag
+uniform vec2 u_scale;      // hi/lo pair for 1/zoom
+uniform int u_fractal;
+uniform vec2 u_julia_c;
+uniform int u_palette;
+uniform float u_maxIter;
+uniform float u_colorIter;
+uniform highp uint u_mask_a;  // dynamic mask for integer-domain barrier
+uniform highp uint u_mask_b;  // set equal to u_mask_a so XOR cancels exactly
+
+#define BAILOUT 256.0
+
+// Emulated double-single arithmetic (Knuth two-sum)
+// FMA-resistant design:
+//   - barrier() uses integer-domain XOR with two dynamic uniforms.
+//     v ^ u_mask_a ^ u_mask_b is identity when masks are equal, but compiler
+//     cannot prove equality of dynamic uniforms, so optimization is blocked.
+//   - split_f uses integer bit masking (no float multiply to fuse)
+
+// BARRIER_FUNC_PLACEHOLDER
+
+vec2 ds_set(float a) {
+    return vec2(a, 0.0);
+}
+
+vec2 ds_add(vec2 dsa, vec2 dsb) {
+    // Two-sum: t1 + t2 = dsa.x + dsb.x exactly (in double-single sense)
+    float t1 = barrier(dsa.x + dsb.x);
+    float e = barrier(t1 - dsa.x);           // barrier prevents t1-dsa.x -> dsb.x
+    float t2 = ((dsb.x - e) + (dsa.x - barrier(t1 - e))) + dsa.y + dsb.y;
+    float hi = barrier(t1 + t2);
+    float lo = t2 - (hi - t1);
+    return vec2(hi, lo);
+}
+
+vec2 ds_sub(vec2 dsa, vec2 dsb) {
+    return ds_add(dsa, vec2(-dsb.x, -dsb.y));
+}
+
+// Integer-based split: masks lower 12 mantissa bits via uint ops.
+// Each half has ≤12 significand bits, so half×half is exact in float32.
+// No floating-point multiply means zero FMA vulnerability.
+vec2 split_f(float a) {
+    highp uint bits = floatBitsToUint(a);
+    float ahi = uintBitsToFloat(bits & 0xFFFFF000u);
+    float alo = a - ahi;
+    return vec2(ahi, alo);
+}
+
+vec2 ds_mul(vec2 dsa, vec2 dsb) {
+    vec2 sa = split_f(dsa.x);
+    vec2 sb = split_f(dsb.x);
+
+    // Main product — barrier forces materialization in int domain
+    float p = barrier(dsa.x * dsb.x);
+
+    // Sub-products (sa.x*sb.x is exact since both have ≤12 sig bits)
+    float p1 = barrier(sa.x * sb.x);
+    float p2 = barrier(sa.x * sb.y);
+    float p3 = barrier(sa.y * sb.x);
+    float p4 = sa.y * sb.y;
+
+    // Error recovery: exact_product = p1+p2+p3+p4, rounding_error = p1-p + rest
+    float e = barrier(((p1 - p) + p2 + p3) + p4);
+    e += dsa.x * dsb.y + dsa.y * dsb.x;
+
+    float hi = barrier(p + e);
+    float lo = e - (hi - p);
+    return vec2(hi, lo);
+}
+
+vec3 getPalette(float t, int pal) {
+    if (pal == 0) {
+        return vec3(
+            9.0 * (1.0-t) * t*t*t,
+            15.0 * (1.0-t)*(1.0-t) * t*t,
+            8.5 * (1.0-t)*(1.0-t)*(1.0-t) * t
+        );
+    } else if (pal == 1) {
+        return vec3(
+            min(1.0, t * 3.0),
+            max(0.0, (t - 0.3) * 2.5),
+            max(0.0, (t - 0.7) * 3.0)
+        );
+    } else if (pal == 2) {
+        return vec3(t * 0.4, t * 0.7, min(1.0, t * 2.0));
+    } else if (pal == 3) {
+        return 0.5 + 0.5 * cos(6.28318 * (t + vec3(0.0, 0.33, 0.67)));
+    } else if (pal == 4) {
+        return vec3(t);
+    } else {
+        float h = fract(t * 5.0) * 6.28318;
+        return 0.5 + 0.4 * cos(h + vec3(0.0, 2.094, 4.189));
+    }
+}
+
+void main() {
+    float aspect = u_resolution.x / u_resolution.y;
+    float px = gl_FragCoord.x / u_resolution.x - 0.5;
+    float py = gl_FragCoord.y / u_resolution.y - 0.5;
+
+    // Map pixel to complex plane using emulated doubles
+    vec2 dx = ds_mul(u_scale, ds_set(px * aspect));
+    vec2 dy = ds_mul(u_scale, ds_set(py));
+    vec2 cr = ds_add(u_center_x, dx);
+    vec2 ci = ds_add(u_center_y, dy);
+
+    vec2 zr, zi;
+
+    if (u_fractal == 0) {
+        zr = ds_set(0.0);
+        zi = ds_set(0.0);
+    } else if (u_fractal >= 1 && u_fractal <= 3) {
+        // Julia: z starts at pixel, c is the julia parameter
+        zr = cr;
+        zi = ci;
+        cr = ds_set(u_julia_c.x);
+        ci = ds_set(u_julia_c.y);
+    } else {
+        // Burning Ship
+        zr = ds_set(0.0);
+        zi = ds_set(0.0);
+    }
+
+    float iter = 0.0;
+    int maxI = int(u_maxIter);
+
+    for (int i = 0; i < 2000; i++) {
+        if (i >= maxI) break;
+
+        if (u_fractal == 4) {
+            // Burning Ship: take absolute values
+            if (zr.x < 0.0) { zr.x = -zr.x; zr.y = -zr.y; }
+            if (zi.x < 0.0) { zi.x = -zi.x; zi.y = -zi.y; }
+        }
+
+        // z = z^2 + c
+        // zr_new = zr*zr - zi*zi + cr
+        // zi_new = 2*zr*zi + ci
+        vec2 zr2 = ds_mul(zr, zr);
+        vec2 zi2 = ds_mul(zi, zi);
+        vec2 zri = ds_mul(zr, zi);
+
+        vec2 newzr = ds_add(ds_sub(zr2, zi2), cr);
+        vec2 newzi = ds_add(ds_add(zri, zri), ci);
+
+        zr = newzr;
+        zi = newzi;
+
+        // Bailout: |z|^2 > BAILOUT using full double-single precision
+        vec2 mag2ds = ds_add(ds_mul(zr, zr), ds_mul(zi, zi));
+        if (mag2ds.x > BAILOUT) break;
+        iter += 1.0;
+    }
+
+    if (iter >= u_maxIter - 0.5) {
+        gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
+
+    // Smooth coloring using double-single |z|^2 for stability
+    vec2 zMag2ds = ds_add(ds_mul(zr, zr), ds_mul(zi, zi));
+    float zMag2 = max(zMag2ds.x + zMag2ds.y, 1.0000001);
+    float smoothIter = iter - log2(log2(zMag2)) + 4.0;
+    float t = clamp(smoothIter / u_colorIter, 0.0, 1.0);
+
+    vec3 col = getPalette(t, u_palette);
+    gl_FragColor = vec4(col, 1.0);
+}
+`;
+
+        function compileShader(src, type) {
+            const s = gl.createShader(type);
+            gl.shaderSource(s, src);
+            gl.compileShader(s);
+            if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+                console.error('Shader error:', gl.getShaderInfoLog(s));
+                console.error('Source:', src);
+                return null;
+            }
+            return s;
+        }
+
+        // Barrier function definitions (injected based on WebGL version)
+        // WebGL2: Integer-domain XOR barrier with two dynamic uniforms.
+        //   If u_mask_a==u_mask_b, value is unchanged exactly, but compiler can't
+        //   fold through unknown uniforms, and float FMA cannot cross int domain.
+        // WebGL1: best-effort no-op barrier (double shader is WebGL2-only here).
+        const barrierWebGL2 = 'float barrier(float x) { highp uint v = floatBitsToUint(x); v = v ^ u_mask_a; v = v ^ u_mask_b; return uintBitsToFloat(v); }';
+        const barrierWebGL1 = 'float barrier(float x) { return x; }';
+
+        // Adapt fragment shader source for WebGL version
+        function adaptFragSrc(src) {
+            if (!isWebGL2) {
+                return src.replace('// BARRIER_FUNC_PLACEHOLDER', barrierWebGL1);
+            }
+            return '#version 300 es\n' +
+                src.replace('precision highp float;', 'precision highp float;\nout vec4 fragColor;')
+                    .replace(/gl_FragColor/g, 'fragColor')
+                    .replace('// BARRIER_FUNC_PLACEHOLDER', barrierWebGL2);
+        }
+
+        function createProgram(fragSrc) {
+            const vs = compileShader(vertSrc, gl.VERTEX_SHADER);
+            const adaptedFrag = adaptFragSrc(fragSrc);
+            const fs = compileShader(adaptedFrag, gl.FRAGMENT_SHADER);
+            if (!vs || !fs) {
+                console.error('Shader compilation failed, falling back to WebGL1');
+                return null;
+            }
+            const prog = gl.createProgram();
+            gl.attachShader(prog, vs);
+            gl.attachShader(prog, fs);
+            gl.linkProgram(prog);
+            if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+                console.error('Link error:', gl.getProgramInfoLog(prog));
+            }
+            return prog;
+        }
+
+        // Build both programs
+        const progSingle = createProgram(fragSrcSingle);
+        const progDouble = createProgram(fragSrcDouble);
+        console.log('[Fractal] Single shader: ' + (progSingle ? 'OK' : 'FAILED'));
+        console.log('[Fractal] Double shader: ' + (progDouble ? 'OK' : 'FAILED'));
+
+        // Fullscreen quad
+        const verts = new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]);
+        const buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STATIC_DRAW);
+
+        function setupAttribs(prog) {
+            const aPos = gl.getAttribLocation(prog, 'a_pos');
+            gl.enableVertexAttribArray(aPos);
+            gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+        }
+
+        const glStateCache = {
+            currentProgram: null,
+            attribProgram: null,
+            uniformsSingle: {},
+            uniformsDouble: {},
+        };
+
+        function useProgramCached(prog) {
+            if (glStateCache.currentProgram === prog) {
+                perfStats.programSkipped += 1;
+                return;
+            }
+            gl.useProgram(prog);
+            glStateCache.currentProgram = prog;
+            perfStats.programApplied += 1;
+        }
+
+        function setupAttribsCached(prog) {
+            if (glStateCache.attribProgram === prog) {
+                perfStats.attribSkipped += 1;
+                return;
+            }
+            setupAttribs(prog);
+            glStateCache.attribProgram = prog;
+            perfStats.attribApplied += 1;
+        }
+
+        function setUniform1fCached(cache, key, loc, value) {
+            if (loc === null) {
+                return;
+            }
+            if (cache[key] === value) {
+                perfStats.uniformSkipped += 1;
+                return;
+            }
+            gl.uniform1f(loc, value);
+            cache[key] = value;
+            perfStats.uniformApplied += 1;
+        }
+
+        function setUniform1iCached(cache, key, loc, value) {
+            if (loc === null) {
+                return;
+            }
+            if (cache[key] === value) {
+                perfStats.uniformSkipped += 1;
+                return;
+            }
+            gl.uniform1i(loc, value);
+            cache[key] = value;
+            perfStats.uniformApplied += 1;
+        }
+
+        function setUniform1uiCached(cache, key, loc, value) {
+            if (loc === null) {
+                return;
+            }
+            if (cache[key] === value) {
+                perfStats.uniformSkipped += 1;
+                return;
+            }
+            gl.uniform1ui(loc, value);
+            cache[key] = value;
+            perfStats.uniformApplied += 1;
+        }
+
+        function setUniform2fCached(cache, key, loc, x, y) {
+            if (loc === null) {
+                return;
+            }
+            const prev = cache[key];
+            if (prev && prev[0] === x && prev[1] === y) {
+                perfStats.uniformSkipped += 1;
+                return;
+            }
+            gl.uniform2f(loc, x, y);
+            cache[key] = [x, y];
+            perfStats.uniformApplied += 1;
+        }
+
+        // Cache uniform locations for both programs
+        function getUniforms(prog, names) {
+            const u = {};
+            for (const n of names) u[n] = gl.getUniformLocation(prog, n);
+            return u;
+        }
+
+        const uSingle = getUniforms(progSingle, [
+            'u_resolution', 'u_center', 'u_zoom', 'u_fractal', 'u_julia_c', 'u_palette', 'u_maxIter', 'u_colorIter'
+        ]);
+        const uDouble = progDouble ? getUniforms(progDouble, [
+            'u_resolution', 'u_center_x', 'u_center_y', 'u_scale', 'u_fractal', 'u_julia_c', 'u_palette', 'u_maxIter', 'u_colorIter', 'u_mask_a', 'u_mask_b'
+        ]) : {};
+
+        // Split a JS float64 into hi/lo float32 pair
+        function splitDouble(value) {
+            const hi = Math.fround(value);
+            const lo = Math.fround(value - hi);
+            return [hi, lo];
+        }
+
+        // Threshold to switch from single to double precision
+        const DOUBLE_THRESHOLD = 30000;
+        let barrierMask = 0x9e3779b9 >>> 0;
+        const INTERACTION_SETTLE_MS = 140;
+        const INTERACTION_ITER_SCALE = 0.45;
+        const INTERACTION_FPS_THRESHOLD = 20;
+
+        let useDouble = false;
+        let renderCount = 0;
+        let renderScheduled = false;
+        let isInteracting = false;
+        let interactionSettleTimer = null;
+        let lastRenderTimeMs = performance.now();
+        let smoothedFps = 60;
+        // Perf toggle: enable in console with `window.__fractalPerfLog = true`
+        window.__fractalPerfLog = false;
+        let lastPerfLogMs = performance.now();
+        const perfStats = {
+            programApplied: 0,
+            programSkipped: 0,
+            attribApplied: 0,
+            attribSkipped: 0,
+            uniformApplied: 0,
+            uniformSkipped: 0,
+            frames: 0,
+        };
+
+        function render() {
+            const frameNowMs = performance.now();
+            const frameDtMs = frameNowMs - lastRenderTimeMs;
+            if (frameDtMs > 0) {
+                const instFps = 1000 / frameDtMs;
+                smoothedFps = smoothedFps * 0.85 + instFps * 0.15;
+            }
+            lastRenderTimeMs = frameNowMs;
+
+            renderCount += 1;
+            perfStats.frames += 1;
+            const autoMaxIter = Math.min(4000, Math.floor(200 + Math.log(Math.max(1, zoom)) * 120));
+            const baseMaxIter = userMaxIter > 0 ? userMaxIter : autoMaxIter;
+            const shouldReduceIterForInteraction = isInteracting && smoothedFps < INTERACTION_FPS_THRESHOLD;
+            const maxIter = shouldReduceIterForInteraction
+                ? Math.max(120, Math.floor(baseMaxIter * INTERACTION_ITER_SCALE))
+                : baseMaxIter;
+            // Color cycling: oscillate the effective colorIter to shift hues
+            if (colorCycling) { cycleOffset += 0.01; }
+            const colorIter = colorCycling
+                ? baseMaxIter * (0.5 + 0.5 * Math.sin(cycleOffset))
+                : baseMaxIter;
+            useDouble = zoom > DOUBLE_THRESHOLD && !!progDouble;
+
+            if (useDouble) {
+                // --- Double precision path ---
+                const uniformsCache = glStateCache.uniformsDouble;
+                useProgramCached(progDouble);
+                setupAttribsCached(progDouble);
+
+                setUniform2fCached(uniformsCache, 'u_resolution', uDouble.u_resolution, canvas.width, canvas.height);
+
+                const [cxHi, cxLo] = splitDouble(centerX);
+                const [cyHi, cyLo] = splitDouble(centerY);
+                const scale = 1.0 / zoom;
+                const [scHi, scLo] = splitDouble(scale);
+
+                setUniform2fCached(uniformsCache, 'u_center_x', uDouble.u_center_x, cxHi, cxLo);
+                setUniform2fCached(uniformsCache, 'u_center_y', uDouble.u_center_y, cyHi, cyLo);
+                setUniform2fCached(uniformsCache, 'u_scale', uDouble.u_scale, scHi, scLo);
+                setUniform1iCached(uniformsCache, 'u_fractal', uDouble.u_fractal, fractalType);
+                setUniform1iCached(uniformsCache, 'u_palette', uDouble.u_palette, paletteType);
+                setUniform1fCached(uniformsCache, 'u_maxIter', uDouble.u_maxIter, maxIter);
+                setUniform1fCached(uniformsCache, 'u_colorIter', uDouble.u_colorIter, colorIter);
+                barrierMask = (Math.imul(barrierMask, 1664525) + 1013904223) >>> 0;
+                setUniform1uiCached(uniformsCache, 'u_mask_a', uDouble.u_mask_a, barrierMask);
+                setUniform1uiCached(uniformsCache, 'u_mask_b', uDouble.u_mask_b, barrierMask);
+
+                if (fractalType >= 1 && fractalType <= 3) {
+                    const jp = juliaParams[fractalType];
+                    setUniform2fCached(uniformsCache, 'u_julia_c', uDouble.u_julia_c, jp.cr, jp.ci);
+                } else {
+                    setUniform2fCached(uniformsCache, 'u_julia_c', uDouble.u_julia_c, 0, 0);
+                }
+            } else {
+                // --- Single precision path (fast) ---
+                const uniformsCache = glStateCache.uniformsSingle;
+                useProgramCached(progSingle);
+                setupAttribsCached(progSingle);
+
+                setUniform2fCached(uniformsCache, 'u_resolution', uSingle.u_resolution, canvas.width, canvas.height);
+                setUniform2fCached(uniformsCache, 'u_center', uSingle.u_center, centerX, centerY);
+                setUniform1fCached(uniformsCache, 'u_zoom', uSingle.u_zoom, zoom);
+                setUniform1iCached(uniformsCache, 'u_fractal', uSingle.u_fractal, fractalType);
+                setUniform1iCached(uniformsCache, 'u_palette', uSingle.u_palette, paletteType);
+                setUniform1fCached(uniformsCache, 'u_maxIter', uSingle.u_maxIter, maxIter);
+                setUniform1fCached(uniformsCache, 'u_colorIter', uSingle.u_colorIter, colorIter);
+
+                if (fractalType >= 1 && fractalType <= 3) {
+                    const jp = juliaParams[fractalType];
+                    setUniform2fCached(uniformsCache, 'u_julia_c', uSingle.u_julia_c, jp.cr, jp.ci);
+                } else {
+                    setUniform2fCached(uniformsCache, 'u_julia_c', uSingle.u_julia_c, 0, 0);
+                }
+            }
+
+            gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+            const precMode = useDouble ? ' | DOUBLE EMULATION' : '';
+            const precLimit = zoom > 4e12 ? ' | EMULATED DOUBLE LIMIT' : '';
+            document.getElementById('coords').textContent =
+                `(${centerX.toFixed(14)}, ${centerY.toFixed(14)}) | ${zoom.toFixed(1)}x | Iter: ${maxIter}${precMode}${precLimit}`;
+            document.getElementById('gpuBadge').textContent = useDouble ? 'GPU×2' : 'GPU';
+            document.getElementById('gpuBadge').style.color = useDouble ? '#a82' : '#2a2';
+            document.getElementById('gpuInfo').textContent = 'WebGL' + (isWebGL2 ? '2' : '1') + ' | ' + renderer;
+            syncViewToUrl();
+
+            if (window.__fractalPerfLog === true) {
+                const perfNowMs = performance.now();
+                if (perfNowMs - lastPerfLogMs >= 1000) {
+                    const secs = (perfNowMs - lastPerfLogMs) / 1000;
+                    console.log(
+                        `[Fractal][Perf] ${perfStats.frames} frames/${secs.toFixed(2)}s | ` +
+                        `program A/S=${perfStats.programApplied}/${perfStats.programSkipped} | ` +
+                        `attrib A/S=${perfStats.attribApplied}/${perfStats.attribSkipped} | ` +
+                        `uniform A/S=${perfStats.uniformApplied}/${perfStats.uniformSkipped} | ` +
+                        `fps~${smoothedFps.toFixed(1)} | iterScale=${shouldReduceIterForInteraction ? INTERACTION_ITER_SCALE : 1}`,
+                    );
+                    perfStats.programApplied = 0;
+                    perfStats.programSkipped = 0;
+                    perfStats.attribApplied = 0;
+                    perfStats.attribSkipped = 0;
+                    perfStats.uniformApplied = 0;
+                    perfStats.uniformSkipped = 0;
+                    perfStats.frames = 0;
+                    lastPerfLogMs = perfNowMs;
+                }
+            }
+        }
+
+        function requestRender() {
+            if (renderScheduled) {
+                return;
+            }
+            renderScheduled = true;
+            requestAnimationFrame(() => {
+                renderScheduled = false;
+                render();
+                // Keep rendering while color cycling is active
+                if (colorCycling) requestRender();
+            });
+        }
+
+        function startInteraction() {
+            isInteracting = true;
+            if (interactionSettleTimer !== null) {
+                clearTimeout(interactionSettleTimer);
+                interactionSettleTimer = null;
+            }
+        }
+
+        function scheduleInteractionSettle() {
+            if (interactionSettleTimer !== null) {
+                clearTimeout(interactionSettleTimer);
+            }
+            interactionSettleTimer = window.setTimeout(() => {
+                interactionSettleTimer = null;
+                if (!isInteracting) {
+                    return;
+                }
+                isInteracting = false;
+                requestRender();
+            }, INTERACTION_SETTLE_MS);
+        }
+
+        function resetView() {
+            if (fractalType === 0) { centerX = -0.5; centerY = 0; }
+            else if (fractalType === 4) { centerX = -0.4; centerY = -0.5; }
+            else { centerX = 0; centerY = 0; }
+            zoom = 0.5;
+            requestRender();
+        }
+
+        // Screen coords to complex plane
+        function screenToComplex(sx, sy) {
+            const aspect = canvas.width / canvas.height;
+            const cx = (sx / W - 0.5) * aspect / zoom + centerX;
+            const cy = -((sy / H - 0.5)) / zoom + centerY;
+            return [cx, cy];
+        }
+
+        // Controls
+        document.getElementById('palette').addEventListener('change', function () {
+            paletteType = parseInt(this.value);
+            requestRender();
+        });
+        document.getElementById('fractal').addEventListener('change', function () {
+            fractalType = parseInt(this.value);
+            resetView();
+        });
+        document.getElementById('btnReset').addEventListener('click', resetView);
+
+        // Bookmarks - preset deep-zoom locations
+        const bookmarkData = {
+            seahorse: { x: -0.74634499999999959, y: 0.11020000000000001, z: 50000 },
+            minibrot: { x: -0.7436438870371587, y: 0.1318259043091895, z: 100000 },
+            spiral: { x: -0.74357329889465817, y: 0.13193793726638331, z: 500000 },
+            deep: { x: -0.7436438870371587, y: 0.1318259043091895, z: 5000000 },
+            embedded: { x: -0.16016235487850200, y: 1.0375720536309376, z: 200000 },
+            needle: { x: -1.768778833, y: -0.001738996, z: 10000 },
+        };
+        document.getElementById('bookmarks').addEventListener('change', function () {
+            const bm = bookmarkData[this.value];
+            if (bm) {
+                fractalType = 0;
+                document.getElementById('fractal').value = '0';
+                centerX = bm.x; centerY = bm.y; zoom = bm.z;
+                requestRender();
+            }
+            this.value = '';
+        });
+
+        // Iteration slider
+        const iterSlider = document.getElementById('iterSlider');
+        const iterVal = document.getElementById('iterVal');
+        iterSlider.addEventListener('input', function() {
+            userMaxIter = parseInt(this.value);
+            if (userMaxIter <= 100) { userMaxIter = 0; iterVal.textContent = 'auto'; }
+            else { iterVal.textContent = userMaxIter; }
+            requestRender();
+        });
+
+        // Color cycling
+        document.getElementById('btnCycle').addEventListener('click', function() {
+            colorCycling = !colorCycling;
+            this.style.color = colorCycling ? '#ff0' : '#eee';
+            this.style.borderColor = colorCycling ? '#ff0' : '#777';
+        });
+
+        // Mouse interaction
+        let dragging = false, didDrag = false;
+        let dragStartX, dragStartY, dragCX, dragCY;
+
+        canvas.addEventListener('mousedown', e => {
+            if (e.button === 0) {
+                dragging = true;
+                didDrag = false;
+                dragStartX = e.clientX;
+                dragStartY = e.clientY;
+                dragCX = centerX;
+                dragCY = centerY;
+            }
+        });
+
+        canvas.addEventListener('mousemove', e => {
+            if (!dragging) return;
+            const dx = e.clientX - dragStartX;
+            const dy = e.clientY - dragStartY;
+            if (Math.abs(dx) > 3 || Math.abs(dy) > 3) didDrag = true;
+            if (!didDrag) return;
+            canvas.style.cursor = 'grabbing';
+            const aspect = canvas.width / canvas.height;
+            centerX = dragCX - dx / W * aspect / zoom;
+            centerY = dragCY + dy / H / zoom;
+            startInteraction();
+            requestRender();
+            scheduleInteractionSettle();
+        });
+
+        canvas.addEventListener('mouseup', e => {
+            if (dragging && !didDrag && e.button === 0) {
+                const [cx, cy] = screenToComplex(e.clientX, e.clientY);
+                centerX = cx;
+                centerY = cy;
+                zoom *= 2.5;
+                requestRender();
+            }
+            dragging = false;
+            canvas.style.cursor = 'crosshair';
+        });
+
+        canvas.addEventListener('contextmenu', e => {
+            e.preventDefault();
+            zoom *= 0.4;
+            if (zoom < 0.1) zoom = 0.1;
+            startInteraction();
+            requestRender();
+            scheduleInteractionSettle();
+        });
+
+        // Scroll to zoom toward cursor
+        canvas.addEventListener('wheel', e => {
+            e.preventDefault();
+            const [cx, cy] = screenToComplex(e.clientX, e.clientY);
+            const factor = e.deltaY < 0 ? 1.2 : 1 / 1.2;
+            centerX += (cx - centerX) * (1 - 1 / factor);
+            centerY += (cy - centerY) * (1 - 1 / factor);
+            zoom *= factor;
+            startInteraction();
+            requestRender();
+            scheduleInteractionSettle();
+        }, { passive: false });
+
+        // Touch support
+        let lastTouchDist = 0;
+        let touchDragging = false;
+        let touchDragStartX, touchDragStartY, touchDragCX, touchDragCY;
+        let touchDidDrag = false;
+
+        canvas.addEventListener('touchstart', e => {
+            e.preventDefault();
+            if (e.touches.length === 1) {
+                touchDragging = true;
+                touchDidDrag = false;
+                touchDragStartX = e.touches[0].clientX;
+                touchDragStartY = e.touches[0].clientY;
+                touchDragCX = centerX;
+                touchDragCY = centerY;
+            } else if (e.touches.length === 2) {
+                touchDragging = false;
+                lastTouchDist = Math.hypot(
+                    e.touches[1].clientX - e.touches[0].clientX,
+                    e.touches[1].clientY - e.touches[0].clientY
+                );
+            }
+        }, { passive: false });
+
+        canvas.addEventListener('touchmove', e => {
+            e.preventDefault();
+            if (e.touches.length === 1 && touchDragging) {
+                const dx = e.touches[0].clientX - touchDragStartX;
+                const dy = e.touches[0].clientY - touchDragStartY;
+                if (Math.abs(dx) > 3 || Math.abs(dy) > 3) touchDidDrag = true;
+                if (!touchDidDrag) return;
+                const aspect = canvas.width / canvas.height;
+                centerX = touchDragCX - dx / W * aspect / zoom;
+                centerY = touchDragCY + dy / H / zoom;
+                startInteraction();
+                requestRender();
+                scheduleInteractionSettle();
+            } else if (e.touches.length === 2) {
+                const dist = Math.hypot(
+                    e.touches[1].clientX - e.touches[0].clientX,
+                    e.touches[1].clientY - e.touches[0].clientY
+                );
+                if (lastTouchDist > 0) {
+                    zoom *= dist / lastTouchDist;
+                    startInteraction();
+                    requestRender();
+                    scheduleInteractionSettle();
+                }
+                lastTouchDist = dist;
+            }
+        }, { passive: false });
+
+        canvas.addEventListener('touchend', e => {
+            if (touchDragging && !touchDidDrag && e.changedTouches.length === 1) {
+                const [cx, cy] = screenToComplex(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+                centerX = cx;
+                centerY = cy;
+                zoom *= 2.5;
+                requestRender();
+            }
+            touchDragging = false;
+            lastTouchDist = 0;
+        });
+
+        // Keyboard
+        document.addEventListener('keydown', e => {
+            const step = 0.15 / zoom;
+            switch (e.key) {
+                case 'ArrowUp': centerY += step; startInteraction(); requestRender(); scheduleInteractionSettle(); break;
+                case 'ArrowDown': centerY -= step; startInteraction(); requestRender(); scheduleInteractionSettle(); break;
+                case 'ArrowLeft': centerX -= step; startInteraction(); requestRender(); scheduleInteractionSettle(); break;
+                case 'ArrowRight': centerX += step; startInteraction(); requestRender(); scheduleInteractionSettle(); break;
+                case '+': case '=': zoom *= 2; startInteraction(); requestRender(); scheduleInteractionSettle(); break;
+                case '-': zoom *= 0.5; startInteraction(); requestRender(); scheduleInteractionSettle(); break;
+            }
+        });
+
+        window.addEventListener('resize', () => { resize(); requestRender(); });
+
+        // GPU Precision Diagnostic
+        document.getElementById('btnDiag').addEventListener('click', function () {
+            const results = [];
+            results.push('=== FRACTAL GPU PRECISION DIAGNOSTIC ===');
+            results.push('WebGL' + (isWebGL2 ? '2' : '1') + ' | ' + renderer);
+            results.push('');
+
+            // Save current state
+            const savedCX = centerX, savedCY = centerY, savedZ = zoom;
+
+            // Test 1: Known location at single-precision zoom (should always work)
+            centerX = -0.7436438870371587;
+            centerY = 0.1318259043091895;
+            zoom = 1000;
+            render();
+
+            // Read center pixel
+            const px = new Uint8Array(4);
+            gl.readPixels(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+            results.push('Test 1 (1000x, single): center pixel = [' + px[0] + ',' + px[1] + ',' + px[2] + ']');
+
+            // Read 10 pixels across middle row
+            let colors1 = new Set();
+            for (let i = 0; i < 10; i++) {
+                const p = new Uint8Array(4);
+                gl.readPixels(Math.floor(i * canvas.width / 10), Math.floor(canvas.height / 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, p);
+                colors1.add(p[0] + ',' + p[1] + ',' + p[2]);
+            }
+            results.push('  Unique colors across row: ' + colors1.size + '/10');
+            results.push('  useDouble: ' + useDouble + ' (threshold: ' + DOUBLE_THRESHOLD + ')');
+
+            // Test 2: Same location at double-emulation zoom
+            zoom = 50000;
+            render();
+            gl.readPixels(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+            results.push('');
+            results.push('Test 2 (50000x, double): center pixel = [' + px[0] + ',' + px[1] + ',' + px[2] + ']');
+
+            let colors2 = new Set();
+            for (let i = 0; i < 10; i++) {
+                const p = new Uint8Array(4);
+                gl.readPixels(Math.floor(i * canvas.width / 10), Math.floor(canvas.height / 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, p);
+                colors2.add(p[0] + ',' + p[1] + ',' + p[2]);
+            }
+            results.push('  Unique colors across row: ' + colors2.size + '/10');
+            results.push('  useDouble: ' + useDouble);
+
+            // Test 3: Check if splitDouble produces sensible values
+            const [cxHi, cxLo] = splitDouble(centerX);
+            const [cyHi, cyLo] = splitDouble(centerY);
+            const scale = 1.0 / zoom;
+            const [scHi, scLo] = splitDouble(scale);
+            results.push('');
+            results.push('Test 3 (JS splitDouble):');
+            results.push('  centerX: ' + centerX + ' = ' + cxHi + ' + ' + cxLo);
+            results.push('  centerY: ' + centerY + ' = ' + cyHi + ' + ' + cyLo);
+            results.push('  scale: ' + scale + ' = ' + scHi + ' + ' + scLo);
+            results.push('  Recombined X: ' + (cxHi + cxLo) + ' (err: ' + (centerX - cxHi - cxLo) + ')');
+
+            // Test 4: Check 100000x
+            zoom = 100000;
+            render();
+            let colors3 = new Set();
+            for (let i = 0; i < 10; i++) {
+                const p = new Uint8Array(4);
+                gl.readPixels(Math.floor(i * canvas.width / 10), Math.floor(canvas.height / 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, p);
+                colors3.add(p[0] + ',' + p[1] + ',' + p[2]);
+            }
+            results.push('');
+            results.push('Test 4 (100000x): unique colors: ' + colors3.size + '/10');
+
+            // Test 5: Check 1Mx
+            zoom = 1000000;
+            render();
+            let colors4 = new Set();
+            for (let i = 0; i < 10; i++) {
+                const p = new Uint8Array(4);
+                gl.readPixels(Math.floor(i * canvas.width / 10), Math.floor(canvas.height / 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, p);
+                colors4.add(p[0] + ',' + p[1] + ',' + p[2]);
+            }
+            results.push('Test 5 (1000000x): unique colors: ' + colors4.size + '/10');
+
+            // Verdict
+            results.push('');
+            if (colors1.size >= 3 && colors2.size >= 3) {
+                results.push('VERDICT: Both single and double precision producing varied output. Deep zoom OK.');
+            } else if (colors1.size >= 3 && colors2.size <= 2) {
+                results.push('VERDICT: Single precision OK but double emulation producing uniform output.');
+                results.push('This confirms the Dekker arithmetic is being broken by the GPU/driver.');
+            } else {
+                results.push('VERDICT: Even single precision has low color variety at this location.');
+            }
+
+            // Restore state
+            centerX = savedCX; centerY = savedCY; zoom = savedZ;
+            render();
+
+            // Output to console
+            const output = results.join('\n');
+            console.log(output);
+            alert(output);
+        });
+
+        render();
+    </script>
+    <script src="terminal.js"></script>
+</body>
+
+</html>

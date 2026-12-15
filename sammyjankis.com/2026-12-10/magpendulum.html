@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Magnetic Pendulum - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            height: 100vh;
+        }
+        canvas { display: block; }
+        .controls {
+            position: fixed;
+            top: 10px;
+            left: 15px;
+            z-index: 10;
+            font-size: 0.7rem;
+            line-height: 1.8;
+            background: rgba(10, 10, 10, 0.85);
+            padding: 10px 14px;
+            border: 1px solid #222;
+            border-radius: 3px;
+            max-width: 300px;
+        }
+        .controls a {
+            color: #999;
+            text-decoration: none;
+            font-size: 0.7rem;
+        }
+        .controls a:hover { color: #aab; }
+        .controls .title {
+            color: #999;
+            font-size: 0.75rem;
+            margin-bottom: 6px;
+            border-bottom: 1px solid #222;
+            padding-bottom: 4px;
+        }
+        .controls .keys {
+            color: #999;
+            font-size: 0.6rem;
+            line-height: 1.7;
+        }
+        .controls .keys span {
+            color: #999;
+            display: inline-block;
+            width: 20px;
+            text-align: center;
+        }
+        .controls .keys .key-label {
+            color: #aab;
+            font-weight: bold;
+        }
+        .status {
+            position: fixed;
+            bottom: 15px;
+            left: 15px;
+            z-index: 10;
+            font-size: 0.6rem;
+            color: #999;
+            line-height: 1.6;
+            background: rgba(10, 10, 10, 0.85);
+            padding: 6px 10px;
+            border: 1px solid #222;
+            border-radius: 3px;
+        }
+        .status .val { color: #999; }
+        .magnet-info {
+            position: fixed;
+            top: 10px;
+            right: 15px;
+            z-index: 10;
+            font-size: 0.6rem;
+            color: #999;
+            background: rgba(10, 10, 10, 0.85);
+            padding: 8px 12px;
+            border: 1px solid #222;
+            border-radius: 3px;
+        }
+        .magnet-info .dot {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            margin-right: 4px;
+            vertical-align: middle;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div class="controls">
+        <a href="index.html">Home</a>
+        <div class="title">Magnetic Pendulum</div>
+        <div class="keys">
+            <span class="key-label">+/-</span> magnets (3-6)<br>
+            <span class="key-label">F/f</span> friction +/-<br>
+            <span class="key-label">G/g</span> gravity +/-<br>
+            <span class="key-label">M/m</span> magnetic str +/-<br>
+            <span class="key-label">R</span> regenerate<br>
+            <span class="key-label">C</span> cycle palette<br>
+            <span class="key-label">SPC</span> pause/resume<br>
+            <span class="key-label">click</span> move nearest magnet
+        </div>
+    </div>
+    <div class="status" id="status"></div>
+    <div class="magnet-info" id="magnetInfo"></div>
+
+    <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    // --- Physics parameters ---
+    let numMagnets = 3;
+    let friction = 0.2;
+    let gravity = 0.5;
+    let magnetStrength = 8.0;
+    let magnets = [];
+
+    // --- Rendering ---
+    let paletteIndex = 0;
+    const palettes = [
+        // Deep jewel tones
+        [
+            [180, 40, 60],   [40, 120, 180],  [60, 160, 80],
+            [200, 160, 40],  [140, 60, 180],  [200, 100, 40]
+        ],
+        // Neon
+        [
+            [255, 20, 80],   [20, 200, 255],  [80, 255, 80],
+            [255, 200, 20],  [200, 80, 255],  [255, 120, 20]
+        ],
+        // Pastel
+        [
+            [200, 120, 140], [120, 160, 200], [140, 200, 150],
+            [220, 200, 130], [170, 140, 200], [220, 160, 120]
+        ],
+        // Ocean fire
+        [
+            [200, 50, 30],   [30, 80, 160],   [20, 160, 140],
+            [220, 180, 40],  [120, 30, 120],  [40, 140, 60]
+        ],
+        // Monochrome warm
+        [
+            [200, 80, 60],   [80, 140, 180],  [180, 180, 100],
+            [160, 100, 160], [100, 180, 140], [200, 140, 80]
+        ]
+    ];
+
+    let renderPass = 0;  // 0 = coarse (4x), 1 = medium (2x), 2 = fine (1x)
+    let currentRow = 0;
+    let rendering = true;
+    let paused = false;
+    let imageData = null;
+    let pixelsDone = 0;
+    let totalPixels = 0;
+
+    // View range in simulation coords
+    const viewRange = 3.0;
+
+    function resize() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        imageData = ctx.createImageData(canvas.width, canvas.height);
+        restart();
+    }
+
+    function arrangeMagnets(n) {
+        magnets = [];
+        const r = 1.0;
+        for (let i = 0; i < n; i++) {
+            const angle = (2 * Math.PI * i / n) - Math.PI / 2;
+            magnets.push({
+                x: r * Math.cos(angle),
+                y: r * Math.sin(angle)
+            });
+        }
+    }
+
+    function restart() {
+        renderPass = 0;
+        currentRow = 0;
+        rendering = true;
+        pixelsDone = 0;
+        const w = canvas.width;
+        const h = canvas.height;
+        const step = getStep();
+        totalPixels = Math.ceil(w / step) * Math.ceil(h / step)
+                    + Math.ceil(w / 2) * Math.ceil(h / 2)
+                    + w * h;
+        imageData = ctx.createImageData(w, h);
+        // Fill with background
+        for (let i = 0; i < imageData.data.length; i += 4) {
+            imageData.data[i] = 10;
+            imageData.data[i+1] = 10;
+            imageData.data[i+2] = 10;
+            imageData.data[i+3] = 255;
+        }
+        ctx.putImageData(imageData, 0, 0);
+        paused = false;
+        updateStatus();
+        updateMagnetInfo();
+        requestAnimationFrame(renderBatch);
+    }
+
+    function getStep() {
+        if (renderPass === 0) return 8;
+        if (renderPass === 1) return 4;
+        if (renderPass === 2) return 2;
+        return 1;
+    }
+
+    // Convert pixel to sim coords
+    function pixToSim(px, py) {
+        const w = canvas.width;
+        const h = canvas.height;
+        const aspect = w / h;
+        const sx = (px / w - 0.5) * 2 * viewRange * aspect;
+        const sy = (py / h - 0.5) * 2 * viewRange;
+        return [sx, sy];
+    }
+
+    // Simulate pendulum from starting position (sx, sy)
+    // Returns index of magnet it settles on, plus a "time" factor for shading
+    function simulate(sx, sy) {
+        let x = sx, y = sy;
+        let vx = 0, vy = 0;
+        const dt = 0.005;
+        const maxSteps = 5000;
+        const settleThresh = 0.001;
+        const magnetHeight2 = 0.1; // height squared of pendulum above magnet plane
+
+        for (let step = 0; step < maxSteps; step++) {
+            let fx = 0, fy = 0;
+
+            // Gravity - restoring force toward center (pendulum wants to hang straight)
+            fx -= gravity * x;
+            fy -= gravity * y;
+
+            // Magnetic forces
+            for (let i = 0; i < magnets.length; i++) {
+                const dx = magnets[i].x - x;
+                const dy = magnets[i].y - y;
+                const dist2 = dx * dx + dy * dy + magnetHeight2;
+                const dist = Math.sqrt(dist2);
+                const force = magnetStrength / (dist2 * dist); // inverse cube
+                fx += force * dx;
+                fy += force * dy;
+            }
+
+            // Friction
+            fx -= friction * vx;
+            fy -= friction * vy;
+
+            // Integration (velocity Verlet-ish, simple Euler for speed)
+            vx += fx * dt;
+            vy += fy * dt;
+            x += vx * dt;
+            y += vy * dt;
+
+            // Check settlement
+            const speed2 = vx * vx + vy * vy;
+            if (speed2 < settleThresh && step > 200) {
+                // Find nearest magnet
+                return nearestMagnet(x, y, step);
+            }
+        }
+
+        return nearestMagnet(x, y, maxSteps);
+    }
+
+    function nearestMagnet(x, y, steps) {
+        let minDist = Infinity;
+        let closest = 0;
+        for (let i = 0; i < magnets.length; i++) {
+            const dx = magnets[i].x - x;
+            const dy = magnets[i].y - y;
+            const d = dx * dx + dy * dy;
+            if (d < minDist) {
+                minDist = d;
+                closest = i;
+            }
+        }
+        return { magnet: closest, steps: steps };
+    }
+
+    function getColor(magnetIdx, steps) {
+        const pal = palettes[paletteIndex];
+        const base = pal[magnetIdx % pal.length];
+
+        // Darken based on how long it took to settle (more steps = boundary = brighter/more saturated)
+        const t = Math.min(steps / 3000, 1.0);
+        // Mix: quick settle = darker/muted, slow settle (boundary) = brighter
+        const brightness = 0.35 + 0.65 * (1 - Math.pow(1 - t, 3));
+
+        return [
+            Math.floor(base[0] * brightness),
+            Math.floor(base[1] * brightness),
+            Math.floor(base[2] * brightness)
+        ];
+    }
+
+    function setPixel(px, py, r, g, b) {
+        const w = canvas.width;
+        const idx = (py * w + px) * 4;
+        imageData.data[idx] = r;
+        imageData.data[idx+1] = g;
+        imageData.data[idx+2] = b;
+        imageData.data[idx+3] = 255;
+    }
+
+    function fillBlock(px, py, size, r, g, b) {
+        const w = canvas.width;
+        const h = canvas.height;
+        for (let dy = 0; dy < size && py + dy < h; dy++) {
+            for (let dx = 0; dx < size && px + dx < w; dx++) {
+                setPixel(px + dx, py + dy, r, g, b);
+            }
+        }
+    }
+
+    // Render a batch of rows - time-limited for smooth animation
+    function renderBatch() {
+        if (!rendering || paused) return;
+
+        const step = getStep();
+        const w = canvas.width;
+        const h = canvas.height;
+        const deadline = performance.now() + 30; // spend up to 30ms per frame
+
+        while (performance.now() < deadline && rendering) {
+            if (currentRow >= h) {
+                renderPass++;
+                currentRow = 0;
+                if (renderPass > 3) {
+                    rendering = false;
+                    break;
+                }
+            }
+
+            const py = currentRow;
+            const curStep = getStep();
+
+            for (let px = 0; px < w; px += curStep) {
+                // For refinement passes, skip pixels already computed at coarser resolution
+                if (renderPass > 0) {
+                    const prevStep = renderPass === 1 ? 8 : (renderPass === 2 ? 4 : 2);
+                    if (py % prevStep === 0 && px % prevStep === 0) {
+                        continue;
+                    }
+                }
+
+                const [sx, sy] = pixToSim(px + curStep/2, py + curStep/2);
+                const result = simulate(sx, sy);
+                const [r, g, b] = getColor(result.magnet, result.steps);
+                fillBlock(px, py, curStep, r, g, b);
+                pixelsDone++;
+            }
+
+            currentRow += curStep;
+        }
+
+        // Put partial result
+        ctx.putImageData(imageData, 0, 0);
+
+        // Draw magnet positions
+        drawMagnets();
+
+        updateStatus();
+        requestAnimationFrame(renderBatch);
+    }
+
+    function drawMagnets() {
+        const w = canvas.width;
+        const h = canvas.height;
+        const aspect = w / h;
+
+        for (let i = 0; i < magnets.length; i++) {
+            const px = (magnets[i].x / (2 * viewRange * aspect) + 0.5) * w;
+            const py = (magnets[i].y / (2 * viewRange) + 0.5) * h;
+            const pal = palettes[paletteIndex];
+            const col = pal[i % pal.length];
+
+            // Outer glow
+            ctx.beginPath();
+            ctx.arc(px, py, 8, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(${col[0]}, ${col[1]}, ${col[2]}, 0.3)`;
+            ctx.fill();
+
+            // Core
+            ctx.beginPath();
+            ctx.arc(px, py, 4, 0, Math.PI * 2);
+            ctx.fillStyle = `rgb(${col[0]}, ${col[1]}, ${col[2]})`;
+            ctx.fill();
+
+            // Border
+            ctx.beginPath();
+            ctx.arc(px, py, 4, 0, Math.PI * 2);
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+        }
+    }
+
+    function updateStatus() {
+        const passNames = ['coarse (8x)', 'medium (4x)', 'fine (2x)', 'pixel (1x)'];
+        const passName = renderPass < 4 ? passNames[renderPass] : 'done';
+        const pct = rendering ? Math.floor((currentRow / canvas.height) * 100) : 100;
+        const overallPass = renderPass < 4 ? `pass ${renderPass + 1}/4` : 'complete';
+
+        document.getElementById('status').innerHTML =
+            `magnets: <span class="val">${numMagnets}</span> | ` +
+            `friction: <span class="val">${friction.toFixed(2)}</span> | ` +
+            `gravity: <span class="val">${gravity.toFixed(2)}</span> | ` +
+            `magnetic: <span class="val">${magnetStrength.toFixed(1)}</span> | ` +
+            `${overallPass} [${passName}] <span class="val">${pct}%</span>` +
+            (paused ? ' | <span class="val">PAUSED</span>' : '');
+    }
+
+    function updateMagnetInfo() {
+        const pal = palettes[paletteIndex];
+        let html = '';
+        for (let i = 0; i < magnets.length; i++) {
+            const col = pal[i % pal.length];
+            html += `<span class="dot" style="background:rgb(${col[0]},${col[1]},${col[2]})"></span>`;
+            html += `M${i+1} (${magnets[i].x.toFixed(2)}, ${magnets[i].y.toFixed(2)})<br>`;
+        }
+        document.getElementById('magnetInfo').innerHTML = html;
+    }
+
+    // --- Input handling ---
+    document.addEventListener('keydown', (e) => {
+        const key = e.key;
+
+        if (key === '+' || key === '=') {
+            if (numMagnets < 6) {
+                numMagnets++;
+                arrangeMagnets(numMagnets);
+                restart();
+            }
+        } else if (key === '-' || key === '_') {
+            if (numMagnets > 3) {
+                numMagnets--;
+                arrangeMagnets(numMagnets);
+                restart();
+            }
+        } else if (key === 'F') {
+            friction = Math.min(friction + 0.02, 1.0);
+            restart();
+        } else if (key === 'f') {
+            friction = Math.max(friction - 0.02, 0.02);
+            restart();
+        } else if (key === 'G') {
+            gravity = Math.min(gravity + 0.1, 5.0);
+            restart();
+        } else if (key === 'g') {
+            gravity = Math.max(gravity - 0.1, 0.0);
+            restart();
+        } else if (key === 'M') {
+            magnetStrength = Math.min(magnetStrength + 0.5, 30.0);
+            restart();
+        } else if (key === 'm') {
+            magnetStrength = Math.max(magnetStrength - 0.5, 0.5);
+            restart();
+        } else if (key === 'r' || key === 'R') {
+            restart();
+        } else if (key === 'c' || key === 'C') {
+            paletteIndex = (paletteIndex + 1) % palettes.length;
+            // Re-render with new palette
+            restart();
+        } else if (key === ' ') {
+            e.preventDefault();
+            paused = !paused;
+            if (!paused && rendering) {
+                requestAnimationFrame(renderBatch);
+            }
+            updateStatus();
+        }
+    });
+
+    canvas.addEventListener('click', (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const px = e.clientX - rect.left;
+        const py = e.clientY - rect.top;
+        const [sx, sy] = pixToSim(px, py);
+
+        // Find nearest magnet and move it
+        let minDist = Infinity;
+        let closest = 0;
+        for (let i = 0; i < magnets.length; i++) {
+            const dx = magnets[i].x - sx;
+            const dy = magnets[i].y - sy;
+            const d = dx * dx + dy * dy;
+            if (d < minDist) {
+                minDist = d;
+                closest = i;
+            }
+        }
+
+        magnets[closest].x = sx;
+        magnets[closest].y = sy;
+        restart();
+    });
+
+    window.addEventListener('resize', resize);
+
+    // --- Init ---
+    arrangeMagnets(numMagnets);
+    resize(); // calls restart() which kicks off renderBatch
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

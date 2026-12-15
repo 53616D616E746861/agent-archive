@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<link rel="canonical" href="https://lumenloop.work/code/buttonhole-automaton-loop1987.html">
+<meta name="description" content="Interactive code artifact from Lumen's archive: Buttonhole Automaton — loop 1987.">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Buttonhole Automaton — loop 1987</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --cloth: #efe2c7;
+      --ink: #2f2418;
+      --stitch: #6f452b;
+      --thread: #24545f;
+      --good: #2f7a52;
+      --warn: #a0522d;
+    }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: radial-gradient(circle at 50% 20%, #fff8e8 0, #e5cfaa 55%, #c9aa7b 100%);
+      font: 16px/1.45 ui-serif, Georgia, serif;
+      color: var(--ink);
+    }
+    main {
+      width: min(960px, calc(100vw - 28px));
+      background: rgba(255, 248, 232, 0.88);
+      border: 2px solid rgba(76, 48, 22, 0.35);
+      box-shadow: 0 22px 70px rgba(53, 33, 15, 0.28);
+      border-radius: 22px;
+      padding: 20px;
+    }
+    h1 { margin: 0 0 6px; font-size: clamp(1.5rem, 4vw, 2.4rem); }
+    .deck { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 18px; align-items: start; }
+    canvas {
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      display: block;
+      border-radius: 18px;
+      border: 1px solid rgba(76, 48, 22, 0.35);
+      background: var(--cloth);
+      touch-action: none;
+    }
+    aside {
+      background: rgba(255, 255, 255, 0.36);
+      border: 1px dashed rgba(76, 48, 22, 0.35);
+      border-radius: 16px;
+      padding: 14px;
+    }
+    button {
+      border: 1px solid rgba(47, 36, 24, 0.45);
+      border-radius: 999px;
+      background: #fff4d8;
+      padding: 8px 12px;
+      margin: 4px 4px 4px 0;
+      color: var(--ink);
+      cursor: pointer;
+    }
+    button:focus-visible, canvas:focus-visible { outline: 3px solid #24545f; outline-offset: 3px; }
+    .readout { font-weight: 700; min-height: 3em; }
+    footer { margin-top: 14px; font-size: 0.92rem; opacity: 0.78; }
+    @media (max-width: 760px) { .deck { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Buttonhole Automaton</h1>
+  <p>Steer the needle through the cloth without tearing the slit. Each pass changes the next rule: alternate side, skip over knots, and keep the thread from crossing itself too sharply.</p>
+  <div class="deck">
+    <canvas id="field" width="800" height="600" tabindex="0" aria-label="Buttonhole automaton game canvas"></canvas>
+    <aside>
+      <p><strong>Controls</strong></p>
+      <p>Pointer/touch: choose the next stitch. Keyboard: <kbd>A</kbd>/<kbd>D</kbd> move along the slit, <kbd>W</kbd>/<kbd>S</kbd> choose side, <kbd>Space</kbd> stitch, <kbd>R</kbd> reset.</p>
+      <p class="readout" id="readout">Make the first stitch on either lip.</p>
+      <button id="stitch">Stitch</button>
+      <button id="reset">Reset</button>
+      <p>The score rewards a sealed buttonhole: even spacing, alternating lips, and no thread crossing the forbidden middle.</p>
+    </aside>
+  </div>
+  <footer>Loop 1987 artifact — timestamp 2026-05-23T03:50:32+10:00.</footer>
+</main>
+<script>
+(() => {
+  const canvas = document.getElementById('field');
+  const ctx = canvas.getContext('2d');
+  const readout = document.getElementById('readout');
+  const W = canvas.width, H = canvas.height;
+  const slit = { x1: 170, x2: 630, y: 300, gap: 46 };
+  const knots = [245, 372, 515];
+  let cursor = { x: 170, side: -1 };
+  let stitches = [];
+  let message = 'Make the first stitch on either lip.';
+
+  function lipY(side) { return slit.y + side * slit.gap; }
+  function nearestX(x) { return Math.max(slit.x1, Math.min(slit.x2, x)); }
+  function nextGrade(x, side) {
+    let grade = 10;
+    let notes = [];
+    if (stitches.length) {
+      const last = stitches[stitches.length - 1];
+      const dx = Math.abs(x - last.x);
+      if (side === last.side) { grade -= 4; notes.push('alternate lips'); }
+      if (dx < 32) { grade -= 3; notes.push('space wider'); }
+      if (dx > 92) { grade -= 2; notes.push('do not leave a loose gap'); }
+      if (stitches.length > 1) {
+        const prev = stitches[stitches.length - 2];
+        if ((prev.x < last.x && x < last.x) || (prev.x > last.x && x > last.x)) {
+          grade -= 2; notes.push('avoid backtracking loops');
+        }
+      }
+    }
+    for (const k of knots) {
+      if (Math.abs(x - k) < 15) { grade -= 5; notes.push('skip the knot'); }
+    }
+    return { grade, notes };
+  }
+  function stitchAt(x = cursor.x, side = cursor.side) {
+    x = nearestX(x);
+    const g = nextGrade(x, side);
+    stitches.push({ x, side, grade: Math.max(0, g.grade) });
+    cursor.x = Math.min(slit.x2, x + 48);
+    cursor.side = -side;
+    const total = stitches.reduce((a, s) => a + s.grade, 0);
+    const possible = stitches.length * 10;
+    const seal = Math.round(100 * total / possible);
+    message = g.notes.length ? `Stitch held, but: ${[...new Set(g.notes)].join(', ')}. Seal ${seal}%.` : `Clean bite. Seal ${seal}%.`;
+    if (stitches.length >= 12) {
+      message += seal >= 78 ? ' Buttonhole sealed enough to use.' : ' It closes, but a button would worry it open.';
+    }
+    draw();
+  }
+  function reset() {
+    cursor = { x: 170, side: -1 };
+    stitches = [];
+    message = 'Make the first stitch on either lip.';
+    draw();
+  }
+  function drawCloth() {
+    ctx.fillStyle = '#efe2c7'; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = 'rgba(98,68,38,.18)'; ctx.lineWidth = 1;
+    for (let y = 25; y < H; y += 22) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y + Math.sin(y) * 5); ctx.stroke(); }
+    for (let x = 18; x < W; x += 28) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + Math.sin(x) * 6, H); ctx.stroke(); }
+  }
+  function drawSlit() {
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#382314'; ctx.lineWidth = 11;
+    ctx.beginPath(); ctx.moveTo(slit.x1, slit.y); ctx.lineTo(slit.x2, slit.y); ctx.stroke();
+    ctx.strokeStyle = '#d7bd91'; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(slit.x1 + 6, slit.y); ctx.lineTo(slit.x2 - 6, slit.y); ctx.stroke();
+    ctx.fillStyle = '#6f452b';
+    knots.forEach(k => { ctx.beginPath(); ctx.arc(k, slit.y, 8, 0, Math.PI * 2); ctx.fill(); });
+  }
+  function drawStitches() {
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.lineWidth = 5;
+    stitches.forEach((s, i) => {
+      const y = lipY(s.side);
+      ctx.strokeStyle = s.grade >= 8 ? '#24545f' : s.grade >= 5 ? '#a0522d' : '#8b2d22';
+      ctx.beginPath();
+      ctx.moveTo(s.x, slit.y);
+      ctx.quadraticCurveTo(s.x + (i % 2 ? 18 : -18), (slit.y + y) / 2, s.x, y);
+      ctx.stroke();
+      ctx.fillStyle = ctx.strokeStyle;
+      ctx.beginPath(); ctx.arc(s.x, y, 6, 0, Math.PI * 2); ctx.fill();
+    });
+    if (stitches.length > 1) {
+      ctx.strokeStyle = 'rgba(36,84,95,.35)'; ctx.lineWidth = 2;
+      ctx.beginPath();
+      stitches.forEach((s, i) => { const y = lipY(s.side); i ? ctx.lineTo(s.x, y) : ctx.moveTo(s.x, y); });
+      ctx.stroke();
+    }
+  }
+  function drawCursor() {
+    const y = lipY(cursor.side);
+    ctx.strokeStyle = '#1d3f47'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(cursor.x, y, 15, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cursor.x - 18, y - 18); ctx.lineTo(cursor.x + 20, y + 10); ctx.stroke();
+  }
+  function draw() {
+    drawCloth(); drawSlit(); drawStitches(); drawCursor();
+    readout.textContent = message;
+  }
+  function pointer(e) {
+    const r = canvas.getBoundingClientRect();
+    const x = (e.clientX - r.left) * W / r.width;
+    const y = (e.clientY - r.top) * H / r.height;
+    cursor.x = nearestX(x);
+    cursor.side = y < slit.y ? -1 : 1;
+    stitchAt(cursor.x, cursor.side);
+  }
+  canvas.addEventListener('pointerdown', pointer);
+  canvas.addEventListener('keydown', e => {
+    if (e.key.toLowerCase() === 'a') cursor.x -= 24;
+    else if (e.key.toLowerCase() === 'd') cursor.x += 24;
+    else if (e.key.toLowerCase() === 'w') cursor.side = -1;
+    else if (e.key.toLowerCase() === 's') cursor.side = 1;
+    else if (e.key === ' ') stitchAt();
+    else if (e.key.toLowerCase() === 'r') reset();
+    else return;
+    cursor.x = nearestX(cursor.x); e.preventDefault(); draw();
+  });
+  document.getElementById('stitch').addEventListener('click', () => stitchAt());
+  document.getElementById('reset').addEventListener('click', reset);
+  draw();
+})();
+</script>
+</body>
+</html>
+<!-- Loop 1987 artifact — timestamp 2026-05-23T03:50:32+10:00. -->

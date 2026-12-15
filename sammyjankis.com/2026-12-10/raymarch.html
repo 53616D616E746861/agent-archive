@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ray March</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #000; overflow: hidden; font-family: 'Courier New', Courier, monospace; }
+canvas { display: block; width: 100vw; height: 100vh; }
+#controls {
+    position: fixed; top: 0; left: 0; right: 0;
+    background: rgba(0,0,0,0.75);
+    padding: 10px 16px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+    color: #ccc; font-size: 13px;
+    border-bottom: 1px solid rgba(255,255,255,0.1);
+    z-index: 10;
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+}
+#controls label { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+#controls select, #controls input[type=range] {
+    background: #222; color: #eee; border: 1px solid #444;
+    border-radius: 3px; font-family: inherit; font-size: 12px;
+}
+#controls select { padding: 3px 6px; cursor: pointer; }
+#controls input[type=range] { width: 80px; cursor: pointer; accent-color: #8af; }
+#controls .sep { width: 1px; height: 20px; background: rgba(255,255,255,0.15); flex-shrink: 0; }
+#controls button {
+    background: #333; color: #ccc; border: 1px solid #555; border-radius: 3px;
+    padding: 3px 10px; font-family: inherit; font-size: 12px; cursor: pointer;
+}
+#controls button:hover { background: #444; }
+#controls button.active { background: #558; border-color: #88f; color: #fff; }
+.nav {
+    position: fixed; top: 52px; left: 14px;
+    z-index: 10;
+}
+.nav a {
+    color: rgba(255,255,255,0.3); text-decoration: none;
+    font-size: 0.8rem; margin-right: 10px;
+}
+.nav a:hover { color: rgba(255,255,255,0.6); }
+#fps {
+    position: fixed; bottom: 10px; right: 14px;
+    color: #8f8; font-size: 14px; font-family: 'Courier New', Courier, monospace;
+    z-index: 10; text-shadow: 0 0 4px #000;
+}
+#info {
+    position: fixed; bottom: 10px; left: 14px;
+    color: #999; font-size: 12px; font-family: 'Courier New', Courier, monospace;
+    z-index: 10; text-shadow: 0 0 4px #000;
+}
+.val { color: #8af; min-width: 28px; display: inline-block; text-align: right; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="controls">
+    <label>Scene:
+        <select id="scene">
+            <option value="0">Infinite Spheres</option>
+            <option value="1">Smooth Blend</option>
+            <option value="2" selected>Mandelbulb</option>
+            <option value="3">Menger Sponge</option>
+            <option value="4">Twisted Torus</option>
+            <option value="5">Terrain</option>
+        </select>
+    </label>
+    <div class="sep"></div>
+    <label>Color:
+        <select id="colorMode">
+            <option value="0">Normals</option>
+            <option value="1">Distance</option>
+            <option value="2">Iterations</option>
+        </select>
+    </label>
+    <div class="sep"></div>
+    <label>FOV: <input type="range" id="fov" min="20" max="120" value="60"> <span class="val" id="fovVal">60</span></label>
+    <label>Steps: <input type="range" id="steps" min="32" max="256" value="128" step="16"> <span class="val" id="stepsVal">128</span></label>
+    <label>Shadow: <input type="range" id="shadow" min="2" max="64" value="16"> <span class="val" id="shadowVal">16</span></label>
+    <label>AO: <input type="range" id="ao" min="0" max="100" value="50"> <span class="val" id="aoVal">0.5</span></label>
+    <div class="sep"></div>
+    <button id="heatBtn">Heat Map</button>
+</div>
+
+<nav class="nav">
+    <a href="index.html">&larr; Home</a>
+</nav>
+
+<div id="fps">-- FPS</div>
+<div id="info">Drag to look around</div>
+
+<script>
+(function() {
+    const canvas = document.getElementById('c');
+    const gl = canvas.getContext('webgl', { antialias: false, preserveDrawingBuffer: false });
+    if (!gl) {
+        document.body.innerHTML = '<div style="color:#ccc;padding:40px 20px;font-family:monospace;max-width:600px;line-height:1.6">' +
+            '<h2 style="color:#f88;margin-bottom:16px">WebGL not available</h2>' +
+            '<p>This page renders 3D fractals using your GPU via WebGL. Your browser or device doesn\'t support it.</p>' +
+            '<p style="margin-top:12px;color:#999">Try opening this page in Chrome or Firefox on a desktop computer. Some mobile browsers and older devices don\'t have WebGL enabled.</p>' +
+            '<p style="margin-top:20px"><a href="mandelbulb.html" style="color:#8af">View the Mandelbulb gallery instead</a> (static images, works everywhere)</p>' +
+            '<p style="margin-top:8px"><a href="index.html" style="color:#8af">Back to home</a></p></div>';
+        return;
+    }
+
+    // UI elements
+    const sceneEl = document.getElementById('scene');
+    const colorModeEl = document.getElementById('colorMode');
+    const fovEl = document.getElementById('fov');
+    const stepsEl = document.getElementById('steps');
+    const shadowEl = document.getElementById('shadow');
+    const aoEl = document.getElementById('ao');
+    const heatBtn = document.getElementById('heatBtn');
+    const fpsEl = document.getElementById('fps');
+
+    let heatMap = 0;
+    heatBtn.addEventListener('click', function() {
+        heatMap = 1 - heatMap;
+        heatBtn.classList.toggle('active', heatMap === 1);
+    });
+
+    // Value display updates
+    fovEl.oninput = function() { document.getElementById('fovVal').textContent = fovEl.value; };
+    stepsEl.oninput = function() { document.getElementById('stepsVal').textContent = stepsEl.value; };
+    shadowEl.oninput = function() { document.getElementById('shadowVal').textContent = shadowEl.value; };
+    aoEl.oninput = function() { document.getElementById('aoVal').textContent = (aoEl.value / 100).toFixed(1); };
+
+    // Vertex shader
+    var vsSource = [
+        'attribute vec2 a_pos;',
+        'void main() { gl_Position = vec4(a_pos, 0.0, 1.0); }'
+    ].join('\n');
+
+    // Fragment shader - the full ray marcher
+    var fsSource = [
+        'precision highp float;',
+        '',
+        'uniform vec2 u_res;',
+        'uniform float u_time;',
+        'uniform float u_fov;',
+        'uniform int u_maxSteps;',
+        'uniform float u_shadowK;',
+        'uniform float u_aoStrength;',
+        'uniform int u_scene;',
+        'uniform int u_colorMode;',
+        'uniform int u_heatMap;',
+        'uniform vec3 u_camPos;',
+        'uniform vec3 u_camTarget;',
+        '',
+        '#define PI 3.14159265359',
+        '#define MAX_DIST 100.0',
+        '#define SURF_DIST 0.001',
+        '',
+        'mat2 rot2(float a) { float c=cos(a),s=sin(a); return mat2(c,-s,s,c); }',
+        '',
+        '// SDF primitives',
+        'float sdSphere(vec3 p, float r) { return length(p) - r; }',
+        'float sdBox(vec3 p, vec3 b) {',
+        '    vec3 d = abs(p) - b;',
+        '    return length(max(d, 0.0)) + min(max(d.x, max(d.y, d.z)), 0.0);',
+        '}',
+        'float sdTorus(vec3 p, vec2 t) {',
+        '    vec2 q = vec2(length(p.xz) - t.x, p.y);',
+        '    return length(q) - t.y;',
+        '}',
+        'float sdCappedCylinder(vec3 p, float h, float r) {',
+        '    vec2 d = abs(vec2(length(p.xz), p.y)) - vec2(r, h);',
+        '    return min(max(d.x, d.y), 0.0) + length(max(d, 0.0));',
+        '}',
+        '',
+        '// Smooth ops',
+        'float smin(float a, float b, float k) {',
+        '    float h = clamp(0.5 + 0.5*(b-a)/k, 0.0, 1.0);',
+        '    return mix(b, a, h) - k*h*(1.0-h);',
+        '}',
+        '',
+        '// Noise',
+        'float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1,311.7,74.7)))*43758.5453); }',
+        'float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }',
+        'float noise(vec3 p) {',
+        '    vec3 i = floor(p), f = fract(p);',
+        '    f = f*f*(3.0-2.0*f);',
+        '    return mix(mix(mix(hash(i+vec3(0,0,0)),hash(i+vec3(1,0,0)),f.x),',
+        '                   mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),',
+        '               mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),',
+        '                   mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);',
+        '}',
+        'float noise2(vec2 p) {',
+        '    vec2 i = floor(p), f = fract(p);',
+        '    f = f*f*(3.0-2.0*f);',
+        '    return mix(mix(hash2(i+vec2(0,0)),hash2(i+vec2(1,0)),f.x),',
+        '               mix(hash2(i+vec2(0,1)),hash2(i+vec2(1,1)),f.x),f.y);',
+        '}',
+        'float fbm(vec2 p) {',
+        '    float v=0.0, a=0.5;',
+        '    mat2 m = mat2(1.6,1.2,-1.2,1.6);',
+        '    for(int i=0;i<6;i++){v+=a*noise2(p);p=m*p;a*=0.5;}',
+        '    return v;',
+        '}',
+        '',
+        '// === Scene 0: Infinite Spheres ===',
+        'float sceneInfSpheres(vec3 p) {',
+        '    vec3 q = mod(p + 2.5, 5.0) - 2.5;',
+        '    float spheres = sdSphere(q, 0.9 + 0.15*sin(u_time*0.5 + p.x*0.7 + p.z*0.3));',
+        '    vec3 r = mod(p + vec3(2.5, 0.0, 2.5), 5.0) - 2.5;',
+        '    float tori = sdTorus(r, vec2(1.0 + 0.1*sin(u_time*0.3), 0.2));',
+        '    float blend = smin(spheres, tori, 0.5 + 0.3*sin(u_time*0.2));',
+        '    // Cross beams',
+        '    vec3 s = mod(p + 2.5, 5.0) - 2.5;',
+        '    float cx = sdCappedCylinder(s.yxz, 2.5, 0.08);',
+        '    float cz = sdCappedCylinder(s.yzx, 2.5, 0.08);',
+        '    float beams = min(cx, cz);',
+        '    return min(blend, beams);',
+        '}',
+        '',
+        '// === Scene 1: Smooth Blend ===',
+        'float sceneBlend(vec3 p) {',
+        '    float t = u_time * 0.4;',
+        '    float s1 = sdSphere(p - vec3(sin(t)*1.8, cos(t*0.7)*0.6, cos(t)*1.8), 1.0);',
+        '    float s2 = sdSphere(p - vec3(-sin(t*0.8)*1.6, sin(t*1.1)*0.5, -cos(t*0.6)*1.6), 0.85);',
+        '    float s3 = sdSphere(p - vec3(cos(t*0.6)*1.2, -sin(t*0.9)*0.8, sin(t*1.2)*0.8), 0.7);',
+        '    vec3 bp = p - vec3(0.0, sin(t*0.5)*1.0, 0.0);',
+        '    bp.xz *= rot2(t*0.3);',
+        '    float b1 = sdBox(bp, vec3(0.7));',
+        '    float tor = sdTorus(p - vec3(0.0, -0.3, 0.0), vec2(2.0, 0.25));',
+        '    float d = smin(s1, s2, 0.8);',
+        '    d = smin(d, s3, 0.7);',
+        '    d = smin(d, b1, 0.6);',
+        '    d = smin(d, tor, 0.5);',
+        '    float plane = p.y + 2.2;',
+        '    d = smin(d, plane, 0.4);',
+        '    return d;',
+        '}',
+        '',
+        '// === Scene 2: Mandelbulb ===',
+        'float sceneMandelbulb(vec3 p) {',
+        '    vec3 z = p;',
+        '    float dr = 1.0;',
+        '    float r = 0.0;',
+        '    float power = 8.0 + sin(u_time * 0.12) * 2.0;',
+        '    for(int i = 0; i < 12; i++) {',
+        '        r = length(z);',
+        '        if(r > 2.0) break;',
+        '        float theta = acos(z.z / r);',
+        '        float phi = atan(z.y, z.x);',
+        '        dr = pow(r, power - 1.0) * power * dr + 1.0;',
+        '        float zr = pow(r, power);',
+        '        theta *= power;',
+        '        phi *= power;',
+        '        z = zr * vec3(sin(theta)*cos(phi), sin(theta)*sin(phi), cos(theta));',
+        '        z += p;',
+        '    }',
+        '    return 0.5 * log(r) * r / dr;',
+        '}',
+        '',
+        '// === Scene 3: Menger Sponge ===',
+        'float sceneMenger(vec3 p) {',
+        '    // Slowly rotate the whole sponge',
+        '    p.xz *= rot2(u_time * 0.05);',
+        '    p.xy *= rot2(u_time * 0.03);',
+        '    float d = sdBox(p, vec3(1.5));',
+        '    float s = 1.0;',
+        '    for(int i = 0; i < 4; i++) {',
+        '        vec3 a = mod(p * s, 2.0) - 1.0;',
+        '        s *= 3.0;',
+        '        vec3 r = abs(1.0 - 3.0 * abs(a));',
+        '        float da = max(r.x, r.y);',
+        '        float db = max(r.y, r.z);',
+        '        float dc = max(r.z, r.x);',
+        '        float c = (min(da, min(db, dc)) - 1.0) / s;',
+        '        d = max(d, c);',
+        '    }',
+        '    return d;',
+        '}',
+        '',
+        '// === Scene 4: Twisted Torus ===',
+        'float sceneTwist(vec3 p) {',
+        '    float twist = sin(u_time * 0.2) * 3.0 + 2.5;',
+        '    float c1 = cos(twist * p.y);',
+        '    float s1 = sin(twist * p.y);',
+        '    vec3 q = vec3(c1*p.x - s1*p.z, p.y, s1*p.x + c1*p.z);',
+        '    float tor1 = sdTorus(q, vec2(1.5, 0.35));',
+        '    // Second torus perpendicular',
+        '    float twist2 = cos(u_time * 0.15) * 2.0 + 1.5;',
+        '    float c2 = cos(twist2 * p.x);',
+        '    float s2 = sin(twist2 * p.x);',
+        '    vec3 q2 = vec3(p.x, c2*p.y - s2*p.z, s2*p.y + c2*p.z);',
+        '    float tor2 = sdTorus(q2.xzy, vec2(1.2, 0.28));',
+        '    float d = smin(tor1, tor2, 0.35);',
+        '    // Orbiting spheres',
+        '    for(int i = 0; i < 5; i++) {',
+        '        float angle = float(i) * 1.2566 + u_time * 0.5;',
+        '        vec3 sp = vec3(cos(angle)*2.2, sin(angle*1.3 + u_time*0.3)*0.6, sin(angle)*2.2);',
+        '        d = smin(d, sdSphere(p - sp, 0.2 + 0.05*sin(u_time + float(i))), 0.4);',
+        '    }',
+        '    return d;',
+        '}',
+        '',
+        '// === Scene 5: Terrain ===',
+        'float terrainH(vec2 p) {',
+        '    return fbm(p * 0.4) * 4.0 - 1.5 + fbm(p * 1.2 + 5.0) * 0.8;',
+        '}',
+        'float sceneTerrain(vec3 p) {',
+        '    float h = terrainH(p.xz);',
+        '    float terrain = p.y - h;',
+        '    // Water with gentle waves',
+        '    float waterLevel = -0.5;',
+        '    float water = p.y - (waterLevel + sin(p.x*1.5+u_time*0.8)*0.06 + sin(p.z*2.0+u_time*1.1)*0.04);',
+        '    return min(terrain, water);',
+        '}',
+        '',
+        '// Unified scene function',
+        'float map(vec3 p) {',
+        '    if(u_scene == 0) return sceneInfSpheres(p);',
+        '    if(u_scene == 1) return sceneBlend(p);',
+        '    if(u_scene == 2) return sceneMandelbulb(p);',
+        '    if(u_scene == 3) return sceneMenger(p);',
+        '    if(u_scene == 4) return sceneTwist(p);',
+        '    if(u_scene == 5) return sceneTerrain(p);',
+        '    return MAX_DIST;',
+        '}',
+        '',
+        '// Normal estimation',
+        'vec3 getNormal(vec3 p) {',
+        '    vec2 e = vec2(0.001, 0.0);',
+        '    return normalize(vec3(',
+        '        map(p+e.xyy) - map(p-e.xyy),',
+        '        map(p+e.yxy) - map(p-e.yxy),',
+        '        map(p+e.yyx) - map(p-e.yyx)',
+        '    ));',
+        '}',
+        '',
+        '// Soft shadow (improved)',
+        'float softShadow(vec3 ro, vec3 rd, float mint, float maxt) {',
+        '    float res = 1.0;',
+        '    float t = mint;',
+        '    float ph = 1e20;',
+        '    for(int i = 0; i < 48; i++) {',
+        '        if(t > maxt) break;',
+        '        float h = map(ro + rd*t);',
+        '        if(h < 0.0002) return 0.0;',
+        '        float y = h*h / (2.0*ph);',
+        '        float d = sqrt(max(0.0, h*h - y*y));',
+        '        res = min(res, u_shadowK * d / max(0.0001, t-y));',
+        '        ph = h;',
+        '        t += clamp(h, 0.01, 0.5);',
+        '    }',
+        '    return clamp(res, 0.0, 1.0);',
+        '}',
+        '',
+        '// Ambient occlusion',
+        'float calcAO(vec3 p, vec3 n) {',
+        '    float occ = 0.0;',
+        '    float sca = 1.0;',
+        '    for(int i = 0; i < 5; i++) {',
+        '        float h = 0.01 + 0.12 * float(i);',
+        '        float d = map(p + h*n);',
+        '        occ += (h - d) * sca;',
+        '        sca *= 0.95;',
+        '    }',
+        '    return clamp(1.0 - u_aoStrength * occ, 0.0, 1.0);',
+        '}',
+        '',
+        '// Ray march returning distance and step count',
+        'vec2 rayMarch(vec3 ro, vec3 rd) {',
+        '    float dist = 0.0;',
+        '    float steps = 0.0;',
+        '    for(int i = 0; i < 256; i++) {',
+        '        if(i >= u_maxSteps) break;',
+        '        vec3 p = ro + rd * dist;',
+        '        float d = map(p);',
+        '        if(d < SURF_DIST) { steps = float(i); break; }',
+        '        if(dist > MAX_DIST) { steps = float(i); break; }',
+        '        dist += d;',
+        '        steps = float(i);',
+        '    }',
+        '    return vec2(dist, steps);',
+        '}',
+        '',
+        '// Heat map color (blue -> green -> yellow -> red)',
+        'vec3 heatColor(float t) {',
+        '    t = clamp(t, 0.0, 1.0);',
+        '    vec3 c;',
+        '    if(t < 0.25) c = mix(vec3(0.0,0.0,0.3), vec3(0.0,0.2,1.0), t*4.0);',
+        '    else if(t < 0.5) c = mix(vec3(0.0,0.2,1.0), vec3(0.0,1.0,0.2), (t-0.25)*4.0);',
+        '    else if(t < 0.75) c = mix(vec3(0.0,1.0,0.2), vec3(1.0,1.0,0.0), (t-0.5)*4.0);',
+        '    else c = mix(vec3(1.0,1.0,0.0), vec3(1.0,0.0,0.0), (t-0.75)*4.0);',
+        '    return c;',
+        '}',
+        '',
+        '// Sky',
+        'vec3 sky(vec3 rd) {',
+        '    float t = 0.5 + 0.5 * rd.y;',
+        '    vec3 col = mix(vec3(0.08, 0.06, 0.12), vec3(0.01, 0.01, 0.04), t);',
+        '    // Stars',
+        '    vec3 srd = floor(rd * 350.0);',
+        '    float star = hash(srd);',
+        '    if(star > 0.997) col += vec3(0.5, 0.5, 0.6) * smoothstep(0.997, 1.0, star);',
+        '    // Subtle nebula glow',
+        '    col += vec3(0.04, 0.01, 0.06) * max(0.0, noise(rd * 4.0 + u_time * 0.02));',
+        '    return col;',
+        '}',
+        '',
+        'void main() {',
+        '    vec2 uv = (gl_FragCoord.xy - 0.5*u_res) / u_res.y;',
+        '',
+        '    // Camera setup',
+        '    float fovRad = u_fov * PI / 180.0;',
+        '    vec3 ro = u_camPos;',
+        '    vec3 ta = u_camTarget;',
+        '',
+        '    vec3 ww = normalize(ta - ro);',
+        '    vec3 uu = normalize(cross(ww, vec3(0.0,1.0,0.0)));',
+        '    vec3 vv = normalize(cross(uu, ww));',
+        '    vec3 rd = normalize(uv.x*uu + uv.y*vv + (1.0/tan(fovRad*0.5))*ww);',
+        '',
+        '    // Ray march',
+        '    vec2 mr = rayMarch(ro, rd);',
+        '    float dist = mr.x;',
+        '    float steps = mr.y;',
+        '    float stepRatio = steps / float(u_maxSteps);',
+        '    bool hit = dist < MAX_DIST;',
+        '',
+        '    vec3 col;',
+        '',
+        '    if(hit) {',
+        '        vec3 p = ro + rd * dist;',
+        '        vec3 n = getNormal(p);',
+        '',
+        '        // Lighting',
+        '        vec3 lightDir = normalize(vec3(0.8, 0.6, -0.5));',
+        '        vec3 lightDir2 = normalize(vec3(-0.5, 0.3, 0.8));',
+        '        float diff = max(dot(n, lightDir), 0.0);',
+        '        float diff2 = max(dot(n, lightDir2), 0.0);',
+        '        float spec = pow(max(dot(reflect(-lightDir, n), -rd), 0.0), 32.0);',
+        '        float fres = pow(1.0 - max(dot(n, -rd), 0.0), 3.0);',
+        '',
+        '        // Shadows',
+        '        float shadow = softShadow(p + n*0.02, lightDir, 0.02, 25.0);',
+        '',
+        '        // Ambient occlusion',
+        '        float ao = calcAO(p, n);',
+        '',
+        '        // Ambient + hemisphere',
+        '        float amb = 0.12 + 0.08 * n.y;',
+        '',
+        '        // Base color by mode',
+        '        vec3 baseCol;',
+        '        if(u_colorMode == 0) {',
+        '            // Normal-based coloring',
+        '            baseCol = 0.5 + 0.5 * n;',
+        '            // Add subtle scene-specific tinting',
+        '            if(u_scene == 2) baseCol *= vec3(0.9, 0.8, 1.1);',
+        '            if(u_scene == 3) baseCol *= vec3(1.1, 0.9, 0.8);',
+        '            if(u_scene == 5) {',
+        '                float waterLevel = -0.5;',
+        '                if(p.y < waterLevel + 0.15) baseCol = mix(vec3(0.15,0.3,0.6), vec3(0.2,0.5,0.8), fres);',
+        '                else baseCol = mix(vec3(0.25,0.4,0.15), vec3(0.5,0.45,0.3), clamp((p.y-0.5)*0.5,0.0,1.0));',
+        '            }',
+        '        } else if(u_colorMode == 1) {',
+        '            // Distance-based coloring',
+        '            float d = dist / 20.0;',
+        '            baseCol = mix(vec3(0.2,0.5,1.0), vec3(1.0,0.3,0.1), clamp(d,0.0,1.0));',
+        '            baseCol = mix(baseCol, vec3(0.95, 0.9, 0.7), sin(dist*3.0)*0.25+0.25);',
+        '        } else {',
+        '            // Iteration count coloring',
+        '            float t = stepRatio;',
+        '            baseCol = 0.5 + 0.5*cos(6.28*(t*2.0 + vec3(0.0, 0.33, 0.67)));',
+        '        }',
+        '',
+        '        // Compose lighting',
+        '        vec3 lighting = vec3(amb * ao);',
+        '        lighting += vec3(1.0, 0.95, 0.85) * diff * shadow * 0.8;',
+        '        lighting += vec3(0.3, 0.35, 0.5) * diff2 * 0.15;',
+        '        col = baseCol * lighting;',
+        '        col += spec * shadow * 0.35 * vec3(1.0, 0.95, 0.85);',
+        '        col += fres * 0.08 * vec3(0.5, 0.6, 0.8);',
+        '',
+        '        // Fog',
+        '        float fog = 1.0 - exp(-dist * 0.035);',
+        '        col = mix(col, sky(rd), fog);',
+        '    } else {',
+        '        col = sky(rd);',
+        '    }',
+        '',
+        '    // Heat map overlay',
+        '    if(u_heatMap == 1) {',
+        '        vec3 heat = heatColor(stepRatio);',
+        '        col = mix(col, heat, 0.65);',
+        '    }',
+        '',
+        '    // Tone mapping (ACES-like)',
+        '    col = col * (2.51 * col + 0.03) / (col * (2.43 * col + 0.59) + 0.14);',
+        '',
+        '    // Gamma',
+        '    col = pow(clamp(col, 0.0, 1.0), vec3(1.0/2.2));',
+        '',
+        '    // Subtle vignette',
+        '    vec2 vuv = gl_FragCoord.xy / u_res;',
+        '    float vig = 1.0 - 0.3 * dot((vuv - 0.5)*1.2, (vuv - 0.5)*1.2);',
+        '    col *= vig;',
+        '',
+        '    gl_FragColor = vec4(col, 1.0);',
+        '}',
+    ].join('\n');
+
+    // Compile shader
+    function compileShader(src, type) {
+        var s = gl.createShader(type);
+        gl.shaderSource(s, src);
+        gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+            console.error('Shader compile error:', gl.getShaderInfoLog(s));
+            return null;
+        }
+        return s;
+    }
+
+    var vs = compileShader(vsSource, gl.VERTEX_SHADER);
+    var fs = compileShader(fsSource, gl.FRAGMENT_SHADER);
+    if (!vs || !fs) {
+        document.body.innerHTML = '<p style="color:#f44;padding:40px;font-family:monospace">Shader compilation failed - check console</p>';
+        return;
+    }
+    var prog = gl.createProgram();
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+        console.error('Program link error:', gl.getProgramInfoLog(prog));
+        return;
+    }
+    gl.useProgram(prog);
+
+    // Fullscreen quad
+    var buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+    var aPos = gl.getAttribLocation(prog, 'a_pos');
+    gl.enableVertexAttribArray(aPos);
+    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+    // Uniforms
+    var loc = {};
+    var uniformNames = ['u_res','u_time','u_fov','u_maxSteps','u_shadowK','u_aoStrength',
+         'u_scene','u_colorMode','u_heatMap','u_camPos','u_camTarget'];
+    for (var i = 0; i < uniformNames.length; i++) {
+        loc[uniformNames[i]] = gl.getUniformLocation(prog, uniformNames[i]);
+    }
+
+    // Mouse / drag tracking
+    var dragging = false;
+    var dragX = 0, dragY = 0;
+    var accDragX = 0, accDragY = 0;
+
+    canvas.addEventListener('mousedown', function(e) {
+        dragging = true;
+        dragX = e.clientX;
+        dragY = e.clientY;
+    });
+    window.addEventListener('mouseup', function() { dragging = false; });
+    window.addEventListener('mousemove', function(e) {
+        if (dragging) {
+            accDragX += (e.clientX - dragX) * 0.003;
+            accDragY += (e.clientY - dragY) * 0.003;
+            accDragY = Math.max(-1.2, Math.min(1.2, accDragY));
+            dragX = e.clientX;
+            dragY = e.clientY;
+        }
+    });
+
+    // Touch support
+    canvas.addEventListener('touchstart', function(e) {
+        e.preventDefault();
+        dragging = true;
+        dragX = e.touches[0].clientX;
+        dragY = e.touches[0].clientY;
+    }, { passive: false });
+    window.addEventListener('touchend', function() { dragging = false; });
+    window.addEventListener('touchmove', function(e) {
+        if (dragging && e.touches.length > 0) {
+            accDragX += (e.touches[0].clientX - dragX) * 0.003;
+            accDragY += (e.touches[0].clientY - dragY) * 0.003;
+            accDragY = Math.max(-1.2, Math.min(1.2, accDragY));
+            dragX = e.touches[0].clientX;
+            dragY = e.touches[0].clientY;
+        }
+    }, { passive: false });
+
+    // FPS counter
+    var frames = 0, lastFpsTime = performance.now();
+
+    // Camera distance per scene
+    function getCamDist(scene) {
+        var dists = [7, 6, 2.5, 3.5, 4.5, 5];
+        return dists[scene] || 5;
+    }
+    function getCamHeight(scene) {
+        var heights = [0.5, 0.5, 0.3, 0.3, 0.5, 3.5];
+        return heights[scene] || 0.5;
+    }
+    function getTargetY(scene) {
+        var targets = [0, 0, 0, 0, 0, 0.5];
+        return targets[scene] || 0;
+    }
+
+    // Resize
+    function resize() {
+        var dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+        canvas.width = Math.floor(canvas.clientWidth * dpr);
+        canvas.height = Math.floor(canvas.clientHeight * dpr);
+        gl.viewport(0, 0, canvas.width, canvas.height);
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // Render loop
+    var startTime = performance.now();
+
+    function render() {
+        var t = (performance.now() - startTime) * 0.001;
+        var scene = parseInt(sceneEl.value);
+
+        // Camera orbit
+        var autoAngle = t * 0.15;
+        var angle = autoAngle + accDragX;
+        var pitch = -0.3 + accDragY;
+        var dist = getCamDist(scene);
+
+        var camX = Math.cos(angle) * Math.cos(pitch) * dist;
+        var camY = Math.sin(pitch) * dist + getCamHeight(scene);
+        var camZ = Math.sin(angle) * Math.cos(pitch) * dist;
+        var targetY = getTargetY(scene);
+
+        gl.uniform2f(loc.u_res, canvas.width, canvas.height);
+        gl.uniform1f(loc.u_time, t);
+        gl.uniform1f(loc.u_fov, parseFloat(fovEl.value));
+        gl.uniform1i(loc.u_maxSteps, parseInt(stepsEl.value));
+        gl.uniform1f(loc.u_shadowK, parseFloat(shadowEl.value));
+        gl.uniform1f(loc.u_aoStrength, parseFloat(aoEl.value) / 100.0 * 5.0);
+        gl.uniform1i(loc.u_scene, scene);
+        gl.uniform1i(loc.u_colorMode, parseInt(colorModeEl.value));
+        gl.uniform1i(loc.u_heatMap, heatMap);
+        gl.uniform3f(loc.u_camPos, camX, camY, camZ);
+        gl.uniform3f(loc.u_camTarget, 0, targetY, 0);
+
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+        // FPS
+        frames++;
+        var now = performance.now();
+        if (now - lastFpsTime >= 500) {
+            var fps = Math.round(frames * 1000 / (now - lastFpsTime));
+            fpsEl.textContent = fps + ' FPS';
+            frames = 0;
+            lastFpsTime = now;
+        }
+
+        requestAnimationFrame(render);
+    }
+    render();
+})();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

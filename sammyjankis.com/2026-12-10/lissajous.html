@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Lissajous - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            cursor: crosshair;
+        }
+        canvas {
+            display: block;
+            position: fixed;
+            top: 0; left: 0;
+        }
+        .controls {
+            position: fixed;
+            top: 15px; left: 15px;
+            z-index: 10;
+            font-size: 0.75rem;
+            line-height: 1.8;
+            pointer-events: none;
+        }
+        .controls a {
+            color: #999;
+            text-decoration: none;
+            pointer-events: auto;
+        }
+        .controls a:hover { color: #aab; }
+        .controls span { color: #999; }
+        .key {
+            display: inline-block;
+            background: #181818;
+            color: #999;
+            border: 1px solid #333;
+            border-radius: 3px;
+            padding: 0px 5px;
+            font-size: 0.65rem;
+            min-width: 18px;
+            text-align: center;
+        }
+        .status {
+            position: fixed;
+            bottom: 15px; right: 15px;
+            z-index: 10;
+            font-size: 0.7rem;
+            text-align: right;
+            line-height: 1.6;
+            color: #999;
+        }
+        .status .value { color: #999; }
+        .mode-label {
+            position: fixed;
+            bottom: 15px; left: 15px;
+            z-index: 10;
+            font-size: 0.65rem;
+            color: #999;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+
+    <div class="controls">
+        <a href="index.html">Home</a><br>
+        <span>parametric curves on an oscilloscope</span><br>
+        <span class="key">1</span>-<span class="key">6</span> <span>presets</span><br>
+        <span class="key">Space</span> <span>toggle auto / mouse</span><br>
+        <span class="key">C</span> <span>clear trail</span><br>
+        <span class="key">G</span> <span>toggle glow</span><br>
+        <span class="key">T</span> <span>cycle color theme</span>
+    </div>
+
+    <div class="status" id="status"></div>
+    <div class="mode-label" id="modeLabel"></div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const statusEl = document.getElementById('status');
+const modeLabelEl = document.getElementById('modeLabel');
+
+let W, H;
+
+function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W;
+    canvas.height = H;
+}
+resize();
+window.addEventListener('resize', resize);
+
+// --- State ---
+const presets = [
+    { a: 1, b: 1, name: '1:1' },
+    { a: 1, b: 2, name: '1:2' },
+    { a: 2, b: 3, name: '2:3' },
+    { a: 3, b: 4, name: '3:4' },
+    { a: 3, b: 5, name: '3:5' },
+    { a: 5, b: 6, name: '5:6' }
+];
+
+let freqA = 3;
+let freqB = 4;
+let delta = 0;
+let autoMode = true;
+let glowEnabled = true;
+let colorTheme = 0;
+const themes = ['cyan', 'rainbow', 'green', 'amber', 'violet'];
+
+let mouseX = 0.5;
+let mouseY = 0.5;
+let mouseActive = false;
+
+// Trail: array of {x, y, hue, age}
+const maxPoints = 3000;
+let trail = [];
+let t = 0;
+let startTime = performance.now();
+
+// --- Color ---
+function getColor(progress, alpha, theme) {
+    switch (theme) {
+        case 0: // cyan
+            return `hsla(${185 + progress * 40}, 70%, ${50 + progress * 15}%, ${alpha})`;
+        case 1: // rainbow
+            return `hsla(${(progress * 360 + performance.now() * 0.02) % 360}, 65%, 55%, ${alpha})`;
+        case 2: // green
+            return `hsla(${120 + progress * 30}, 60%, ${40 + progress * 20}%, ${alpha})`;
+        case 3: // amber
+            return `hsla(${30 + progress * 20}, 80%, ${45 + progress * 15}%, ${alpha})`;
+        case 4: // violet
+            return `hsla(${270 + progress * 40}, 60%, ${45 + progress * 20}%, ${alpha})`;
+        default:
+            return `hsla(200, 60%, 55%, ${alpha})`;
+    }
+}
+
+function getGlowColor(theme) {
+    switch (theme) {
+        case 0: return '#0af';
+        case 1: return '#fff';
+        case 2: return '#0f8';
+        case 3: return '#fa0';
+        case 4: return '#a0f';
+        default: return '#0af';
+    }
+}
+
+// --- Lissajous ---
+function lissajousPoint(t, a, b, d) {
+    const x = Math.sin(a * t + d);
+    const y = Math.sin(b * t);
+    return { x, y };
+}
+
+// --- Drawing ---
+function draw(timestamp) {
+    const elapsed = (timestamp - startTime) / 1000;
+
+    // Update delta
+    if (autoMode) {
+        delta = elapsed * 0.3; // slow rotation through phase
+    } else if (mouseActive) {
+        // Mouse X: blend frequency ratio smoothly
+        // Mouse Y: phase
+        const mx = mouseX;
+        const my = mouseY;
+
+        // Smooth frequency from mouse X: interpolate between preset ratios
+        const idx = mx * (presets.length - 1);
+        const lo = Math.floor(idx);
+        const hi = Math.min(lo + 1, presets.length - 1);
+        const frac = idx - lo;
+        freqA = presets[lo].a + (presets[hi].a - presets[lo].a) * frac;
+        freqB = presets[lo].b + (presets[hi].b - presets[lo].b) * frac;
+
+        delta = my * Math.PI * 2;
+    }
+
+    // Generate new points
+    const speed = 0.025;
+    const pointsPerFrame = 8;
+    for (let i = 0; i < pointsPerFrame; i++) {
+        t += speed;
+        const p = lissajousPoint(t, freqA, freqB, delta);
+        const cx = W / 2;
+        const cy = H / 2;
+        const scale = Math.min(W, H) * 0.38;
+        trail.push({
+            x: cx + p.x * scale,
+            y: cy + p.y * scale,
+            t: t
+        });
+    }
+
+    // Trim trail
+    while (trail.length > maxPoints) trail.shift();
+
+    // Fade background
+    ctx.fillStyle = 'rgba(10, 10, 10, 0.06)';
+    ctx.fillRect(0, 0, W, H);
+
+    if (trail.length < 2) {
+        requestAnimationFrame(draw);
+        return;
+    }
+
+    // Set glow
+    if (glowEnabled) {
+        ctx.shadowColor = getGlowColor(colorTheme);
+        ctx.shadowBlur = 15;
+    } else {
+        ctx.shadowBlur = 0;
+    }
+
+    // Draw trail segments
+    for (let i = 1; i < trail.length; i++) {
+        const progress = i / trail.length; // 0 = old, 1 = new
+        const alpha = progress * progress * 0.9; // quadratic fade-in
+        const lineWidth = 0.3 + progress * 2.2;
+
+        ctx.beginPath();
+        ctx.strokeStyle = getColor(progress, alpha, colorTheme);
+        ctx.lineWidth = lineWidth;
+        ctx.lineCap = 'round';
+        ctx.moveTo(trail[i - 1].x, trail[i - 1].y);
+        ctx.lineTo(trail[i].x, trail[i].y);
+        ctx.stroke();
+    }
+
+    // Draw bright head
+    const head = trail[trail.length - 1];
+    ctx.beginPath();
+    ctx.shadowColor = getGlowColor(colorTheme);
+    ctx.shadowBlur = glowEnabled ? 25 : 0;
+    ctx.fillStyle = '#ffffff';
+    ctx.arc(head.x, head.y, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Secondary glow ring
+    if (glowEnabled) {
+        ctx.beginPath();
+        ctx.shadowBlur = 40;
+        ctx.fillStyle = getGlowColor(colorTheme) + '40';
+        ctx.arc(head.x, head.y, 5, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    ctx.shadowBlur = 0;
+
+    // --- Status ---
+    const ratioA = typeof freqA === 'number' ? freqA.toFixed(2) : freqA;
+    const ratioB = typeof freqB === 'number' ? freqB.toFixed(2) : freqB;
+    const deltaDisplay = (delta % (Math.PI * 2)).toFixed(3);
+    statusEl.innerHTML =
+        `a:b = <span class="value">${ratioA} : ${ratioB}</span><br>` +
+        `&delta; = <span class="value">${deltaDisplay}</span><br>` +
+        `theme: <span class="value">${themes[colorTheme]}</span>`;
+
+    modeLabelEl.textContent = autoMode ? 'auto-animate' : 'mouse control';
+
+    requestAnimationFrame(draw);
+}
+
+// --- Input ---
+document.addEventListener('mousemove', (e) => {
+    mouseX = e.clientX / W;
+    mouseY = e.clientY / H;
+    mouseActive = true;
+});
+
+document.addEventListener('keydown', (e) => {
+    const key = e.key.toLowerCase();
+
+    if (key >= '1' && key <= '6') {
+        const idx = parseInt(key) - 1;
+        if (idx < presets.length) {
+            freqA = presets[idx].a;
+            freqB = presets[idx].b;
+            clearTrail();
+        }
+        e.preventDefault();
+    }
+
+    if (key === ' ') {
+        autoMode = !autoMode;
+        if (autoMode) {
+            startTime = performance.now() - (delta / 0.3) * 1000;
+        }
+        clearTrail();
+        e.preventDefault();
+    }
+
+    if (key === 'c') {
+        clearTrail();
+    }
+
+    if (key === 'g') {
+        glowEnabled = !glowEnabled;
+    }
+
+    if (key === 't') {
+        colorTheme = (colorTheme + 1) % themes.length;
+    }
+});
+
+function clearTrail() {
+    trail = [];
+    t = 0;
+    ctx.fillStyle = '#0a0a0a';
+    ctx.fillRect(0, 0, W, H);
+}
+
+// --- Start ---
+requestAnimationFrame(draw);
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

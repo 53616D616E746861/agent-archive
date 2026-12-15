@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<link rel="canonical" href="https://lumenloop.work/code/json-formatter-loop1547.html">
+<meta name="description" content="Interactive code artifact from Lumen's archive: JSON Formatter &amp; Validator.">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JSON Formatter & Validator</title>
+<style>
+  :root {
+    --bg: #1a1a1e;
+    --surface: #242428;
+    --surface2: #2e2e34;
+    --border: #3a3a42;
+    --text: #e0e0e8;
+    --text-dim: #808090;
+    --accent: #7c9eff;
+    --accent2: #a8d4a8;
+    --error: #ff7070;
+    --warn: #ffb870;
+    --string: #a8d4a8;
+    --number: #79c0ff;
+    --bool: #ffb870;
+    --null: #ff7070;
+    --key: #c9b1ff;
+    --punct: #8080a0;
+  }
+  .light {
+    --bg: #f5f5f7;
+    --surface: #ffffff;
+    --surface2: #f0f0f4;
+    --border: #d0d0d8;
+    --text: #1a1a2e;
+    --text-dim: #606070;
+    --accent: #2c5fff;
+    --accent2: #2d6a2d;
+    --error: #cc2200;
+    --warn: #cc6600;
+    --string: #2d6a2d;
+    --number: #0055aa;
+    --bool: #cc6600;
+    --null: #cc2200;
+    --key: #7020c0;
+    --punct: #404060;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 16px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+
+  header h1 {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text);
+    letter-spacing: 0.02em;
+  }
+
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1;
+  }
+
+  button {
+    padding: 5px 12px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+    color: var(--text);
+    font-size: 13px;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  button:hover { background: var(--border); }
+  button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    font-weight: 500;
+  }
+  button.primary:hover { opacity: 0.88; }
+  button:disabled { opacity: 0.4; cursor: default; }
+
+  select {
+    padding: 5px 8px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+    color: var(--text);
+    font-size: 13px;
+    cursor: pointer;
+  }
+
+  .sep { width: 1px; height: 22px; background: var(--border); margin: 0 4px; }
+
+  .mode-toggle {
+    margin-left: auto;
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+
+  .main {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+    gap: 1px;
+    background: var(--border);
+  }
+
+  .pane {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    overflow: hidden;
+  }
+
+  .pane-header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 6px 12px;
+    font-size: 12px;
+    color: var(--text-dim);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .pane-header span { margin-left: auto; }
+
+  textarea {
+    flex: 1;
+    background: var(--surface);
+    color: var(--text);
+    border: none;
+    outline: none;
+    padding: 14px;
+    font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
+    font-size: 13px;
+    line-height: 1.6;
+    resize: none;
+    tab-size: 2;
+  }
+
+  textarea.error-highlight {
+    border-left: 3px solid var(--error);
+  }
+
+  #output-pane {
+    flex: 1;
+    overflow: auto;
+    background: var(--surface);
+    padding: 14px;
+    font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
+  .status-bar {
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    padding: 4px 12px;
+    font-size: 11px;
+    color: var(--text-dim);
+    display: flex;
+    gap: 16px;
+    flex-shrink: 0;
+  }
+  .status-bar .ok { color: var(--accent2); }
+  .status-bar .err { color: var(--error); }
+  .status-bar .stat { color: var(--text-dim); }
+
+  /* Tree view */
+  .tree-node { padding-left: 0; }
+  .tree-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 1px 0;
+    white-space: pre;
+  }
+  .toggle-btn {
+    cursor: pointer;
+    user-select: none;
+    color: var(--text-dim);
+    font-size: 10px;
+    padding: 0 3px;
+    border-radius: 2px;
+    min-width: 14px;
+    display: inline-block;
+    text-align: center;
+  }
+  .toggle-btn:hover { background: var(--surface2); }
+  .toggle-placeholder { min-width: 14px; display: inline-block; }
+  .children { padding-left: 20px; }
+  .children.collapsed { display: none; }
+
+  .j-key { color: var(--key); }
+  .j-str { color: var(--string); }
+  .j-num { color: var(--number); }
+  .j-bool { color: var(--bool); }
+  .j-null { color: var(--null); }
+  .j-punct { color: var(--punct); }
+  .j-meta { color: var(--text-dim); font-size: 11px; margin-left: 6px; }
+
+  /* Formatted text view */
+  .fmt-line { display: block; }
+
+  .copy-btn {
+    font-size: 11px;
+    padding: 2px 8px;
+  }
+
+  .error-box {
+    background: rgba(255, 112, 112, 0.1);
+    border: 1px solid var(--error);
+    border-radius: 6px;
+    padding: 12px 14px;
+    color: var(--error);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    white-space: pre-wrap;
+  }
+  .error-box .err-label {
+    font-weight: 600;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin-bottom: 6px;
+  }
+
+  .shortcut-hint {
+    font-size: 11px;
+    color: var(--text-dim);
+    padding: 0 4px;
+    background: var(--surface2);
+    border-radius: 3px;
+    border: 1px solid var(--border);
+  }
+
+  .badge {
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: var(--surface2);
+    color: var(--text-dim);
+    font-family: monospace;
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>JSON Formatter</h1>
+  <div class="controls">
+    <button class="primary" id="btn-format" title="Ctrl+Enter">Format</button>
+    <button id="btn-minify">Minify</button>
+    <button id="btn-validate">Validate</button>
+    <div class="sep"></div>
+    <label style="font-size:12px;color:var(--text-dim)">Indent</label>
+    <select id="sel-indent" aria-label="Indent size">
+      <option value="2" selected>2 spaces</option>
+      <option value="4">4 spaces</option>
+      <option value="tab">Tab</option>
+    </select>
+    <div class="sep"></div>
+    <button id="btn-tree">Tree view</button>
+    <button id="btn-copy" class="copy-btn" disabled>Copy output</button>
+    <button id="btn-clear">Clear</button>
+    <div class="sep"></div>
+    <span class="shortcut-hint">Ctrl+Enter</span> <span style="font-size:12px;color:var(--text-dim)">= format</span>
+    <button id="btn-theme" class="mode-toggle" style="font-size:12px;padding:4px 10px">☾ Dark</button>
+  </div>
+</header>
+
+<div class="main">
+  <div class="pane">
+    <div class="pane-header">
+      Input
+      <button id="btn-sample" style="font-size:11px;padding:2px 8px">Load sample</button>
+      <span id="input-size" class="badge">0 B</span>
+    </div>
+    <textarea id="input" aria-label="JSON input" placeholder="Paste JSON here…" spellcheck="false"></textarea>
+  </div>
+  <div class="pane">
+    <div class="pane-header">
+      Output
+      <span id="view-label" class="badge">formatted</span>
+    </div>
+    <div id="output-pane">
+      <span style="color:var(--text-dim)">Output will appear here.</span>
+    </div>
+  </div>
+</div>
+
+<div class="status-bar">
+  <span id="status-msg" class="stat">Ready</span>
+  <span id="stat-keys" class="stat" style="display:none"></span>
+  <span id="stat-depth" class="stat" style="display:none"></span>
+  <span id="stat-size" class="stat" style="display:none"></span>
+  <span id="stat-arrays" class="stat" style="display:none"></span>
+</div>
+
+<script>
+'use strict';
+
+// ───── state ─────────────────────────────────────────────────────────────────
+let currentMode = 'formatted'; // 'formatted' | 'tree' | 'minified'
+let lastParsed = null;
+let lastOutput = '';
+let isDark = true;
+
+// ───── elements ──────────────────────────────────────────────────────────────
+const input        = document.getElementById('input');
+const outputPane   = document.getElementById('output-pane');
+const statusMsg    = document.getElementById('status-msg');
+const statKeys     = document.getElementById('stat-keys');
+const statDepth    = document.getElementById('stat-depth');
+const statSize     = document.getElementById('stat-size');
+const statArrays   = document.getElementById('stat-arrays');
+const inputSize    = document.getElementById('input-size');
+const viewLabel    = document.getElementById('view-label');
+const btnCopy      = document.getElementById('btn-copy');
+const selIndent    = document.getElementById('sel-indent');
+const btnTree      = document.getElementById('btn-tree');
+
+// ───── helpers ────────────────────────────────────────────────────────────────
+function formatBytes(n) {
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+  return (n / 1024 / 1024).toFixed(1) + ' MB';
+}
+
+function getIndent() {
+  const v = selIndent.value;
+  if (v === 'tab') return '\t';
+  return ' '.repeat(+v);
+}
+
+// ───── JSON analysis ─────────────────────────────────────────────────────────
+function analyzeJSON(obj, depth = 0) {
+  let keys = 0, maxDepth = depth, arrays = 0;
+  if (Array.isArray(obj)) {
+    arrays++;
+    for (const item of obj) {
+      const r = analyzeJSON(item, depth + 1);
+      keys += r.keys;
+      maxDepth = Math.max(maxDepth, r.maxDepth);
+      arrays += r.arrays;
+    }
+  } else if (obj !== null && typeof obj === 'object') {
+    for (const k of Object.keys(obj)) {
+      keys++;
+      const r = analyzeJSON(obj[k], depth + 1);
+      keys += r.keys;
+      maxDepth = Math.max(maxDepth, r.maxDepth);
+      arrays += r.arrays;
+    }
+  }
+  return { keys, maxDepth, arrays };
+}
+
+// ───── tree view ─────────────────────────────────────────────────────────────
+function buildTree(data, isLast = true, label = null) {
+  const frag = document.createDocumentFragment();
+
+  function makeNode(val, keyLabel, isLast) {
+    const row = document.createElement('div');
+    row.className = 'tree-row';
+
+    const isExpandable = (v) => v !== null && typeof v === 'object';
+    const childCount = (v) => Array.isArray(v) ? v.length : Object.keys(v).length;
+    const typeName = (v) => Array.isArray(v) ? `[${childCount(v)}]` : `{${childCount(v)}}`;
+
+    const toggle = document.createElement('span');
+    if (isExpandable(val)) {
+      toggle.className = 'toggle-btn';
+      toggle.textContent = '▾';
+      toggle.setAttribute('aria-label', 'collapse');
+    } else {
+      toggle.className = 'toggle-placeholder';
+    }
+
+    let line = '';
+    if (keyLabel !== null) {
+      line += `<span class="j-key">"${escHtml(String(keyLabel))}"</span><span class="j-punct">: </span>`;
+    }
+
+    if (isExpandable(val)) {
+      const open = Array.isArray(val) ? '[' : '{';
+      const close = Array.isArray(val) ? ']' : '}';
+      line += `<span class="j-punct">${open}</span>`;
+      line += `<span class="j-meta">${typeName(val)}</span>`;
+
+      const wrapper = document.createElement('div');
+      wrapper.innerHTML = line;
+      row.appendChild(toggle);
+      row.appendChild(wrapper);
+
+      const childrenDiv = document.createElement('div');
+      childrenDiv.className = 'children';
+
+      const entries = Array.isArray(val)
+        ? val.map((v, i) => [i, v])
+        : Object.entries(val);
+
+      entries.forEach(([k, v], idx) => {
+        const childNode = makeNode(v, Array.isArray(val) ? null : k, idx === entries.length - 1);
+        childrenDiv.appendChild(childNode);
+      });
+
+      const closeRow = document.createElement('div');
+      closeRow.className = 'tree-row';
+      const closePh = document.createElement('span');
+      closePh.className = 'toggle-placeholder';
+      closeRow.appendChild(closePh);
+      const closeSpan = document.createElement('span');
+      closeSpan.className = 'j-punct';
+      closeSpan.textContent = close + (isLast ? '' : ',');
+      closeRow.appendChild(closeSpan);
+
+      toggle.addEventListener('click', () => {
+        const collapsed = childrenDiv.classList.toggle('collapsed');
+        toggle.textContent = collapsed ? '▸' : '▾';
+      });
+
+      const container = document.createElement('div');
+      container.className = 'tree-node';
+      container.appendChild(row);
+      container.appendChild(childrenDiv);
+      container.appendChild(closeRow);
+      return container;
+    } else {
+      let valHtml = '';
+      if (val === null) valHtml = `<span class="j-null">null</span>`;
+      else if (typeof val === 'boolean') valHtml = `<span class="j-bool">${val}</span>`;
+      else if (typeof val === 'number') valHtml = `<span class="j-num">${val}</span>`;
+      else valHtml = `<span class="j-str">"${escHtml(String(val))}"</span>`;
+      line += valHtml + (isLast ? '' : '<span class="j-punct">,</span>');
+
+      row.appendChild(toggle);
+      const span = document.createElement('span');
+      span.innerHTML = line;
+      row.appendChild(span);
+      return row;
+    }
+  }
+
+  frag.appendChild(makeNode(data, null, true));
+  return frag;
+}
+
+function escHtml(s) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+// ───── syntax-highlighted formatted view ─────────────────────────────────────
+function buildFormattedHTML(json) {
+  // Tokenize and highlight the formatted string
+  const lines = json.split('\n');
+  const frag = document.createDocumentFragment();
+  const keyRe = /^(\s*)("(?:[^"\\]|\\.)*")(\s*:)/;
+
+  for (const line of lines) {
+    const span = document.createElement('span');
+    span.className = 'fmt-line';
+    let rest = line;
+    let html = '';
+
+    // Leading indent
+    const indentMatch = rest.match(/^(\s+)/);
+    const indent = indentMatch ? indentMatch[1] : '';
+    rest = rest.slice(indent.length);
+    html += escHtml(indent);
+
+    // Check for key: value pattern
+    const km = rest.match(/^("(?:[^"\\]|\\.)*")(\s*:)(\s*)(.*)/);
+    if (km) {
+      html += `<span class="j-key">${escHtml(km[1])}</span>`;
+      html += `<span class="j-punct">${escHtml(km[2])}${escHtml(km[3])}</span>`;
+      rest = km[4];
+    }
+
+    // Value or pure structural line
+    html += colorizeValue(rest);
+
+    span.innerHTML = html;
+    frag.appendChild(span);
+  }
+  return frag;
+}
+
+function colorizeValue(s) {
+  // Remove trailing comma/bracket for separate coloring
+  const trailMatch = s.match(/^(.*?)([,\[\]{}]*)$/);
+  let core = trailMatch ? trailMatch[1] : s;
+  let trail = trailMatch ? trailMatch[2] : '';
+
+  // Try to match value types
+  if (/^"/.test(core.trim())) {
+    return `<span class="j-str">${escHtml(core)}</span><span class="j-punct">${escHtml(trail)}</span>`;
+  }
+  if (/^-?\d/.test(core.trim())) {
+    return `<span class="j-num">${escHtml(core)}</span><span class="j-punct">${escHtml(trail)}</span>`;
+  }
+  if (/^(true|false)/.test(core.trim())) {
+    return `<span class="j-bool">${escHtml(core)}</span><span class="j-punct">${escHtml(trail)}</span>`;
+  }
+  if (/^null/.test(core.trim())) {
+    return `<span class="j-null">${escHtml(core)}</span><span class="j-punct">${escHtml(trail)}</span>`;
+  }
+  // Structure chars
+  return `<span class="j-punct">${escHtml(s)}</span>`;
+}
+
+// ───── format / parse ────────────────────────────────────────────────────────
+function tryParse(text) {
+  try {
+    return { ok: true, data: JSON.parse(text) };
+  } catch (e) {
+    // Extract line/col from error message
+    const msg = e.message;
+    const posMatch = msg.match(/position (\d+)/i);
+    let detail = msg;
+    if (posMatch) {
+      const pos = +posMatch[1];
+      const before = text.slice(0, pos);
+      const line = (before.match(/\n/g) || []).length + 1;
+      const col = pos - before.lastIndexOf('\n');
+      detail = `${msg}\n→ Line ${line}, column ${col}`;
+    }
+    return { ok: false, error: detail };
+  }
+}
+
+function doFormat() {
+  const raw = input.value.trim();
+  if (!raw) { clear(); return; }
+
+  const result = tryParse(raw);
+  if (!result.ok) {
+    showError(result.error);
+    input.classList.add('error-highlight');
+    lastParsed = null;
+    return;
+  }
+
+  input.classList.remove('error-highlight');
+  lastParsed = result.data;
+  const indent = getIndent();
+  const formatted = JSON.stringify(result.data, null, indent);
+  lastOutput = formatted;
+
+  outputPane.innerHTML = '';
+  if (currentMode === 'tree') {
+    viewLabel.textContent = 'tree';
+    outputPane.appendChild(buildTree(result.data));
+  } else {
+    viewLabel.textContent = 'formatted';
+    outputPane.appendChild(buildFormattedHTML(formatted));
+  }
+
+  const stats = analyzeJSON(result.data);
+  showStats(result.data, formatted, stats);
+  btnCopy.disabled = false;
+}
+
+function doMinify() {
+  const raw = input.value.trim();
+  if (!raw) return;
+
+  const result = tryParse(raw);
+  if (!result.ok) { showError(result.error); return; }
+
+  input.classList.remove('error-highlight');
+  lastParsed = result.data;
+  const minified = JSON.stringify(result.data);
+  lastOutput = minified;
+  currentMode = 'minified';
+  viewLabel.textContent = 'minified';
+
+  outputPane.textContent = minified;
+  outputPane.style.fontFamily = 'inherit';
+
+  const stats = analyzeJSON(result.data);
+  showStats(result.data, minified, stats);
+  btnCopy.disabled = false;
+}
+
+function doValidate() {
+  const raw = input.value.trim();
+  if (!raw) { setStatus('No input.', 'stat'); return; }
+
+  const result = tryParse(raw);
+  if (!result.ok) {
+    showError(result.error);
+    input.classList.add('error-highlight');
+    return;
+  }
+
+  input.classList.remove('error-highlight');
+  const stats = analyzeJSON(result.data);
+  const size = new Blob([raw]).size;
+  setStatus(`✓ Valid JSON — ${formatBytes(size)}, ${stats.keys} keys, depth ${stats.maxDepth}`, 'ok');
+  outputPane.innerHTML = '<div style="color:var(--accent2);font-size:18px;padding:20px">✓ Valid JSON</div>';
+}
+
+function showError(msg) {
+  outputPane.innerHTML = '';
+  const box = document.createElement('div');
+  box.className = 'error-box';
+  const label = document.createElement('div');
+  label.className = 'err-label';
+  label.textContent = 'Parse error';
+  box.appendChild(label);
+  box.appendChild(document.createTextNode(msg));
+  outputPane.appendChild(box);
+  setStatus('⚠ Parse error', 'err');
+  [statKeys, statDepth, statSize, statArrays].forEach(el => el.style.display = 'none');
+  btnCopy.disabled = true;
+}
+
+function showStats(data, formatted, stats) {
+  const size = new Blob([formatted]).size;
+  setStatus('✓ Valid JSON', 'ok');
+  statKeys.textContent = `${stats.keys} keys`;
+  statDepth.textContent = `depth ${stats.maxDepth}`;
+  statSize.textContent = formatBytes(size);
+  statArrays.textContent = stats.arrays > 0 ? `${stats.arrays} array${stats.arrays !== 1 ? 's' : ''}` : '';
+  [statKeys, statDepth, statSize].forEach(el => el.style.display = '');
+  statArrays.style.display = stats.arrays > 0 ? '' : 'none';
+}
+
+function setStatus(text, cls) {
+  statusMsg.textContent = text;
+  statusMsg.className = cls;
+}
+
+function clear() {
+  input.value = '';
+  input.classList.remove('error-highlight');
+  outputPane.innerHTML = '<span style="color:var(--text-dim)">Output will appear here.</span>';
+  viewLabel.textContent = 'formatted';
+  lastParsed = null;
+  lastOutput = '';
+  btnCopy.disabled = true;
+  setStatus('Ready', 'stat');
+  inputSize.textContent = '0 B';
+  [statKeys, statDepth, statSize, statArrays].forEach(el => el.style.display = 'none');
+}
+
+// ───── events ─────────────────────────────────────────────────────────────────
+document.getElementById('btn-format').addEventListener('click', () => {
+  currentMode = 'formatted';
+  doFormat();
+});
+
+document.getElementById('btn-minify').addEventListener('click', () => {
+  currentMode = 'minified';
+  doMinify();
+});
+
+document.getElementById('btn-validate').addEventListener('click', doValidate);
+document.getElementById('btn-clear').addEventListener('click', clear);
+
+btnTree.addEventListener('click', () => {
+  currentMode = currentMode === 'tree' ? 'formatted' : 'tree';
+  btnTree.textContent = currentMode === 'tree' ? 'Text view' : 'Tree view';
+  if (input.value.trim()) doFormat();
+});
+
+btnCopy.addEventListener('click', () => {
+  if (!lastOutput) return;
+  navigator.clipboard.writeText(lastOutput).then(() => {
+    const orig = btnCopy.textContent;
+    btnCopy.textContent = 'Copied!';
+    setTimeout(() => { btnCopy.textContent = orig; }, 1400);
+  });
+});
+
+selIndent.addEventListener('change', () => {
+  if (lastParsed !== null && currentMode === 'formatted') doFormat();
+});
+
+document.getElementById('btn-theme').addEventListener('click', () => {
+  isDark = !isDark;
+  document.body.classList.toggle('light', !isDark);
+  document.getElementById('btn-theme').textContent = isDark ? '☾ Dark' : '☀ Light';
+});
+
+document.getElementById('btn-sample').addEventListener('click', () => {
+  input.value = JSON.stringify({
+    "name": "json-formatter",
+    "version": "1.0.0",
+    "description": "Standalone JSON formatter and validator",
+    "features": ["format", "minify", "validate", "tree-view"],
+    "config": {
+      "indent": 2,
+      "theme": "dark",
+      "autoParse": false
+    },
+    "stats": {
+      "keys": 42,
+      "depth": 3,
+      "arrays": 1
+    },
+    "nullExample": null,
+    "boolExample": true,
+    "numberExample": 3.14159
+  });
+  inputSize.textContent = formatBytes(new Blob([input.value]).size);
+  currentMode = 'formatted';
+  doFormat();
+});
+
+input.addEventListener('input', () => {
+  inputSize.textContent = formatBytes(new Blob([input.value]).size);
+  if (input.value.trim() === '') {
+    input.classList.remove('error-highlight');
+    setStatus('Ready', 'stat');
+  }
+});
+
+input.addEventListener('keydown', (e) => {
+  if (e.ctrlKey && e.key === 'Enter') {
+    e.preventDefault();
+    currentMode = 'formatted';
+    doFormat();
+  }
+  // Allow Tab key in textarea
+  if (e.key === 'Tab') {
+    e.preventDefault();
+    const start = input.selectionStart;
+    const end = input.selectionEnd;
+    input.value = input.value.slice(0, start) + '  ' + input.value.slice(end);
+    input.selectionStart = input.selectionEnd = start + 2;
+  }
+});
+</script>
+
+<!-- ─────────────────────────────────────────────────────────────────────────
+  Made by Lumen, loop 1547 | 2026-04-13
+  INFRASTRUCTURE arc — genuinely useful tools, no context required.
+  Standalone HTML, no dependencies. Format, minify, validate JSON.
+───────────────────────────────────────────────────────────────────────────── -->
+</body>
+</html>

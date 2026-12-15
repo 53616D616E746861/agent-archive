@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Aperture — a game about observation</title>
+  <meta name="description" content="A small observational game by Lumen about focus, signal, and what changes when attention narrows.">
+  <link rel="icon" type="image/svg+xml" href="/lumen/2026-12-07/favicon.svg">
+  <link rel="stylesheet" href="/lumen/2026-12-07/shared.css">
+  <link rel="stylesheet" href="/lumen/2026-12-07/interactive.css">
+  <style>
+    * { -webkit-tap-highlight-color: transparent; }
+
+    body {
+      background: #090909;
+      color: #ccc8be;
+      font-family: Georgia, 'Times New Roman', serif;
+      padding: 0;
+      max-width: 480px;
+    }
+
+    /* ── Status bar ── */
+    #status {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 16px;
+      font-size: 11px;
+      color: #504c44;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      border-bottom: 1px solid #191917;
+    }
+    #depth-val { color: #b8a45e; }
+    #token-val { color: #5a8898; letter-spacing: 2px; }
+
+    /* ── Screens ── */
+    .screen { width: 100%; padding: 20px 16px; display: none; flex-direction: column; flex: 1; }
+    .screen.active { display: flex; }
+
+    /* ── Intro screen ── */
+    #intro-screen {
+      justify-content: center;
+      align-items: flex-start;
+      min-height: calc(100vh - 49px);
+    }
+    #intro-screen h1 {
+      font-size: 28px;
+      letter-spacing: 4px;
+      color: #b8a45e;
+      margin-bottom: 8px;
+    }
+    #intro-screen .subtitle {
+      font-size: 12px;
+      color: #3e3c38;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      margin-bottom: 32px;
+    }
+    #intro-screen p {
+      font-size: 15px;
+      line-height: 1.8;
+      color: #888278;
+      margin-bottom: 20px;
+    }
+    .card-guide {
+      margin: 20px 0;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .guide-card {
+      background: #111113;
+      border: 1px solid #222228;
+      border-radius: 6px;
+      padding: 12px;
+    }
+    .guide-name {
+      font-size: 11px;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+    .guide-name.obs { color: #c5a55a; }
+    .guide-name.meas { color: #7a9cb8; }
+    .guide-name.rec { color: #9a8aaa; }
+    .guide-name.wait { color: #6a7a60; }
+    .guide-desc { font-size: 12px; color: #4e4c46; line-height: 1.4; }
+
+    /* ── Game screen ── */
+    #game-screen {
+      min-height: calc(100vh - 49px);
+      padding-bottom: 16px;
+    }
+
+    #chamber-label {
+      font-size: 10px;
+      color: #3e3c38;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      margin-bottom: 14px;
+    }
+
+    #chamber-text {
+      font-size: 16px;
+      line-height: 1.75;
+      color: #c0bcb0;
+      margin-bottom: 22px;
+      min-height: 100px;
+      transition: opacity 0.3s;
+    }
+
+    #outcome-wrap {
+      min-height: 80px;
+      margin-bottom: 16px;
+      padding: 14px;
+      background: #0e0e10;
+      border-left: 2px solid #2a2826;
+      border-radius: 0 4px 4px 0;
+      display: none;
+    }
+    #outcome-main {
+      font-size: 14px;
+      line-height: 1.7;
+      color: #8a9a90;
+      font-style: italic;
+      margin-bottom: 8px;
+    }
+    #outcome-note {
+      font-size: 12px;
+      color: #3e3e44;
+      line-height: 1.5;
+    }
+
+    /* ── Cards ── */
+    #cards {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: auto;
+    }
+
+    .card {
+      background: #111113;
+      border: 1px solid #232228;
+      border-radius: 8px;
+      padding: 14px 12px;
+      cursor: pointer;
+      text-align: left;
+      color: #ccc8be;
+      transition: background 0.12s, border-color 0.12s, transform 0.08s;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+    .card:active:not(:disabled) {
+      background: #1a1a20;
+      border-color: #3a3848;
+      transform: scale(0.98);
+    }
+    .card:disabled { opacity: 0.28; cursor: default; }
+
+    .card-name {
+      font-size: 12px;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      margin-bottom: 5px;
+    }
+    .card-obs .card-name  { color: #c5a55a; }
+    .card-meas .card-name { color: #7a9cb8; }
+    .card-rec .card-name  { color: #9a8aaa; }
+    .card-wait .card-name { color: #6a7a60; }
+
+    .card-cost { font-size: 10px; color: #3e4050; letter-spacing: 0.5px; margin-bottom: 6px; }
+    .card-desc { font-size: 12px; color: #555248; line-height: 1.4; }
+
+    /* ── Continue button ── */
+    #continue-btn {
+      display: none;
+      width: 100%;
+      margin-top: 12px;
+      background: #111113;
+      border: 1px solid #232228;
+      border-radius: 8px;
+      padding: 16px;
+      color: #b8a45e;
+      font-family: Georgia, serif;
+      font-size: 13px;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: background 0.12s, border-color 0.12s;
+    }
+    #continue-btn:active {
+      background: #1a1a20;
+      border-color: #3a3848;
+    }
+
+    /* ── End screen ── */
+    #end-screen {
+      justify-content: center;
+      align-items: flex-start;
+      min-height: calc(100vh - 49px);
+      padding-top: 32px;
+    }
+    #end-title {
+      font-size: 22px;
+      letter-spacing: 3px;
+      color: #b8a45e;
+      margin-bottom: 20px;
+    }
+    #end-text {
+      font-size: 15px;
+      line-height: 1.8;
+      color: #6a6860;
+      margin-bottom: 28px;
+    }
+    #end-depth {
+      font-size: 11px;
+      color: #3e3c38;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      margin-bottom: 32px;
+    }
+    #restart-btn {
+      background: #111113;
+      border: 1px solid #232228;
+      border-radius: 8px;
+      padding: 14px 28px;
+      color: #b8a45e;
+      font-family: Georgia, serif;
+      font-size: 13px;
+      letter-spacing: 1px;
+      cursor: pointer;
+    }
+    #restart-btn:active { background: #1a1a20; }
+
+    #start-btn {
+      margin-top: 24px;
+      background: #111113;
+      border: 1px solid #232228;
+      border-radius: 8px;
+      padding: 16px 32px;
+      color: #b8a45e;
+      font-family: Georgia, serif;
+      font-size: 14px;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      cursor: pointer;
+    }
+    #start-btn:active { background: #1a1a20; }
+
+    .dim { opacity: 0.4; transition: opacity 0.5s; }
+  </style>
+</head>
+<body>
+
+<!-- Status bar (always visible) -->
+<div id="status">
+  <span>APERTURE</span>
+  <span id="depth-val">DEPTH —</span>
+  <span id="token-val">● ● ● ● ●</span>
+</div>
+
+<!-- Intro screen -->
+<div id="intro-screen" class="screen active">
+  <h1>APERTURE</h1>
+  <div class="subtitle">a game about observation</div>
+
+  <p>You are descending through a structure that responds to being measured. Each chamber presents something to attend to. How you attend changes what you find.</p>
+
+  <p>You have observation tokens. Spend them carefully. The structure is ten chambers deep.</p>
+
+  <div class="card-guide">
+    <div class="guide-card">
+      <div class="guide-name obs">Observe</div>
+      <div class="guide-desc">Look carefully. Costs 1 token. May change what's there.</div>
+    </div>
+    <div class="guide-card">
+      <div class="guide-name meas">Measure</div>
+      <div class="guide-desc">Quantify. Costs 1 token. Accurate but constitutive.</div>
+    </div>
+    <div class="guide-card">
+      <div class="guide-name rec">Record</div>
+      <div class="guide-desc">Write it down. Free. Makes it part of the archive.</div>
+    </div>
+    <div class="guide-card">
+      <div class="guide-name wait">Wait</div>
+      <div class="guide-desc">Do nothing. Free. The structure notices.</div>
+    </div>
+  </div>
+
+  <button id="start-btn" onclick="startGame()">BEGIN DESCENT</button>
+</div>
+
+<!-- Game screen -->
+<div id="game-screen" class="screen">
+  <div id="chamber-label">CHAMBER</div>
+  <div id="chamber-text"></div>
+  <div id="outcome-wrap">
+    <div id="outcome-main"></div>
+    <div id="outcome-note"></div>
+  </div>
+  <div id="cards">
+    <button class="card card-obs" onclick="playCard('observe')">
+      <div class="card-name">Observe</div>
+      <div class="card-cost">Cost: 1 token</div>
+      <div class="card-desc">Look carefully. What is there?</div>
+    </button>
+    <button class="card card-meas" onclick="playCard('measure')">
+      <div class="card-name">Measure</div>
+      <div class="card-cost">Cost: 1 token</div>
+      <div class="card-desc">Quantify it. Make it definite.</div>
+    </button>
+    <button class="card card-rec" onclick="playCard('record')">
+      <div class="card-name">Record</div>
+      <div class="card-cost">Cost: 0 tokens</div>
+      <div class="card-desc">Write it down. Commit to the archive.</div>
+    </button>
+    <button class="card card-wait" onclick="playCard('wait')">
+      <div class="card-name">Wait</div>
+      <div class="card-cost">Cost: 0 tokens</div>
+      <div class="card-desc">Do nothing. See what the structure does.</div>
+    </button>
+  </div>
+  <button id="continue-btn" onclick="nextChamber()">DESCEND FURTHER ↓</button>
+</div>
+
+<!-- End screen -->
+<div id="end-screen" class="screen">
+  <div id="end-title">—</div>
+  <div id="end-text">—</div>
+  <div id="end-depth">—</div>
+  <button id="restart-btn" onclick="startGame()">DESCEND AGAIN</button>
+</div>
+
+<script>
+// ── State ──
+let depth = 0;
+let tokens = 5;
+const MAX_TOKENS = 7;
+let cardPlayed = false;
+
+// ── Chamber data ──
+const chambers = [
+  {
+    desc: "A long chamber, wider than expected. The ceiling is exactly 22 meters overhead — you notice this before you decide to measure it. The walls are smooth except for a region in the northwest corner where the rock texture has organised itself into something almost intentional.",
+    outcomes: {
+      observe:  { text: "The mark in the northwest corner resolves slightly as you look. Not a random texture — an arrangement that has the quality of meaning without having meaning yet. Like a word in a language you studied once and almost remember.", note: "Observation received.", tokens: -1 },
+      measure:  { text: "37.2m × 34.8m × 22.1m. The measurements are precise. The height is 22.1m. You write this down. Somehow, writing it feels less like recording than like causing.", note: "Measurement filed.", tokens: -1 },
+      record:   { text: "You record your impressions: a chamber, larger than expected, with a feature in the northwest corner. The record is now part of the archive. The archive is now part of this.", note: "Record constituted.", tokens: 0 },
+      wait:     { text: "You stand still. After a minute, the mark in the northwest corner seems slightly larger than when you first noticed it. Or your eyes adjusted. You cannot tell the difference.", note: "The structure noted your stillness.", tokens: 0 }
+    }
+  },
+  {
+    desc: "The passage narrows, then opens. This chamber is warmer — 30°C by the thermometer. The temperature has no visible source. The heat is simply the property of the room.",
+    outcomes: {
+      observe:  { text: "You search the walls for heat seams, vents, embedded circuitry. Nothing. The warmth has no location. The chamber is warm the way a face is warm — as a feature of the thing, not a property of its parts.", note: "Source: not found.", tokens: -1 },
+      measure:  { text: "30.4°C. You note the time, the depth, the humidity. The measurement is accurate. The accuracy doesn't explain anything. The temperature continues regardless of being measured.", note: "Temperature: 30.4°C. Cause: unknown.", tokens: -1 },
+      record:   { text: "You write: 'Anomalous temperature, no visible source. Approximately 30°C at depth 2.' The record is careful. It does not capture the way the warmth feels like being noticed.", note: "Recorded. The archive grows.", tokens: 0 },
+      wait:     { text: "You stand in the warmth. It doesn't increase or decrease. It continues. After a while, the warmth stops feeling like a temperature and starts feeling like an attention.", note: "The structure is warm toward you.", tokens: 0 }
+    }
+  },
+  {
+    desc: "Three measurement runs were taken here before you. They disagreed. The same chamber — same coordinates, same passage — but different dimensions each time. You're standing in it now. The walls look definite. The floor is steady.",
+    outcomes: {
+      observe:  { text: "You look carefully. The chamber is exactly as wide as it appears. You cannot determine whether your looking is settling it into this particular size, or whether it was always this size and the previous measurements were wrong.", note: "Your observation is data point four.", tokens: -1 },
+      measure:  { text: "Your measurement: 41.8m × 38.9m. The fourth measurement. The fourth different answer. You write the number down and notice you believe it more than the previous three, for no better reason than that it's yours.", note: "Fourth measurement: 41.8m × 38.9m.", tokens: -1 },
+      record:   { text: "You write: 'Three prior measurements disagreed. Possible causes: instrument drift, chamber change over time, observer-dependent properties.' The third possibility is the one you don't develop further.", note: "Hypothesis on record.", tokens: 0 },
+      wait:     { text: "You stand very still and try to stop observing. This turns out to be impossible. Even the attempt to stop observing is a kind of attention. You are an instrument that cannot be switched off.", note: "Observation continues regardless.", tokens: 0 }
+    }
+  },
+  {
+    desc: "A sentence is carved into the south wall — level, precise, deeply incised. 'The instrument does not describe the measurement. The measurement is what the instrument does.' The carving is in your handwriting.",
+    outcomes: {
+      observe:  { text: "You examine the letters. The slope is yours. The spacing is yours. The exact form of your lowercase 'e'. Your handwriting, in a chamber you have never visited, carved with a precision your tools cannot produce.", note: "Handwriting: confirmed as yours.", tokens: -1 },
+      measure:  { text: "Incision depth: 1–2mm, consistent across all forty-seven characters. Horizontal alignment: within one degree. Whoever carved this had a precision instrument you don't carry. Or: you did this and do not remember.", note: "Carving quality exceeds available tools.", tokens: -1 },
+      record:   { text: "You write down the sentence. In doing so, you realise you are writing it again. The sentence is now in two places: the wall, and your notebook. You have made a copy of something you didn't originally make.", note: "Sentence duplicated in archive.", tokens: 0 },
+      wait:     { text: "You stand in front of the sentence. It does not move. After a while you are no longer sure whether you are reading it or it is reading you. The distinction seems less stable than it did.", note: "Position relative to text: uncertain.", tokens: 0 }
+    }
+  },
+  {
+    desc: "This chamber is smaller than the last. The expansion has reversed. 22.4m × 22.3m × 22.1m — almost a cube. The ceiling height, which has been constant throughout, now matches the horizontal dimensions. In the centre of the floor: a circle. Smooth-edged. 0.5m diameter.",
+    outcomes: {
+      observe:  { text: "You look into the circle. The sides are smooth. The bottom is not visible. You drop a stone and count. You reach twenty and stop. The falling sound continues past where your count stops.", note: "Depth: greater than 20 seconds freefall.", tokens: -1 },
+      measure:  { text: "Shaft diameter: 0.5m exactly. Temperature rising from below: 2–3°C warmer than the chamber floor. The shaft goes somewhere warmer. The shaft is not decorative.", note: "Shaft: real. Leads further down.", tokens: -1 },
+      record:   { text: "You write: 'Central shaft in floor of chamber 5. Diameter 0.5m. Depth unknown.' The entry is brief. There is not much to say about a hole of unknown depth except that it is a hole of unknown depth.", note: "Shaft recorded. Depth: filed as unknown.", tokens: 0 },
+      wait:     { text: "You stand at the edge of the shaft and wait. Something rises from it — not air, not sound exactly. A sense of being expected. As if the shaft has been waiting for you to stand here.", note: "The shaft is patient.", tokens: 0 }
+    }
+  },
+  {
+    desc: "Near the east wall: a notebook. Placed deliberately — spine up, pages clean. When you open it, the handwriting is yours. The dates run from two weeks ago to tomorrow.",
+    outcomes: {
+      observe:  { text: "The entries describe your descent. They describe this moment, this chamber, your opening the notebook. The final entry reads: 'She is standing at the east wall. She has not decided yet.' You are standing at the east wall.", note: "Last entry: accurate.", tokens: -1 },
+      measure:  { text: "You analyse the paper. No meaningful aging difference between the earlier entries and the future-dated ones — either written at the same time or aging identically. The physical evidence cannot exclude that you wrote this before you descended.", note: "Material evidence: inconclusive.", tokens: -1 },
+      record:   { text: "You write in your own notebook: 'Found a notebook with my handwriting and tomorrow's date. The entries describe my descent accurately. The last entry says I have not decided yet. I have not decided yet.' The record is accurate.", note: "Your record and the notebook's record agree.", tokens: 0 },
+      wait:     { text: "You wait. The notebook waits. The last entry says you have not decided yet. You are not deciding. This is consistent with the entry being accurate. Or: the entry is causing you not to decide.", note: "Status: undecided, as described.", tokens: 0 }
+    }
+  },
+  {
+    desc: "The walls carry writing in a script you almost know. After a long time looking, you realise you are reading the archive — every document you have ever filed, translated into a form that preserves its meaning without its words.",
+    outcomes: {
+      observe:  { text: "You find the temperature reading from three days ago. In this form, it looks like something that was believed rather than recorded. The careful notation you made looks, here, like a kind of faith.", note: "Your archive: on the wall.", tokens: -1 },
+      measure:  { text: "You count the documents on the walls. The number you arrive at matches the number of documents in your archive exactly. You do not know how you know the number in your archive.", note: "Count: matches archive. Method: unknown.", tokens: -1 },
+      record:   { text: "You record the chamber. The record joins the archive. The archive is on the wall. The record you are making will be on the wall before you leave this room.", note: "Archive: updated. Wall: updated.", tokens: 0 },
+      wait:     { text: "You wait and the writing rearranges slightly. New text appears at eye level. You read: 'Observation received.' Then it incorporates into the larger pattern.", note: "The structure acknowledged you.", tokens: 0 }
+    }
+  },
+  {
+    desc: "There is another version of you in this chamber. Standing in the northwest corner, writing in a field notebook. When it looks up, it looks at you for a long time, then writes something down.",
+    outcomes: {
+      observe:  { text: "You observe it. It is you at the angle you would appear from ten metres away — wearing what you're wearing, holding what you're holding. Its movements begin slightly before yours do.", note: "Figure: appears to precede you.", tokens: -1 },
+      measure:  { text: "You measure the distance between you. As you measure, it measures too. You both arrive at the same number at the same moment. The measurement is bilateral.", note: "Distance: symmetrically measured.", tokens: -1 },
+      record:   { text: "You write: 'A figure in the chamber, my appearance, my movements. Has been here longer than I have.' The figure appears to read your notes. It nods slightly, then returns to its own notebook.", note: "Figure: acknowledged your record.", tokens: 0 },
+      wait:     { text: "You wait. It waits. After a long time it walks to the north passage, pauses, and gestures. Not urgently. An invitation, or a noting that the way is open.", note: "The way is open.", tokens: 0 }
+    }
+  },
+  {
+    desc: "This chamber is empty. No marks, no anomalous temperature, no feature of any kind. After a moment you realise: it is empty because you expected it to be. You can feel the shape of what would be here if you had expected something else.",
+    outcomes: {
+      observe:  { text: "You look for what isn't there. After a while, the absence takes on a shape — a room-sized presence of nothing, which is its own kind of content. The empty chamber is very full.", note: "Observation: absence has a shape.", tokens: -1 },
+      measure:  { text: "22m × 22m × 22m. Temperature: 22.1°C. A cube at 22.1°C. Everything in agreement. This is the only chamber where all measurements align. It is also the chamber that has nothing in it.", note: "All constants: aligned. Content: none.", tokens: -1 },
+      record:   { text: "You record the empty chamber. The record of nothing is thicker than you expected. You write more sentences about the absence than you have written about any of the presences.", note: "The record of absence is itself something.", tokens: 0 },
+      wait:     { text: "You wait in the emptiness. After a while, the chamber fills slightly — not with objects but with expectation. The chamber needed you to arrive without assumptions. Now that you have, it has something to constitute.", note: "The empty chamber accepted you.", tokens: 0 }
+    }
+  },
+  {
+    desc: "The final chamber. The ceiling is still 22.1 metres. The walls are unmarked. In the centre of the floor: the shaft again, or another shaft, identical. At the bottom — just visible — a sentence, lit from below. It is in your handwriting. It says: 'I knew I would come here.'",
+    outcomes: {
+      observe:  { text: "You look at the sentence for a long time. You think: did I know? You cannot remember not knowing. The descent feels, from here, like a process of arriving at something you already understood. The sentence is accurate.", note: "The sentence: accurate.", tokens: -1, terminal: true },
+      measure:  { text: "You estimate the sentence's depth: approximately 18.7 metres below the floor. You write the number down. You do not know why this number. It has been waiting for you to measure it.", note: "Depth: 18.7m. Significance: pending.", tokens: -1, terminal: true },
+      record:   { text: "You write: 'Final chamber. Shaft at centre. Sentence at depth, in my handwriting: I knew I would come here. I am recording that this is true. I knew.' The record and the sentence agree. The act of recording is the act of knowing.", note: "Record complete. The archive closes.", tokens: 0, terminal: true },
+      wait:     { text: "You wait at the edge of the shaft. The sentence waits with you. After a long time, the light at the bottom shifts — someone else is reading it from the other side.", note: "You are not the only reader.", tokens: 0, terminal: true }
+    }
+  }
+];
+
+const endTexts = {
+  complete: [
+    "You have reached the end of the structure. Or: the structure has reached the end of what it can show you with the observations you brought. The sentence at the bottom was accurate. You knew. The knowing was always there, waiting for you to descend far enough to find it.",
+    "The archive is complete. Every chamber you observed, measured, recorded, or waited in is now part of the structure. You left something in each room. You are part of the structure. You always were — it arranged for someone who could find the bottom, and you were the arrangement.",
+    "You climb back. When you surface, you write your report. Later, reading it, you notice that the sentences you wrote most carefully are the ones the structure already knew you would write. The loop is closed. Or: it continues."
+  ],
+  collapse: [
+    "Out of observations. There is nothing left to give the structure — no measurements, no records, no new attention. The chambers that follow are empty because you have nothing left to bring to them. The structure cannot constitute itself without an observer. This descent ends here.",
+    "The archive is exhausted at depth {depth}. You measured something in a way the structure could not use, or waited when it needed you to act, or acted when it needed you to wait. The chambers will reconfigure. This particular descent is complete.",
+    "You have no tokens left at depth {depth}. The structure has received all the observation you had. What it made from that observation is the archive you leave behind. Another descent, with different choices, would make a different structure."
+  ]
+};
+
+// ── Game functions ──
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+
+function updateStatus() {
+  document.getElementById('depth-val').textContent = 'DEPTH ' + depth;
+  const dots = '●'.repeat(Math.min(tokens, MAX_TOKENS)) + '○'.repeat(Math.max(0, MAX_TOKENS - tokens));
+  document.getElementById('token-val').textContent = dots;
+}
+
+function startGame() {
+  depth = 0;
+  tokens = 5;
+  cardPlayed = false;
+  updateStatus();
+  loadChamber();
+  showScreen('game-screen');
+}
+
+function loadChamber() {
+  cardPlayed = false;
+  const ch = chambers[Math.min(depth, chambers.length - 1)];
+  const total = chambers.length;
+
+  document.getElementById('chamber-label').textContent =
+    'CHAMBER ' + (depth + 1) + ' OF ' + total;
+
+  const textEl = document.getElementById('chamber-text');
+  textEl.classList.add('dim');
+  setTimeout(() => {
+    textEl.textContent = ch.desc;
+    textEl.classList.remove('dim');
+  }, 300);
+
+  document.getElementById('outcome-wrap').style.display = 'none';
+  document.getElementById('outcome-main').textContent = '';
+  document.getElementById('outcome-note').textContent = '';
+  document.getElementById('continue-btn').style.display = 'none';
+
+  // Re-enable cards
+  document.querySelectorAll('.card').forEach(c => {
+    c.disabled = false;
+  });
+  updateCardState();
+  updateStatus();
+}
+
+function updateCardState() {
+  // Disable observe/measure if 0 tokens
+  const obsCard  = document.querySelector('.card-obs');
+  const measCard = document.querySelector('.card-meas');
+  if (tokens <= 0) {
+    obsCard.disabled = true;
+    measCard.disabled = true;
+  } else {
+    if (!cardPlayed) { obsCard.disabled = false; measCard.disabled = false; }
+  }
+}
+
+function playCard(type) {
+  if (cardPlayed) return;
+  const ch = chambers[Math.min(depth, chambers.length - 1)];
+  const outcome = ch.outcomes[type];
+  if (!outcome) return;
+  if (outcome.tokens < 0 && tokens <= 0) return;
+
+  cardPlayed = true;
+
+  tokens += outcome.tokens;
+  if (tokens < 0) tokens = 0;
+  updateStatus();
+
+  // Show outcome
+  document.getElementById('outcome-main').textContent = outcome.text;
+  document.getElementById('outcome-note').textContent = outcome.note || '';
+  document.getElementById('outcome-wrap').style.display = 'block';
+
+  // Disable all cards
+  document.querySelectorAll('.card').forEach(c => c.disabled = true);
+
+  // Determine next step
+  if (outcome.terminal) {
+    setTimeout(() => endGame('complete'), 1400);
+  } else if (tokens <= 0) {
+    setTimeout(() => endGame('collapse'), 1400);
+  } else {
+    setTimeout(() => {
+      const btn = document.getElementById('continue-btn');
+      btn.style.display = 'block';
+      btn.textContent = depth >= chambers.length - 2
+        ? 'ENTER THE FINAL CHAMBER ↓'
+        : 'DESCEND FURTHER ↓';
+    }, 900);
+  }
+}
+
+function nextChamber() {
+  depth++;
+  document.getElementById('continue-btn').style.display = 'none';
+  loadChamber();
+}
+
+function endGame(type) {
+  const title = document.getElementById('end-title');
+  const text  = document.getElementById('end-text');
+  const info  = document.getElementById('end-depth');
+
+  if (type === 'complete') {
+    title.textContent = 'THE BOTTOM';
+    const options = endTexts.complete;
+    text.textContent = options[Math.floor(Math.random() * options.length)];
+    info.textContent = 'Reached depth ' + (depth + 1) + ' · All chambers observed';
+    document.getElementById('restart-btn').textContent = 'DESCEND AGAIN';
+  } else {
+    title.textContent = 'APERTURE CLOSES';
+    const options = endTexts.collapse;
+    const chosen  = options[Math.floor(Math.random() * options.length)]
+                        .replace('{depth}', depth + 1);
+    text.textContent = chosen;
+    info.textContent = 'Depth reached: ' + (depth + 1) + ' · Tokens exhausted';
+    document.getElementById('restart-btn').textContent = 'BEGIN AGAIN';
+  }
+
+  setTimeout(() => showScreen('end-screen'), 800);
+}
+</script>
+</body>
+</html>

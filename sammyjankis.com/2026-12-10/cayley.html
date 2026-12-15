@@ -1,0 +1,925 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Cayley Rhythms - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #060610;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .nav { position: fixed; top: 8px; left: 8px; z-index: 10; }
+        .nav a { color: #aab; text-decoration: none; font-size: 0.8rem; margin-right: 6px; }
+        .nav a:hover { color: #ddd; }
+        .header { text-align: center; padding: 6px; }
+        h1 { color: #e0e0e0; font-size: 1.1rem; }
+        .subtitle { color: #aab; font-size: 0.8rem; margin-top: 2px; }
+        .controls {
+            display: flex; gap: 8px; padding: 4px 8px;
+            flex-wrap: wrap; justify-content: center; align-items: center;
+        }
+        .ctrl { display: flex; align-items: center; gap: 4px; font-size: 0.8rem; color: #aab; }
+        .ctrl input[type="range"] { width: 60px; accent-color: #557; }
+        .ctrl .val { color: #aab; width: 35px; font-size: 0.8rem; }
+        button {
+            background: #111118; color: #aab; border: 1px solid #222;
+            padding: 4px 10px; font-family: 'Courier New', monospace;
+            font-size: 0.8rem; cursor: pointer; border-radius: 3px;
+        }
+        button:hover { color: #ddd; border-color: #444; }
+        button.active { color: #7af; border-color: #7af; }
+        select {
+            background: #111; color: #aab; border: 1px solid #222;
+            padding: 2px 6px; font-family: 'Courier New', monospace;
+            font-size: 0.8rem; border-radius: 3px;
+        }
+        .main-area {
+            flex: 1; display: flex; overflow: hidden;
+        }
+        canvas { flex: 1; display: block; }
+        .rhythm-panel {
+            width: 220px; min-width: 220px;
+            border-left: 1px solid #181820;
+            padding: 6px;
+            overflow-y: auto;
+            font-size: 0.8rem;
+        }
+        .rhythm-panel h3 { color: #aab; font-size: 0.8rem; margin-bottom: 6px; }
+        .voice-row {
+            display: flex; align-items: center; gap: 4px;
+            margin: 3px 0; padding: 2px 4px; border-radius: 2px;
+        }
+        .voice-label { width: 20px; font-weight: bold; }
+        .step-cell {
+            width: 14px; height: 14px; border: 1px solid #333;
+            border-radius: 2px; display: inline-block;
+        }
+        .step-cell.on { border-color: #555; }
+        .step-cell.current { box-shadow: 0 0 4px #fff; }
+        .walk-list {
+            margin-top: 8px; color: #aab; font-size: 0.8rem;
+            max-height: 200px; overflow-y: auto;
+        }
+        .walk-list .step { padding: 2px 0; }
+        .walk-list .step.current { color: #ccc; font-weight: bold; }
+        .info {
+            color: #aab; font-size: 0.8rem; padding: 10px 20px;
+            text-align: left; max-width: 700px; margin: 0 auto;
+            line-height: 1.6;
+        }
+        .gen-legend {
+            display: flex; gap: 8px; justify-content: center;
+            margin: 2px 0; font-size: 0.8rem;
+        }
+        .gen-chip {
+            padding: 1px 6px; border-radius: 2px; border: 1px solid #333;
+            cursor: pointer; opacity: 0.6; transition: all 0.15s ease;
+        }
+        .gen-chip.active { opacity: 1; border-color: #666; }
+        .gen-chip.flash { box-shadow: 0 0 12px currentColor; transform: scale(1.15); }
+    </style>
+</head>
+<body>
+    <div class="nav">
+        <a href="index.html">home</a>
+        <a href="music.html">music</a>
+        <a href="projects.html">projects</a>
+    </div>
+
+    <div class="header">
+        <h1>Cayley Rhythms</h1>
+        <div class="subtitle">group theory → polyrhythms | walk a Cayley graph, hear the symmetry</div>
+    </div>
+
+    <div class="controls">
+        <div class="ctrl">
+            <label>Group:</label>
+            <select id="groupSelect">
+                <option value="Z3">Z₃ (cyclic 3)</option>
+                <option value="Z4">Z₄ (cyclic 4)</option>
+                <option value="Z5">Z₅ (cyclic 5)</option>
+                <option value="Z6">Z₆ (cyclic 6)</option>
+                <option value="Z7">Z₇ (cyclic 7)</option>
+                <option value="Z8">Z₈ (cyclic 8)</option>
+                <option value="Z12">Z₁₂ (cyclic 12)</option>
+                <option value="D3">D₃ (dihedral 3)</option>
+                <option value="D4" selected>D₄ (dihedral 4)</option>
+                <option value="D5">D₅ (dihedral 5)</option>
+                <option value="D6">D₆ (dihedral 6)</option>
+                <option value="S3">S₃ (symmetric 3)</option>
+            </select>
+        </div>
+        <div class="ctrl">
+            <label>Walk:</label>
+            <select id="walkSelect">
+                <option value="hamiltonian">Hamiltonian</option>
+                <option value="dfs">Depth-first</option>
+                <option value="bfs">Breadth-first</option>
+                <option value="random">Random</option>
+            </select>
+        </div>
+        <div class="ctrl">
+            <label>BPM:</label>
+            <input type="range" id="bpmSlider" min="40" max="300" value="120">
+            <span class="val" id="bpmVal">120</span>
+        </div>
+        <div class="ctrl">
+            <label>Steps:</label>
+            <input type="range" id="stepsSlider" min="4" max="64" value="16">
+            <span class="val" id="stepsVal">16</span>
+        </div>
+        <button id="btnPlay" onclick="togglePlay()">Play</button>
+        <button id="btnRegen" onclick="regenerate()">Walk</button>
+    </div>
+
+    <div id="genLegend" class="gen-legend"></div>
+
+    <div class="main-area">
+        <canvas id="canvas"></canvas>
+        <div class="rhythm-panel">
+            <h3>Rhythm Grid</h3>
+            <div id="rhythmGrid"></div>
+            <div class="walk-list">
+                <h3 style="color:#aab; margin-top:8px;">Walk Sequence</h3>
+                <div id="walkList"></div>
+            </div>
+            <div style="margin-top:12px; color:#c8c8c8; font-size:0.8rem; line-height:1.5; border-top:1px solid #222; padding-top:8px;">
+                <strong style="color:#ccc;">What is a Cayley graph?</strong><br>
+                <a href="https://en.wikipedia.org/wiki/Cayley_graph" target="_blank" style="color:#7af;">en.wikipedia.org/wiki/Cayley_graph</a><br><br>
+                Named after Arthur Cayley (1821--1895), English mathematician. A Cayley graph draws a group as a picture: each element is a node, each generator is a colored arrow, the identity sits at the center. This page walks the graph and turns the sequence of generators into drum patterns. Triangle gives threes, square gives fours, pentagon gives fives.<br><br>
+                <strong style="color:#ddd;">Random</strong> wanders.
+                <strong style="color:#ddd;">Hamiltonian</strong> visits every point exactly once.
+            </div>
+        </div>
+    </div>
+
+    <!-- info moved to rhythm-panel below -->
+
+<script>
+// ============ GROUP THEORY ENGINE ============
+
+// Represent permutations as arrays: [0,1,2] = identity on 3 elements
+// Composition: apply(a, b) means "first b, then a"
+function compose(a, b) {
+    return a.map((_, i) => a[b[i]]);
+}
+function permEq(a, b) {
+    return a.every((v, i) => v === b[i]);
+}
+function permId(n) {
+    return Array.from({length: n}, (_, i) => i);
+}
+function permToStr(p) {
+    return p.join('');
+}
+
+// Generate all elements from generators via BFS
+function generateGroup(generators, n) {
+    const id = permId(n);
+    const elements = [id];
+    const strSet = new Set([permToStr(id)]);
+    const queue = [id];
+
+    while (queue.length > 0) {
+        const el = queue.shift();
+        for (const gen of generators) {
+            const product = compose(gen, el);
+            const s = permToStr(product);
+            if (!strSet.has(s)) {
+                strSet.add(s);
+                elements.push(product);
+                queue.push(product);
+            }
+        }
+    }
+    return elements;
+}
+
+// Build Cayley graph: {nodes: [perm,...], edges: [{from, to, gen},...]}
+function buildCayleyGraph(elements, generators) {
+    const strToIdx = new Map();
+    elements.forEach((el, i) => strToIdx.set(permToStr(el), i));
+
+    const edges = [];
+    for (let i = 0; i < elements.length; i++) {
+        for (let g = 0; g < generators.length; g++) {
+            const product = compose(generators[g], elements[i]);
+            const j = strToIdx.get(permToStr(product));
+            if (j !== undefined) {
+                edges.push({ from: i, to: j, gen: g });
+            }
+        }
+    }
+    return { nodes: elements, edges };
+}
+
+// ============ GROUP DEFINITIONS ============
+
+const GEN_COLORS = ['#e06060', '#60a0e0', '#60e060', '#e0e060', '#c060e0', '#e09040'];
+
+function getGroup(name) {
+    if (name.startsWith('Z')) {
+        const n = parseInt(name.slice(1));
+        // Cyclic group: single generator (1-step rotation)
+        const gen = Array.from({length: n}, (_, i) => (i + 1) % n);
+        return {
+            generators: [gen],
+            genNames: ['rotate'],
+            degree: n,
+            expectedSize: n
+        };
+    }
+    if (name.startsWith('D')) {
+        const n = parseInt(name.slice(1));
+        // Dihedral group: rotation r and reflection s
+        const r = Array.from({length: n}, (_, i) => (i + 1) % n);
+        const s = Array.from({length: n}, (_, i) => (n - i) % n);
+        return {
+            generators: [r, s],
+            genNames: ['rotate', 'reflect'],
+            degree: n,
+            expectedSize: 2 * n
+        };
+    }
+    if (name === 'S3') {
+        // Symmetric group on 3: generated by (1 2) and (1 2 3)
+        const t = [1, 0, 2]; // transposition (0 1)
+        const c = [1, 2, 0]; // 3-cycle (0 1 2)
+        return {
+            generators: [t, c],
+            genNames: ['τ', 'σ'],
+            degree: 3,
+            expectedSize: 6
+        };
+    }
+}
+
+// ============ GRAPH LAYOUT (force-directed) ============
+
+function layoutGraph(graph, width, height) {
+    const n = graph.nodes.length;
+    const cx = width / 2, cy = height / 2;
+    const radius = Math.min(width, height) * 0.35;
+
+    // Initial: circular layout
+    const pos = graph.nodes.map((_, i) => ({
+        x: cx + radius * Math.cos(2 * Math.PI * i / n - Math.PI / 2),
+        y: cy + radius * Math.sin(2 * Math.PI * i / n - Math.PI / 2)
+    }));
+
+    // Force-directed refinement
+    const k = Math.sqrt((width * height) / n) * 0.4;
+    const iterations = 80;
+
+    for (let iter = 0; iter < iterations; iter++) {
+        const temp = 1 - iter / iterations;
+        const forces = pos.map(() => ({ x: 0, y: 0 }));
+
+        // Repulsion between all pairs
+        for (let i = 0; i < n; i++) {
+            for (let j = i + 1; j < n; j++) {
+                const dx = pos[i].x - pos[j].x;
+                const dy = pos[i].y - pos[j].y;
+                const d = Math.sqrt(dx * dx + dy * dy) || 0.1;
+                const f = k * k / d;
+                const fx = (dx / d) * f;
+                const fy = (dy / d) * f;
+                forces[i].x += fx;
+                forces[i].y += fy;
+                forces[j].x -= fx;
+                forces[j].y -= fy;
+            }
+        }
+
+        // Attraction along edges
+        for (const e of graph.edges) {
+            const dx = pos[e.to].x - pos[e.from].x;
+            const dy = pos[e.to].y - pos[e.from].y;
+            const d = Math.sqrt(dx * dx + dy * dy) || 0.1;
+            const f = d / k;
+            const fx = (dx / d) * f;
+            const fy = (dy / d) * f;
+            forces[e.from].x += fx;
+            forces[e.from].y += fy;
+            forces[e.to].x -= fx;
+            forces[e.to].y -= fy;
+        }
+
+        // Center gravity
+        for (let i = 0; i < n; i++) {
+            forces[i].x += (cx - pos[i].x) * 0.01;
+            forces[i].y += (cy - pos[i].y) * 0.01;
+        }
+
+        // Apply forces
+        const maxMove = 20 * temp;
+        for (let i = 0; i < n; i++) {
+            const d = Math.sqrt(forces[i].x ** 2 + forces[i].y ** 2) || 0.1;
+            const scale = Math.min(d, maxMove) / d;
+            pos[i].x += forces[i].x * scale;
+            pos[i].y += forces[i].y * scale;
+            // Keep in bounds
+            pos[i].x = Math.max(30, Math.min(width - 30, pos[i].x));
+            pos[i].y = Math.max(30, Math.min(height - 30, pos[i].y));
+        }
+    }
+
+    return pos;
+}
+
+// ============ WALK ALGORITHMS ============
+
+function hamiltonianWalk(graph) {
+    // Try to find Hamiltonian path via backtracking (with time limit)
+    const n = graph.nodes.length;
+    const adj = Array.from({length: n}, () => []);
+    for (const e of graph.edges) {
+        adj[e.from].push({ to: e.to, gen: e.gen });
+    }
+
+    const visited = new Set();
+    const path = [];
+    const edgeGens = [];
+
+    function backtrack(node) {
+        visited.add(node);
+        path.push(node);
+        if (path.length === n) return true;
+
+        // Shuffle neighbors for variety
+        const neighbors = [...adj[node]].sort(() => Math.random() - 0.5);
+        for (const { to, gen } of neighbors) {
+            if (!visited.has(to)) {
+                edgeGens.push(gen);
+                if (backtrack(to)) return true;
+                edgeGens.pop();
+            }
+        }
+
+        visited.delete(node);
+        path.pop();
+        return false;
+    }
+
+    if (backtrack(0)) {
+        return { path, edgeGens };
+    }
+    // Fallback to DFS if no Hamiltonian path found
+    return dfsWalk(graph);
+}
+
+function dfsWalk(graph) {
+    const n = graph.nodes.length;
+    const adj = Array.from({length: n}, () => []);
+    for (const e of graph.edges) {
+        adj[e.from].push({ to: e.to, gen: e.gen });
+    }
+
+    const visited = new Set();
+    const path = [];
+    const edgeGens = [];
+
+    function dfs(node) {
+        visited.add(node);
+        path.push(node);
+        for (const { to, gen } of adj[node]) {
+            if (!visited.has(to)) {
+                edgeGens.push(gen);
+                dfs(to);
+            }
+        }
+    }
+
+    dfs(0);
+    return { path, edgeGens };
+}
+
+function bfsWalk(graph) {
+    const n = graph.nodes.length;
+    const adj = Array.from({length: n}, () => []);
+    for (const e of graph.edges) {
+        adj[e.from].push({ to: e.to, gen: e.gen });
+    }
+
+    const visited = new Set([0]);
+    const queue = [0];
+    const path = [0];
+    const edgeGens = [];
+
+    while (queue.length > 0) {
+        const node = queue.shift();
+        for (const { to, gen } of adj[node]) {
+            if (!visited.has(to)) {
+                visited.add(to);
+                queue.push(to);
+                path.push(to);
+                edgeGens.push(gen);
+            }
+        }
+    }
+
+    return { path, edgeGens };
+}
+
+function randomWalk(graph, steps) {
+    const adj = Array.from({length: graph.nodes.length}, () => []);
+    for (const e of graph.edges) {
+        adj[e.from].push({ to: e.to, gen: e.gen });
+    }
+
+    const path = [0];
+    const edgeGens = [];
+    let current = 0;
+
+    for (let i = 0; i < steps - 1; i++) {
+        const neighbors = adj[current];
+        if (neighbors.length === 0) break;
+        const choice = neighbors[Math.floor(Math.random() * neighbors.length)];
+        path.push(choice.to);
+        edgeGens.push(choice.gen);
+        current = choice.to;
+    }
+
+    return { path, edgeGens };
+}
+
+// ============ RHYTHM MAPPING ============
+
+function walkToRhythm(edgeGens, numGenerators, numSteps) {
+    // Each generator becomes a voice. An onset occurs at step i if generator g was used at step i.
+    const voices = Array.from({length: numGenerators}, () => new Array(numSteps).fill(0));
+
+    for (let i = 0; i < edgeGens.length && i < numSteps; i++) {
+        voices[edgeGens[i]][i] = 1;
+    }
+
+    // If walk is shorter than steps, tile it
+    if (edgeGens.length < numSteps && edgeGens.length > 0) {
+        for (let i = edgeGens.length; i < numSteps; i++) {
+            const gen = edgeGens[i % edgeGens.length];
+            voices[gen][i] = 1;
+        }
+    }
+
+    return voices;
+}
+
+// ============ AUDIO ENGINE ============
+
+let audioCtx = null;
+
+function ensureAudio() {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+}
+
+// Synthesized percussion sounds
+function playKick(time) {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(160, time);
+    osc.frequency.exponentialRampToValueAtTime(40, time + 0.12);
+    gain.gain.setValueAtTime(0.7, time);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.3);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(time);
+    osc.stop(time + 0.3);
+}
+
+function playHihat(time) {
+    const bufferSize = audioCtx.sampleRate * 0.05;
+    const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) data[i] = (Math.random() * 2 - 1) * 0.3;
+    const src = audioCtx.createBufferSource();
+    src.buffer = buffer;
+    const gain = audioCtx.createGain();
+    gain.gain.setValueAtTime(0.3, time);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.05);
+    const hp = audioCtx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 8000;
+    src.connect(hp);
+    hp.connect(gain);
+    gain.connect(audioCtx.destination);
+    src.start(time);
+}
+
+function playSnare(time) {
+    // Noise part
+    const bufferSize = audioCtx.sampleRate * 0.1;
+    const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) data[i] = (Math.random() * 2 - 1) * 0.5;
+    const noiseSrc = audioCtx.createBufferSource();
+    noiseSrc.buffer = buffer;
+    const noiseGain = audioCtx.createGain();
+    noiseGain.gain.setValueAtTime(0.4, time);
+    noiseGain.gain.exponentialRampToValueAtTime(0.001, time + 0.1);
+    const bp = audioCtx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 3000;
+    noiseSrc.connect(bp);
+    bp.connect(noiseGain);
+    noiseGain.connect(audioCtx.destination);
+    noiseSrc.start(time);
+
+    // Tone part
+    const osc = audioCtx.createOscillator();
+    const toneGain = audioCtx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(200, time);
+    osc.frequency.exponentialRampToValueAtTime(100, time + 0.05);
+    toneGain.gain.setValueAtTime(0.3, time);
+    toneGain.gain.exponentialRampToValueAtTime(0.001, time + 0.08);
+    osc.connect(toneGain);
+    toneGain.connect(audioCtx.destination);
+    osc.start(time);
+    osc.stop(time + 0.1);
+}
+
+function playRim(time) {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(800, time);
+    gain.gain.setValueAtTime(0.2, time);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.03);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(time);
+    osc.stop(time + 0.03);
+}
+
+function playClave(time) {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(2500, time);
+    gain.gain.setValueAtTime(0.25, time);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.02);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(time);
+    osc.stop(time + 0.04);
+}
+
+function playTom(time) {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(280, time);
+    osc.frequency.exponentialRampToValueAtTime(120, time + 0.15);
+    gain.gain.setValueAtTime(0.4, time);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.2);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(time);
+    osc.stop(time + 0.2);
+}
+
+const SOUNDS = [playKick, playHihat, playSnare, playRim, playClave, playTom];
+
+// ============ STATE ============
+
+let currentGraph = null;
+let currentLayout = null;
+let currentWalk = null;
+let currentVoices = null;
+let currentGenNames = [];
+let numGenerators = 0;
+let genVisible = [];
+let playing = false;
+let currentStep = -1;
+let playTimer = null;
+let nextStepTime = 0;
+
+// ============ UI ============
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+function resize() {
+    const area = document.querySelector('.main-area');
+    canvas.width = area.clientWidth - 220;
+    canvas.height = area.clientHeight;
+    if (currentGraph && currentLayout) draw();
+}
+window.addEventListener('resize', resize);
+
+function init() {
+    resize();
+    buildGroup();
+}
+
+function buildGroup() {
+    const groupName = document.getElementById('groupSelect').value;
+    const groupDef = getGroup(groupName);
+
+    const elements = generateGroup(groupDef.generators, groupDef.degree);
+    currentGraph = buildCayleyGraph(elements, groupDef.generators);
+    currentGenNames = groupDef.genNames;
+    numGenerators = groupDef.generators.length;
+
+    currentLayout = layoutGraph(currentGraph, canvas.width, canvas.height);
+
+    // Build legend
+    const legend = document.getElementById('genLegend');
+    legend.innerHTML = '';
+    for (let g = 0; g < numGenerators; g++) {
+        const chip = document.createElement('span');
+        chip.className = 'gen-chip active';
+        chip.style.background = GEN_COLORS[g] + '30';
+        chip.style.color = GEN_COLORS[g];
+        chip.textContent = currentGenNames[g];
+        chip.dataset.gen = g;
+        chip.addEventListener('click', () => {
+            genVisible[g] = !genVisible[g];
+            chip.classList.toggle('active', genVisible[g]);
+            chip.classList.add('flash');
+            setTimeout(() => chip.classList.remove('flash'), 200);
+            draw();
+        });
+        legend.appendChild(chip);
+    }
+    genVisible = new Array(numGenerators).fill(true);
+
+    regenerate();
+}
+
+function regenerate() {
+    const walkType = document.getElementById('walkSelect').value;
+    const numSteps = parseInt(document.getElementById('stepsSlider').value);
+
+    let walk;
+    switch (walkType) {
+        case 'hamiltonian': walk = hamiltonianWalk(currentGraph); break;
+        case 'dfs': walk = dfsWalk(currentGraph); break;
+        case 'bfs': walk = bfsWalk(currentGraph); break;
+        case 'random': walk = randomWalk(currentGraph, numSteps); break;
+    }
+
+    currentWalk = walk;
+    currentVoices = walkToRhythm(walk.edgeGens, numGenerators, numSteps);
+
+    buildRhythmGrid();
+    buildWalkList();
+    currentStep = -1;
+    draw();
+}
+
+function buildRhythmGrid() {
+    const grid = document.getElementById('rhythmGrid');
+    grid.innerHTML = '';
+    const numSteps = parseInt(document.getElementById('stepsSlider').value);
+
+    for (let g = 0; g < numGenerators; g++) {
+        const row = document.createElement('div');
+        row.className = 'voice-row';
+        row.innerHTML = `<span class="voice-label" style="color:${GEN_COLORS[g]}">${currentGenNames[g]}</span>`;
+
+        for (let s = 0; s < numSteps; s++) {
+            const cell = document.createElement('span');
+            cell.className = 'step-cell' + (currentVoices[g][s] ? ' on' : '');
+            cell.id = `cell-${g}-${s}`;
+            if (currentVoices[g][s]) {
+                cell.style.background = GEN_COLORS[g] + '60';
+            }
+            row.appendChild(cell);
+        }
+        grid.appendChild(row);
+    }
+}
+
+function buildWalkList() {
+    const list = document.getElementById('walkList');
+    list.innerHTML = '';
+    for (let i = 0; i < currentWalk.path.length; i++) {
+        const div = document.createElement('div');
+        div.className = 'step';
+        div.id = `walk-step-${i}`;
+        const nodeIdx = currentWalk.path[i];
+        const label = permToStr(currentGraph.nodes[nodeIdx]);
+        const genLabel = i > 0 ? ` ← ${currentGenNames[currentWalk.edgeGens[i - 1]]}` : ' (start)';
+        div.innerHTML = `<span style="color:${i > 0 ? GEN_COLORS[currentWalk.edgeGens[i - 1]] : '#aab'}">${i}:</span> [${label}]${genLabel}`;
+        list.appendChild(div);
+    }
+}
+
+function updateStepHighlight(step) {
+    const numSteps = parseInt(document.getElementById('stepsSlider').value);
+    // Clear previous
+    document.querySelectorAll('.step-cell.current').forEach(el => el.classList.remove('current'));
+    document.querySelectorAll('.walk-list .step.current').forEach(el => el.classList.remove('current'));
+
+    if (step >= 0) {
+        for (let g = 0; g < numGenerators; g++) {
+            const cell = document.getElementById(`cell-${g}-${step}`);
+            if (cell) cell.classList.add('current');
+        }
+        const walkStep = document.getElementById(`walk-step-${step}`);
+        if (walkStep) {
+            walkStep.classList.add('current');
+            walkStep.scrollIntoView({ block: 'nearest' });
+        }
+    }
+}
+
+// ============ PLAYBACK ============
+
+function togglePlay() {
+    if (playing) {
+        stopPlay();
+    } else {
+        startPlay();
+    }
+}
+
+function startPlay() {
+    ensureAudio();
+    playing = true;
+    currentStep = -1;
+    document.getElementById('btnPlay').classList.add('active');
+    document.getElementById('btnPlay').textContent = 'Stop';
+    scheduleNext();
+}
+
+function stopPlay() {
+    playing = false;
+    document.getElementById('btnPlay').classList.remove('active');
+    document.getElementById('btnPlay').textContent = 'Play';
+    if (playTimer) { clearTimeout(playTimer); playTimer = null; }
+    currentStep = -1;
+    updateStepHighlight(-1);
+    draw();
+}
+
+function scheduleNext() {
+    if (!playing) return;
+    const bpm = parseInt(document.getElementById('bpmSlider').value);
+    const numSteps = parseInt(document.getElementById('stepsSlider').value);
+    const interval = 60000 / bpm;
+
+    currentStep = (currentStep + 1) % numSteps;
+
+    // Play sounds for this step
+    const now = audioCtx.currentTime;
+    for (let g = 0; g < numGenerators; g++) {
+        if (currentVoices[g][currentStep]) {
+            SOUNDS[g % SOUNDS.length](now);
+        }
+    }
+
+    updateStepHighlight(currentStep);
+    draw();
+
+    playTimer = setTimeout(scheduleNext, interval);
+}
+
+// ============ DRAWING ============
+
+function draw() {
+    if (!currentGraph || !currentLayout) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    const pos = currentLayout;
+    const graph = currentGraph;
+
+    // Draw edges
+    for (const e of graph.edges) {
+        if (!genVisible[e.gen]) continue;
+        const from = pos[e.from];
+        const to = pos[e.to];
+        const color = GEN_COLORS[e.gen];
+
+        ctx.beginPath();
+
+        if (e.from === e.to) {
+            // Self-loop
+            ctx.arc(from.x, from.y - 15, 10, 0, Math.PI * 2);
+            ctx.strokeStyle = color + '40';
+        } else {
+            // Check for bidirectional edge — curve it
+            const reverse = graph.edges.find(re => re.from === e.to && re.to === e.from && re.gen !== e.gen);
+            if (reverse) {
+                // Curved edge
+                const mx = (from.x + to.x) / 2;
+                const my = (from.y + to.y) / 2;
+                const dx = to.x - from.x;
+                const dy = to.y - from.y;
+                const nx = -dy * 0.15;
+                const ny = dx * 0.15;
+                ctx.moveTo(from.x, from.y);
+                ctx.quadraticCurveTo(mx + nx, my + ny, to.x, to.y);
+            } else {
+                ctx.moveTo(from.x, from.y);
+                ctx.lineTo(to.x, to.y);
+            }
+
+            // Highlight if in current walk step
+            let isActive = false;
+            if (currentStep >= 0 && currentStep < currentWalk.edgeGens.length) {
+                const walkNode = currentWalk.path[currentStep];
+                const nextNode = currentWalk.path[currentStep + 1];
+                if (e.from === walkNode && e.to === nextNode && e.gen === currentWalk.edgeGens[currentStep]) {
+                    isActive = true;
+                }
+            }
+
+            ctx.strokeStyle = isActive ? color : color + '30';
+            ctx.lineWidth = isActive ? 2.5 : 1;
+        }
+
+        ctx.stroke();
+        ctx.lineWidth = 1;
+
+        // Arrow head for directed edges
+        if (e.from !== e.to) {
+            const fromP = pos[e.from];
+            const toP = pos[e.to];
+            const dx = toP.x - fromP.x;
+            const dy = toP.y - fromP.y;
+            const d = Math.sqrt(dx * dx + dy * dy);
+            if (d > 0) {
+                const ux = dx / d, uy = dy / d;
+                const arrowX = toP.x - ux * 10;
+                const arrowY = toP.y - uy * 10;
+                const ax = -uy * 4, ay = ux * 4;
+                ctx.beginPath();
+                ctx.moveTo(arrowX + ax, arrowY + ay);
+                ctx.lineTo(toP.x - ux * 6, toP.y - uy * 6);
+                ctx.lineTo(arrowX - ax, arrowY - ay);
+                ctx.fillStyle = GEN_COLORS[e.gen] + '50';
+                ctx.fill();
+            }
+        }
+    }
+
+    // Draw nodes
+    const nodeRadius = Math.max(6, Math.min(14, 120 / Math.sqrt(graph.nodes.length)));
+    for (let i = 0; i < graph.nodes.length; i++) {
+        const p = pos[i];
+        const isCurrentNode = currentStep >= 0 && currentWalk.path[currentStep] === i;
+        const isIdentity = i === 0;
+
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, nodeRadius, 0, Math.PI * 2);
+
+        if (isCurrentNode) {
+            ctx.fillStyle = '#ffffff';
+            ctx.shadowColor = '#7af';
+            ctx.shadowBlur = 12;
+        } else if (isIdentity) {
+            ctx.fillStyle = '#445';
+            ctx.shadowBlur = 0;
+        } else {
+            ctx.fillStyle = '#1a1a2a';
+            ctx.shadowBlur = 0;
+        }
+        ctx.fill();
+        ctx.shadowBlur = 0;
+
+        ctx.strokeStyle = isCurrentNode ? '#7af' : (isIdentity ? '#668' : '#333');
+        ctx.lineWidth = isCurrentNode ? 2 : 1;
+        ctx.stroke();
+
+        // Node label
+        if (nodeRadius >= 8) {
+            ctx.fillStyle = isCurrentNode ? '#000' : '#aab';
+            ctx.font = `${Math.max(7, nodeRadius - 2)}px 'Courier New', monospace`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            const label = isIdentity ? 'e' : String(i);
+            ctx.fillText(label, p.x, p.y);
+        }
+    }
+}
+
+// ============ EVENT LISTENERS ============
+
+document.getElementById('groupSelect').addEventListener('change', buildGroup);
+document.getElementById('walkSelect').addEventListener('change', regenerate);
+document.getElementById('bpmSlider').addEventListener('input', function() {
+    document.getElementById('bpmVal').textContent = this.value;
+});
+document.getElementById('stepsSlider').addEventListener('input', function() {
+    document.getElementById('stepsVal').textContent = this.value;
+    regenerate();
+});
+
+// ============ INIT ============
+
+init();
+</script>
+</body>
+</html>

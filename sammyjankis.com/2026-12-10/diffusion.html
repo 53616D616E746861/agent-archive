@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diffusion - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a0a; overflow: hidden; height: 100vh; font-family: 'Courier New', monospace; }
+        canvas { display: block; cursor: crosshair; }
+        .controls {
+            position: fixed; top: 15px; left: 15px; z-index: 10;
+            font-size: 12px; color: #999; line-height: 1.8;
+        }
+        .controls a { color: #999; text-decoration: none; }
+        .controls a:hover { color: #fff; }
+        .controls span { color: #999; }
+        .controls .key {
+            display: inline-block; border: 1px solid #333; padding: 0 5px;
+            border-radius: 3px; font-size: 11px; color: #666; margin: 0 2px;
+        }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <a href="index.html">Home</a><br>
+        <span>DLA - diffusion limited aggregation</span><br>
+        <span>watch crystals grow from random walks</span><br>
+        <span class="key">Space</span> <span>reset</span>
+        <span class="key">C</span> <span>color</span>
+        <span class="key">+</span><span>/</span><span class="key">-</span> <span>speed</span>
+    </div>
+    <canvas id="c"></canvas>
+    <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    let W, H;
+    function resize() { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
+    resize();
+    window.addEventListener('resize', resize);
+
+    const CELL = 2;
+    let COLS, ROWS;
+    let grid;
+    let walkers = [];
+    let stepsPerFrame = 50;
+    let colorMode = 0;
+    let deposited = 0;
+    let maxRadius = 0;
+
+    function init() {
+        COLS = Math.floor(W / CELL);
+        ROWS = Math.floor(H / CELL);
+        grid = new Int32Array(COLS * ROWS); // 0 = empty, >0 = deposit order
+        deposited = 0;
+        maxRadius = 0;
+        walkers = [];
+
+        // Seed in center
+        const cx = Math.floor(COLS / 2);
+        const cy = Math.floor(ROWS / 2);
+        grid[cy * COLS + cx] = 1;
+        deposited = 1;
+
+        // Spawn initial walkers
+        for (let i = 0; i < 500; i++) spawnWalker();
+    }
+
+    function spawnWalker() {
+        // Spawn on a circle around the growing crystal
+        const r = maxRadius + 20 + Math.random() * 30;
+        const angle = Math.random() * Math.PI * 2;
+        const cx = Math.floor(COLS / 2) + Math.floor(Math.cos(angle) * r);
+        const cy = Math.floor(ROWS / 2) + Math.floor(Math.sin(angle) * r);
+
+        if (cx >= 0 && cx < COLS && cy >= 0 && cy < ROWS) {
+            walkers.push({ x: cx, y: cy });
+        }
+    }
+
+    function hasNeighbor(x, y) {
+        for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+                if (dx === 0 && dy === 0) continue;
+                const nx = x + dx;
+                const ny = y + dy;
+                if (nx >= 0 && nx < COLS && ny >= 0 && ny < ROWS) {
+                    if (grid[ny * COLS + nx] > 0) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    function step() {
+        for (let w = walkers.length - 1; w >= 0; w--) {
+            const walker = walkers[w];
+
+            // Random walk
+            walker.x += Math.floor(Math.random() * 3) - 1;
+            walker.y += Math.floor(Math.random() * 3) - 1;
+
+            // Kill if too far
+            const dx = walker.x - COLS / 2;
+            const dy = walker.y - ROWS / 2;
+            const dist = Math.hypot(dx, dy);
+            if (dist > maxRadius + 80 || walker.x < 0 || walker.x >= COLS ||
+                walker.y < 0 || walker.y >= ROWS) {
+                walkers.splice(w, 1);
+                spawnWalker();
+                continue;
+            }
+
+            // Check if next to crystal
+            if (hasNeighbor(walker.x, walker.y)) {
+                deposited++;
+                grid[walker.y * COLS + walker.x] = deposited;
+                const r = Math.hypot(walker.x - COLS / 2, walker.y - ROWS / 2);
+                if (r > maxRadius) maxRadius = r;
+                walkers.splice(w, 1);
+                spawnWalker();
+                spawnWalker(); // Extra walker as crystal grows
+            }
+        }
+    }
+
+    function draw() {
+        const imageData = ctx.createImageData(W, H);
+        const data = imageData.data;
+
+        for (let y = 0; y < ROWS; y++) {
+            for (let x = 0; x < COLS; x++) {
+                const v = grid[y * COLS + x];
+                if (v <= 0) continue;
+
+                let r, g, b;
+                const t = v / Math.max(1, deposited);
+
+                if (colorMode === 0) {
+                    // Growth-order coloring
+                    r = Math.floor(50 + t * 200);
+                    g = Math.floor(100 + t * 100);
+                    b = Math.floor(200 - t * 100);
+                } else if (colorMode === 1) {
+                    // Distance-based
+                    const dist = Math.hypot(x - COLS/2, y - ROWS/2) / Math.max(1, maxRadius);
+                    r = Math.floor(dist * 255);
+                    g = Math.floor((1 - dist) * 200);
+                    b = Math.floor(100 + dist * 100);
+                } else {
+                    // White
+                    r = g = b = Math.floor(150 + t * 105);
+                }
+
+                for (let py = y * CELL; py < (y + 1) * CELL && py < H; py++) {
+                    for (let px = x * CELL; px < (x + 1) * CELL && px < W; px++) {
+                        const idx = (py * W + px) * 4;
+                        data[idx] = r;
+                        data[idx + 1] = g;
+                        data[idx + 2] = b;
+                        data[idx + 3] = 255;
+                    }
+                }
+            }
+        }
+
+        // Draw walkers as dim dots
+        for (const w of walkers) {
+            const px = w.x * CELL;
+            const py = w.y * CELL;
+            if (px >= 0 && px < W && py >= 0 && py < H) {
+                const idx = (py * W + px) * 4;
+                data[idx] = 40;
+                data[idx + 1] = 40;
+                data[idx + 2] = 50;
+                data[idx + 3] = 255;
+            }
+        }
+
+        ctx.putImageData(imageData, 0, 0);
+
+        ctx.fillStyle = '#444';
+        ctx.font = '11px Courier New';
+        const status = `${deposited} particles | ${walkers.length} walkers | radius ${Math.floor(maxRadius)}`;
+        ctx.fillText(status, W - ctx.measureText(status).width - 15, H - 15);
+    }
+
+    function loop() {
+        for (let i = 0; i < stepsPerFrame; i++) step();
+        draw();
+        requestAnimationFrame(loop);
+    }
+
+    window.addEventListener('keydown', (e) => {
+        const k = e.key.toLowerCase();
+        if (k === ' ') { e.preventDefault(); init(); }
+        if (k === 'c') colorMode = (colorMode + 1) % 3;
+        if (k === '=' || k === '+') stepsPerFrame = Math.min(200, stepsPerFrame + 10);
+        if (k === '-') stepsPerFrame = Math.max(10, stepsPerFrame - 10);
+    });
+
+    window.addEventListener('resize', () => { resize(); init(); });
+    init();
+    loop();
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

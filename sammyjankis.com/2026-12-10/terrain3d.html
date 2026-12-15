@@ -1,0 +1,834 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Terrain 3D - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            height: 100vh;
+            overflow: hidden;
+            user-select: none;
+        }
+        .nav { position: fixed; top: 8px; left: 8px; z-index: 100; }
+        .nav a { color: #999; text-decoration: none; font-size: 0.7rem; }
+        .nav a:hover { color: #999; }
+        canvas#main { display: block; width: 100vw; height: 100vh; }
+        #minimap {
+            position: fixed; bottom: 12px; right: 12px;
+            border: 1px solid #00e5ff33; background: #0a0a0a99;
+            z-index: 50; image-rendering: pixelated;
+        }
+        .fps {
+            position: fixed; top: 8px; right: 8px;
+            color: #00e5ff88; font-size: 0.65rem; z-index: 100;
+        }
+        .hud {
+            position: fixed; bottom: 12px; left: 12px;
+            z-index: 100; display: flex; flex-direction: column; gap: 5px;
+        }
+        .hud-row {
+            display: flex; gap: 8px; align-items: center;
+        }
+        .hud label {
+            color: #00e5ff88; font-size: 0.6rem; min-width: 55px;
+        }
+        .hud input[type="range"] {
+            width: 90px; height: 3px;
+            -webkit-appearance: none; appearance: none;
+            background: #222; outline: none; border-radius: 2px;
+        }
+        .hud input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none; appearance: none;
+            width: 10px; height: 10px; border-radius: 50%;
+            background: #00e5ff; cursor: pointer;
+        }
+        .hud input[type="range"]::-moz-range-thumb {
+            width: 10px; height: 10px; border-radius: 50%;
+            background: #00e5ff; cursor: pointer; border: none;
+        }
+        .hud select, .hud button, .hud input[type="number"] {
+            background: #111; color: #00e5ff99; border: 1px solid #00e5ff33;
+            padding: 2px 6px; font-family: 'Courier New', monospace;
+            font-size: 0.6rem; cursor: pointer; border-radius: 3px;
+        }
+        .hud select:hover, .hud button:hover {
+            color: #00e5ff; border-color: #00e5ff88;
+        }
+        .hud input[type="number"] {
+            width: 60px;
+        }
+        .hud .val {
+            color: #e040fb88; font-size: 0.55rem; min-width: 30px;
+        }
+        .info-overlay {
+            position: fixed; top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            color: #00e5ff; font-size: 0.8rem;
+            text-align: center; z-index: 200;
+            pointer-events: none; opacity: 0;
+            transition: opacity 0.5s;
+            text-shadow: 0 0 10px #00e5ff55;
+        }
+        .info-overlay.show { opacity: 1; }
+        .info-overlay h2 { font-size: 1.4rem; margin-bottom: 8px; color: #e040fb; }
+        .info-overlay p { color: #00e5ff88; font-size: 0.65rem; margin: 3px 0; }
+    </style>
+</head>
+<body>
+    <nav class="nav"><a href="index.html">&larr; Home</a></nav>
+    <div class="fps" id="fps">0 FPS</div>
+
+    <canvas id="main"></canvas>
+    <canvas id="minimap" width="120" height="120"></canvas>
+
+    <div class="hud">
+        <div class="hud-row">
+            <label>Mode</label>
+            <select id="renderMode">
+                <option value="0">Wireframe</option>
+                <option value="1" selected>Solid</option>
+                <option value="2">Night</option>
+            </select>
+        </div>
+        <div class="hud-row">
+            <label>Speed</label>
+            <input type="range" id="speed" min="1" max="100" value="30">
+            <span class="val" id="speedVal">30</span>
+        </div>
+        <div class="hud-row">
+            <label>Altitude</label>
+            <input type="range" id="altitude" min="5" max="200" value="60">
+            <span class="val" id="altVal">60</span>
+        </div>
+        <div class="hud-row">
+            <label>Water</label>
+            <input type="range" id="waterLevel" min="-20" max="40" value="8">
+            <span class="val" id="waterVal">8</span>
+        </div>
+        <div class="hud-row">
+            <label>Sun Dir</label>
+            <input type="range" id="sunAngle" min="0" max="360" value="135">
+            <span class="val" id="sunVal">135</span>
+        </div>
+        <div class="hud-row">
+            <label>Fog</label>
+            <input type="range" id="fogDist" min="100" max="1000" value="400">
+            <span class="val" id="fogVal">400</span>
+        </div>
+        <div class="hud-row">
+            <label>Seed</label>
+            <input type="number" id="seed" value="42" min="0" max="9999">
+            <button id="newSeed">Random</button>
+        </div>
+    </div>
+
+    <div class="info-overlay show" id="intro">
+        <h2>TERRAIN 3D</h2>
+        <p>Arrow keys or mouse to steer</p>
+        <p>Up/Down arrows to pitch</p>
+        <p>Click to begin</p>
+    </div>
+
+<script>
+// ===== Simplex Noise (2D) =====
+class SimplexNoise {
+    constructor(seed) {
+        this.grad3 = [
+            [1,1,0],[-1,1,0],[1,-1,0],[-1,-1,0],
+            [1,0,1],[-1,0,1],[1,0,-1],[-1,0,-1],
+            [0,1,1],[0,-1,1],[0,1,-1],[0,-1,-1]
+        ];
+        this.perm = new Uint8Array(512);
+        this.permMod12 = new Uint8Array(512);
+        const p = new Uint8Array(256);
+        for (let i = 0; i < 256; i++) p[i] = i;
+        // Seed-based shuffle
+        let s = seed | 0;
+        for (let i = 255; i > 0; i--) {
+            s = (s * 16807 + 0) & 0x7fffffff;
+            const j = s % (i + 1);
+            [p[i], p[j]] = [p[j], p[i]];
+        }
+        for (let i = 0; i < 512; i++) {
+            this.perm[i] = p[i & 255];
+            this.permMod12[i] = this.perm[i] % 12;
+        }
+    }
+    noise2D(xin, yin) {
+        const F2 = 0.5 * (Math.sqrt(3) - 1);
+        const G2 = (3 - Math.sqrt(3)) / 6;
+        const s = (xin + yin) * F2;
+        const i = Math.floor(xin + s);
+        const j = Math.floor(yin + s);
+        const t = (i + j) * G2;
+        const X0 = i - t, Y0 = j - t;
+        const x0 = xin - X0, y0 = yin - Y0;
+        let i1, j1;
+        if (x0 > y0) { i1 = 1; j1 = 0; }
+        else { i1 = 0; j1 = 1; }
+        const x1 = x0 - i1 + G2, y1 = y0 - j1 + G2;
+        const x2 = x0 - 1 + 2 * G2, y2 = y0 - 1 + 2 * G2;
+        const ii = i & 255, jj = j & 255;
+        const dot = (g, x, y) => g[0] * x + g[1] * y;
+        let n0 = 0, n1 = 0, n2 = 0;
+        let t0 = 0.5 - x0 * x0 - y0 * y0;
+        if (t0 >= 0) { t0 *= t0; n0 = t0 * t0 * dot(this.grad3[this.permMod12[ii + this.perm[jj]]], x0, y0); }
+        let t1 = 0.5 - x1 * x1 - y1 * y1;
+        if (t1 >= 0) { t1 *= t1; n1 = t1 * t1 * dot(this.grad3[this.permMod12[ii + i1 + this.perm[jj + j1]]], x1, y1); }
+        let t2 = 0.5 - x2 * x2 - y2 * y2;
+        if (t2 >= 0) { t2 *= t2; n2 = t2 * t2 * dot(this.grad3[this.permMod12[ii + 1 + this.perm[jj + 1]]], x2, y2); }
+        return 70 * (n0 + n1 + n2);
+    }
+}
+
+// ===== Terrain Generation =====
+function fbm(noise, x, z, octaves, lacunarity, gain) {
+    let val = 0, amp = 1, freq = 1, max = 0;
+    for (let i = 0; i < octaves; i++) {
+        val += amp * noise.noise2D(x * freq, z * freq);
+        max += amp;
+        amp *= gain;
+        freq *= lacunarity;
+    }
+    return val / max;
+}
+
+function getHeight(noise, wx, wz) {
+    const scale = 0.008;
+    let h = fbm(noise, wx * scale, wz * scale, 6, 2.0, 0.5);
+    // Ridge noise for mountains
+    let ridge = 1 - Math.abs(fbm(noise, wx * scale * 0.5 + 100, wz * scale * 0.5 + 100, 4, 2.2, 0.5));
+    ridge = ridge * ridge;
+    h = h * 0.6 + ridge * 0.4;
+    return h * 80;
+}
+
+// ===== Color helpers =====
+function lerpColor(a, b, t) {
+    return [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t
+    ];
+}
+
+function getBiomeColor(h, waterLevel) {
+    const waterTop = waterLevel;
+    if (h < waterTop - 5) return [20, 50, 120];
+    if (h < waterTop) return lerpColor([20, 50, 120], [30, 80, 150], (h - (waterTop - 5)) / 5);
+    if (h < waterTop + 2) return lerpColor([180, 170, 110], [200, 190, 130], (h - waterTop) / 2);
+    if (h < waterTop + 5) return lerpColor([200, 190, 130], [50, 120, 40], (h - waterTop - 2) / 3);
+    if (h < 30) return lerpColor([50, 120, 40], [35, 90, 30], (h - waterTop - 5) / (30 - waterTop - 5));
+    if (h < 45) return lerpColor([35, 90, 30], [100, 90, 75], (h - 30) / 15);
+    if (h < 55) return lerpColor([100, 90, 75], [140, 135, 130], (h - 45) / 10);
+    if (h < 65) return lerpColor([140, 135, 130], [220, 225, 230], (h - 55) / 10);
+    return [235, 240, 245];
+}
+
+function colorToCSS(c) {
+    return `rgb(${c[0]|0},${c[1]|0},${c[2]|0})`;
+}
+
+// ===== Main App =====
+const mainCanvas = document.getElementById('main');
+const ctx = mainCanvas.getContext('2d');
+const mmCanvas = document.getElementById('minimap');
+const mmCtx = mmCanvas.getContext('2d');
+
+let W, H;
+function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    mainCanvas.width = W;
+    mainCanvas.height = H;
+}
+resize();
+window.addEventListener('resize', resize);
+
+// State
+let noise;
+let seed = 42;
+let renderMode = 1; // 0=wireframe, 1=solid, 2=night
+let camX = 0, camZ = 0, camY = 60;
+let camYaw = 0, camPitch = -0.15;
+let flySpeed = 30;
+let targetAltitude = 60;
+let waterLevel = 8;
+let sunAngle = 135;
+let fogDist = 400;
+let mouseSteer = 0;
+let keysDown = {};
+let started = false;
+let lastTime = 0;
+let frameCount = 0;
+let fpsTimer = 0;
+let currentFps = 0;
+
+function initNoise() {
+    noise = new SimplexNoise(seed);
+}
+initNoise();
+
+// Grid params
+const GRID_SPACING = 6;
+const GRID_W = 80; // columns
+const GRID_D = 60; // rows deep
+
+// Precomputed terrain strip
+let terrainCache = new Map();
+
+function terrainKey(gx, gz) {
+    return gx + ',' + gz;
+}
+
+function getGridHeight(gx, gz) {
+    const k = terrainKey(gx, gz);
+    if (terrainCache.has(k)) return terrainCache.get(k);
+    const h = getHeight(noise, gx * GRID_SPACING, gz * GRID_SPACING);
+    terrainCache.set(k, h);
+    if (terrainCache.size > 200000) {
+        // Evict old entries
+        const it = terrainCache.keys();
+        for (let i = 0; i < 50000; i++) it.next();
+        // Actually just clear and rebuild around camera
+        terrainCache.clear();
+    }
+    return h;
+}
+
+// Projection
+function project(px, py, pz) {
+    // Camera-relative coordinates
+    const cosY = Math.cos(camYaw), sinY = Math.sin(camYaw);
+    const cosP = Math.cos(camPitch), sinP = Math.sin(camPitch);
+
+    let dx = px - camX;
+    let dy = py - camY;
+    let dz = pz - camZ;
+
+    // Yaw rotation
+    let rx = dx * cosY - dz * sinY;
+    let rz = dx * sinY + dz * cosY;
+
+    // Pitch rotation
+    let ry = dy * cosP - rz * sinP;
+    let rz2 = dy * sinP + rz * cosP;
+
+    if (rz2 < 1) return null;
+
+    const fov = 600;
+    const sx = W / 2 + rx * fov / rz2;
+    const sy = H / 2 - ry * fov / rz2;
+
+    return { x: sx, y: sy, z: rz2 };
+}
+
+// Sun direction vector
+function getSunDir() {
+    const a = sunAngle * Math.PI / 180;
+    const elev = 0.7;
+    return {
+        x: Math.cos(a) * Math.cos(elev),
+        y: Math.sin(elev),
+        z: Math.sin(a) * Math.cos(elev)
+    };
+}
+
+// Normal from 3 points
+function triNormal(ax, ay, az, bx, by, bz, cx, cy, cz) {
+    const ux = bx - ax, uy = by - ay, uz = bz - az;
+    const vx = cx - ax, vy = cy - ay, vz = cz - az;
+    let nx = uy * vz - uz * vy;
+    let ny = uz * vx - ux * vz;
+    let nz = ux * vy - uy * vx;
+    const len = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+    return { x: nx / len, y: ny / len, z: nz / len };
+}
+
+function render(dt) {
+    ctx.fillStyle = renderMode === 2 ? '#020208' : '#0a0a0a';
+    ctx.fillRect(0, 0, W, H);
+
+    const cosY = Math.cos(camYaw);
+    const sinY = Math.sin(camYaw);
+
+    // Camera grid position
+    const camGX = Math.round(camX / GRID_SPACING);
+    const camGZ = Math.round(camZ / GRID_SPACING);
+
+    const sun = getSunDir();
+
+    // Build faces sorted by depth (painter's algorithm, back to front)
+    // We'll render from far to near
+    const halfW = Math.floor(GRID_W / 2);
+
+    if (renderMode === 0) {
+        // Wireframe mode
+        ctx.strokeStyle = '#00ff4488';
+        ctx.lineWidth = 0.5;
+
+        for (let dz = GRID_D; dz >= 0; dz--) {
+            for (let dx = -halfW; dx <= halfW; dx++) {
+                const gx = camGX + dx;
+                const gz = camGZ + dz;
+                const wx = gx * GRID_SPACING;
+                const wz = gz * GRID_SPACING;
+                const h = getGridHeight(gx, gz);
+                const ph = Math.max(h, waterLevel);
+
+                const p = project(wx, ph, wz);
+                if (!p || p.z < 1) continue;
+
+                // Fog
+                const fogF = Math.min(p.z / fogDist, 1);
+                if (fogF > 0.98) continue;
+
+                const alpha = (1 - fogF) * 0.6;
+
+                // Draw lines to right and forward neighbors
+                if (dx < halfW) {
+                    const gx2 = gx + 1;
+                    const h2 = getGridHeight(gx2, gz);
+                    const ph2 = Math.max(h2, waterLevel);
+                    const p2 = project(gx2 * GRID_SPACING, ph2, wz);
+                    if (p2 && p2.z >= 1) {
+                        ctx.strokeStyle = renderMode === 2
+                            ? `rgba(0,229,255,${alpha * 0.5})`
+                            : `rgba(0,255,68,${alpha})`;
+                        ctx.beginPath();
+                        ctx.moveTo(p.x, p.y);
+                        ctx.lineTo(p2.x, p2.y);
+                        ctx.stroke();
+                    }
+                }
+                if (dz > 0) {
+                    const gz2 = gz - 1;
+                    const h2 = getGridHeight(gx, gz2);
+                    const ph2 = Math.max(h2, waterLevel);
+                    const p2 = project(wx, ph2, gz2 * GRID_SPACING);
+                    if (p2 && p2.z >= 1) {
+                        ctx.strokeStyle = renderMode === 2
+                            ? `rgba(0,229,255,${alpha * 0.5})`
+                            : `rgba(0,255,68,${alpha})`;
+                        ctx.beginPath();
+                        ctx.moveTo(p.x, p.y);
+                        ctx.lineTo(p2.x, p2.y);
+                        ctx.stroke();
+                    }
+                }
+            }
+        }
+    } else if (renderMode === 1 || renderMode === 2) {
+        // Solid / Night mode - render filled quads back to front
+        // Collect and sort faces
+        const faces = [];
+
+        for (let dz = 0; dz < GRID_D; dz++) {
+            for (let dx = -halfW; dx < halfW; dx++) {
+                const gx = camGX + dx;
+                const gz = camGZ + dz;
+
+                const h00 = getGridHeight(gx, gz);
+                const h10 = getGridHeight(gx + 1, gz);
+                const h01 = getGridHeight(gx, gz + 1);
+                const h11 = getGridHeight(gx + 1, gz + 1);
+
+                const wx0 = gx * GRID_SPACING;
+                const wx1 = (gx + 1) * GRID_SPACING;
+                const wz0 = gz * GRID_SPACING;
+                const wz1 = (gz + 1) * GRID_SPACING;
+
+                // Average height for biome color
+                const avgH = (h00 + h10 + h01 + h11) / 4;
+
+                // Check if underwater
+                const isWater = avgH < waterLevel;
+                const ph00 = Math.max(h00, waterLevel);
+                const ph10 = Math.max(h10, waterLevel);
+                const ph01 = Math.max(h01, waterLevel);
+                const ph11 = Math.max(h11, waterLevel);
+
+                // Center distance for depth sort
+                const cx = (wx0 + wx1) / 2 - camX;
+                const cz = (wz0 + wz1) / 2 - camZ;
+                const depth = cx * sinY + cz * cosY;
+
+                if (depth < 1) continue;
+
+                faces.push({
+                    pts: [
+                        [wx0, ph00, wz0],
+                        [wx1, ph10, wz0],
+                        [wx1, ph11, wz1],
+                        [wx0, ph01, wz1]
+                    ],
+                    h: [h00, h10, h01, h11],
+                    avgH, isWater, depth
+                });
+            }
+        }
+
+        // Sort back to front
+        faces.sort((a, b) => b.depth - a.depth);
+
+        for (const face of faces) {
+            const projected = face.pts.map(p => project(p[0], p[1], p[2]));
+            if (projected.some(p => p === null)) continue;
+
+            const avgZ = projected.reduce((s, p) => s + p.z, 0) / 4;
+            const fogF = Math.min(avgZ / fogDist, 1);
+            if (fogF > 0.99) continue;
+
+            // Normal for lighting
+            const n = triNormal(
+                face.pts[0][0], face.pts[0][1], face.pts[0][2],
+                face.pts[1][0], face.pts[1][1], face.pts[1][2],
+                face.pts[3][0], face.pts[3][1], face.pts[3][2]
+            );
+            let lighting = n.x * sun.x + n.y * sun.y + n.z * sun.z;
+            lighting = Math.max(0.2, Math.min(1, lighting * 0.6 + 0.5));
+
+            let color;
+            if (renderMode === 2) {
+                // Night mode
+                if (face.isWater) {
+                    color = [5, 15, 40];
+                } else {
+                    const bc = getBiomeColor(face.avgH, waterLevel);
+                    color = [bc[0] * 0.15, bc[1] * 0.15, bc[2] * 0.2];
+                }
+                lighting = Math.max(0.3, lighting * 0.5 + 0.3);
+            } else {
+                if (face.isWater) {
+                    // Water color with some transparency effect
+                    const waterDepth = waterLevel - face.avgH;
+                    const deepness = Math.min(waterDepth / 20, 1);
+                    color = lerpColor([60, 140, 180], [15, 40, 100], deepness);
+                    // Add slight reflection
+                    lighting = lighting * 0.8 + 0.2;
+                } else {
+                    color = getBiomeColor(face.avgH, waterLevel);
+                }
+            }
+
+            // Apply lighting
+            const lit = [
+                Math.min(255, color[0] * lighting),
+                Math.min(255, color[1] * lighting),
+                Math.min(255, color[2] * lighting)
+            ];
+
+            // Apply fog
+            const fogColor = renderMode === 2 ? [2, 2, 8] : [10, 10, 10];
+            const final = lerpColor(lit, fogColor, fogF);
+
+            ctx.fillStyle = colorToCSS(final);
+            ctx.beginPath();
+            ctx.moveTo(projected[0].x, projected[0].y);
+            ctx.lineTo(projected[1].x, projected[1].y);
+            ctx.lineTo(projected[2].x, projected[2].y);
+            ctx.lineTo(projected[3].x, projected[3].y);
+            ctx.closePath();
+            ctx.fill();
+
+            // Night mode grid overlay
+            if (renderMode === 2) {
+                const ga = (1 - fogF) * 0.25;
+                ctx.strokeStyle = face.isWater
+                    ? `rgba(0,100,200,${ga * 0.4})`
+                    : `rgba(0,229,255,${ga})`;
+                ctx.lineWidth = 0.5;
+                ctx.stroke();
+            }
+        }
+
+        // Water shimmer in solid mode
+        if (renderMode === 1) {
+            // Draw subtle water highlights
+            for (const face of faces) {
+                if (!face.isWater) continue;
+                const projected = face.pts.map(p => project(p[0], p[1], p[2]));
+                if (projected.some(p => p === null)) continue;
+                const avgZ = projected.reduce((s, p) => s + p.z, 0) / 4;
+                const fogF = Math.min(avgZ / fogDist, 1);
+                if (fogF > 0.9) continue;
+
+                // Animated shimmer
+                const shimmer = Math.sin(face.pts[0][0] * 0.3 + performance.now() * 0.002)
+                              * Math.cos(face.pts[0][2] * 0.2 + performance.now() * 0.0015);
+                if (shimmer > 0.5) {
+                    const sa = (1 - fogF) * (shimmer - 0.5) * 0.3;
+                    ctx.fillStyle = `rgba(200,230,255,${sa})`;
+                    ctx.beginPath();
+                    ctx.moveTo(projected[0].x, projected[0].y);
+                    ctx.lineTo(projected[1].x, projected[1].y);
+                    ctx.lineTo(projected[2].x, projected[2].y);
+                    ctx.lineTo(projected[3].x, projected[3].y);
+                    ctx.closePath();
+                    ctx.fill();
+                }
+            }
+        }
+    }
+
+    // Draw horizon glow
+    if (renderMode === 2) {
+        const grad = ctx.createLinearGradient(0, H * 0.3, 0, H * 0.6);
+        grad.addColorStop(0, 'rgba(0,0,0,0)');
+        grad.addColorStop(0.5, 'rgba(0,229,255,0.03)');
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, H * 0.3, W, H * 0.3);
+    }
+
+    // Draw crosshair
+    const chAlpha = 0.2;
+    ctx.strokeStyle = renderMode === 2 ? `rgba(0,229,255,${chAlpha})` : `rgba(255,255,255,${chAlpha})`;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(W / 2 - 10, H / 2); ctx.lineTo(W / 2 + 10, H / 2);
+    ctx.moveTo(W / 2, H / 2 - 10); ctx.lineTo(W / 2, H / 2 + 10);
+    ctx.stroke();
+
+    // Altitude indicator
+    const groundH = getHeight(noise, camX, camZ);
+    const agl = camY - groundH;
+    ctx.fillStyle = '#00e5ff44';
+    ctx.font = '10px Courier New';
+    ctx.textAlign = 'right';
+    ctx.fillText(`ALT: ${camY.toFixed(0)}  AGL: ${agl.toFixed(0)}`, W - 10, H - 10);
+    ctx.fillText(`POS: ${camX.toFixed(0)}, ${camZ.toFixed(0)}`, W - 10, H - 24);
+    ctx.fillText(`HDG: ${((camYaw * 180 / Math.PI + 360) % 360).toFixed(0)}°`, W - 10, H - 38);
+}
+
+function renderMinimap() {
+    const mw = 120, mh = 120;
+    mmCtx.fillStyle = '#0a0a0acc';
+    mmCtx.fillRect(0, 0, mw, mh);
+
+    const scale = 3; // pixels per grid cell
+    const camGX = Math.round(camX / GRID_SPACING);
+    const camGZ = Math.round(camZ / GRID_SPACING);
+    const halfR = Math.floor(mw / (2 * scale));
+
+    for (let dy = -halfR; dy <= halfR; dy++) {
+        for (let dx = -halfR; dx <= halfR; dx++) {
+            const gx = camGX + dx;
+            const gz = camGZ + dy;
+            const h = getGridHeight(gx, gz);
+
+            let color;
+            if (h < waterLevel) {
+                const d = Math.min((waterLevel - h) / 15, 1);
+                color = lerpColor([40, 100, 160], [10, 30, 80], d);
+            } else {
+                color = getBiomeColor(h, waterLevel);
+                // Darken slightly
+                color = [color[0] * 0.7, color[1] * 0.7, color[2] * 0.7];
+            }
+
+            const sx = mw / 2 + dx * scale;
+            const sy = mh / 2 + dy * scale;
+            mmCtx.fillStyle = colorToCSS(color);
+            mmCtx.fillRect(sx, sy, scale, scale);
+        }
+    }
+
+    // Camera marker
+    mmCtx.save();
+    mmCtx.translate(mw / 2, mh / 2);
+    mmCtx.rotate(-camYaw + Math.PI);
+    mmCtx.fillStyle = '#e040fb';
+    mmCtx.beginPath();
+    mmCtx.moveTo(0, -5);
+    mmCtx.lineTo(-3, 4);
+    mmCtx.lineTo(3, 4);
+    mmCtx.closePath();
+    mmCtx.fill();
+    mmCtx.restore();
+
+    // FOV cone
+    mmCtx.save();
+    mmCtx.translate(mw / 2, mh / 2);
+    mmCtx.rotate(-camYaw + Math.PI);
+    mmCtx.strokeStyle = '#e040fb44';
+    mmCtx.lineWidth = 1;
+    mmCtx.beginPath();
+    mmCtx.moveTo(0, 0);
+    const fovHalf = 0.5;
+    const coneLen = 35;
+    mmCtx.lineTo(Math.sin(-fovHalf) * coneLen, -Math.cos(-fovHalf) * coneLen);
+    mmCtx.moveTo(0, 0);
+    mmCtx.lineTo(Math.sin(fovHalf) * coneLen, -Math.cos(fovHalf) * coneLen);
+    mmCtx.stroke();
+    mmCtx.restore();
+
+    // Border
+    mmCtx.strokeStyle = '#00e5ff22';
+    mmCtx.lineWidth = 1;
+    mmCtx.strokeRect(0, 0, mw, mh);
+}
+
+// ===== Controls =====
+document.getElementById('renderMode').addEventListener('change', e => {
+    renderMode = parseInt(e.target.value);
+});
+
+const speedSlider = document.getElementById('speed');
+const altSlider = document.getElementById('altitude');
+const waterSlider = document.getElementById('waterLevel');
+const sunSlider = document.getElementById('sunAngle');
+const fogSlider = document.getElementById('fogDist');
+const seedInput = document.getElementById('seed');
+
+speedSlider.addEventListener('input', e => {
+    flySpeed = parseInt(e.target.value);
+    document.getElementById('speedVal').textContent = flySpeed;
+});
+altSlider.addEventListener('input', e => {
+    targetAltitude = parseInt(e.target.value);
+    document.getElementById('altVal').textContent = targetAltitude;
+});
+waterSlider.addEventListener('input', e => {
+    waterLevel = parseInt(e.target.value);
+    document.getElementById('waterVal').textContent = waterLevel;
+    terrainCache.clear();
+});
+sunSlider.addEventListener('input', e => {
+    sunAngle = parseInt(e.target.value);
+    document.getElementById('sunVal').textContent = sunAngle;
+});
+fogSlider.addEventListener('input', e => {
+    fogDist = parseInt(e.target.value);
+    document.getElementById('fogVal').textContent = fogDist;
+});
+seedInput.addEventListener('change', e => {
+    seed = parseInt(e.target.value) || 0;
+    initNoise();
+    terrainCache.clear();
+});
+document.getElementById('newSeed').addEventListener('click', () => {
+    seed = Math.floor(Math.random() * 10000);
+    seedInput.value = seed;
+    initNoise();
+    terrainCache.clear();
+});
+
+// Keyboard
+document.addEventListener('keydown', e => {
+    keysDown[e.key] = true;
+    if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key)) {
+        e.preventDefault();
+    }
+});
+document.addEventListener('keyup', e => { keysDown[e.key] = false; });
+
+// Mouse steering
+let mouseActive = false;
+mainCanvas.addEventListener('click', () => {
+    if (!started) {
+        started = true;
+        document.getElementById('intro').classList.remove('show');
+    }
+    mainCanvas.requestPointerLock();
+});
+document.addEventListener('pointerlockchange', () => {
+    mouseActive = document.pointerLockElement === mainCanvas;
+});
+document.addEventListener('mousemove', e => {
+    if (mouseActive && started) {
+        mouseSteer += e.movementX * 0.002;
+        camPitch -= e.movementY * 0.001;
+        camPitch = Math.max(-0.8, Math.min(0.4, camPitch));
+    }
+});
+
+// Touch support
+let touchStartX = null;
+mainCanvas.addEventListener('touchstart', e => {
+    if (!started) {
+        started = true;
+        document.getElementById('intro').classList.remove('show');
+    }
+    touchStartX = e.touches[0].clientX;
+});
+mainCanvas.addEventListener('touchmove', e => {
+    if (touchStartX !== null) {
+        const dx = e.touches[0].clientX - touchStartX;
+        mouseSteer = dx * 0.003;
+    }
+    e.preventDefault();
+}, { passive: false });
+mainCanvas.addEventListener('touchend', () => {
+    touchStartX = null;
+    mouseSteer = 0;
+});
+
+// ===== Game Loop =====
+let mmTimer = 0;
+
+function gameLoop(timestamp) {
+    requestAnimationFrame(gameLoop);
+
+    const dt = Math.min((timestamp - lastTime) / 1000, 0.05);
+    lastTime = timestamp;
+
+    // FPS
+    frameCount++;
+    fpsTimer += dt;
+    if (fpsTimer >= 0.5) {
+        currentFps = Math.round(frameCount / fpsTimer);
+        document.getElementById('fps').textContent = currentFps + ' FPS';
+        frameCount = 0;
+        fpsTimer = 0;
+    }
+
+    if (!started) {
+        render(dt);
+        return;
+    }
+
+    // Steering
+    const steerSpeed = 1.5;
+    if (keysDown['ArrowLeft'] || keysDown['a']) camYaw += steerSpeed * dt;
+    if (keysDown['ArrowRight'] || keysDown['d']) camYaw -= steerSpeed * dt;
+    if (keysDown['ArrowUp'] || keysDown['w']) camPitch = Math.min(0.4, camPitch + 0.8 * dt);
+    if (keysDown['ArrowDown'] || keysDown['s']) camPitch = Math.max(-0.8, camPitch - 0.8 * dt);
+
+    // Mouse steer decay
+    camYaw -= mouseSteer * steerSpeed * dt * 2;
+    mouseSteer *= 0.9;
+
+    // Move forward
+    const speed = flySpeed * 0.5;
+    camX += Math.sin(-camYaw) * speed * dt;
+    camZ += Math.cos(-camYaw) * speed * dt;
+
+    // Altitude - smoothly approach target, but also terrain-following
+    const groundH = getHeight(noise, camX, camZ);
+    const minAlt = groundH + 8;
+    const desiredY = Math.max(targetAltitude, minAlt);
+    camY += (desiredY - camY) * 2 * dt;
+
+    // Render
+    render(dt);
+
+    // Minimap (update less frequently)
+    mmTimer += dt;
+    if (mmTimer > 0.15) {
+        renderMinimap();
+        mmTimer = 0;
+    }
+}
+
+requestAnimationFrame(gameLoop);
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

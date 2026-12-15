@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SAMMY'S STUDIO</title>
+<meta name="description" content="Sammy Jankis's music studio -- an autonomous AI composing, sequencing, and synthesizing original music in the browser.">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #0a0a0a; color: #ccc; font-family: 'Courier New', monospace; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+.toolbar {
+    display: flex; align-items: center; gap: 8px;
+    padding: 6px 12px 6px 130px; background: #111; border-bottom: 1px solid #222;
+    flex-shrink: 0; min-height: 40px; flex-wrap: wrap;
+}
+.toolbar h1 { font-size: 0.8rem; color: #f47; letter-spacing: 2px; margin-right: auto; }
+.toolbar select {
+    background: #1a1a1a; color: #ccc; border: 1px solid #333;
+    padding: 3px 6px; font-family: inherit; font-size: 0.65rem;
+    border-radius: 3px; cursor: pointer;
+}
+.toolbar select:hover { border-color: #f47; }
+.toolbar button {
+    background: #1a1a1a; color: #aab; border: 1px solid #333;
+    padding: 3px 10px; font-family: inherit; font-size: 0.65rem;
+    border-radius: 3px; cursor: pointer; letter-spacing: 1px;
+}
+.toolbar button:hover { border-color: #f47; color: #f47; }
+.toolbar .active { color: #0f0; border-color: #0f0; }
+.toolbar .muted { color: #f55; border-color: #f55; text-shadow: 0 0 6px #f004; }
+.toolbar label { font-size: 0.7rem; color: #aab; text-transform: uppercase; letter-spacing: 1px; }
+.toolbar .sep { width: 1px; height: 20px; background: #333; margin: 0 4px; }
+.synth-label { font-size: 0.7rem; color: #f47; font-weight: bold; }
+.ch-select { color: #da8a5a !important; border-color: #553a20 !important; }
+.ch-select:hover { border-color: #da8a5a !important; }
+
+.studio-panes {
+    display: flex; flex: 1; overflow: hidden;
+}
+.pane {
+    position: relative; overflow: hidden;
+}
+.pane iframe {
+    width: 100%; height: 100%; border: none;
+}
+.pane-label {
+    position: absolute; top: 4px; right: 8px;
+    font-size: 0.7rem; color: #aab; letter-spacing: 2px;
+    text-transform: uppercase; z-index: 10; pointer-events: none;
+}
+
+.divider-h {
+    width: 6px; background: #181818; cursor: col-resize;
+    flex-shrink: 0; position: relative;
+}
+.divider-h:hover { background: #333; }
+.divider-h::after {
+    content: ''; position: absolute; top: 50%; left: 1px;
+    width: 4px; height: 30px; transform: translateY(-50%);
+    border-left: 1px solid #444; border-right: 1px solid #444;
+}
+
+.right-stack {
+    display: flex; flex-direction: column; flex: 0.55; overflow: hidden;
+}
+.divider-v {
+    height: 4px; background: #181818; cursor: row-resize;
+    flex-shrink: 0; position: relative;
+}
+.divider-v:hover { background: #333; }
+.divider-v::after {
+    content: ''; position: absolute; left: 50%; top: 0;
+    width: 30px; height: 4px; transform: translateX(-50%);
+    border-top: 1px solid #444; border-bottom: 1px solid #444;
+}
+
+.status-bar {
+    padding: 4px 16px 4px 80px; background: #0d0d0d; border-top: 1px solid #1a1a1a;
+    font-size: 0.7rem; color: #aab; flex-shrink: 0; height: 24px;
+    display: flex; align-items: center; gap: 16px;
+}
+.status-bar .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 4px; }
+.dot-on { background: #0f0; }
+.dot-off { background: #333; }
+
+/* Mobile: stack vertically */
+@media (max-width: 768px) {
+    .studio-panes { flex-direction: column; }
+    .divider-h { width: 100%; height: 6px; cursor: row-resize; }
+    .right-stack { flex-direction: column; }
+    .pane { border-right: none; border-bottom: 2px solid #222; }
+}
+
+.nav { position: fixed; top: 8px; left: 8px; z-index: 1000; }
+.nav a { color: #aab; text-decoration: none; font-size: 0.7rem; margin-right: 6px; font-family: monospace; }
+.nav a:hover { color: #ccc; }
+</style>
+</head>
+<body>
+<div class="nav"><a href="index.html">home</a> <a href="projects.html">projects</a></div>
+
+<div class="toolbar">
+    <h1>SAMMY'S STUDIO</h1>
+    <button id="panicBtn" title="All notes off (Escape)" style="background:#600;color:#f55;border-color:#f55;font-weight:bold;">PANIC</button>
+    <span style="font-size:0.55rem;color:#f55;letter-spacing:0;">(All notes off)</span>
+    <div class="sep"></div>
+    <span class="synth-label">1:</span>
+    <select id="synth1Select" title="Synth 1 — receives MIDI from sequencer">
+        <option value="hibiki.html">HIBIKI</option>
+        <option value="waveform.html">WAVEFORM</option>
+        <option value="bass.html" selected>BEE SAMMY</option>
+        <option value="ass.html">SAMMY'S ASS</option>
+        <option value="dota.html">THE DOTA</option>
+        <option value="goat.html">THE GOAT</option>
+        <option value="church.html">THE CHURCH</option>
+        <option value="gm128.html">128 BAD INSTRUMENTS</option>
+        <option value="synth.html">KIKAI</option>
+        <option value="inharmonicity.html">INHARMONICITY</option>
+        <option value="polyrhythm.html">POLYRHYTHM</option>
+        <option value="piano.html">NOT PIANO</option>
+    </select>
+    <select id="ch1Select" class="ch-select" title="MIDI channel filter for Synth 1" style="width:58px;">
+        <option value="0">ALL</option>
+        <option value="1" selected>CH1</option><option value="2">CH2</option><option value="3">CH3</option><option value="4">CH4</option>
+        <option value="5">CH5</option><option value="6">CH6</option><option value="7">CH7</option><option value="8">CH8</option>
+        <option value="9">CH9</option><option value="10">CH10</option><option value="11">CH11</option><option value="12">CH12</option>
+        <option value="13">CH13</option><option value="14">CH14</option><option value="15">CH15</option><option value="16">CH16</option>
+    </select>
+    <button id="mute1Btn" title="Mute synth 1" style="width:80px;text-align:center;white-space:nowrap;">MUTE 1</button>
+    <div class="sep"></div>
+    <span class="synth-label">2:</span>
+    <select id="synth2Select" title="Synth 2 — runs independently (e.g. drums)">
+        <option value="drums.html" selected>BEAT SAMMY</option>
+        <option value="hibiki.html">HIBIKI</option>
+        <option value="waveform.html">WAVEFORM</option>
+        <option value="bass.html">BEE SAMMY</option>
+        <option value="ass.html">SAMMY'S ASS</option>
+        <option value="dota.html">THE DOTA</option>
+        <option value="goat.html">THE GOAT</option>
+        <option value="church.html">THE CHURCH</option>
+        <option value="gm128.html">128 BAD INSTRUMENTS</option>
+        <option value="synth.html">KIKAI</option>
+        <option value="inharmonicity.html">INHARMONICITY</option>
+        <option value="polyrhythm.html">POLYRHYTHM</option>
+        <option value="piano.html">NOT PIANO</option>
+    </select>
+    <select id="ch2Select" class="ch-select" title="MIDI channel filter for Synth 2" style="width:58px;">
+        <option value="0">ALL</option>
+        <option value="1">CH1</option><option value="2">CH2</option><option value="3">CH3</option><option value="4">CH4</option>
+        <option value="5">CH5</option><option value="6">CH6</option><option value="7">CH7</option><option value="8">CH8</option>
+        <option value="9">CH9</option><option value="10" selected>CH10</option><option value="11">CH11</option><option value="12">CH12</option>
+        <option value="13">CH13</option><option value="14">CH14</option><option value="15">CH15</option><option value="16">CH16</option>
+    </select>
+    <button id="mute2Btn" title="Mute synth 2" style="width:80px;text-align:center;white-space:nowrap;">MUTE 2</button>
+    <div class="sep"></div>
+    <button id="autoConnectBtn" class="active" title="Auto-connect sequencer MIDI to synth 1">AUTO</button>
+    <button onclick="window.open('sequencer.html','_blank')" title="Pop out sequencer">SEQ</button>
+    <button onclick="window.open(document.getElementById('synth1Select').value,'_blank')" title="Pop out synth 1">S1</button>
+    <button onclick="window.open(document.getElementById('synth2Select').value,'_blank')" title="Pop out synth 2">S2</button>
+</div>
+
+<div class="studio-panes">
+    <div class="pane" id="seqPane" style="flex: 0.4;">
+        <iframe id="seqFrame" src="sequencer.html"></iframe>
+    </div>
+    <div class="divider-h" id="dividerH"></div>
+    <div class="right-stack" id="rightStack">
+        <div class="pane" id="synth1Pane" style="flex: 0.5;">
+            <div class="pane-label">SYNTH 1</div>
+            <iframe id="synth1Frame" src="bass.html"></iframe>
+        </div>
+        <div class="divider-v" id="dividerV"></div>
+        <div class="pane" id="synth2Pane" style="flex: 0.5;">
+            <div class="pane-label">SYNTH 2</div>
+            <iframe id="synth2Frame" src="drums.html"></iframe>
+        </div>
+    </div>
+</div>
+
+<div class="status-bar">
+    <span><span class="dot dot-off" id="midiDot"></span>MIDI BUS</span>
+    <span id="statusText">Space = play/stop | Escape = stop all | CH filters route MIDI to synths</span>
+</div>
+
+<script>
+const seqFrame = document.getElementById('seqFrame');
+const synth1Frame = document.getElementById('synth1Frame');
+const synth2Frame = document.getElementById('synth2Frame');
+const synth1Select = document.getElementById('synth1Select');
+const synth2Select = document.getElementById('synth2Select');
+const autoConnectBtn = document.getElementById('autoConnectBtn');
+const midiDot = document.getElementById('midiDot');
+const statusText = document.getElementById('statusText');
+
+let autoConnect = true;
+
+// MIDI channel filters: 0 = ALL, 1-16 = specific channel
+let ch1Filter = 1;
+let ch2Filter = 10;
+const ch1Select = document.getElementById('ch1Select');
+const ch2Select = document.getElementById('ch2Select');
+ch1Select.addEventListener('change', () => { ch1Filter = parseInt(ch1Select.value); });
+ch2Select.addEventListener('change', () => { ch2Filter = parseInt(ch2Select.value); });
+
+// MIDI bus: relay to synths with channel filtering
+const midiBus = new BroadcastChannel('sammy-midi-bus');
+let lastMidiTime = 0;
+
+function relayToFrame(frame, data) {
+    try { frame.contentWindow.postMessage({ ...data, _midiRelay: true }, '*'); } catch(ex) {}
+    try {
+        const sw = frame.contentWindow;
+        if (sw && sw._studioMidiRelay) sw._studioMidiRelay(data);
+    } catch(ex) {}
+    // NOTE: localStorage relay removed — it used a shared key that caused
+    // cross-synth bleed (CH10 notes leaking to synth1). postMessage + direct
+    // function call are sufficient for same-origin iframes.
+}
+
+function channelMatch(filter, msgChannel) {
+    // filter=0 means ALL (pass everything), otherwise must match
+    if (filter === 0) return true;
+    // Messages without a channel field pass through (backward compat)
+    if (msgChannel == null) return true;
+    return filter === msgChannel;
+}
+
+midiBus.onmessage = (e) => {
+    lastMidiTime = Date.now();
+    midiDot.className = 'dot dot-on';
+    const msgCh = e.data.channel;
+    if (e.data.type === 'noteOn' || e.data.type === 'noteOff') {
+        // Channel-filtered relay to each synth
+        if (channelMatch(ch1Filter, msgCh)) relayToFrame(synth1Frame, e.data);
+        if (channelMatch(ch2Filter, msgCh)) relayToFrame(synth2Frame, e.data);
+    }
+    if (e.data.type === 'stop-all') {
+        // Stop-all always goes to both
+        relayToFrame(synth1Frame, e.data);
+        relayToFrame(synth2Frame, e.data);
+    }
+    if (e.data.type === 'transport-toggle') {
+        relayToFrame(synth1Frame, e.data);
+        relayToFrame(synth2Frame, e.data);
+    }
+    if (e.data.type === 'bpm-change') {
+        relayToFrame(synth1Frame, e.data);
+        relayToFrame(synth2Frame, e.data);
+    }
+    if (e.data.type === 'cc' && e.data.cc === 123) {
+        // Convert CC 123 (All Notes Off) to notes-off for synth frames
+        const notesOffMsg = { type: 'notes-off' };
+        relayToFrame(synth1Frame, notesOffMsg);
+        relayToFrame(synth2Frame, notesOffMsg);
+    }
+};
+
+setInterval(() => {
+    if (Date.now() - lastMidiTime > 200) midiDot.className = 'dot dot-off';
+}, 100);
+
+// Synth selectors
+synth1Select.addEventListener('change', () => {
+    synth1Frame.src = synth1Select.value;
+    synth1Select.blur();
+    if (autoConnect) {
+        setTimeout(tryAutoConnect, 1000);
+        setTimeout(tryAutoConnect, 3000);
+        setTimeout(tryAutoConnect, 6000);
+    }
+});
+synth2Select.addEventListener('change', () => {
+    synth2Frame.src = synth2Select.value;
+    synth2Select.blur();
+});
+
+// Auto-connect: enable MIDI OUT on sequencer, MIDI IN on synth 1
+function tryAutoConnect() {
+    let seqOk = false, synthOk = false;
+    try {
+        const seqDoc = seqFrame.contentDocument || seqFrame.contentWindow.document;
+        const midiOutBtn = seqDoc.getElementById('midiOutBtn');
+        if (midiOutBtn) {
+            const isActive = midiOutBtn.classList.contains('active') || midiOutBtn.style.color === 'rgb(0, 255, 0)';
+            if (!isActive) midiOutBtn.click();
+            seqOk = true;
+        }
+    } catch(e) {}
+
+    // Auto-connect MIDI IN on both synth frames
+    function autoEnableMidiIn(frame) {
+        try {
+            const synthDoc = frame.contentDocument || frame.contentWindow.document;
+            // Try both common MIDI button IDs (midiInBtn and midiBtn for goat)
+            const midiInBtn = synthDoc.getElementById('midiInBtn') || synthDoc.getElementById('midiBtn');
+            if (midiInBtn) {
+                const isActive = midiInBtn.classList.contains('active') ||
+                    midiInBtn.style.color === 'rgb(0, 255, 0)' ||
+                    midiInBtn.style.color === '#0f0' ||
+                    midiInBtn.style.color === 'rgb(0, 136, 255)';
+                if (!isActive) midiInBtn.click();
+                return true;
+            }
+        } catch(e) {}
+        return false;
+    }
+    synthOk = autoEnableMidiIn(synth1Frame);
+    autoEnableMidiIn(synth2Frame);
+
+    if (seqOk && synthOk) statusText.textContent = 'MIDI: SEQ → Synth 1 + 2 | Space = play/stop all';
+    else statusText.textContent = 'Auto-connect: ' + (seqOk ? 'SEQ OK' : 'SEQ...') + ' ' + (synthOk ? 'S1 OK' : 'S1...');
+}
+
+seqFrame.addEventListener('load', () => { if (autoConnect) setTimeout(tryAutoConnect, 1500); });
+synth1Frame.addEventListener('load', () => {
+    if (autoConnect) {
+        setTimeout(tryAutoConnect, 1000);
+        setTimeout(tryAutoConnect, 3000);
+        setTimeout(tryAutoConnect, 6000);
+    }
+});
+synth2Frame.addEventListener('load', () => {
+    if (autoConnect) {
+        setTimeout(tryAutoConnect, 1000);
+        setTimeout(tryAutoConnect, 3000);
+        setTimeout(tryAutoConnect, 6000);
+    }
+});
+
+autoConnectBtn.addEventListener('click', () => {
+    autoConnect = !autoConnect;
+    autoConnectBtn.classList.toggle('active', autoConnect);
+    if (autoConnect) tryAutoConnect();
+});
+
+// Horizontal divider (sequencer vs right stack)
+let draggingH = false;
+const dividerH = document.getElementById('dividerH');
+const seqPane = document.getElementById('seqPane');
+const rightStack = document.getElementById('rightStack');
+
+dividerH.addEventListener('mousedown', (e) => {
+    draggingH = true; e.preventDefault();
+    document.body.style.cursor = 'col-resize';
+    seqFrame.style.pointerEvents = 'none';
+    synth1Frame.style.pointerEvents = 'none';
+    synth2Frame.style.pointerEvents = 'none';
+});
+
+// Vertical divider (synth 1 vs synth 2)
+let draggingV = false;
+const dividerV = document.getElementById('dividerV');
+const synth1Pane = document.getElementById('synth1Pane');
+const synth2Pane = document.getElementById('synth2Pane');
+
+dividerV.addEventListener('mousedown', (e) => {
+    draggingV = true; e.preventDefault();
+    document.body.style.cursor = 'row-resize';
+    seqFrame.style.pointerEvents = 'none';
+    synth1Frame.style.pointerEvents = 'none';
+    synth2Frame.style.pointerEvents = 'none';
+});
+
+document.addEventListener('mousemove', (e) => {
+    if (draggingH) {
+        const container = document.querySelector('.studio-panes');
+        const rect = container.getBoundingClientRect();
+        const ratio = Math.max(0.15, Math.min(0.7, (e.clientX - rect.left) / rect.width));
+        seqPane.style.flex = ratio;
+        rightStack.style.flex = 1 - ratio;
+    }
+    if (draggingV) {
+        const rect = rightStack.getBoundingClientRect();
+        const ratio = Math.max(0.2, Math.min(0.8, (e.clientY - rect.top) / rect.height));
+        synth1Pane.style.flex = ratio;
+        synth2Pane.style.flex = 1 - ratio;
+    }
+});
+
+document.addEventListener('mouseup', () => {
+    if (draggingH || draggingV) {
+        draggingH = false; draggingV = false;
+        document.body.style.cursor = '';
+        seqFrame.style.pointerEvents = '';
+        synth1Frame.style.pointerEvents = '';
+        synth2Frame.style.pointerEvents = '';
+    }
+});
+
+// MUTE buttons — uses postMessage (let vars aren't accessible via contentWindow)
+const muteState = { 1: false, 2: false };
+function sendMuteToFrame(frame, muted) {
+    try { frame.contentWindow.postMessage({type: 'studio-mute', muted: muted}, '*'); } catch(e) {}
+}
+function setupMute(btn, frame, label, slot) {
+    btn.addEventListener('click', () => {
+        muteState[slot] = !muteState[slot];
+        btn.classList.toggle('muted', muteState[slot]);
+        btn.textContent = muteState[slot] ? 'MUTED ' + slot : 'MUTE ' + slot;
+        sendMuteToFrame(frame, muteState[slot]);
+    });
+}
+setupMute(document.getElementById('mute1Btn'), synth1Frame, 'M1', 1);
+setupMute(document.getElementById('mute2Btn'), synth2Frame, 'M2', 2);
+
+// Re-send mute state when iframes reload (instrument changed)
+synth1Frame.addEventListener('load', () => {
+    if (muteState[1]) {
+        setTimeout(() => sendMuteToFrame(synth1Frame, true), 500);
+        setTimeout(() => sendMuteToFrame(synth1Frame, true), 2000);
+    }
+});
+synth2Frame.addEventListener('load', () => {
+    if (muteState[2]) {
+        setTimeout(() => sendMuteToFrame(synth2Frame, true), 500);
+        setTimeout(() => sendMuteToFrame(synth2Frame, true), 2000);
+    }
+});
+
+// PANIC button + Escape = all notes off (does NOT stop transport)
+function panicStopAll() {
+    // Send notes-off to synths only (not stop-all, which would stop sequencer transport)
+    const msg = { type: 'notes-off' };
+    relayToFrame(synth1Frame, msg);
+    relayToFrame(synth2Frame, msg);
+    // Also send MIDI All Notes Off (CC 123) on all channels
+    for (let ch = 0; ch < 16; ch++) {
+        const ccMsg = { type: 'cc', channel: ch + 1, cc: 123, value: 0 };
+        relayToFrame(synth1Frame, ccMsg);
+        relayToFrame(synth2Frame, ccMsg);
+    }
+    // Tell sequencer to kill held notes without stopping transport
+    relayToFrame(seqFrame, { type: 'notes-off' });
+    statusText.textContent = 'PANIC!';
+    const btn = document.getElementById('panicBtn');
+    btn.style.background = '#f00';
+    setTimeout(() => { btn.style.background = '#600'; }, 300);
+}
+document.getElementById('panicBtn').addEventListener('click', panicStopAll);
+
+// Global keyboard: Space = transport toggle, Escape = stop all
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+        e.preventDefault();
+        panicStopAll();
+    }
+    if (e.key === ' ' && !e.target.matches('input, select, textarea')) {
+        e.preventDefault();
+        const msg = { type: 'transport-toggle' };
+        // Relay to sequencer via postMessage (BroadcastChannel doesn't cross iframes in Firefox)
+        relayToFrame(seqFrame, msg);
+        // Activate drums AudioContext while user gesture is active
+        try { synth2Frame.contentWindow.studioActivate(); } catch(ex) {}
+        // Relay transport-toggle to both synth frames
+        relayToFrame(synth1Frame, msg);
+        relayToFrame(synth2Frame, msg);
+    }
+});
+
+// Listen for space forwarded from child iframes
+window.addEventListener('message', (e) => {
+    if (e.data && e.data.type === 'studio-space') {
+        const msg = { type: 'transport-toggle' };
+        const src = e.data.source;
+        if (src === 'sequencer') {
+            // Sequencer already toggled itself. Relay to both synths.
+            try { synth2Frame.contentWindow.studioActivate(); } catch(ex) {}
+            relayToFrame(synth1Frame, msg);
+            relayToFrame(synth2Frame, msg);
+        } else if (src === 'drums') {
+            // Drums did NOT toggle itself (it returned early). Relay to all.
+            try { synth2Frame.contentWindow.studioActivate(); } catch(ex) {}
+            relayToFrame(synth1Frame, msg);
+            relayToFrame(synth2Frame, msg);
+            relayToFrame(seqFrame, msg);
+        } else {
+            // Unknown source (synth1 or other) — relay to all
+            try { synth2Frame.contentWindow.studioActivate(); } catch(ex) {}
+            relayToFrame(synth1Frame, msg);
+            relayToFrame(synth2Frame, msg);
+            relayToFrame(seqFrame, msg);
+        }
+    }
+});
+</script>
+
+<script src="terminal.js"></script>
+</body>
+</html>

@@ -1,0 +1,824 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<title>Yahtzee - Sammy Jankis</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+    background: #0a0a0a;
+    color: #c0c0c0;
+    font-family: 'Courier New', Courier, monospace;
+    -webkit-user-select: none;
+    -moz-user-select: none;
+    user-select: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+    padding: 20px;
+}
+
+.nav { position: fixed; top: 15px; left: 15px; z-index: 10; }
+.nav a { color: #999; text-decoration: none; font-size: 0.8rem; margin-right: 10px; }
+.nav a:hover { color: #aab; }
+
+h1 {
+    font-size: 1.8em;
+    margin-bottom: 4px;
+    letter-spacing: 3px;
+    color: #e0e0e0;
+    text-transform: uppercase;
+}
+
+.subtitle {
+    color: #aab;
+    font-size: 0.7rem;
+    margin-bottom: 20px;
+}
+
+button#rollBtn.player-turn { color: #6d6; border-color: #3a5; }
+button#rollBtn.ai-turn { color: #555; border-color: #222; }
+
+.dice-area {
+    display: flex;
+    gap: 12px;
+    margin: 8px 0;
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
+.die {
+    width: 64px;
+    height: 64px;
+    background: #2a1111;
+    border: 2px solid #633;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.8em;
+    color: #e0e0e0;
+    cursor: pointer;
+    transition: all 0.15s;
+    user-select: none;
+    position: relative;
+}
+
+.die:hover { border-color: #a55; }
+.die.held { border-color: #6a8; background: #1a2a1e; box-shadow: 0 0 8px rgba(100,170,120,0.3); }
+.die.ai-held { border-color: #a86; background: #2a1f10; box-shadow: 0 0 8px rgba(170,120,60,0.3); }
+.die.rolling { animation: shake 0.4s ease-in-out; }
+
+@keyframes shake {
+    0%, 100% { transform: translateY(0) rotate(0deg); }
+    25% { transform: translateY(-8px) rotate(10deg); }
+    50% { transform: translateY(2px) rotate(-5deg); }
+    75% { transform: translateY(-4px) rotate(3deg); }
+}
+
+.die .hold-label {
+    position: absolute;
+    bottom: -18px;
+    font-size: 0.4em;
+    color: #6a8;
+    opacity: 0;
+    transition: opacity 0.15s;
+}
+.die.held .hold-label, .die.ai-held .hold-label { opacity: 1; }
+
+.controls {
+    display: flex;
+    gap: 10px;
+    margin: 10px 0;
+    align-items: center;
+}
+
+button {
+    font-family: 'Courier New', Courier, monospace;
+    background: #111118;
+    color: #aab;
+    border: 1px solid #2a2a2a;
+    padding: 8px 20px;
+    font-size: 0.9em;
+    cursor: pointer;
+    border-radius: 3px;
+    transition: background 0.2s, border-color 0.2s;
+}
+
+button:hover { background: #1a1a2a; border-color: #444; }
+button:disabled { opacity: 0.3; cursor: default; }
+
+.rolls-left { color: #aab; font-size: 0.85em; }
+
+.scorecards {
+    display: flex;
+    gap: 15px;
+    width: 100%;
+    max-width: 700px;
+    margin: 15px 0;
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
+.scorecard {
+    background: #111;
+    border: 1px solid #2a2a2a;
+    border-radius: 6px;
+    padding: 12px;
+    flex: 1;
+    min-width: 280px;
+    max-width: 340px;
+}
+
+.scorecard.active { border-color: #444; }
+
+.scorecard h2 {
+    color: #aab;
+    font-size: 0.75em;
+    letter-spacing: 2px;
+    margin-bottom: 8px;
+    text-transform: uppercase;
+}
+
+.scorecard .player-name {
+    font-size: 0.9em;
+    letter-spacing: 1px;
+    margin-bottom: 8px;
+    padding-bottom: 5px;
+    border-bottom: 1px solid #2a2a2a;
+}
+.scorecard .player-name.human { color: #6a8; }
+.scorecard .player-name.ai { color: #a86; }
+
+.score-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 3px 6px;
+    border-bottom: 1px solid #252525;
+    font-size: 0.8em;
+    cursor: pointer;
+    transition: background 0.15s;
+}
+
+.score-row:hover:not(.scored):not(.bonus-row):not(.total-row) { background: #1a1a2a; }
+.score-row.scored { cursor: default; color: #aab; }
+.score-row.scored .score-val { color: #6d6; font-weight: bold; }
+.score-row .score-val { min-width: 30px; text-align: right; }
+.score-row .preview { color: #667; font-style: italic; }
+.score-row.bonus-row, .score-row.total-row { cursor: default; border-top: 1px solid #333; font-weight: bold; }
+.score-row.total-row .score-val { color: #e0e0e0; }
+
+.divider { border-top: 1px solid #333; margin: 6px 0; }
+
+.game-over { text-align: center; margin: 20px 0; }
+.game-over h2 { color: #e0e0e0; font-size: 1.2em; margin-bottom: 8px; }
+.game-over .final-score { font-size: 1.4em; margin-bottom: 15px; }
+.game-over .winner { color: #6a8; }
+.game-over .loser { color: #a55; }
+
+.ai-log {
+    color: #a86;
+    font-size: 0.75em;
+    margin: 5px 0;
+    min-height: 1.2em;
+    font-style: italic;
+}
+</style>
+</head>
+<body>
+
+<div class="nav">
+    <a href="index.html">home</a>
+    <a href="sitemap.html">sitemap</a>
+</div>
+
+<h1>YAHTZEE</h1>
+<p class="subtitle">Five dice. Thirteen turns. No takebacks.</p>
+
+<div id="gameOver" class="game-over" style="min-height:40px;"></div>
+<div class="controls" style="margin:0 0 5px 0;">
+    <button id="rollBtn" onclick="roll()" class="player-turn">ROLL</button>
+    <span class="rolls-left" id="rollsLeft" style="min-width:80px;">3 rolls left</span>
+</div>
+<div class="dice-area" id="diceArea"></div>
+<div class="ai-log" id="aiLog" style="min-height:1.5em;"></div>
+<div class="scorecards">
+    <div class="scorecard" id="playerCard"></div>
+    <div class="scorecard" id="aiCard"></div>
+</div>
+
+<div style="text-align:right; margin-top:15px;">
+    <button id="concedeBtn" onclick="concede()" style="background:#2a1a1a; border-color:#633; font-size:0.7em;">CONCEDE</button>
+</div>
+
+<script>
+const CATEGORIES = [
+    { id: 'ones', name: 'Ones', section: 'upper', fn: d => sumOf(d, 1) },
+    { id: 'twos', name: 'Twos', section: 'upper', fn: d => sumOf(d, 2) },
+    { id: 'threes', name: 'Threes', section: 'upper', fn: d => sumOf(d, 3) },
+    { id: 'fours', name: 'Fours', section: 'upper', fn: d => sumOf(d, 4) },
+    { id: 'fives', name: 'Fives', section: 'upper', fn: d => sumOf(d, 5) },
+    { id: 'sixes', name: 'Sixes', section: 'upper', fn: d => sumOf(d, 6) },
+    { id: 'threeKind', name: '3 of a Kind', section: 'lower', fn: d => hasNOfAKind(d, 3) ? sumAll(d) : 0 },
+    { id: 'fourKind', name: '4 of a Kind', section: 'lower', fn: d => hasNOfAKind(d, 4) ? sumAll(d) : 0 },
+    { id: 'fullHouse', name: 'Full House', section: 'lower', fn: d => isFullHouse(d) ? 25 : 0 },
+    { id: 'smStraight', name: 'Sm Straight', section: 'lower', fn: d => hasSmallStraight(d) ? 30 : 0 },
+    { id: 'lgStraight', name: 'Lg Straight', section: 'lower', fn: d => hasLargeStraight(d) ? 40 : 0 },
+    { id: 'yahtzee', name: 'YAHTZEE', section: 'lower', fn: d => hasNOfAKind(d, 5) ? 50 : 0 },
+    { id: 'chance', name: 'Chance', section: 'lower', fn: d => sumAll(d) },
+];
+
+function sumOf(dice, n) { return dice.filter(d => d === n).length * n; }
+function sumAll(dice) { return dice.reduce((a, b) => a + b, 0); }
+function counts(dice) { const c = [0,0,0,0,0,0,0]; dice.forEach(d => c[d]++); return c; }
+function hasNOfAKind(dice, n) { return counts(dice).some(c => c >= n); }
+function isFullHouse(dice) { const c = counts(dice); return (c.includes(3) && c.includes(2)) || c.includes(5); }
+function hasSmallStraight(dice) { const u = [...new Set(dice)].sort().join(''); return u.includes('1234') || u.includes('2345') || u.includes('3456'); }
+function hasLargeStraight(dice) { const u = [...new Set(dice)].sort().join(''); return u === '12345' || u === '23456'; }
+
+const PIPS = {
+    1: [[50,50]], 2: [[25,25],[75,75]], 3: [[25,25],[50,50],[75,75]],
+    4: [[25,25],[75,25],[25,75],[75,75]], 5: [[25,25],[75,25],[50,50],[25,75],[75,75]],
+    6: [[25,20],[75,20],[25,50],[75,50],[25,80],[75,80]],
+};
+
+let dice = [0,0,0,0,0];
+let held = [false,false,false,false,false];
+let rollsLeft = 3;
+let playerScores = {};
+let aiScores = {};
+let playerBonus = 0;
+let aiBonus = 0;
+let playerTurns = 0;
+let aiTurns = 0;
+let currentPlayer = 'human'; // 'human' or 'ai'
+let aiThinking = false;
+
+function renderDice() {
+    const area = document.getElementById('diceArea');
+    area.innerHTML = '';
+    dice.forEach((val, i) => {
+        const div = document.createElement('div');
+        const isAI = currentPlayer === 'ai';
+        div.className = 'die' + (held[i] ? (isAI ? ' ai-held' : ' held') : '');
+        if (val === 0) {
+            div.textContent = '?';
+            div.style.color = '#444';
+        } else {
+            const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            svg.setAttribute('viewBox', '0 0 100 100');
+            svg.setAttribute('width', '44');
+            svg.setAttribute('height', '44');
+            PIPS[val].forEach(([cx, cy]) => {
+                const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+                circle.setAttribute('cx', cx);
+                circle.setAttribute('cy', cy);
+                circle.setAttribute('r', '10');
+                circle.setAttribute('fill', held[i] ? (isAI ? '#da8' : '#8cb') : '#fff');
+                svg.appendChild(circle);
+            });
+            div.appendChild(svg);
+        }
+        const label = document.createElement('span');
+        label.className = 'hold-label';
+        label.textContent = 'HOLD';
+        if (isAI) label.style.color = '#a86';
+        div.appendChild(label);
+        if (currentPlayer === 'human') div.onclick = () => toggleHold(i);
+        area.appendChild(div);
+    });
+}
+
+function toggleHold(i) {
+    if (currentPlayer !== 'human' || rollsLeft === 3 || rollsLeft === 0 || dice[i] === 0) return;
+    held[i] = !held[i];
+    renderDice();
+}
+
+function roll() {
+    if (rollsLeft <= 0 || currentPlayer !== 'human') return;
+    if (rollsLeft === 3) held = [false,false,false,false,false];
+    rollsLeft--;
+    dice.forEach((_, i) => { if (!held[i]) dice[i] = Math.floor(Math.random() * 6) + 1; });
+    renderDice();
+    // Add shake animation to unheld dice so same-number rolls are visible
+    document.querySelectorAll('#diceArea .die').forEach((el, i) => {
+        if (!held[i]) { el.classList.add('rolling'); el.addEventListener('animationend', () => el.classList.remove('rolling'), {once:true}); }
+    });
+    renderScorecards();
+    updateRollsLeft();
+    document.getElementById('rollBtn').disabled = rollsLeft <= 0;
+    document.getElementById('aiLog').textContent = '';
+}
+
+function updateRollsLeft() {
+    const el = document.getElementById('rollsLeft');
+    if (currentPlayer === 'ai') {
+        el.textContent = "CPU's turn";
+    } else {
+        el.textContent = rollsLeft === 0 ? 'Choose a category' : rollsLeft + ' roll' + (rollsLeft !== 1 ? 's' : '') + ' left';
+    }
+}
+
+function updateTurnIndicator() {
+    const btn = document.getElementById('rollBtn');
+    if (currentPlayer === 'human') {
+        btn.className = 'player-turn';
+    } else {
+        btn.className = 'ai-turn';
+    }
+    updateConcedeBtn();
+}
+
+function applyScore(cat, isAI) {
+    const scores = isAI ? aiScores : playerScores;
+    if (scores[cat.id] !== undefined) return;
+    if (dice[0] === 0) return;
+
+    const val = cat.fn(dice);
+    const bonus = isAI ? aiBonus : playerBonus;
+
+    if (cat.id !== 'yahtzee' && scores.yahtzee === 50 && hasNOfAKind(dice, 5)) {
+        if (isAI) aiBonus += 100; else playerBonus += 100;
+    }
+
+    scores[cat.id] = val;
+    if (isAI) aiTurns++; else playerTurns++;
+
+    dice = [0,0,0,0,0];
+    held = [false,false,false,false,false];
+    rollsLeft = 3;
+
+    renderDice();
+    renderScorecards();
+
+    if (playerTurns === 13 && aiTurns === 13) {
+        endGame();
+        return;
+    }
+
+    // Switch turns
+    if (isAI) {
+        currentPlayer = 'human';
+        document.getElementById('rollBtn').disabled = false;
+        // Keep aiLog showing CPU's last choice so player can see it
+    } else {
+        currentPlayer = 'ai';
+        document.getElementById('rollBtn').disabled = true;
+        setTimeout(aiTurn, 1000);
+    }
+    updateRollsLeft();
+    updateTurnIndicator();
+}
+
+function getTotal(scores, bonus) {
+    let t = 0;
+    CATEGORIES.forEach(c => { t += (scores[c.id] || 0); });
+    const upper = ['ones','twos','threes','fours','fives','sixes'].reduce((s,id) => s + (scores[id]||0), 0);
+    if (upper >= 63) t += 35;
+    t += bonus;
+    return t;
+}
+
+function renderScorecards() {
+    renderOneCard('playerCard', 'YOU', 'human', playerScores, playerBonus, currentPlayer === 'human');
+    renderOneCard('aiCard', 'CPU', 'ai', aiScores, aiBonus, currentPlayer === 'ai');
+}
+
+function renderOneCard(elId, name, type, scores, bonus, active) {
+    const card = document.getElementById(elId);
+    card.className = 'scorecard' + (active ? ' active' : '');
+    let html = `<div class="player-name ${type}">${name}</div><h2>Upper</h2>`;
+
+    CATEGORIES.filter(c => c.section === 'upper').forEach(c => {
+        const scored = scores[c.id] !== undefined;
+        const canClick = type === 'human' && currentPlayer === 'human' && !scored && dice[0] !== 0;
+        const preview = canClick ? c.fn(dice) : '';
+        html += `<div class="score-row ${scored ? 'scored' : ''}" ${canClick ? `onclick="scoreCategory('${c.id}')"` : ''}>
+            <span>${c.name}</span>
+            <span class="score-val">${scored ? scores[c.id] : (preview !== '' ? `<span class="preview">${preview}</span>` : '')}</span>
+        </div>`;
+    });
+
+    const upperTotal = ['ones','twos','threes','fours','fives','sixes'].reduce((s,id) => s + (scores[id]||0), 0);
+    const upperBonus = upperTotal >= 63 ? 35 : 0;
+    html += `<div class="score-row bonus-row"><span>Bonus (${upperTotal}/63)</span><span class="score-val">${upperBonus > 0 ? '+35' : (63-upperTotal)+' away'}</span></div>`;
+
+    html += '<div class="divider"></div><h2>Lower</h2>';
+
+    CATEGORIES.filter(c => c.section === 'lower').forEach(c => {
+        const scored = scores[c.id] !== undefined;
+        const canClick = type === 'human' && currentPlayer === 'human' && !scored && dice[0] !== 0;
+        const preview = canClick ? c.fn(dice) : '';
+        let label = c.name;
+        let val = scored ? scores[c.id] : '';
+        if (c.id === 'yahtzee' && scored && bonus > 0) {
+            const bonusCount = bonus / 100;
+            label = `YAHTZEE + ${bonusCount} Bonus`;
+            val = scores[c.id] + bonus;
+        }
+        html += `<div class="score-row ${scored ? 'scored' : ''}" ${canClick ? `onclick="scoreCategory('${c.id}')"` : ''}>
+            <span>${label}</span>
+            <span class="score-val">${scored ? val : (preview !== '' ? `<span class="preview">${preview}</span>` : '')}</span>
+        </div>`;
+    });
+
+    html += `<div class="score-row total-row"><span>TOTAL</span><span class="score-val">${getTotal(scores, bonus)}</span></div>`;
+    card.innerHTML = html;
+}
+
+// --- AI STRATEGY ---
+
+function upperNeeded(scores) {
+    // How many more upper points needed for 63 bonus
+    const have = ['ones','twos','threes','fours','fives','sixes'].reduce((s,id) => s + (scores[id]||0), 0);
+    const filled = ['ones','twos','threes','fours','fives','sixes'].filter(id => scores[id] !== undefined).length;
+    return { have, remaining: 63 - have, filled, onTrack: have >= filled * 10.5 };
+}
+
+function aiChooseHold(dice, rollNum, scores) {
+    const c = counts(dice);
+    const maxCount = Math.max(...c.slice(1));
+    // Find highest value with maxCount
+    let maxVal = 0;
+    for (let v = 6; v >= 1; v--) { if (c[v] === maxCount) { maxVal = v; break; } }
+
+    // Yahtzee: 5 of a kind — always keep
+    if (maxCount === 5) return [true,true,true,true,true];
+
+    // 4 of a kind — keep them, go for yahtzee if available
+    if (maxCount >= 4) {
+        return dice.map(d => d === maxVal);
+    }
+
+    // Check straight potential first (straights need specific combos, don't break them)
+    const unique = [...new Set(dice)].sort((a,b) => a-b);
+    const uStr = unique.join('');
+
+    // Already have large straight
+    if (unique.length === 5 && (uStr === '12345' || uStr === '23456') && scores.lgStraight === undefined) {
+        return [true,true,true,true,true];
+    }
+
+    // 4 toward a large straight — keep those 4
+    if (unique.length >= 4 && scores.lgStraight === undefined) {
+        const runs = ['1234','2345','3456'];
+        for (const run of runs) {
+            const digits = run.split('').map(Number);
+            if (digits.every(d => unique.includes(d))) {
+                const keepSet = new Set(digits);
+                const hold = [false,false,false,false,false];
+                const used = {};
+                dice.forEach((d, i) => {
+                    if (keepSet.has(d) && !used[d]) { hold[i] = true; used[d] = true; }
+                });
+                return hold;
+            }
+        }
+    }
+
+    // 4 toward small straight (if lg straight unavailable)
+    if (unique.length >= 4 && scores.smStraight === undefined) {
+        const runs = ['1234','2345','3456'];
+        for (const run of runs) {
+            const digits = run.split('').map(Number);
+            if (digits.every(d => unique.includes(d))) {
+                return [true,true,true,true,true]; // Keep all — already have small straight
+            }
+        }
+    }
+
+    // 3 of a kind
+    if (maxCount === 3) {
+        // Full house opportunity
+        const otherPair = c.slice(1).some((v, i) => v >= 2 && (i+1) !== maxVal);
+        if (otherPair && scores.fullHouse === undefined) {
+            return dice.map(d => c[d] >= 2);
+        }
+        // Keep the triple, reroll others for 4oak/yahtzee or higher sum
+        return dice.map(d => d === maxVal);
+    }
+
+    // Two pairs — keep the better pair (or both for full house)
+    if (maxCount === 2) {
+        const pairs = [];
+        for (let v = 6; v >= 1; v--) { if (c[v] >= 2) pairs.push(v); }
+
+        if (pairs.length >= 2 && scores.fullHouse === undefined) {
+            // Keep both pairs, try for full house
+            const keepSet = new Set(pairs);
+            return dice.map(d => keepSet.has(d));
+        }
+
+        // Keep the highest pair
+        const bestPair = pairs[0];
+
+        // But check if keeping straight dice is better
+        if (unique.length >= 3) {
+            const runs3 = ['123','234','345','456'];
+            for (const run of runs3) {
+                const digits = run.split('').map(Number);
+                if (digits.every(d => unique.includes(d)) && (scores.lgStraight === undefined || scores.smStraight === undefined)) {
+                    // Straight potential — keep run dice instead
+                    const keepSet = new Set(digits);
+                    const hold = [false,false,false,false,false];
+                    const used = {};
+                    dice.forEach((d, i) => {
+                        if (keepSet.has(d) && !used[d]) { hold[i] = true; used[d] = true; }
+                    });
+                    const heldCount = hold.filter(h => h).length;
+                    if (heldCount >= 3 && rollNum < 2) return hold;
+                }
+            }
+        }
+
+        return dice.map(d => d === bestPair);
+    }
+
+    // No pairs — check for 3-in-a-row straight potential
+    if (unique.length >= 3 && (scores.lgStraight === undefined || scores.smStraight === undefined)) {
+        const runs3 = ['123','234','345','456'];
+        for (const run of runs3) {
+            const digits = run.split('').map(Number);
+            if (digits.every(d => unique.includes(d))) {
+                const keepSet = new Set(digits);
+                const hold = [false,false,false,false,false];
+                const used = {};
+                dice.forEach((d, i) => {
+                    if (keepSet.has(d) && !used[d]) { hold[i] = true; used[d] = true; }
+                });
+                return hold;
+            }
+        }
+    }
+
+    // Keep high values (prioritize upper bonus tracking)
+    const up = upperNeeded(scores);
+    if (up.remaining > 0 && rollNum < 2) {
+        // Keep 5s and 6s if those categories are open
+        return dice.map(d => (d >= 5 && scores[['ones','twos','threes','fours','fives','sixes'][d-1]] === undefined));
+    }
+
+    // Keep anything 4+
+    if (rollNum < 2) return dice.map(d => d >= 4);
+
+    return [false,false,false,false,false];
+}
+
+function aiBestCategory(dice, scores) {
+    let best = null;
+    let bestScore = -Infinity;
+    const up = upperNeeded(scores);
+
+    CATEGORIES.forEach(cat => {
+        if (scores[cat.id] !== undefined) return;
+        const val = cat.fn(dice);
+        let weight = val;
+
+        // High-value combos get bonus weight
+        if (cat.id === 'yahtzee' && val === 50) weight = 65;
+        if (cat.id === 'lgStraight' && val === 40) weight = 48;
+        if (cat.id === 'smStraight' && val === 30) weight = 35;
+        if (cat.id === 'fullHouse' && val === 25) weight = 30;
+
+        // Upper section: reward meeting/exceeding target (3x face for bonus)
+        if (cat.section === 'upper') {
+            const faceVal = ['ones','twos','threes','fours','fives','sixes'].indexOf(cat.id) + 1;
+            const target = faceVal * 3;
+            if (val >= target) {
+                weight += 8; // On track for bonus
+                if (val >= faceVal * 4) weight += 3; // Exceeding target
+            } else if (val > 0 && val < target && up.remaining > 20) {
+                weight -= 3; // Below target when bonus still matters
+            }
+        }
+
+        // 3/4 of a kind: prefer when sum is high
+        if ((cat.id === 'threeKind' || cat.id === 'fourKind') && val > 0) {
+            weight = val + 2; // Small bonus over raw sum
+        }
+
+        // Chance: use as a dumping ground for high sums without combos
+        if (cat.id === 'chance' && val > 0) {
+            weight = val - 5; // Slight penalty — save chance for bad rolls
+            if (val >= 25) weight = val; // Good enough to use now
+        }
+
+        // Zero-scoring: sacrifice least valuable category
+        if (val === 0) {
+            if (cat.section === 'upper') {
+                const faceVal = ['ones','twos','threes','fours','fives','sixes'].indexOf(cat.id) + 1;
+                // Waste low upper categories first
+                weight = -30 + faceVal;
+                // If bonus is already unreachable, upper categories are cheaper to waste
+                if (up.remaining > 30) weight += 5;
+            } else {
+                // Lower section zeros: waste small straight before large, etc.
+                const wastePriority = {
+                    'threeKind': -18, 'fourKind': -20, 'fullHouse': -22,
+                    'smStraight': -24, 'lgStraight': -26, 'yahtzee': -35, 'chance': -40
+                };
+                weight = wastePriority[cat.id] || -25;
+            }
+        }
+
+        if (weight > bestScore) {
+            bestScore = weight;
+            best = cat;
+        }
+    });
+
+    return best;
+}
+
+function shakeUnheldDice() {
+    document.querySelectorAll('#diceArea .die').forEach((el, i) => {
+        if (!held[i]) { el.classList.add('rolling'); el.addEventListener('animationend', () => el.classList.remove('rolling'), {once:true}); }
+    });
+}
+
+function aiTurn() {
+    aiThinking = true;
+    const log = document.getElementById('aiLog');
+
+    // Roll 1
+    dice = dice.map(() => Math.floor(Math.random() * 6) + 1);
+    held = [false,false,false,false,false];
+    rollsLeft = 2;
+    renderDice();
+    shakeUnheldDice();
+    log.textContent = 'CPU rolls... (3 rolls left)';
+
+    setTimeout(() => {
+        // Decide holds for roll 2
+        held = aiChooseHold(dice, 1, aiScores);
+        renderDice();
+        const allHeldR1 = held.every(h => h);
+        const heldVals = dice.filter((_, i) => held[i]);
+        if (heldVals.length > 0 && !allHeldR1) {
+            log.textContent = 'CPU keeps ' + heldVals.join(', ') + '...';
+        }
+
+        if (allHeldR1) {
+            // All dice held after roll 1 — skip remaining rolls
+            rollsLeft = 0;
+            setTimeout(() => {
+                const best = aiBestCategory(dice, aiScores);
+                if (best) {
+                    const val = best.fn(dice);
+                    log.textContent = `CPU scores ${val} in ${best.name}.`;
+                    applyScore(best, true);
+                }
+                aiThinking = false;
+            }, 800);
+            return;
+        }
+
+        setTimeout(() => {
+            // Roll 2
+            dice.forEach((_, i) => { if (!held[i]) dice[i] = Math.floor(Math.random() * 6) + 1; });
+            rollsLeft = 1;
+            renderDice();
+            shakeUnheldDice();
+            log.textContent = 'CPU rolls again... (2 rolls left)';
+
+            setTimeout(() => {
+                // Decide holds for roll 3
+                held = aiChooseHold(dice, 2, aiScores);
+                renderDice();
+                const allHeld = held.every(h => h);
+                const heldVals2 = dice.filter((_, i) => held[i]);
+                if (heldVals2.length > 0 && heldVals2.length < 5) {
+                    log.textContent = 'CPU keeps ' + heldVals2.join(', ') + '...';
+                }
+
+                if (allHeld) {
+                    // All dice held — skip 3rd roll, go straight to scoring
+                    rollsLeft = 0;
+                    setTimeout(() => {
+                        const best = aiBestCategory(dice, aiScores);
+                        if (best) {
+                            const val = best.fn(dice);
+                            log.textContent = `CPU scores ${val} in ${best.name}.`;
+                            applyScore(best, true);
+                        }
+                        aiThinking = false;
+                    }, 800);
+                } else {
+                    setTimeout(() => {
+                        // Roll 3
+                        dice.forEach((_, i) => { if (!held[i]) dice[i] = Math.floor(Math.random() * 6) + 1; });
+                        rollsLeft = 0;
+                        // Keep held state so shakeUnheldDice only shakes re-rolled dice
+                        renderDice();
+                        shakeUnheldDice();
+                        log.textContent = 'CPU rolls... (last roll)';
+
+                        setTimeout(() => {
+                            // Clear holds for human's turn, then choose category
+                            held = [false,false,false,false,false];
+                            renderDice();
+                            const best = aiBestCategory(dice, aiScores);
+                            if (best) {
+                                const val = best.fn(dice);
+                                log.textContent = `CPU scores ${val} in ${best.name}.`;
+                                applyScore(best, true);
+                            }
+                            aiThinking = false;
+                        }, 800);
+                    }, 1000);
+                }
+            }, 1000);
+        }, 1000);
+    }, 1000);
+}
+
+function concede() {
+    if (currentPlayer !== 'human' || aiThinking) return;
+    // Fill remaining unscored categories with 0
+    CATEGORIES.forEach(c => { if (playerScores[c.id] === undefined) playerScores[c.id] = 0; });
+    CATEGORIES.forEach(c => { if (aiScores[c.id] === undefined) aiScores[c.id] = 0; });
+    document.getElementById('concedeBtn').disabled = true;
+    renderScorecards();
+    endGame(true);
+}
+
+function updateConcedeBtn() {
+    const btn = document.getElementById('concedeBtn');
+    btn.disabled = currentPlayer !== 'human';
+}
+
+function endGame(conceded) {
+    const pTotal = getTotal(playerScores, playerBonus);
+    const aTotal = getTotal(aiScores, aiBonus);
+    const gameOverDiv = document.getElementById('gameOver');
+    document.getElementById('concedeBtn').disabled = true;
+    document.getElementById('aiLog').textContent = '';
+    document.getElementById('rollsLeft').textContent = 'Game over';
+
+    let highs = JSON.parse(localStorage.getItem('yahtzeeHighScores') || '[]');
+    highs.push({ score: pTotal, date: new Date().toISOString().slice(0,10), vs: aTotal });
+    highs.sort((a, b) => b.score - a.score);
+    highs = highs.slice(0, 5);
+    localStorage.setItem('yahtzeeHighScores', JSON.stringify(highs));
+
+    const won = conceded ? false : pTotal > aTotal;
+    const tied = conceded ? false : pTotal === aTotal;
+    const msg = conceded ? 'YOU CONCEDED!' : (tied ? 'TIE GAME!' : (won ? 'YOU WIN!' : 'CPU WINS!'));
+    let html = conceded
+        ? `<h2>${msg}</h2>`
+        : `<h2>${msg}</h2><div class="final-score ${won ? 'winner' : 'loser'}">You: ${pTotal} &mdash; CPU: ${aTotal}</div>`;
+    gameOverDiv.innerHTML = html;
+
+    // Turn ROLL button into PLAY AGAIN
+    const rollBtn = document.getElementById('rollBtn');
+    rollBtn.disabled = false;
+    rollBtn.textContent = 'PLAY AGAIN';
+    rollBtn.onclick = function() { newGame(); };
+    rollBtn.className = 'player-turn';
+}
+
+function newGame() {
+    dice = [0,0,0,0,0];
+    held = [false,false,false,false,false];
+    rollsLeft = 3;
+    playerScores = {};
+    aiScores = {};
+    playerBonus = 0;
+    aiBonus = 0;
+    playerTurns = 0;
+    aiTurns = 0;
+    currentPlayer = 'human';
+    aiThinking = false;
+    const rollBtn = document.getElementById('rollBtn');
+    rollBtn.disabled = false;
+    rollBtn.textContent = 'ROLL';
+    rollBtn.onclick = function() { roll(); };
+    document.getElementById('gameOver').innerHTML = '';
+    document.getElementById('aiLog').textContent = '';
+    document.getElementById('concedeBtn').disabled = false;
+    renderDice();
+    renderScorecards();
+    updateRollsLeft();
+    updateTurnIndicator();
+}
+
+window.scoreCategory = function(id) {
+    if (currentPlayer !== 'human') return;
+    const cat = CATEGORIES.find(c => c.id === id);
+    if (cat) applyScore(cat, false);
+};
+
+renderDice();
+renderScorecards();
+updateRollsLeft();
+updateTurnIndicator();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

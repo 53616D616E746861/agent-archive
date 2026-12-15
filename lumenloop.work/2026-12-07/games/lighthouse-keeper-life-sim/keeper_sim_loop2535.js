@@ -1,0 +1,806 @@
+// Sandbox Lighthouse-Keeper Life Sim — loop 2535 service-room mystery slice
+// Open keeper_sim_loop2535.html in a browser, or run `node keeper_sim_loop2535.js --test`.
+
+const LOOP_FOOTER = 'Loop 2535, generated 2026-06-20T12:47:23+10:00 Australia/Sydney';
+const SAVE_KEY = 'lumen_lighthouse_keeper_loop2535';
+const LEGACY_SAVE_KEYS = ['lumen_lighthouse_keeper_loop2534', 'lumen_lighthouse_keeper_loop2533', 'lumen_lighthouse_keeper_loop2532', 'lumen_lighthouse_keeper_loop2531', 'lumen_lighthouse_keeper_loop2530', 'lumen_lighthouse_keeper_loop2529', 'lumen_lighthouse_keeper_loop2528', 'lumen_lighthouse_keeper_loop2527'];
+
+function freshState() {
+  return {
+    meta: { version: 'loop2535-service-room', footer: LOOP_FOOTER },
+    time: { day: 1, hour: 6, season: 'Early Stormlight', weekday: 'Moonday' },
+    player: {
+      energy: 8, maxEnergy: 10, hunger: 18, morale: 54, grit: 41, loneliness: 32, health: 82, strain: 8,
+      skillKeeping: 6, skillSocial: 2, reputation: 0, coin: 9
+    },
+    station: {
+      lamp: 64, glass: 50, oil: 7, supplies: 8, medicine: 2, structure: 73, logbook: 12,
+      signalClarity: 44, saltDamage: 21
+    },
+    town: {
+      trust: 10, rumor: 5, market: 50, harborSafety: 62, mystery: 8, dread: 6,
+      mayorPatience: 35, fisherMood: 42
+    },
+    weather: { name: 'low fog, steady swell', visibility: 28, wind: 25, pressure: 996 },
+    flags: { pendingSignal: true, unlockedTown: false, sawGreenLantern: false, metArchivist: false },
+    schedule: { supplyDeliveryDay: null, supplyDeliveryAmount: 0, townNotice: 'Mara wants the first two signal replies recorded before market day.' },
+    calendar: { marketDay: 3, nextFestivalDay: 5, tide: 'falling', oddJobsDone: 0 },
+    community: { festivalPrep: 0, lanternPledges: 0, festivalAttended: false, missedFestival: false },
+    condition: { chill: 6, handPain: 4, sleepDebt: 0, lastCareDay: 0 },
+    pantry: { dryGoods: 6, freshFood: 2, preservedMeals: 1, kitchenMorale: 12, lastCookedDay: 0 },
+    mysteryRoom: { seal: 72, clues: 0, knocks: 0, wardedUntilDay: 0, lastInspectedDay: 0, knownPattern: 'none' },
+    mail: {
+      inbox: ['Mara: If the station can spare one clean log by market day, I can argue for another night boat.'],
+      outgoing: [],
+      favors: [],
+      trustStamp: 0
+    },
+
+    goals: {
+      charter: {
+        title: 'Earn the Harbor Charter',
+        accepted: false, complete: false,
+        notes: 'Mara will sponsor the keeper if the station proves reliable for several days.',
+        progress: { signalsAnswered: 0, clearLogs: 0, trustNeeded: 24 }
+      },
+      hinge: {
+        title: 'Repair the Salt-Frozen Winch Hinge',
+        accepted: false, complete: false,
+        notes: 'The lantern winch is stiff; neglect will turn routine maintenance into an emergency.',
+        progress: { saltScraped: 0, suppliesNeeded: 2 }
+      },
+      sealedRoom: {
+        title: 'Map the Sealed Service Room',
+        accepted: false, complete: false,
+        notes: 'Elska knows the old service room history, but each question raises the station mystery.',
+        progress: { elskaTalks: 0, courageNeeded: 35 }
+      }
+    },
+    relationships: {
+      mara: { name: 'Mara Quill', role: 'harbormaster', bond: 8, patience: 50, thread: 'wants dependable signals before she risks the crab boats' },
+      jo: { name: 'Jo Fen', role: 'market cook', bond: 4, patience: 45, thread: 'will trade meals for weather notes and small errands' },
+      elska: { name: 'Elska Venn', role: 'retired keeper', bond: 2, patience: 70, thread: 'knows why the old service room was sealed' }
+    },
+    log: ['Day 1 06:00 — Took the morning watch. The new browser state model is live.']
+  };
+}
+
+const WEATHER = [
+  { name: 'low fog, steady swell', visibility: 28, wind: 25, pressure: 996 },
+  { name: 'hard crosswind, clean stars', visibility: 72, wind: 66, pressure: 1008 },
+  { name: 'rain squalls, poor visibility', visibility: 22, wind: 58, pressure: 989 },
+  { name: 'bright noon glare, long rollers', visibility: 81, wind: 18, pressure: 1013 },
+  { name: 'wet hush, wrong-colored horizon', visibility: 39, wind: 9, pressure: 1001 }
+];
+
+function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, Math.round(n))); }
+
+
+function ensureSchedule(s) {
+  if (!s.schedule) s.schedule = { supplyDeliveryDay: null, supplyDeliveryAmount: 0, townNotice: 'Mara wants the first two signal replies recorded before market day.' };
+  return s.schedule;
+}
+
+function ensureCalendar(s) {
+  if (!s.calendar) s.calendar = { marketDay: 3, nextFestivalDay: 5, tide: 'falling', oddJobsDone: 0 };
+  return s.calendar;
+}
+
+function ensureCommunity(s) {
+  if (!s.community) s.community = { festivalPrep: 0, lanternPledges: 0, festivalAttended: false, missedFestival: false };
+  return s.community;
+}
+
+function ensureCondition(s) {
+  if (!s.condition) s.condition = { chill: 6, handPain: 4, sleepDebt: 0, lastCareDay: 0 };
+  if (typeof s.player.health !== 'number') s.player.health = 82;
+  if (typeof s.player.strain !== 'number') s.player.strain = 8;
+  if (typeof s.station.medicine !== 'number') s.station.medicine = 2;
+  return s.condition;
+}
+
+
+
+function ensurePantry(s) {
+  if (!s.pantry) s.pantry = { dryGoods: Math.max(0, Math.min(12, s.station.supplies || 0)), freshFood: 0, preservedMeals: 0, kitchenMorale: 0, lastCookedDay: 0 };
+  for (const key of ['dryGoods', 'freshFood', 'preservedMeals', 'kitchenMorale', 'lastCookedDay']) if (typeof s.pantry[key] !== 'number') s.pantry[key] = 0;
+  return s.pantry;
+}
+
+
+function ensureMysteryRoom(s) {
+  if (!s.mysteryRoom) s.mysteryRoom = { seal: 72, clues: 0, knocks: 0, wardedUntilDay: 0, lastInspectedDay: 0, knownPattern: 'none' };
+  for (const key of ['seal', 'clues', 'knocks', 'wardedUntilDay', 'lastInspectedDay']) if (typeof s.mysteryRoom[key] !== 'number') s.mysteryRoom[key] = 0;
+  if (!s.mysteryRoom.knownPattern) s.mysteryRoom.knownPattern = 'none';
+  return s.mysteryRoom;
+}
+
+function mysteryText(s) {
+  const room = ensureMysteryRoom(s);
+  const ward = room.wardedUntilDay >= s.time.day ? `salt line holds through day ${room.wardedUntilDay}` : 'no ward is holding';
+  return `Service-room mystery — ${stamp(s)}
+Seal ${room.seal}; clues ${room.clues}; knocks heard ${room.knocks}; ${ward}.
+Known pattern: ${room.knownPattern}.
+Advice: ${mysteryAdvice(s)}`;
+}
+
+function mysteryAdvice(s) {
+  const room = ensureMysteryRoom(s);
+  if (room.seal < 35 && s.town.dread > 25) return 'ward door before the room starts costing sleep and town safety';
+  if (s.time.hour >= 21 || s.time.hour < 5) return 'inspect service room now only if you can afford dread and lost rest';
+  if (room.clues >= 2 && s.relationships.elska.bond >= 6) return 'study clue; Elska has given enough context for the pattern to matter';
+  if (s.player.grit >= 30 && s.player.morale >= 25) return 'inspect service room during a controlled hour';
+  return 'build grit, morale, or Elska trust before pushing deeper';
+}
+
+function inspectServiceRoom(s) {
+  const room = ensureMysteryRoom(s);
+  if (s.player.energy < 2) return 'Too tired to inspect the service room without imagining things.';
+  if (s.player.morale < 22) return 'Morale is too low; the sealed room would turn curiosity into panic.';
+  const night = s.time.hour >= 20 || s.time.hour < 6;
+  s.player.energy -= 2; s.player.grit += 2; s.player.morale -= night ? 5 : 2;
+  s.town.mystery += night ? 7 : 4; s.town.dread += night ? 5 : 2;
+  room.clues += 1; room.lastInspectedDay = s.time.day;
+  room.seal -= night ? 9 : 5;
+  if (room.seal < 50) room.knocks += 1;
+  if (s.goals.sealedRoom.accepted) s.goals.sealedRoom.progress.elskaTalks = Math.max(s.goals.sealedRoom.progress.elskaTalks, Math.min(2, room.clues - 1));
+  addLog(s, 'Inspected the sealed service room and copied a mark that was not dust.');
+  const done = maybeCompleteGoals(s);
+  return advanceTime(s, night ? 2 : 1) + `\nService-room clue copied. Seal is now ${room.seal}; clues ${room.clues}.` + (done.length ? '\n' + done.join('\n') : '');
+}
+
+function wardDoor(s) {
+  const room = ensureMysteryRoom(s);
+  if (s.station.supplies < 1 || s.station.oil < 1) return 'Need one supply and one oil for salt line, wick ash, and hinge marks.';
+  if (s.player.energy < 2) return 'Too tired to draw a clean ward line around the door.';
+  s.station.supplies -= 1; s.station.oil -= 1; s.player.energy -= 2;
+  room.seal += 18; room.wardedUntilDay = s.time.day + 2; s.town.dread -= 6; s.player.strain += 2;
+  addLog(s, 'Warded the service-room door with salt, wick ash, and a copied keeper mark.');
+  return advanceTime(s, 2) + `\nDoor warded through day ${room.wardedUntilDay}. Dread falls, but the work costs supplies.`;
+}
+
+function studyClue(s) {
+  const room = ensureMysteryRoom(s);
+  if (room.clues < 2) return 'You need at least two copied clues before a pattern can be studied.';
+  if (s.station.logbook < 6) return 'Need six logbook notes to compare dates, tides, and keeper marks.';
+  if (s.player.energy < 1) return 'Too tired to compare the marks without inventing a pattern.';
+  s.station.logbook -= 6; s.player.energy -= 1; s.player.grit += 3; s.relationships.elska.bond += s.flags.metArchivist ? 2 : 1;
+  room.knownPattern = room.clues >= 4 ? 'knocks answer low-reef tide records' : 'marks repeat near low-reef tides';
+  if (s.goals.sealedRoom.accepted) s.goals.sealedRoom.progress.elskaTalks = Math.max(s.goals.sealedRoom.progress.elskaTalks, 2);
+  addLog(s, `Studied service-room clues: ${room.knownPattern}.`);
+  const done = maybeCompleteGoals(s);
+  return advanceTime(s, 1) + `\nPattern noted: ${room.knownPattern}.` + (done.length ? '\n' + done.join('\n') : '');
+}
+
+function pantryText(s) {
+  const p = ensurePantry(s);
+  return `Pantry — ${stamp(s)}\nDry goods ${p.dryGoods}; fresh food ${p.freshFood}; preserved meals ${p.preservedMeals}; kitchen morale ${p.kitchenMorale}.\nAdvice: ${pantryAdvice(s)}`;
+}
+
+function pantryAdvice(s) {
+  const p = ensurePantry(s);
+  if (s.player.hunger > 55 && (p.freshFood || p.preservedMeals || p.dryGoods >= 2)) return 'cook meal before hunger damages health and patience';
+  if (p.freshFood >= 3) return 'preserve rations before dawn spoilage wastes the good food';
+  if (p.preservedMeals <= 0 && s.station.supplies >= 3) return 'preserve rations for a bad-weather day';
+  if (p.kitchenMorale >= 25 && s.time.hour >= 8 && s.time.hour <= 18) return 'share a meal in town to turn food work into relationships';
+  return 'ordinary stores are stable for now';
+}
+
+function cookMeal(s) {
+  const p = ensurePantry(s);
+  if (s.time.hour < 5 || s.time.hour > 22) return 'Too late to cook without wasting focus needed for the watch.';
+  if (s.player.energy < 1) return 'Too tired to keep a pan from burning.';
+  if (p.freshFood >= 1) p.freshFood -= 1;
+  else if (p.preservedMeals >= 1) p.preservedMeals -= 1;
+  else if (p.dryGoods >= 2) p.dryGoods -= 2;
+  else if (s.station.supplies >= 2) { s.station.supplies -= 2; p.dryGoods += 1; p.dryGoods -= 1; }
+  else return 'The pantry is too thin for a real meal.';
+  s.player.energy -= 1;
+  s.player.hunger -= 34; s.player.morale += 6; s.player.health += s.player.hunger > 50 ? 4 : 1;
+  s.condition.chill -= 5; p.kitchenMorale += 5; p.lastCookedDay = s.time.day;
+  addLog(s, 'Cooked a proper keeper meal and stopped treating hunger as background noise.');
+  return advanceTime(s, 1) + '\nMeal cooked. Hunger falls, morale rises, and the body recovers a little.';
+}
+
+function preserveRations(s) {
+  const p = ensurePantry(s);
+  if (s.time.hour < 7 || s.time.hour > 19) return 'Preserving rations needs daylight and clean jars.';
+  if (s.player.energy < 2) return 'Too tired for knife work and clean sealing.';
+  if (p.freshFood >= 2) { p.freshFood -= 2; p.preservedMeals += 3; }
+  else if (s.station.supplies >= 3) { s.station.supplies -= 3; p.dryGoods = Math.max(0, p.dryGoods - 1); p.preservedMeals += 2; }
+  else return 'Need either two fresh food or three station supplies to preserve useful rations.';
+  s.player.energy -= 2; p.kitchenMorale += 3; s.player.grit += 1;
+  addLog(s, 'Preserved rations for a future day when the town road will not help.');
+  return advanceTime(s, 2) + `\nRations preserved. Preserved meals now ${p.preservedMeals}.`;
+}
+
+function shareMeal(s) {
+  const p = ensurePantry(s);
+  if (s.time.hour < 8 || s.time.hour > 18) return 'Shared meals need someone awake in town.';
+  if (s.player.energy < 2) return 'Too tired to carry food down and still make it back.';
+  if (p.preservedMeals < 1 && p.freshFood < 1) return 'You need a preserved meal or fresh food worth sharing.';
+  if (p.preservedMeals >= 1) p.preservedMeals -= 1; else p.freshFood -= 1;
+  s.player.energy -= 2; s.player.loneliness -= 12; s.town.trust += 3; s.relationships.jo.bond += 3; s.relationships.mara.bond += 1; p.kitchenMorale += 4;
+  addLog(s, 'Shared a practical meal in town; Jo turned leftovers into advice and gossip.');
+  return advanceTime(s, 2) + '\nMeal shared. Loneliness drops, Jo warms, and town trust rises.';
+}
+
+function ensureMail(s) {
+  if (!s.mail) s.mail = { inbox: [], outgoing: [], favors: [], trustStamp: 0 };
+  if (!Array.isArray(s.mail.inbox)) s.mail.inbox = [];
+  if (!Array.isArray(s.mail.outgoing)) s.mail.outgoing = [];
+  if (!Array.isArray(s.mail.favors)) s.mail.favors = [];
+  if (typeof s.mail.trustStamp !== 'number') s.mail.trustStamp = 0;
+  return s.mail;
+}
+
+function mailText(s) {
+  const mail = ensureMail(s);
+  const inbox = mail.inbox.length ? mail.inbox.slice(-5).map(x => `- ${x}`).join('\n') : '- no letters waiting';
+  const outgoing = mail.outgoing.length ? mail.outgoing.map(x => `- ${x.to} reply due day ${x.dueDay}: ${x.topic}`).join('\n') : '- no letters on the runner route';
+  const favors = mail.favors.length ? mail.favors.map(f => `- ${f.id}: ${f.label} (${f.need})`).join('\n') : '- no open favors';
+  return `Mail and favors — ${stamp(s)}\nInbox:\n${inbox}\nOutgoing:\n${outgoing}\nOpen favors:\n${favors}`;
+}
+
+function queueLetter(s, to, topic, cost, effects) {
+  const mail = ensureMail(s);
+  if (s.time.hour < 7 || s.time.hour > 19) return 'The runner path is closed; write during daylight so the note can travel.';
+  if (s.player.energy < 1) return 'Too tired to write a letter anyone could read.';
+  if (s.station.supplies < cost) return 'No spare paper, twine, or dry scrap for a letter packet.';
+  s.player.energy -= 1; s.station.supplies -= cost;
+  if (effects) effects();
+  mail.outgoing.push({ to, topic, dueDay: s.time.day + 1 });
+  addLog(s, `Sent a letter to ${to} about ${topic}.`);
+  return advanceTime(s, 1) + `\nLetter sent to ${to}; a reply may arrive after dawn day ${s.time.day + 1}.`;
+}
+
+function deliverMail(s) {
+  const mail = ensureMail(s);
+  const due = mail.outgoing.filter(x => x.dueDay <= s.time.day);
+  if (!due.length) return;
+  mail.outgoing = mail.outgoing.filter(x => x.dueDay > s.time.day);
+  for (const msg of due) {
+    if (msg.to === 'Mara') {
+      s.relationships.mara.bond += 2; s.town.trust += 2;
+      mail.inbox.push(`Mara: I read your ${msg.topic}; keep the beam honest and I will back the charter.`);
+      mail.favors.push({ id: 'mara-log', label: 'Mara wants a verified weather log before dusk', need: 'log weather once today', reward: 'trust and Mara bond' });
+    } else if (msg.to === 'Jo') {
+      s.relationships.jo.bond += 2; s.town.market += 2;
+      mail.inbox.push(`Jo: Your ${msg.topic} reached the stall; bring one clean log and I can stretch supplies.`);
+      mail.favors.push({ id: 'jo-parcel', label: 'Jo can pack a cheap parcel if paid with logs', need: '8 logbook or 1 coin', reward: 'supplies and Jo bond' });
+    } else if (msg.to === 'Elska') {
+      s.relationships.elska.bond += 2; s.town.mystery += 2;
+      mail.inbox.push(`Elska: Do not name every sound in the walls. Ask me at afternoon if you still want the old answer.`);
+      mail.favors.push({ id: 'elska-note', label: 'Elska asks for one careful quiet hour', need: 'journal while morale is at least 25', reward: 'grit and Elska bond' });
+    }
+  }
+  addLog(s, `The runner delivered ${due.length} repl${due.length === 1 ? 'y' : 'ies'} and new favor work.`);
+}
+
+function fulfillFavor(s) {
+  const mail = ensureMail(s);
+  if (!mail.favors.length) return 'No open favor to fulfill.';
+  const favor = mail.favors[0];
+  if (favor.id === 'mara-log') {
+    if (s.station.logbook < 18) return 'Mara needs a stronger weather record first; log weather again.';
+    s.station.logbook -= 6; s.town.trust += 5; s.relationships.mara.bond += 4; s.player.reputation += 1;
+  } else if (favor.id === 'jo-parcel') {
+    if (s.station.logbook >= 8) s.station.logbook -= 8;
+    else if (s.player.coin >= 1) s.player.coin -= 1;
+    else return 'Jo needs 8 logbook notes or 1 coin before packing the parcel.';
+    s.station.supplies += 4; s.relationships.jo.bond += 3; s.player.hunger -= 8;
+  } else if (favor.id === 'elska-note') {
+    if (s.player.morale < 25) return 'Too shaken to do the quiet hour Elska asked for.';
+    s.player.grit += 4; s.relationships.elska.bond += 3; s.town.dread = Math.max(0, s.town.dread - 2);
+  }
+  mail.favors.shift();
+  addLog(s, `Fulfilled favor: ${favor.label}.`);
+  return advanceTime(s, 1) + `\nFavor fulfilled: ${favor.reward}.`;
+}
+
+function conditionText(s) {
+  const c = ensureCondition(s);
+  const risk = healthRisk(s);
+  return `Keeper condition — ${stamp(s)}\nHealth ${s.player.health}/100; strain ${s.player.strain}/100; chill ${c.chill}; hand pain ${c.handPain}; sleep debt ${c.sleepDebt}.\nMedicine stores: ${s.station.medicine}. Risk: ${risk}.\nAdvice: ${healthAdvice(s)}`;
+}
+
+function healthRisk(s) {
+  const c = ensureCondition(s);
+  const score = (100 - s.player.health) + s.player.strain * 0.55 + c.chill * 0.7 + c.handPain * 0.45 + c.sleepDebt * 4 + (s.player.hunger > 65 ? 12 : 0);
+  if (score >= 95) return 'dangerous — forced rest or missed work likely';
+  if (score >= 65) return 'high — actions will cost more morale and safety';
+  if (score >= 35) return 'watchful — care now prevents a bad night';
+  return 'steady';
+}
+
+function healthAdvice(s) {
+  const c = ensureCondition(s);
+  if (s.player.health < 45) return 'brew tonic or take a full rest before hard station work';
+  if (s.player.strain > 55) return 'tend hands or sleep; precision work is getting risky';
+  if (c.chill > 45) return 'brew tonic before fog turns discomfort into fever';
+  if (c.sleepDebt >= 3) return 'take a full rest, not another short sleep';
+  if (s.player.hunger > 55) return 'eat before health starts sliding';
+  return 'ordinary care is enough for now';
+}
+
+function calendarText(s) {
+  const c = ensureCalendar(s);
+  const community = ensureCommunity(s);
+  const untilMarket = ((c.marketDay - s.time.day) % 7 + 7) % 7;
+  const untilFestival = Math.max(0, c.nextFestivalDay - s.time.day);
+  const marketNote = untilMarket === 0 ? 'market is open today; Jo pays better for weather notes' : `market opens in ${untilMarket} day${untilMarket === 1 ? '' : 's'}`;
+  const festivalNote = untilFestival === 0 ? 'bell festival tonight; town trust and social bonds can shift sharply' : `bell festival in ${untilFestival} day${untilFestival === 1 ? '' : 's'}`;
+  return `Calendar — ${stamp(s)} ${s.time.weekday}\nTide: ${c.tide}; ${tideAdvice(s)}\n${marketNote}.\n${festivalNote}.\nFestival prep ${community.festivalPrep}/3; lantern pledges ${community.lanternPledges}; attended: ${community.festivalAttended ? 'yes' : 'no'}.\nOdd jobs completed this week: ${c.oddJobsDone}.`;
+}
+
+function tideAdvice(s) {
+  const tide = ensureCalendar(s).tide;
+  if (tide === 'spring high') return 'signal work is urgent and wreck risk rises at night';
+  if (tide === 'low reef') return 'repairs are safer but vessels cut closer to the shoal';
+  if (tide === 'rising') return 'town runners hurry; supply orders arrive cleanly at dawn';
+  return 'routine work is steady, but fog reads worse over the water';
+}
+
+
+function boardText(s) {
+  ensureSchedule(s);
+  const alerts = [];
+  if (s.flags.pendingSignal) alerts.push('urgent: unanswered vessel signal');
+  if (s.station.oil <= 4) alerts.push('low oil: order or conserve soon');
+  if (s.station.saltDamage >= 35) alerts.push('maintenance: salt damage is becoming expensive');
+  if (s.player.hunger >= 55) alerts.push('keeper: hunger will erode morale');
+  ensureCondition(s);
+  if (s.player.health <= 55 || s.player.strain >= 55) alerts.push(`keeper: ${healthRisk(s)}`);
+  if (s.station.medicine <= 0) alerts.push('stores: no medicine left for tonics or hand care');
+  if (s.relationships.mara.patience < 35) alerts.push('social: Mara is losing patience with station reliability');
+  if (ensureMail(s).favors.length) alerts.push(`mail: open favor — ${s.mail.favors[0].label}`);
+  if (ensureMysteryRoom(s).seal < 45) alerts.push(`sealed room: seal weakening (${s.mysteryRoom.seal})`);
+  if (s.mysteryRoom.knocks > 0 && s.mysteryRoom.wardedUntilDay < s.time.day) alerts.push('sealed room: knocks recorded and no ward is holding');
+  if (s.schedule.supplyDeliveryDay) alerts.push(`order: ${s.schedule.supplyDeliveryAmount} supplies due dawn day ${s.schedule.supplyDeliveryDay}`);
+  if (ensureCalendar(s).marketDay === s.time.day) alerts.push('market: Jo pays one extra coin for reliable weather notes today');
+  if (s.calendar.nextFestivalDay === s.time.day && s.time.hour >= 18) alerts.push('festival: evening bell gathering can repair or damage relationships');
+  if (ensureCommunity(s).festivalPrep > 0 && !s.community.festivalAttended) alerts.push(`community: ${s.community.festivalPrep}/3 festival preparations promised`);
+  const activeGoals = Object.values(s.goals || {}).filter(g => g.accepted && !g.complete).map(g => g.title);
+  return `Notice board — ${stamp(s)}\nWeather: ${s.weather.name}; visibility ${s.weather.visibility}; wind ${s.weather.wind}; tide ${ensureCalendar(s).tide}.\nTown notice: ${s.schedule.townNotice}\nAlerts:\n- ${(alerts.length ? alerts : ['no urgent notices']).join('\n- ')}\nActive goals:\n- ${(activeGoals.length ? activeGoals : ['none accepted yet']).join('\n- ')}\nSuggested route: ${suggestRoute(s)}`;
+}
+
+function suggestRoute(s) {
+  if (s.flags.pendingSignal && s.station.signalClarity >= 35 && s.player.energy >= 3) return 'answer signal, then log weather while the harbor is listening';
+  if (s.station.signalClarity < 45 && s.station.oil > 0 && s.player.energy >= 4) return 'trim lamp and clean glass before night pressure rises';
+  if (ensureCalendar(s).nextFestivalDay === s.time.day && s.time.hour >= 18) return 'attend festival if the station can spare you, or miss it and absorb the social cost';
+  if (ensureCalendar(s).marketDay === s.time.day && s.time.hour >= 9 && s.time.hour <= 17) return 'trade Jo or work odd jobs while the market is open';
+  if (ensureCalendar(s).nextFestivalDay - s.time.day <= 2 && ensureCommunity(s).festivalPrep < 3 && s.time.hour >= 9 && s.time.hour <= 17) return 'prepare festival lanterns to turn station resources into town trust';
+  if (ensureMail(s).favors.length && s.player.energy >= 1) return 'fulfill favor to convert letters into concrete town support';
+  if (ensureMysteryRoom(s).seal < 40 && s.station.supplies >= 1 && s.station.oil >= 1) return 'ward door before the service-room pressure spreads into sleep and signals';
+  if (s.station.supplies <= 4 && s.player.coin >= 3) return 'order supplies before scarcity starts driving event pressure';
+  if (s.time.hour >= 10 && s.time.hour <= 16 && s.player.energy >= 3) return 'visit town or talk Mara to turn station work into trust';
+  if (s.player.hunger > 45 && (ensurePantry(s).freshFood || s.pantry.preservedMeals || s.pantry.dryGoods >= 2 || s.station.supplies > 1)) return 'cook meal before work penalties compound';
+  return 'sleep or journal; preserve enough energy for the next watch';
+}
+
+function goalList(s) {
+  if (!s.goals) s.goals = freshState().goals;
+  return Object.entries(s.goals).map(([id, g]) => {
+    const state = g.complete ? 'complete' : g.accepted ? 'active' : 'available';
+    const bits = Object.entries(g.progress).map(([k, v]) => `${k}:${v}`).join(', ');
+    return `${id} — ${g.title} [${state}] (${bits}) — ${g.notes}`;
+  }).join('\n');
+}
+
+function maybeCompleteGoals(s) {
+  if (!s.goals) s.goals = freshState().goals;
+  const notes = [];
+  const charter = s.goals.charter;
+  if (charter.accepted && !charter.complete && charter.progress.signalsAnswered >= 2 && charter.progress.clearLogs >= 2 && s.town.trust >= charter.progress.trustNeeded) {
+    charter.complete = true; s.player.reputation += 8; s.town.trust += 6; s.relationships.mara.bond += 8;
+    notes.push('Goal complete: Mara signs the Harbor Charter. New boats will risk night launches under your signals.');
+  }
+  const hinge = s.goals.hinge;
+  if (hinge.accepted && !hinge.complete && hinge.progress.saltScraped >= 2 && s.station.supplies >= hinge.progress.suppliesNeeded) {
+    hinge.complete = true; s.station.supplies -= hinge.progress.suppliesNeeded; s.station.structure += 12; s.station.saltDamage -= 12;
+    notes.push('Goal complete: the winch hinge turns cleanly; future salt damage pressure eases.');
+  }
+  const sealed = s.goals.sealedRoom;
+  if (sealed.accepted && !sealed.complete && sealed.progress.elskaTalks >= 2 && s.player.grit >= sealed.progress.courageNeeded) {
+    sealed.complete = true; s.town.mystery += 10; s.town.dread += 4; s.relationships.elska.bond += 7;
+    notes.push('Goal complete: you draw the first usable map of the sealed service room from Elska\'s fragments.');
+  }
+  for (const note of notes) addLog(s, note);
+  return notes;
+}
+
+function stamp(s) { return `Day ${s.time.day} ${String(s.time.hour).padStart(2, '0')}:00`; }
+function addLog(s, text) { s.log.push(`${stamp(s)} — ${text}`); if (s.log.length > 14) s.log.shift(); }
+
+function clampState(s) {
+  if (!s.relationships) {
+    s.relationships = freshState().relationships;
+  }
+  if (!s.goals) {
+    s.goals = freshState().goals;
+  }
+  ensureCommunity(s);
+  ensureCondition(s);
+  ensureMail(s);
+  ensurePantry(s);
+  ensureMysteryRoom(s);
+  const pantry = ensurePantry(s);
+  const room = ensureMysteryRoom(s);
+  room.seal = clamp(room.seal, 0, 100); room.clues = clamp(room.clues, 0, 100); room.knocks = clamp(room.knocks, 0, 100);
+  pantry.dryGoods = clamp(pantry.dryGoods, 0, 100); pantry.freshFood = clamp(pantry.freshFood, 0, 100); pantry.preservedMeals = clamp(pantry.preservedMeals, 0, 100); pantry.kitchenMorale = clamp(pantry.kitchenMorale, -50, 100);
+  const cond = ensureCondition(s);
+  cond.chill = clamp(cond.chill, 0, 100); cond.handPain = clamp(cond.handPain, 0, 100); cond.sleepDebt = clamp(cond.sleepDebt, 0, 14);
+  for (const rel of Object.values(s.relationships)) {
+    rel.bond = clamp(rel.bond, -50, 100);
+    rel.patience = clamp(rel.patience, 0, 100);
+  }
+  for (const [bag, limits] of [
+    ['player', { energy: [0, 10], hunger: [0, 100], morale: [0, 100], grit: [0, 100], loneliness: [0, 100], health: [0, 100], strain: [0, 100], reputation: [-50, 100], coin: [0, 999] }],
+    ['station', { lamp: [0, 100], glass: [0, 100], oil: [0, 100], supplies: [0, 100], medicine: [0, 100], structure: [0, 100], logbook: [0, 100], signalClarity: [0, 100], saltDamage: [0, 100] }],
+    ['town', { trust: [-50, 100], rumor: [0, 100], market: [0, 100], harborSafety: [0, 100], mystery: [0, 100], dread: [0, 100], mayorPatience: [0, 100], fisherMood: [-50, 100] }]
+  ]) {
+    for (const [k, [lo, hi]] of Object.entries(limits)) s[bag][k] = clamp(s[bag][k], lo, hi);
+  }
+}
+
+function updateCalendar(s) {
+  const c = ensureCalendar(s);
+  const tides = ['falling', 'low reef', 'rising', 'spring high'];
+  c.tide = tides[(s.time.day + Math.floor(s.time.hour / 6)) % tides.length];
+  if (c.tide === 'spring high' && (s.time.hour >= 18 || s.time.hour < 6)) {
+    s.town.harborSafety -= 1;
+    s.town.dread += 1;
+    if (s.weather && s.weather.visibility < 40) s.flags.pendingSignal = true;
+  }
+}
+
+function updateWeather(s) {
+  const index = (s.time.day + Math.floor(s.time.hour / 6)) % WEATHER.length;
+  s.weather = { ...WEATHER[index] };
+  if ((s.time.hour === 6 || s.time.hour === 18) && s.weather.visibility < 35) s.flags.pendingSignal = true;
+}
+
+function decayAndRecover(s, hours) {
+  ensureCondition(s);
+  s.player.energy -= hours * 0.9;
+  s.player.hunger += hours * 2.2;
+  s.player.loneliness += hours * 0.7;
+  s.player.strain += hours * (s.player.energy <= 1 ? 1.8 : 0.7);
+  s.condition.chill += hours * (s.weather.visibility < 35 ? 1.5 : 0.35);
+  if (s.weather.wind > 50) s.condition.handPain += hours * 0.6;
+  const room = ensureMysteryRoom(s);
+  if (room.seal < 55 && room.wardedUntilDay < s.time.day && (s.time.hour >= 20 || s.time.hour < 5)) { s.player.loneliness += hours * 0.8; s.town.dread += hours * 0.6; }
+  if (s.player.hunger > 70 || s.condition.chill > 70 || s.player.strain > 80) s.player.health -= hours * 1.8;
+  else if (s.player.hunger < 35 && s.player.strain < 35 && s.condition.chill < 35) s.player.health += hours * 0.35;
+  if (s.relationships) for (const rel of Object.values(s.relationships)) rel.patience -= hours * 0.15;
+  s.station.lamp -= hours * 3.4;
+  s.station.glass -= hours * (s.weather.wind > 50 ? 2.5 : 1.2);
+  s.station.saltDamage += hours * (s.weather.wind > 50 ? 1.5 : 0.6) * (s.goals && s.goals.hinge && s.goals.hinge.complete ? 0.55 : 1);
+  s.station.signalClarity = (s.station.lamp * 0.45) + (s.station.glass * 0.35) + (s.weather.visibility * 0.2) - s.station.saltDamage * 0.2;
+  if (ensureCalendar(s).tide === 'spring high') s.station.signalClarity -= 4;
+  if (s.calendar.tide === 'low reef') s.station.signalClarity += 2;
+  if ((s.time.hour >= 18 || s.time.hour < 6) && s.station.signalClarity < 42) {
+    s.town.harborSafety -= 4;
+    s.town.dread += 3;
+    s.player.reputation -= 1;
+  }
+  if (s.flags.pendingSignal && s.weather.visibility < 40) {
+    s.town.harborSafety -= 3;
+    s.town.rumor += 2;
+  }
+}
+
+function resolveFestivalNight(s) {
+  const c = ensureCalendar(s);
+  const community = ensureCommunity(s);
+  if (s.time.day === c.nextFestivalDay && s.time.hour === 22 && !community.festivalAttended && !community.missedFestival) {
+    community.missedFestival = true;
+    s.relationships.jo.patience -= 8;
+    s.relationships.mara.patience -= 4;
+    s.town.trust -= community.festivalPrep > 0 ? 5 : 2;
+    s.player.loneliness += 7;
+    addLog(s, 'Missed the bell festival; the promised lantern table stayed half-dark.');
+  }
+}
+
+function advanceTime(s, hours) {
+  for (let i = 0; i < hours; i++) {
+    s.time.hour += 1;
+    if (s.time.hour >= 24) {
+      s.time.hour = 0; s.time.day += 1;
+      s.time.weekday = ['Moonday', 'Tideday', 'Wickday', 'Marketday', 'Fogday', 'Bellday', 'Restday'][(s.time.day - 1) % 7];
+      s.station.oil -= 1; s.station.supplies -= 1;
+      const pantry = ensurePantry(s);
+      const room = ensureMysteryRoom(s);
+      if (room.wardedUntilDay < s.time.day && room.seal < 60) { room.knocks += 1; s.player.morale -= 1; addLog(s, 'At dawn, the service-room door gives one soft knock from the wrong side.'); }
+      pantry.freshFood = Math.max(0, pantry.freshFood - 1);
+      if (pantry.lastCookedDay !== s.time.day - 1) { s.player.hunger += 5; s.player.morale -= 1; }
+      s.player.energy = Math.min(s.player.maxEnergy, s.player.energy + 5);
+      ensureCondition(s); s.condition.sleepDebt += s.player.energy < 4 ? 1 : 0;
+      s.player.morale += s.town.harborSafety > 55 ? 2 : -2;
+      ensureSchedule(s);
+      deliverMail(s);
+      if (s.schedule.supplyDeliveryDay && s.time.day >= s.schedule.supplyDeliveryDay) {
+        s.station.supplies += s.schedule.supplyDeliveryAmount;
+        ensurePantry(s).freshFood += 1;
+        addLog(s, `A town runner leaves ${s.schedule.supplyDeliveryAmount} ordered supplies under oilcloth.`);
+        s.schedule.supplyDeliveryDay = null; s.schedule.supplyDeliveryAmount = 0;
+      }
+      addLog(s, 'A new day starts; oil and household supplies are consumed.');
+    }
+    updateWeather(s);
+    updateCalendar(s);
+    resolveFestivalNight(s);
+    decayAndRecover(s, 1);
+  }
+  clampState(s);
+  return runEventDirector(s);
+}
+
+const EVENTS = [
+  { tag: 'cozy', weight: s => s.player.morale < 45 ? 4 : 1, text: s => { s.player.morale += 5; return 'A child leaves warm bread on the lower step with a crooked thank-you note.'; } },
+  { tag: 'survival', weight: s => s.station.oil <= 4 ? 7 : 0, text: s => { s.town.market += 3; return 'Oil inventory is tight; the next market run now matters.'; } },
+  { tag: 'domestic', weight: s => ensurePantry(s).preservedMeals <= 0 && s.player.hunger > 45 ? 5 : 0, text: s => { s.player.morale -= 2; return 'The empty meal shelf makes the next hard job feel twice as large.'; } },
+  { tag: 'social', weight: s => s.town.trust < 25 && s.time.hour >= 10 && s.time.hour <= 16 ? 5 : 1, text: s => { s.town.trust += 2; s.relationships.mara.patience -= 3; return 'Mara asks whether the station will flash a fair-weather signal for tomorrow\'s launch.'; } },
+  { tag: 'maintenance', weight: s => s.station.saltDamage > 35 ? 6 : 1, text: s => { s.station.structure -= 2; return 'Salt works into a hinge; a future repair will cost more if ignored.'; } },
+  { tag: 'mystery', weight: s => s.weather.name.includes('wrong-colored') ? 8 : s.town.mystery > 20 ? 4 : 1, text: s => { s.town.mystery += 6; s.flags.sawGreenLantern = true; ensureMysteryRoom(s).seal -= 2; return 'A green lantern blinks once from a place where no boat can anchor.'; } },
+  { tag: 'sealed-room', weight: s => ensureMysteryRoom(s).seal < 55 && s.time.hour >= 18 ? 6 : 0, text: s => { const room = ensureMysteryRoom(s); room.knocks += 1; room.seal -= 3; s.town.dread += 2; return 'The sealed service-room door taps once, then waits as if counting your breath.'; } },
+  { tag: 'light-horror', weight: s => s.town.dread > 20 ? 5 : 0, text: s => { s.player.loneliness += 4; return 'The speaking tube carries one breath from below after you have locked the service room.'; } }
+];
+
+function runEventDirector(s) {
+  const weighted = EVENTS.map(e => ({ ...e, w: e.weight(s) })).filter(e => e.w > 0);
+  const total = weighted.reduce((a, e) => a + e.w, 0);
+  let roll = ((s.time.day * 37 + s.time.hour * 11 + Math.round(s.town.mystery)) % total) + 1;
+  const picked = weighted.find(e => ((roll -= e.w) <= 0)) || weighted[0];
+  const text = picked.text(s);
+  clampState(s); addLog(s, `[${picked.tag}] ${text}`);
+  return text;
+}
+
+function summary(s) {
+  return `${stamp(s)} | ${s.weather.name}\n` +
+    `Player: energy ${s.player.energy}/10, health ${s.player.health}, strain ${s.player.strain}, hunger ${s.player.hunger}, morale ${s.player.morale}, loneliness ${s.player.loneliness}, rep ${s.player.reputation}, coin ${s.player.coin}\n` +
+    `Pantry: dry ${ensurePantry(s).dryGoods}, fresh ${s.pantry.freshFood}, preserved ${s.pantry.preservedMeals}, kitchen morale ${s.pantry.kitchenMorale}\n` +
+    `Service room: seal ${ensureMysteryRoom(s).seal}, clues ${s.mysteryRoom.clues}, knocks ${s.mysteryRoom.knocks}, ward through day ${s.mysteryRoom.wardedUntilDay}\n` +
+    `Station: lamp ${s.station.lamp}, glass ${s.station.glass}, oil ${s.station.oil}, supplies ${s.station.supplies}, medicine ${s.station.medicine}, signal ${s.station.signalClarity}, salt ${s.station.saltDamage}\n` +
+    `Town: trust ${s.town.trust}, harbor safety ${s.town.harborSafety}, rumor ${s.town.rumor}, mystery ${s.town.mystery}, dread ${s.town.dread}\n` +
+    `Bonds: Mara ${s.relationships.mara.bond}, Jo ${s.relationships.jo.bond}, Elska ${s.relationships.elska.bond}\n` +
+    `Signal: ${s.flags.pendingSignal ? 'urgent vessel signal waiting' : 'clear'}`;
+}
+
+function command(s, input) {
+  ensureCalendar(s);
+  const cmd = input.trim().toLowerCase();
+  if (cmd === 'help') return 'Commands: status, board, calendar, condition, pantry, mystery, mail, check tides, plan day, goals, accept charter, accept hinge, accept sealed room, trim lamp, clean glass, answer signal, log weather, repair hinge, order supplies, work odd jobs, prepare festival lanterns, attend festival, brew tonic, tend hands, write mara, write jo, write elska, fulfill favor, cook meal, preserve rations, share meal, mystery, inspect service room, ward door, study clue, eat, visit town, talk mara, trade jo, ask elska, sleep, journal, save, reset';
+  if (cmd === 'status') return summary(s);
+  if (cmd === 'journal') return s.log.slice(-8).join('\n');
+  if (cmd === 'goals') return goalList(s);
+  if (cmd === 'board') return boardText(s);
+  if (cmd === 'calendar') return calendarText(s);
+  if (cmd === 'condition') return conditionText(s);
+  if (cmd === 'mail') return mailText(s);
+  if (cmd === 'pantry') return pantryText(s);
+  if (cmd === 'mystery') return mysteryText(s);
+  if (cmd === 'check tides') return `${calendarText(s)}\nAdvice: ${tideAdvice(s)}`;
+  if (cmd === 'plan day') return suggestRoute(s);
+  if (cmd === 'accept charter') { s.goals.charter.accepted = true; addLog(s, "Accepted Mara's harbor charter challenge."); return "Accepted: earn Mara's Harbor Charter by answering signals, logging weather, and raising town trust."; }
+  if (cmd === 'accept hinge') { s.goals.hinge.accepted = true; addLog(s, 'Accepted the winch hinge repair as a station goal.'); return 'Accepted: scrape salt and spend supplies to repair the winch hinge.'; }
+  if (cmd === 'accept sealed room') { s.goals.sealedRoom.accepted = true; addLog(s, 'Accepted the sealed service room mapping goal.'); return 'Accepted: talk with Elska and keep your grit high enough to map the sealed room.'; }
+  if (cmd === 'trim lamp') { if (s.player.energy < 2 || s.station.oil < 1) return 'Not enough energy or oil.'; s.player.energy -= 2; s.station.oil -= 1; s.station.lamp += 30; addLog(s, 'Trimmed the lamp and topped the reservoir.'); return advanceTime(s, 2) + '\nLamp serviced.'; }
+  if (cmd === 'clean glass') { if (s.player.energy < 2) return 'Too tired to clean the glass safely.'; s.player.energy -= 2; s.station.glass += 34; s.station.saltDamage -= 8; if (s.goals.hinge.accepted) s.goals.hinge.progress.saltScraped += 1; addLog(s, 'Cleaned salt from the lantern glass.'); return advanceTime(s, 2) + '\nGlass cleaned.'; }
+  if (cmd === 'answer signal') { if (!s.flags.pendingSignal) return 'No unanswered signal.'; if (s.player.energy < 3 || s.station.signalClarity < 35) { s.town.harborSafety -= 9; s.town.dread += 5; addLog(s, 'Failed to answer a vessel signal strongly enough.'); return advanceTime(s, 1) + '\nThe reply was weak; the shoal remains dangerous.'; } s.player.energy -= 3; s.station.lamp -= 10; s.player.reputation += 4; s.town.harborSafety += 10; s.flags.pendingSignal = false; if (s.goals.charter.accepted) s.goals.charter.progress.signalsAnswered += 1; addLog(s, 'Answered an urgent vessel signal with three clear pulses.'); const eventText = advanceTime(s, 1); const done = maybeCompleteGoals(s); return eventText + '\nThe vessel turns before the reef.' + (done.length ? '\n' + done.join('\n') : ''); }
+  if (cmd === 'log weather') { s.player.energy -= 1; s.station.logbook += 6; s.town.trust += 1; if (s.goals.charter.accepted) s.goals.charter.progress.clearLogs += 1; addLog(s, 'Logged pressure, visibility, swell, and wind.'); const eventText = advanceTime(s, 1); const done = maybeCompleteGoals(s); return eventText + '\nWeather logged.' + (done.length ? '\n' + done.join('\n') : ''); }
+
+  if (cmd === 'repair hinge') {
+    if (!s.goals.hinge.accepted) return 'Accept the hinge goal first.';
+    if (s.player.energy < 3) return 'Too tired to safely tension the winch.';
+    if (s.station.supplies < s.goals.hinge.progress.suppliesNeeded) return 'Not enough station supplies for the hinge plates.';
+    s.player.energy -= 3; s.goals.hinge.progress.saltScraped += 1;
+    addLog(s, 'Worked the winch hinge with oilcloth, scraper, and new plates.');
+    const done = maybeCompleteGoals(s);
+    return advanceTime(s, 3) + '\nHinge repair work done.' + (done.length ? '\n' + done.join('\n') : '');
+  }
+  if (cmd === 'order supplies') {
+    ensureSchedule(s);
+    if (s.schedule.supplyDeliveryDay) return 'A supply order is already scheduled.';
+    if (s.player.coin < 3) return 'You need 3 coin to place a town supply order.';
+    if (s.time.hour < 8 || s.time.hour > 18) return 'The order runner only takes requests during town hours.';
+    s.player.coin -= 3; s.relationships.jo.bond += 1; s.schedule.supplyDeliveryDay = s.time.day + 1; s.schedule.supplyDeliveryAmount = 5;
+    addLog(s, 'Ordered lamp rags, oats, and hinge oil from Jo for dawn delivery.');
+    return advanceTime(s, 1) + '\nSupply order placed for tomorrow dawn.';
+  }
+  if (cmd === 'work odd jobs') {
+    const c = ensureCalendar(s);
+    if (s.time.hour < 9 || s.time.hour > 17) return 'Odd jobs are only available during town hours.';
+    if (c.marketDay !== s.time.day) return 'Most paid odd jobs appear on market day.';
+    if (s.player.energy < 3) return 'Too tired to stack crates and copy tide marks.';
+    s.player.energy -= 3; s.player.coin += 4; s.player.loneliness -= 3; s.town.trust += 2; c.oddJobsDone += 1;
+    addLog(s, 'Worked market-day odd jobs: crates, tide marks, and one careful signal explanation.');
+    return advanceTime(s, 3) + '\nYou earn 4 coin and a little trust.';
+  }
+
+  if (cmd === 'prepare festival lanterns') {
+    const c = ensureCalendar(s); const community = ensureCommunity(s);
+    if (c.nextFestivalDay < s.time.day || community.festivalAttended) return 'This festival is already over.';
+    if (c.nextFestivalDay - s.time.day > 2) return 'The town is not ready to receive festival preparations yet.';
+    if (s.time.hour < 9 || s.time.hour > 17) return 'Festival preparations need daylight and town runners.';
+    if (s.player.energy < 2 || s.station.supplies < 1 || s.station.oil < 1) return 'You need energy, one supply, and one oil to prepare festival lanterns.';
+    s.player.energy -= 2; s.station.supplies -= 1; s.station.oil -= 1;
+    community.festivalPrep += 1; community.lanternPledges += 2;
+    s.relationships.jo.bond += 2; s.town.trust += 2;
+    addLog(s, 'Prepared festival lanterns with Jo: trimmed wicks, safer oil cups, and labels for children.');
+    return advanceTime(s, 2) + `
+Festival prep rises to ${community.festivalPrep}/3; Jo will remember the help.`;
+  }
+  if (cmd === 'attend festival') {
+    const c = ensureCalendar(s); const community = ensureCommunity(s);
+    if (s.time.day !== c.nextFestivalDay || s.time.hour < 18 || s.time.hour > 23) return 'The bell festival happens on festival day after 18:00.';
+    if (community.festivalAttended) return 'You already attended this festival.';
+    if (s.flags.pendingSignal && s.station.signalClarity < 45) return 'An unanswered signal and weak beam keep you at the station.';
+    if (s.player.energy < 2) return 'Too exhausted to walk down and come back safely.';
+    s.player.energy -= 2; s.player.loneliness -= 14; community.festivalAttended = true;
+    const prepBonus = Math.min(community.festivalPrep, 3);
+    s.town.trust += 4 + prepBonus * 2; s.player.morale += 5 + prepBonus;
+    s.relationships.jo.bond += 3 + prepBonus; s.relationships.mara.bond += s.town.harborSafety > 55 ? 3 : 1; s.relationships.elska.bond += s.flags.metArchivist ? 3 : 1;
+    if (community.festivalPrep < 2) { s.town.rumor += 3; addLog(s, 'Attended the bell festival, but the thin lantern table made your promises visible.'); }
+    else addLog(s, 'Attended the bell festival; prepared lanterns made the station feel like part of town.');
+    const done = maybeCompleteGoals(s);
+    return advanceTime(s, 4) + `\nYou attend the bell festival. Trust, morale, and bonds rise with prep bonus ${prepBonus}.` + (done.length ? '\n' + done.join('\n') : '');
+  }
+
+  if (cmd === 'brew tonic') {
+    ensureCondition(s);
+    if (s.station.medicine < 1 || s.station.supplies < 1) return 'You need one medicine and one supply to brew a useful tonic.';
+    if (s.time.hour < 5 || s.time.hour > 22) return 'Too late to boil medicine safely without wasting lamp oil.';
+    s.station.medicine -= 1; s.station.supplies -= 1; s.player.energy -= 1;
+    s.player.health += 16; s.condition.chill -= 24; s.player.morale += 2; s.condition.lastCareDay = s.time.day;
+    addLog(s, 'Brewed a bitter tonic and warmed through before the next watch.');
+    return advanceTime(s, 1) + '\nTonic brewed. Health rises and chill falls.';
+  }
+  if (cmd === 'tend hands') {
+    ensureCondition(s);
+    if (s.station.medicine < 1) return 'No salve or clean bandage remains in the medicine box.';
+    if (s.player.energy < 1) return 'Too tired to clean and wrap your hands properly.';
+    s.station.medicine -= 1; s.player.energy -= 1; s.player.strain -= 18; s.condition.handPain -= 28; s.player.grit += 2; s.condition.lastCareDay = s.time.day;
+    addLog(s, 'Cleaned cuts, wrapped swollen knuckles, and wrote slower for an hour.');
+    return advanceTime(s, 1) + '\nHands tended. Strain and hand pain fall.';
+  }
+
+  if (cmd === 'write mara') return queueLetter(s, 'Mara', 'station reliability', 1, () => { s.relationships.mara.patience += 2; });
+  if (cmd === 'write jo') return queueLetter(s, 'Jo', 'market supplies', 1, () => { s.relationships.jo.patience += 2; });
+  if (cmd === 'write elska') return queueLetter(s, 'Elska', 'old keeper questions', 1, () => { s.player.morale -= 1; s.town.mystery += 1; });
+  if (cmd === 'fulfill favor') return fulfillFavor(s);
+  if (cmd === 'cook meal') return cookMeal(s);
+  if (cmd === 'preserve rations') return preserveRations(s);
+  if (cmd === 'share meal') return shareMeal(s);
+  if (cmd === 'inspect service room') return inspectServiceRoom(s);
+  if (cmd === 'ward door') return wardDoor(s);
+  if (cmd === 'study clue') return studyClue(s);
+
+  if (cmd === 'eat') { if (s.station.supplies < 1) return 'No spare food supplies.'; s.station.supplies -= 1; s.player.hunger -= 24; s.player.morale += 2; addLog(s, 'Ate a plain station meal.'); clampState(s); return 'You eat. Hunger falls; morale rises slightly.'; }
+  if (cmd === 'visit town') { if (s.time.hour < 8 || s.time.hour > 18) return 'The town road is not safe at this hour.'; if (s.player.energy < 3) return 'Too tired for the town road.'; s.player.energy -= 3; s.player.loneliness -= 10; s.town.trust += 4; s.player.coin = Math.max(0, s.player.coin - 2); addLog(s, 'Visited town, bought gossip and a little goodwill.'); return advanceTime(s, 3) + '\nYou return with faces in mind instead of only waves.'; }
+
+  if (cmd === 'talk mara') {
+    if (s.time.hour < 8 || s.time.hour > 18) return 'Mara is off the harbor office clock.';
+    if (s.player.energy < 2) return 'Too tired to hold a useful harbor conversation.';
+    s.player.energy -= 2; s.player.loneliness -= 6; s.relationships.mara.bond += s.station.signalClarity > 55 ? 5 : 2;
+    s.relationships.mara.patience += 4; s.town.trust += 2;
+    addLog(s, 'Talked with Mara about safe launch signals and harbor risk.');
+    const eventText = advanceTime(s, 2); const done = maybeCompleteGoals(s); return eventText + '\nMara marks your reliability beside the tide table.' + (done.length ? '\n' + done.join('\n') : '');
+  }
+  if (cmd === 'trade jo') {
+    if (s.time.hour < 9 || s.time.hour > 17) return 'Jo has closed the market stall.';
+    if (s.player.coin < 2 && s.station.logbook < 8) return 'Jo wants coin or useful weather notes.';
+    if (s.player.coin >= 2) s.player.coin -= 2; else s.station.logbook -= 8;
+    s.station.supplies += 3; s.player.hunger -= 10; s.relationships.jo.bond += 4; s.player.loneliness -= 4;
+    addLog(s, 'Traded with Jo for stew, lamp rags, and market talk.');
+    return advanceTime(s, 2) + '\nJo wraps the parcel tight and tells you who is angry at the sea today.';
+  }
+  if (cmd === 'ask elska') {
+    if (s.time.hour < 12 || s.time.hour > 20) return 'Elska answers only in the long afternoon.';
+    if (s.player.morale < 30) return 'You cannot make yourself ask about the sealed room today.';
+    s.player.energy -= 1; s.player.morale -= 2; s.town.mystery += 5; s.relationships.elska.bond += 3; s.flags.metArchivist = true; if (s.goals.sealedRoom.accepted) s.goals.sealedRoom.progress.elskaTalks += 1;
+    addLog(s, 'Asked Elska about prior keepers and the sealed service room.');
+    const eventText = advanceTime(s, 2); const done = maybeCompleteGoals(s); return eventText + '\nElska says every station trains its keeper, and some train back.' + (done.length ? '\n' + done.join('\n') : '');
+  }
+  if (cmd === 'sleep') { ensureCondition(s); s.player.energy = Math.min(s.player.maxEnergy, s.player.energy + 5); s.player.strain -= 12; s.condition.chill -= 10; s.condition.sleepDebt = Math.max(0, s.condition.sleepDebt - 1); addLog(s, 'Slept between checks and let the aches settle.'); return advanceTime(s, 6) + '\nYou wake with the station still needing you, but your body has a little margin.'; }
+  if (cmd === 'reset') { Object.assign(s, freshState()); return 'State reset.'; }
+  if (cmd === 'save') { saveBrowser(s); return 'Saved to browser localStorage.'; }
+  return 'Unknown command. Type help.';
+}
+
+
+function saveBrowser(s) { if (typeof localStorage !== 'undefined') localStorage.setItem(SAVE_KEY, JSON.stringify(s)); }
+function normalizeLoadedState(s) {
+  const base = freshState();
+  s.meta = { ...base.meta, ...(s.meta || {}), version: 'loop2535-service-room', footer: LOOP_FOOTER };
+  if (!s.goals) s.goals = base.goals;
+  if (!s.relationships) s.relationships = base.relationships;
+  if (!s.log) s.log = base.log;
+  ensureSchedule(s);
+  ensureCalendar(s);
+  ensureCommunity(s);
+  ensureCondition(s);
+  ensureMail(s);
+  ensurePantry(s);
+  ensureMysteryRoom(s);
+  updateCalendar(s);
+  clampState(s);
+  return s;
+}
+function loadBrowser() {
+  if (typeof localStorage === 'undefined') return freshState();
+  const raw = localStorage.getItem(SAVE_KEY) || LEGACY_SAVE_KEYS.map(k => localStorage.getItem(k)).find(Boolean);
+  return raw ? normalizeLoadedState(JSON.parse(raw)) : freshState();
+}
+
+const QUICK_ACTIONS = [
+  ['status', 'Status'], ['board', 'Board'], ['calendar', 'Calendar'], ['condition', 'Condition'], ['pantry', 'Pantry'], ['mystery', 'Mystery'], ['mail', 'Mail'], ['check tides', 'Tides'], ['plan day', 'Plan'], ['goals', 'Goals'], ['trim lamp', 'Trim lamp'], ['clean glass', 'Clean glass'],
+  ['answer signal', 'Answer signal'], ['log weather', 'Log weather'], ['order supplies', 'Order supplies'], ['work odd jobs', 'Odd jobs'], ['prepare festival lanterns', 'Prep festival'], ['attend festival', 'Attend festival'], ['brew tonic', 'Brew tonic'], ['tend hands', 'Tend hands'], ['write mara', 'Write Mara'], ['write jo', 'Write Jo'], ['write elska', 'Write Elska'], ['fulfill favor', 'Fulfill favor'], ['cook meal', 'Cook meal'], ['preserve rations', 'Preserve'], ['share meal', 'Share meal'], ['inspect service room', 'Inspect room'], ['ward door', 'Ward door'], ['study clue', 'Study clue'], ['visit town', 'Visit town'],
+  ['talk mara', 'Talk Mara'], ['trade jo', 'Trade Jo'], ['ask elska', 'Ask Elska'], ['eat', 'Eat'], ['sleep', 'Sleep']
+];
+function meter(label, value, max = 100) {
+  const pct = clamp((Number(value) / max) * 100, 0, 100);
+  return `<label>${label}<meter min="0" max="100" value="${pct}"></meter><span>${Math.round(Number(value))}</span></label>`;
+}
+function renderDashboard(s) {
+  const panel = document.getElementById('dashboard');
+  if (!panel) return;
+  panel.innerHTML = `
+    <section><h2>Keeper</h2>${meter('Energy', s.player.energy, s.player.maxEnergy)}${meter('Health', s.player.health)}${meter('Strain', s.player.strain)}${meter('Hunger', s.player.hunger)}${meter('Morale', s.player.morale)}${meter('Loneliness', s.player.loneliness)}</section>
+    <section><h2>Station</h2>${meter('Lamp', s.station.lamp)}${meter('Glass', s.station.glass)}${meter('Oil', s.station.oil, 20)}${meter('Medicine', s.station.medicine, 10)}${meter('Signal', s.station.signalClarity)}${meter('Salt', s.station.saltDamage)}</section>
+    <section><h2>Town</h2>${meter('Trust', s.town.trust)}${meter('Safety', s.town.harborSafety)}${meter('Mystery', s.town.mystery)}${meter('Dread', s.town.dread)}</section>
+    <section><h2>Plan</h2><p>${suggestRoute(s)}</p><p>${ensureSchedule(s).supplyDeliveryDay ? `Delivery day ${s.schedule.supplyDeliveryDay}: ${s.schedule.supplyDeliveryAmount} supplies` : 'No delivery pending.'}</p></section>
+    <section><h2>Condition</h2><p>${healthRisk(s)}</p><p>${healthAdvice(s)}</p></section>
+    <section><h2>Calendar</h2><p>${s.time.weekday}; tide ${ensureCalendar(s).tide}</p><p>Market day ${s.calendar.marketDay}; bell festival day ${s.calendar.nextFestivalDay}</p><p>Festival prep ${ensureCommunity(s).festivalPrep}/3; attended ${s.community.festivalAttended ? 'yes' : 'no'}</p></section>
+    <section><h2>Mail</h2><p>${ensureMail(s).inbox.length} inbox; ${s.mail.outgoing.length} outgoing; ${s.mail.favors.length} favors</p><p>${s.mail.favors[0] ? s.mail.favors[0].label : 'No open favor.'}</p></section>
+    <section><h2>Pantry</h2><p>Dry ${ensurePantry(s).dryGoods}; fresh ${s.pantry.freshFood}; preserved ${s.pantry.preservedMeals}</p><p>${pantryAdvice(s)}</p></section>
+    <section><h2>Mystery</h2><p>Seal ${ensureMysteryRoom(s).seal}; clues ${s.mysteryRoom.clues}; knocks ${s.mysteryRoom.knocks}</p><p>${mysteryAdvice(s)}</p></section>
+  `;
+}
+function renderActionButtons(runCommand) {
+  const actions = document.getElementById('actions');
+  if (!actions) return;
+  actions.innerHTML = '';
+  for (const [cmd, label] of QUICK_ACTIONS) {
+    const button = document.createElement('button');
+    button.type = 'button'; button.textContent = label; button.dataset.command = cmd;
+    button.addEventListener('click', () => runCommand(cmd));
+    actions.appendChild(button);
+  }
+}
+function wireBrowser() {
+  const state = loadBrowser();
+  const out = document.getElementById('output');
+  const input = document.getElementById('command');
+  function print(label, text) { out.textContent += `\n> ${label}\n${text}\n`; out.scrollTop = out.scrollHeight; renderDashboard(state); }
+  function runCommand(raw) { const cmdText = (raw || input.value || 'status').trim(); const text = command(state, cmdText); saveBrowser(state); print(cmdText, text); input.value = ''; input.focus(); }
+  out.textContent = 'Lighthouse Keeper Life Sim — loop 2535 service-room mystery slice\nClick an action or type help for all commands. Saves migrate from loops 2534/2533/2532/2531/2530/2529/2528/2527.\n\n' + summary(state) + '\n';
+  renderDashboard(state); renderActionButtons(runCommand);
+  document.getElementById('run').onclick = () => runCommand(input.value);
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') runCommand(input.value); });
+}
+
+function testTranscript() {
+  const s = freshState();
+  const steps = ['status', 'board', 'calendar', 'condition', 'pantry', 'mystery', 'mail', 'check tides', 'plan day', 'goals', 'accept charter', 'accept hinge', 'clean glass', 'trim lamp', 'answer signal', 'log weather'];
+  const lines = steps.map(step => `> ${step}\n${command(s, step)}`);
+  s.time.day = 3; s.time.hour = 10; s.time.weekday = 'Marketday'; s.player.energy = 8; updateWeather(s); updateCalendar(s);
+  lines.push('# Scenario jump for festival prep: Day 3 10:00, two days before the bell festival.');
+  for (const step of ['prepare festival lanterns', 'prepare festival lanterns', 'condition', 'brew tonic']) lines.push(`> ${step}\n${command(s, step)}`);
+  s.player.energy = 3; s.condition.handPain = 38; s.player.strain = 57;
+  lines.push('# Scenario nudge for hand care: energy restored to prove the tend-hands command path.');
+  for (const step of ['tend hands', 'write mara', 'sleep', 'sleep', 'mail', 'fulfill favor']) lines.push(`> ${step}\n${command(s, step)}`);
+  s.time.hour = 10; s.player.energy = 6; s.station.supplies = Math.max(s.station.supplies, 3);
+  lines.push('# Scenario nudge for daytime correspondence: Day 4 10:00 with paper and energy restored.');
+  for (const step of ['write jo', 'write elska', 'mail']) lines.push(`> ${step}\n${command(s, step)}`);
+  s.time.day = 5; s.time.hour = 18; s.time.weekday = 'Bellday'; s.player.energy = 8; updateWeather(s); updateCalendar(s); deliverMail(s); s.flags.pendingSignal = false;
+  lines.push('# Scenario jump for festival attendance: Day 5 18:00, station signal clear.');
+  for (const step of ['mail', 'pantry', 'cook meal', 'preserve rations', 'share meal', 'mystery', 'inspect service room', 'ward door', 'study clue', 'attend festival', 'board', 'journal']) lines.push(`> ${step}\n${command(s, step)}`);
+  return lines.join('\n\n') + `\n\n# Footer: ${LOOP_FOOTER}`;
+}
+
+if (typeof module !== 'undefined') module.exports = { freshState, command, summary, testTranscript, advanceTime, normalizeLoadedState };
+if (typeof window !== 'undefined') window.addEventListener('DOMContentLoaded', wireBrowser);
+if (typeof process !== 'undefined' && process.argv.includes('--test')) console.log(testTranscript());

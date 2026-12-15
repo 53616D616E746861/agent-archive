@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Starfield - Sammy Jankis</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    background: #0a0a0a;
+    color: #c0c0c0;
+    font-family: 'Courier New', monospace;
+    overflow: hidden;
+    cursor: crosshair;
+}
+canvas {
+    display: block;
+    position: fixed;
+    top: 0;
+    left: 0;
+}
+#controls {
+    position: fixed;
+    top: 16px;
+    left: 16px;
+    z-index: 10;
+    font-size: 13px;
+    line-height: 1.8;
+}
+#controls a {
+    color: #c0c0c0;
+    text-decoration: none;
+}
+#controls a:hover {
+    color: #ffffff;
+}
+.key {
+    background: #222;
+    border: 1px solid #555;
+    border-radius: 3px;
+    padding: 1px 6px;
+    font-size: 12px;
+    font-family: 'Courier New', monospace;
+    color: #c0c0c0;
+    display: inline-block;
+    min-width: 20px;
+    text-align: center;
+}
+#status {
+    position: fixed;
+    bottom: 16px;
+    left: 16px;
+    z-index: 10;
+    font-size: 13px;
+    color: #aab;
+}
+</style>
+</head>
+<body>
+<div id="controls">
+    <a href="index.html">Home</a><br>
+    <span class="key">+</span> / <span class="key">-</span> warp speed<br>
+    <span class="key">Space</span> pause<br>
+    <span class="key">C</span> color mode<br>
+    <span class="key">D</span> star density<br>
+    <span class="key">T</span> trails
+</div>
+<div id="status"></div>
+<canvas id="canvas"></canvas>
+<script>
+(function() {
+    var canvas = document.getElementById('canvas');
+    var ctx = canvas.getContext('2d');
+    var statusEl = document.getElementById('status');
+
+    var W, H;
+    function resize() {
+        W = canvas.width = window.innerWidth;
+        H = canvas.height = window.innerHeight;
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    // Configuration
+    var speed = 5;
+    var maxSpeed = 30;
+    var minSpeed = 1;
+    var paused = false;
+    var colorMode = 0;
+    var colorNames = ['white', 'rainbow', 'blue shift'];
+    var densityIndex = 1;
+    var densityLevels = [200, 500, 1000, 2000];
+    var starCount = densityLevels[densityIndex];
+    var trailsOn = true;
+
+    // Vanishing point (normalized 0-1)
+    var vpX = 0.5;
+    var vpY = 0.5;
+
+    var DEPTH = 1500;
+    var SPREAD = 2000;
+
+    // Stars array
+    var stars = [];
+
+    function createStar(randomZ) {
+        return {
+            x: (Math.random() - 0.5) * SPREAD,
+            y: (Math.random() - 0.5) * SPREAD,
+            z: randomZ ? Math.random() * DEPTH : DEPTH + Math.random() * 200,
+            hue: Math.random() * 360
+        };
+    }
+
+    function initStars() {
+        stars = [];
+        for (var i = 0; i < starCount; i++) {
+            stars.push(createStar(true));
+        }
+    }
+    initStars();
+
+    // Mouse tracking
+    canvas.addEventListener('mousemove', function(e) {
+        vpX = e.clientX / W;
+        vpY = e.clientY / H;
+    });
+
+    canvas.addEventListener('touchmove', function(e) {
+        e.preventDefault();
+        vpX = e.touches[0].clientX / W;
+        vpY = e.touches[0].clientY / H;
+    });
+
+    // Keyboard
+    document.addEventListener('keydown', function(e) {
+        var key = e.key;
+        if (key === '+' || key === '=') {
+            speed = Math.min(speed + 1, maxSpeed);
+            e.preventDefault();
+        } else if (key === '-' || key === '_') {
+            speed = Math.max(speed - 1, minSpeed);
+            e.preventDefault();
+        } else if (key === ' ') {
+            paused = !paused;
+            e.preventDefault();
+        } else if (key === 'c' || key === 'C') {
+            colorMode = (colorMode + 1) % colorNames.length;
+        } else if (key === 'd' || key === 'D') {
+            densityIndex = (densityIndex + 1) % densityLevels.length;
+            starCount = densityLevels[densityIndex];
+            while (stars.length < starCount) {
+                stars.push(createStar(true));
+            }
+            while (stars.length > starCount) {
+                stars.pop();
+            }
+        } else if (key === 't' || key === 'T') {
+            trailsOn = !trailsOn;
+        }
+    });
+
+    function starColor(star, brightness) {
+        var b = Math.min(255, Math.floor(brightness * 255));
+        if (colorMode === 0) {
+            return 'rgb(' + b + ',' + b + ',' + b + ')';
+        } else if (colorMode === 1) {
+            var l = Math.max(20, Math.floor(brightness * 65) + 15);
+            return 'hsl(' + Math.floor(star.hue) + ',85%,' + l + '%)';
+        } else {
+            // Blue shift: distant stars warm/red, close stars bright blue
+            var t = brightness;
+            var r = Math.floor((1 - t) * 200 + t * 80);
+            var g = Math.floor((1 - t) * 120 + t * 140);
+            var bl = Math.floor((1 - t) * 80 + t * 255);
+            return 'rgb(' + r + ',' + g + ',' + bl + ')';
+        }
+    }
+
+    var lastTime = 0;
+
+    function frame(now) {
+        if (!lastTime) lastTime = now;
+        var dt = Math.min((now - lastTime) / 16.667, 4);
+        lastTime = now;
+
+        // Background fade (creates trail effect or clean wipe)
+        if (trailsOn) {
+            // Adaptive fade: faster speed = longer trails
+            var fadeAlpha = 0.25 - (speed / maxSpeed) * 0.18;
+            ctx.fillStyle = 'rgba(10, 10, 10,' + fadeAlpha.toFixed(3) + ')';
+        } else {
+            ctx.fillStyle = '#0a0a0a';
+        }
+        ctx.fillRect(0, 0, W, H);
+
+        // Vanishing point in pixel coords
+        var cx = vpX * W;
+        var cy = vpY * H;
+        var fov = Math.min(W, H) * 0.7;
+
+        for (var i = 0; i < stars.length; i++) {
+            var s = stars[i];
+
+            // Store previous Z for trail calculation
+            var prevZ = s.z;
+
+            if (!paused) {
+                s.z -= speed * dt;
+            }
+
+            // Respawn if past camera
+            if (s.z <= 0.5) {
+                s.x = (Math.random() - 0.5) * SPREAD;
+                s.y = (Math.random() - 0.5) * SPREAD;
+                s.z = DEPTH + Math.random() * 200;
+                s.hue = Math.random() * 360;
+                continue;
+            }
+
+            // Project current position
+            var sx = (s.x / s.z) * fov + cx;
+            var sy = (s.y / s.z) * fov + cy;
+
+            // Off-screen cull
+            if (sx < -100 || sx > W + 100 || sy < -100 || sy > H + 100) continue;
+
+            // Depth ratio: 0 = far, 1 = close
+            var depthRatio = 1 - (s.z / DEPTH);
+            if (depthRatio < 0) depthRatio = 0;
+            var brightness = depthRatio * depthRatio * 0.85 + 0.15;
+            var size = depthRatio * 2.5 + 0.3;
+
+            var color = starColor(s, brightness);
+
+            // Draw streak/trail
+            if (trailsOn && !paused && speed > 1) {
+                var trailZ = prevZ + speed * dt * 1.5;
+                if (trailZ > DEPTH) trailZ = DEPTH;
+                var px = (s.x / trailZ) * fov + cx;
+                var py = (s.y / trailZ) * fov + cy;
+
+                // Trail length scales with speed and proximity
+                ctx.save();
+                ctx.strokeStyle = color;
+                ctx.lineWidth = size * 0.6;
+                ctx.globalAlpha = brightness * 0.7;
+                ctx.beginPath();
+                ctx.moveTo(px, py);
+                ctx.lineTo(sx, sy);
+                ctx.stroke();
+                ctx.restore();
+            }
+
+            // Draw star dot
+            ctx.save();
+            ctx.fillStyle = color;
+            ctx.globalAlpha = brightness;
+            ctx.beginPath();
+            ctx.arc(sx, sy, size, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Glow for close stars
+            if (depthRatio > 0.7) {
+                var glowSize = size * 2.5;
+                var glowAlpha = (depthRatio - 0.7) * brightness * 0.3;
+                ctx.globalAlpha = glowAlpha;
+                ctx.beginPath();
+                ctx.arc(sx, sy, glowSize, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.restore();
+        }
+
+        // Status bar
+        statusEl.textContent =
+            'speed: ' + speed +
+            ' | stars: ' + starCount +
+            ' | color: ' + colorNames[colorMode] +
+            ' | trails: ' + (trailsOn ? 'on' : 'off') +
+            (paused ? ' | PAUSED' : '');
+
+        requestAnimationFrame(frame);
+    }
+
+    requestAnimationFrame(frame);
+})();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

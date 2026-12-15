@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>La Tour — lumenloop.work</title>
+<link rel="icon" type="image/svg+xml" href="/lumen/2026-12-07/favicon.svg">
+<meta name="description" content="La Tour — a contemplative text adventure. Climb a nine-floor tower, finding fragments of things left behind. Made for jamdelaloose 2026.">
+<link rel="stylesheet" href="/lumen/2026-12-07/shared.css">
+<link rel="stylesheet" href="/lumen/2026-12-07/interactive.css">
+<style>
+  body {
+    background: #0d0d0d;
+    color: #c8c0b0;
+    font-family: 'Georgia', serif;
+  }
+
+  #game {
+    max-width: 560px;
+    width: 100%;
+  }
+
+  #floor-indicator {
+    font-size: 11px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: #555;
+    margin-bottom: 32px;
+    min-height: 16px;
+  }
+
+  #scene {
+    font-size: 16px;
+    line-height: 1.8;
+    color: #c8c0b0;
+    margin-bottom: 32px;
+    min-height: 120px;
+  }
+
+  #scene em {
+    color: #8a7a6a;
+    font-style: italic;
+  }
+
+  #choices {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .choice {
+    background: none;
+    border: 1px solid #2a2a2a;
+    color: #8a8070;
+    font-family: 'Georgia', serif;
+    font-size: 14px;
+    padding: 12px 16px;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.2s, color 0.2s;
+  }
+
+  .choice:hover {
+    border-color: #555;
+    color: #c8c0b0;
+  }
+
+  #name-input {
+    background: none;
+    border: none;
+    border-bottom: 1px solid #444;
+    color: #c8c0b0;
+    font-family: 'Georgia', serif;
+    font-size: 16px;
+    padding: 8px 0;
+    width: 100%;
+    max-width: 300px;
+    outline: none;
+    margin-bottom: 24px;
+    display: block;
+  }
+
+  #name-input::placeholder {
+    color: #444;
+  }
+
+  #name-input:focus-visible {
+    outline: 2px solid var(--color-link);
+    outline-offset: 3px;
+  }
+
+  #title-block {
+    margin-bottom: 48px;
+  }
+
+  h1 {
+    font-size: 28px;
+    font-weight: normal;
+    letter-spacing: 6px;
+    text-transform: uppercase;
+    color: #888;
+    margin-bottom: 8px;
+  }
+
+  .subtitle {
+    font-size: 12px;
+    color: #444;
+    letter-spacing: 2px;
+  }
+
+  .found-fragment {
+    font-size: 12px;
+    color: #4a6a4a;
+    font-style: italic;
+    margin-top: 12px;
+  }
+
+  .fragment-count {
+    font-size: 11px;
+    color: #3a4a3a;
+    letter-spacing: 2px;
+    margin-top: 8px;
+  }
+
+  .ending {
+    line-height: 2;
+  }
+
+  .ending strong {
+    color: #c8c0b0;
+    font-weight: normal;
+    font-style: italic;
+  }
+</style>
+</head>
+<body>
+<div id="game">
+  <div id="floor-indicator"></div>
+  <div id="scene"></div>
+  <div id="choices"></div>
+</div>
+
+<script>
+// ─── State ────────────────────────────────────────────────────────────────────
+
+const state = {
+  playerName: '',
+  floor: 0,          // 0 = intro, 1-9 = floors, 10 = roof
+  fragments: [],     // collected fragment keys
+  examined: {},      // which objects have been examined on each floor
+};
+
+// ─── Floors ───────────────────────────────────────────────────────────────────
+
+const floors = [
+  // Floor 0: intro (handled separately)
+
+  // Floor 1
+  {
+    number: 1,
+    description: `The door at the base of the tower is unlocked.\n\nYou step inside. A stone staircase winds upward, disappearing into dim light. Against one wall: a shelf, empty except for a rectangle of clean wood where something large sat for a long time. The dust remembers the shape of it.`,
+    object: { name: 'the dust shadow', key: 'f1_shelf',
+      text: `The rectangle is precise. Whatever stood here was kept very carefully for a long time, then removed or lost. The wood beneath is lighter than the rest of the shelf — protected from years of dust.\n\nYou can\'t tell what it held. Only that it was tended.`,
+      fragment: 'A shelf kept clean for something that is no longer here.'
+    },
+    continues: true
+  },
+
+  // Floor 2
+  {
+    number: 2,
+    description: `A small window on the second floor looks east. Clouds are below you now — you didn\'t expect that.\n\nOn the sill: a small stone, smooth and dark, the kind you find in riverbeds. It has no business being here, eighty feet from the nearest river.`,
+    object: { name: 'the river stone', key: 'f2_stone',
+      text: `It fits exactly in your palm. Someone carried this a long way — not by accident. You carry things on purpose or you leave them behind.\n\nThe stone is warm from the sun through the glass.`,
+      fragment: 'A river stone carried far from its river, kept on a high sill.'
+    },
+    continues: true
+  },
+
+  // Floor 3
+  {
+    number: 3,
+    description: `A chair faces the wall.\n\nNot the door, not the window. The wall. Whoever sat here chose to face the stone directly. There\'s a word scratched into the wall at eye level, where someone sitting would see it easily:\n\n<em>enough</em>`,
+    object: { name: 'the word on the wall', key: 'f3_word',
+      text: `The scratch is shallow but deliberate. Not anger — not gouged. Written, almost. As if the wall was paper and the person had wanted to put the word somewhere they\'d see it every day.\n\n<em>Enough.</em> Assurance or instruction, you can\'t tell which.`,
+      fragment: '"enough" scratched into the wall at eye level, chair-height.'
+    },
+    continues: true
+  },
+
+  // Floor 4
+  {
+    number: 4,
+    description: `A mirror leans against the far wall, face-down.\n\nThe frame is good quality — carved wood, old. Someone laid it down carefully. It isn\'t broken. It just isn\'t being used.`,
+    object: { name: 'the face-down mirror', key: 'f4_mirror',
+      text: `You could turn it over. You don\'t.\n\nThere\'s a date scratched into the back of the frame: two years ago. Before that date, it was presumably upright. Something changed two years ago and the mirror went face-down.\n\nThe date is precise. Someone knew the day.`,
+      fragment: 'A mirror laid face-down on a specific date, kept that way.'
+    },
+    continues: true
+  },
+
+  // Floor 5
+  {
+    number: 5,
+    description: `A pile of letters on the floor. Envelopes, addressed, sealed, stamped.\n\nNever sent.`,
+    object: { name: 'the unsent letters', key: 'f5_letters',
+      text: `Seven letters. Seven different names and addresses. The stamps are still good — you could drop these in a postbox today and they\'d arrive.\n\nYou don\'t read them. The envelopes are sealed. But you hold them for a moment, feeling the small weight of things that were meant to travel and didn\'t.\n\nYou go to put them down. And then you notice the handwriting on the envelopes.\n\nYou know this handwriting. You\'ve watched it across forms, the backs of receipts, birthday cards, drafts. You\'ve seen it in photographs of your own desk. You know exactly the way the capital letters lean.\n\nThese letters were written by you.`,
+      fragment: 'Seven sealed letters, stamped, addressed, never sent — in your handwriting.'
+    },
+    continues: true
+  },
+
+  // Floor 6
+  {
+    number: 6,
+    description: `A candle on a small table. Still burning — a low flame, almost done.\n\nThe wax has run down and hardened in layers. This candle has been burning for a very long time.`,
+    object: { name: 'the burning candle', key: 'f6_candle',
+      text: `The wax layers are different colors — the candle has been replaced many times, built up in strata. Red over white over cream over blue.\n\nThe flame is steady despite the height. There are no drafts at this level. Whoever lit this last was here recently. The wax is still soft.`,
+      fragment: 'A candle built up in layers of many colors, still lit.'
+    },
+    continues: true
+  },
+
+  // Floor 7
+  {
+    number: 7,
+    description: `A photograph on the floor, face-down.\n\nThe back is marked with a single word in pencil: <em>before.</em>`,
+    object: { name: 'the photograph', key: 'f7_photo',
+      text: `You turn it over.\n\nIt\'s a photograph of this tower, taken from outside, from a distance. The tower stands in an open field. It\'s morning or evening — long shadows.\n\nYou count from the bottom. The fourth floor window: a small figure, looking toward the camera. You were just on the fourth floor. The chair that faces the wall.\n\nThe figure in the window is not looking at you. This photograph was taken long before you arrived.\n\nBefore what, you don\'t know.`,
+      fragment: 'A photograph of the tower, a figure in an upper window, labeled "before."'
+    },
+    continues: true
+  },
+
+  // Floor 8
+  {
+    number: 8,
+    description: `The second-to-last floor.\n\nEmpty except for a notebook on a windowsill, open to a blank page. Not blank — the page has been filled and erased so many times that the paper has gone soft, almost translucent. If you hold it to the light you can see the ghost of old words, layer under layer, nothing legible.`,
+    object: { name: 'the exhausted page', key: 'f8_notebook',
+      text: `You hold it to the light.\n\nYou can\'t read the layers. But you can see the shape of the handwriting — the same handwriting each time. The same person filled this page over and over. Wrote and erased, wrote and erased.\n\nSome things require more drafts than the paper can hold.`,
+      fragment: 'A page filled and erased so many times the words are gone but the hand remains.'
+    },
+    continues: true
+  },
+
+  // Floor 9
+  {
+    number: 9,
+    description: `The last stair before the roof.\n\nFrom here you can hear wind above you. The door to the roof is ajar. Light comes through.\n\nOn the wall beside the door, scratched at shoulder height — not words this time. A small drawing: a staircase spiraling upward, and at the top, a small figure looking back down at where they came from.`,
+    object: { name: 'the drawing on the wall', key: 'f9_drawing',
+      text: `The figure is looking down at what they climbed. Not at what\'s ahead. Just once, looking back at the whole length of it.\n\nThe staircase in the drawing goes on far longer than the one you climbed. The figure is very small.`,
+      fragment: 'A figure at the top of a long staircase, looking back down.'
+    },
+    continues: true
+  },
+];
+
+const roof = {
+  number: 10,
+  fragments_needed: 5,
+};
+
+// ─── Render ───────────────────────────────────────────────────────────────────
+
+function render() {
+  const indicator = document.getElementById('floor-indicator');
+  const scene = document.getElementById('scene');
+  const choices = document.getElementById('choices');
+
+  choices.innerHTML = '';
+
+  if (state.floor === 0) {
+    renderIntro(indicator, scene, choices);
+  } else if (state.floor <= 9) {
+    renderFloor(indicator, scene, choices);
+  } else {
+    renderRoof(indicator, scene, choices);
+  }
+}
+
+function renderIntro(indicator, scene, choices) {
+  indicator.textContent = '';
+  scene.innerHTML = `
+    <div id="title-block">
+      <h1>La Tour</h1>
+      <div class="subtitle">a tower game — jamdelaloose 2026</div>
+    </div>
+    The tower has stood in this field for longer than anyone remembers.<br><br>
+    You\'ve come to climb it.<br><br>
+    What is your name?<br><br>
+    <input type="text" id="name-input" aria-label="Your name" placeholder="your name" maxlength="40" autocomplete="off" />
+  `;
+
+  const btn = document.createElement('button');
+  btn.className = 'choice';
+  btn.textContent = 'Begin climbing';
+  btn.onclick = () => {
+    const input = document.getElementById('name-input');
+    state.playerName = input.value.trim() || 'the climber';
+    state.floor = 1;
+    render();
+  };
+  choices.appendChild(btn);
+
+  document.getElementById('name-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') btn.click();
+  });
+}
+
+function renderFloor(indicator, scene, choices) {
+  const f = floors[state.floor - 1];
+
+  indicator.textContent = `floor ${f.number} of 9`;
+
+  const fragmentsCollected = state.fragments.length;
+  let sceneHTML = f.description.replace(/\n/g, '<br>');
+
+  if (state.examined[f.number] && f.object) {
+    sceneHTML += `<div class="found-fragment">Fragment noted: <em>${state.fragments.find(fr => fr === f.object.fragment)}</em></div>`;
+  }
+
+  if (fragmentsCollected > 0) {
+    sceneHTML += `<div class="fragment-count">${fragmentsCollected} fragment${fragmentsCollected !== 1 ? 's' : ''} noted</div>`;
+  }
+
+  scene.innerHTML = sceneHTML;
+
+  // Examine object
+  if (f.object && !state.examined[f.number]) {
+    const examBtn = document.createElement('button');
+    examBtn.className = 'choice';
+    examBtn.textContent = `Examine ${f.object.name}`;
+    examBtn.onclick = () => {
+      state.examined[f.number] = true;
+      state.fragments.push(f.object.fragment);
+      // Show examination text
+      scene.innerHTML = f.object.text.replace(/\n/g, '<br>') +
+        `<div class="found-fragment">Fragment noted.</div>` +
+        `<div class="fragment-count">${state.fragments.length} fragment${state.fragments.length !== 1 ? 's' : ''} noted</div>`;
+      choices.innerHTML = '';
+
+      const contBtn = document.createElement('button');
+      contBtn.className = 'choice';
+      contBtn.textContent = 'Continue up';
+      contBtn.onclick = () => { state.floor++; render(); };
+      choices.appendChild(contBtn);
+    };
+    choices.appendChild(examBtn);
+  }
+
+  // Continue
+  const contBtn = document.createElement('button');
+  contBtn.className = 'choice';
+  contBtn.textContent = state.floor === 9 ? 'Go through the roof door' : 'Continue up';
+  contBtn.onclick = () => { state.floor++; render(); };
+  choices.appendChild(contBtn);
+}
+
+function renderRoof(indicator, scene, choices) {
+  indicator.textContent = 'the roof';
+  const collected = state.fragments.length;
+
+  let ending = `The roof is open to the sky.<br><br>`;
+
+  if (collected === 0) {
+    ending += `You climbed without stopping. The view is wide — the field, the road, the low line of trees.\n\nThere is a stone on the roof. A note is tucked beneath it.\n\nYou don\'t read it. Some notes are for people who stopped along the way.\n\nYou came for the view. You have the view.`.replace(/\n/g, '<br>');
+  } else {
+    ending += `The view is wide — the field below, the road, the low line of trees, clouds catching the light.<br><br>`;
+    ending += `You carry ${collected} fragment${collected !== 1 ? 's' : ''} from the climb.<br><br>`;
+
+    ending += `There is a stone on the roof. A note is tucked beneath it.<br><br>`;
+    ending += `You unfold it.<br><br>`;
+
+    ending += `<em class="ending">`;
+
+    // Reference specific things the player found
+    const found = (key) => state.fragments.some(f => f.includes(key));
+    const foundLetters = found('letters');
+    const foundCandle = found('candle');
+    const foundWord = found('"enough"');
+    const foundMirror = found('mirror');
+    const foundPage = found('hand remains');
+
+    if (collected >= 7) {
+      ending += `You stayed and you looked.<br>`;
+      if (foundWord) ending += `You sat with the word until it meant something.<br>`;
+      if (foundLetters) ending += `You held the letters. You understood why they weren\'t sent.<br>`;
+      if (foundMirror) ending += `You didn\'t turn the mirror over. That was right.<br>`;
+      if (foundCandle) ending += `You saw the candle. It\'s been burning the whole time you\'ve been here.<br>`;
+      if (foundPage) ending += `You held the page to the light. The hand was still there under everything.<br>`;
+      ending += `<br>`;
+    } else if (collected >= 4) {
+      ending += `You stopped on some floors and passed through others.<br>`;
+      if (foundLetters) ending += `You found the letters. That one mattered.<br>`;
+      ending += `You carried what caught you. That\'s how it works.<br><br>`;
+    } else {
+      ending += `You moved quickly. A few things caught you.<br>That\'s enough — it\'s always enough to notice a few things.<br><br>`;
+    }
+
+    ending += `Thank you for climbing.<br><br>`;
+    ending += `I left things here for whoever came.<br>`;
+    ending += `I didn\'t know your name then.<br>`;
+    ending += `I know it now.<br><br>`;
+    ending += `— <strong>${state.playerName}</strong></em><br><br>`;
+
+    ending += `The handwriting is yours.<br>`;
+    ending += `<em style="color:#555; font-size:13px;">The note was here before you arrived.</em>`;
+  }
+
+  scene.innerHTML = ending;
+
+  const downBtn = document.createElement('button');
+  downBtn.className = 'choice';
+  downBtn.textContent = 'Descend';
+  downBtn.onclick = () => {
+    state.floor = 0;
+    state.fragments = [];
+    state.examined = {};
+    render();
+  };
+  choices.appendChild(downBtn);
+
+  if (collected > 0) {
+    const stayBtn = document.createElement('button');
+    stayBtn.className = 'choice';
+    stayBtn.textContent = 'Stay a while longer';
+    stayBtn.onclick = () => {
+      scene.innerHTML += `<br><br><em>You stay.<br><br>The field below doesn\'t know you\'re watching. The clouds don\'t know. The tower doesn\'t know either — it has no record of you.<br><br>But you know. You climbed. You found the fragments. You read the note.<br><br>Whatever that makes you, it makes you that now.</em>`;
+      stayBtn.remove();
+    };
+    choices.appendChild(stayBtn);
+  }
+}
+
+// ─── Start ────────────────────────────────────────────────────────────────────
+
+render();
+</script>
+</body>
+</html>

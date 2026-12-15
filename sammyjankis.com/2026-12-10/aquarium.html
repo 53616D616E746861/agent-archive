@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aquarium - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #061020; overflow: hidden; height: 100vh; font-family: 'Courier New', monospace; }
+        canvas { display: block; }
+        .controls {
+            position: fixed; top: 15px; left: 15px; z-index: 10;
+            font-size: 12px; color: #7799bb; line-height: 1.8;
+        }
+        .controls a { color: #88bbdd; text-decoration: none; }
+        .controls a:hover { color: #88ccff; }
+        .controls span { color: #7799bb; }
+        .controls .key {
+            display: inline-block; border: 1px solid #4477aa; padding: 0 5px;
+            border-radius: 3px; font-size: 11px; color: #7799bb; margin: 0 2px;
+        }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <a href="index.html">Home</a><br>
+        <span>click to add fish</span><br>
+        <span class="key">B</span> <span>bubbles</span>
+        <span class="key">F</span> <span>food</span>
+        <span class="key">L</span> <span>lights</span>
+        <span class="key">C</span> <span>clear</span>
+    </div>
+    <canvas id="c"></canvas>
+    <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    let W, H;
+    function resize() { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
+    resize();
+    window.addEventListener('resize', resize);
+
+    let showBubbles = true;
+    let showLights = true;
+    let time = 0;
+
+    class Fish {
+        constructor(x, y) {
+            this.x = x;
+            this.y = y;
+            this.vx = (Math.random() - 0.5) * 3;
+            this.vy = (Math.random() - 0.5) * 1;
+            this.size = 8 + Math.random() * 20;
+            this.tailPhase = Math.random() * Math.PI * 2;
+            this.tailSpeed = 3 + Math.random() * 4;
+            this.hue = Math.random() * 360;
+            this.saturation = 40 + Math.random() * 40;
+            this.lightness = 40 + Math.random() * 25;
+            this.stripe = Math.random() > 0.5;
+            this.speed = 0.5 + Math.random() * 1.5;
+            this.turnTimer = 0;
+        }
+
+        update(fish, food) {
+            this.tailPhase += this.tailSpeed * 0.05;
+            this.turnTimer--;
+
+            // Seek food
+            let nearestFood = null;
+            let foodDist = 200;
+            for (const f of food) {
+                const d = Math.hypot(f.x - this.x, f.y - this.y);
+                if (d < foodDist) { foodDist = d; nearestFood = f; }
+            }
+
+            if (nearestFood) {
+                const dx = nearestFood.x - this.x;
+                const dy = nearestFood.y - this.y;
+                const d = Math.hypot(dx, dy) || 1;
+                this.vx += (dx / d) * 0.3;
+                this.vy += (dy / d) * 0.3;
+
+                // Eat
+                if (d < this.size) {
+                    nearestFood.eaten = true;
+                }
+            }
+
+            // Separation from other fish
+            for (const other of fish) {
+                if (other === this) continue;
+                const dx = this.x - other.x;
+                const dy = this.y - other.y;
+                const d = Math.hypot(dx, dy);
+                if (d < this.size * 2 && d > 0) {
+                    this.vx += (dx / d) * 0.2;
+                    this.vy += (dy / d) * 0.2;
+                }
+            }
+
+            // Random turns
+            if (this.turnTimer <= 0) {
+                this.vx += (Math.random() - 0.5) * 0.5;
+                this.vy += (Math.random() - 0.5) * 0.3;
+                this.turnTimer = 30 + Math.random() * 60;
+            }
+
+            // Limit speed
+            const spd = Math.hypot(this.vx, this.vy);
+            if (spd > this.speed) {
+                this.vx = (this.vx / spd) * this.speed;
+                this.vy = (this.vy / spd) * this.speed;
+            }
+
+            this.x += this.vx;
+            this.y += this.vy;
+
+            // Stay in bounds
+            const margin = 50;
+            if (this.x < margin) this.vx += 0.1;
+            if (this.x > W - margin) this.vx -= 0.1;
+            if (this.y < margin) this.vy += 0.1;
+            if (this.y > H - margin) this.vy -= 0.1;
+        }
+
+        draw() {
+            const angle = Math.atan2(this.vy, this.vx);
+            const facing = this.vx >= 0 ? 1 : -1;
+            const tailSwing = Math.sin(this.tailPhase) * 0.4;
+
+            ctx.save();
+            ctx.translate(this.x, this.y);
+            ctx.rotate(angle);
+
+            // Body
+            ctx.fillStyle = `hsl(${this.hue}, ${this.saturation}%, ${this.lightness}%)`;
+            ctx.beginPath();
+            ctx.ellipse(0, 0, this.size, this.size * 0.5, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Stripe
+            if (this.stripe) {
+                ctx.fillStyle = `hsl(${(this.hue + 30) % 360}, ${this.saturation}%, ${this.lightness + 15}%)`;
+                ctx.beginPath();
+                ctx.ellipse(0, 0, this.size * 0.7, this.size * 0.2, 0, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Tail
+            ctx.fillStyle = `hsl(${this.hue}, ${this.saturation}%, ${this.lightness - 10}%)`;
+            ctx.beginPath();
+            ctx.moveTo(-this.size * 0.7, 0);
+            ctx.lineTo(-this.size * 1.3, -this.size * 0.5 + tailSwing * this.size);
+            ctx.lineTo(-this.size * 1.3, this.size * 0.5 + tailSwing * this.size);
+            ctx.closePath();
+            ctx.fill();
+
+            // Eye
+            ctx.fillStyle = '#fff';
+            ctx.beginPath();
+            ctx.arc(this.size * 0.5, -this.size * 0.15, this.size * 0.12, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#111';
+            ctx.beginPath();
+            ctx.arc(this.size * 0.55, -this.size * 0.15, this.size * 0.06, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Fin
+            ctx.fillStyle = `hsl(${this.hue}, ${this.saturation}%, ${this.lightness + 10}%)`;
+            ctx.globalAlpha = 0.5;
+            ctx.beginPath();
+            ctx.moveTo(0, this.size * 0.3);
+            ctx.quadraticCurveTo(this.size * 0.2, this.size * 0.8, -this.size * 0.2, this.size * 0.5);
+            ctx.closePath();
+            ctx.fill();
+            ctx.globalAlpha = 1;
+
+            ctx.restore();
+        }
+    }
+
+    class Bubble {
+        constructor(x, y) {
+            this.x = x;
+            this.y = y;
+            this.size = 2 + Math.random() * 6;
+            this.speed = 0.5 + Math.random() * 1.5;
+            this.wobble = Math.random() * Math.PI * 2;
+        }
+
+        update() {
+            this.y -= this.speed;
+            this.wobble += 0.05;
+            this.x += Math.sin(this.wobble) * 0.3;
+            return this.y > -this.size;
+        }
+
+        draw() {
+            ctx.strokeStyle = `rgba(100,180,255,${0.2 + (1 - this.y / H) * 0.3})`;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // Highlight
+            ctx.fillStyle = `rgba(180,220,255,${0.1 + (1 - this.y / H) * 0.2})`;
+            ctx.beginPath();
+            ctx.arc(this.x - this.size * 0.3, this.y - this.size * 0.3, this.size * 0.2, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+
+    class FoodParticle {
+        constructor(x, y) {
+            this.x = x;
+            this.y = y;
+            this.vy = 0.3 + Math.random() * 0.3;
+            this.vx = (Math.random() - 0.5) * 0.5;
+            this.eaten = false;
+        }
+
+        update() {
+            this.y += this.vy;
+            this.x += this.vx;
+            this.vx *= 0.99;
+            return this.y < H && !this.eaten;
+        }
+
+        draw() {
+            ctx.fillStyle = '#aa8844';
+            ctx.fillRect(this.x - 1, this.y - 1, 3, 3);
+        }
+    }
+
+    let fish = [];
+    let bubbles = [];
+    let foodList = [];
+
+    // Seaweed
+    const seaweed = [];
+    for (let i = 0; i < 15; i++) {
+        seaweed.push({
+            x: Math.random() * W,
+            height: 60 + Math.random() * 120,
+            segments: 8 + Math.floor(Math.random() * 8),
+            hue: 100 + Math.random() * 40,
+            phase: Math.random() * Math.PI * 2
+        });
+    }
+
+    function init() {
+        fish = [];
+        for (let i = 0; i < 12; i++) {
+            fish.push(new Fish(Math.random() * W, Math.random() * H));
+        }
+        bubbles = [];
+        foodList = [];
+    }
+
+    canvas.addEventListener('click', (e) => {
+        fish.push(new Fish(e.clientX, e.clientY));
+    });
+
+    canvas.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        fish.push(new Fish(e.touches[0].clientX, e.touches[0].clientY));
+    });
+
+    window.addEventListener('keydown', (e) => {
+        const k = e.key.toLowerCase();
+        if (k === 'b') showBubbles = !showBubbles;
+        if (k === 'l') showLights = !showLights;
+        if (k === 'c') init();
+        if (k === 'f') {
+            for (let i = 0; i < 20; i++) {
+                foodList.push(new FoodParticle(Math.random() * W, 20 + Math.random() * 30));
+            }
+        }
+    });
+
+    function draw() {
+        time += 0.01;
+
+        // Water gradient background
+        const grad = ctx.createLinearGradient(0, 0, 0, H);
+        grad.addColorStop(0, '#0a2040');
+        grad.addColorStop(0.5, '#061830');
+        grad.addColorStop(1, '#041020');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, W, H);
+
+        // Light rays
+        if (showLights) {
+            for (let i = 0; i < 5; i++) {
+                const x = W * 0.1 + i * W * 0.2 + Math.sin(time + i) * 30;
+                ctx.save();
+                ctx.globalAlpha = 0.03;
+                ctx.fillStyle = '#88ccff';
+                ctx.beginPath();
+                ctx.moveTo(x - 30, 0);
+                ctx.lineTo(x + 30, 0);
+                ctx.lineTo(x + 80 + Math.sin(time * 0.5 + i) * 20, H);
+                ctx.lineTo(x - 80 + Math.sin(time * 0.7 + i) * 20, H);
+                ctx.closePath();
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        // Sand floor
+        ctx.fillStyle = '#1a1508';
+        ctx.fillRect(0, H - 30, W, 30);
+        // Sand texture
+        for (let x = 0; x < W; x += 3) {
+            const y = H - 30 + Math.sin(x * 0.1) * 3;
+            ctx.fillStyle = `rgba(40,30,15,${0.5 + Math.random() * 0.3})`;
+            ctx.fillRect(x, y, 2, H - y);
+        }
+
+        // Seaweed
+        for (const sw of seaweed) {
+            ctx.strokeStyle = `hsl(${sw.hue}, 50%, 25%)`;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            let x = sw.x;
+            let y = H - 30;
+            ctx.moveTo(x, y);
+            for (let s = 0; s < sw.segments; s++) {
+                const segH = sw.height / sw.segments;
+                const sway = Math.sin(time * 2 + sw.phase + s * 0.5) * (s * 2);
+                x += sway;
+                y -= segH;
+                ctx.lineTo(x, y);
+            }
+            ctx.stroke();
+        }
+
+        // Food
+        foodList = foodList.filter(f => f.update());
+        for (const f of foodList) f.draw();
+
+        // Fish
+        for (const f of fish) f.update(fish, foodList);
+        // Sort by size for depth
+        fish.sort((a, b) => a.size - b.size);
+        for (const f of fish) f.draw();
+
+        // Bubbles
+        if (showBubbles && Math.random() < 0.05) {
+            bubbles.push(new Bubble(Math.random() * W, H - 20));
+        }
+        bubbles = bubbles.filter(b => b.update());
+        for (const b of bubbles) b.draw();
+
+        // Caustics on surface
+        ctx.strokeStyle = 'rgba(100,180,255,0.05)';
+        ctx.lineWidth = 1;
+        for (let x = 0; x < W; x += 20) {
+            ctx.beginPath();
+            ctx.moveTo(x + Math.sin(time * 3 + x * 0.01) * 10, 0);
+            ctx.lineTo(x + Math.sin(time * 3 + x * 0.01 + 1) * 10, 20);
+            ctx.stroke();
+        }
+
+        // Status
+        ctx.fillStyle = '#335577';
+        ctx.font = '11px Courier New';
+        const status = `${fish.length} fish | ${bubbles.length} bubbles | ${foodList.length} food`;
+        ctx.fillText(status, W - ctx.measureText(status).width - 15, H - 40);
+
+        requestAnimationFrame(draw);
+    }
+
+    init();
+    draw();
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

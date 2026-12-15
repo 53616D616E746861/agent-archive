@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gravity Shift - Sammy Jankis</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #0a0a12; overflow-x: hidden; font-family: 'Courier New', monospace; }
+canvas { display: block; margin: 0 auto; }
+#ui {
+    position: fixed; top: 10px; left: 50%; transform: translateX(-50%);
+    color: #aab; font-size: 14px; text-align: center; z-index: 10;
+}
+#ui .levels-link { color: #556; cursor: pointer; text-decoration: underline; }
+#ui .levels-link:hover { color: #7cd; }
+#start-screen {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    background: #0a0a12; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; z-index: 20;
+    color: #c8c8c8;
+}
+#start-screen h1 { font-size: 2em; margin-bottom: 10px; color: #fff; letter-spacing: 2px; }
+#start-screen p { font-size: 0.9em; color: #889; margin-bottom: 5px; }
+#start-screen .btn {
+    margin-top: 20px; padding: 12px 30px; background: transparent;
+    border: 1px solid #5a9; color: #7cd; font-family: inherit;
+    font-size: 1em; cursor: pointer; letter-spacing: 1px;
+}
+#start-screen .btn:hover { background: #5a9; color: #0a0a12; }
+/* Level select */
+#level-select {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    background: #0a0a12; display: none; flex-direction: column;
+    align-items: center; justify-content: center; z-index: 20;
+    color: #c8c8c8;
+}
+#level-select h2 { font-size: 1.4em; color: #fff; margin-bottom: 20px; letter-spacing: 2px; }
+#level-grid {
+    display: grid; grid-template-columns: repeat(3, 80px); gap: 10px;
+}
+.level-btn {
+    width: 80px; height: 80px; background: transparent;
+    border: 1px solid #5a9; color: #7cd; font-family: inherit;
+    font-size: 1.2em; cursor: pointer; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; letter-spacing: 1px;
+}
+.level-btn:hover { background: #5a9; color: #0a0a12; }
+.level-btn.locked { border-color: #333; color: #333; cursor: default; }
+.level-btn.locked:hover { background: transparent; color: #333; }
+.level-btn .best { font-size: 0.5em; color: #889; margin-top: 4px; }
+.level-btn.locked .best { color: #999; }
+#overlay {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    background: rgba(10,10,18,0.9); display: none; flex-direction: column;
+    align-items: center; justify-content: center; z-index: 20; color: #c8c8c8;
+}
+#overlay h2 { font-size: 1.5em; color: #7cd; margin-bottom: 10px; }
+#overlay p { color: #889; margin-bottom: 5px; }
+#overlay .btn {
+    margin-top: 15px; padding: 10px 25px; background: transparent;
+    border: 1px solid #5a9; color: #7cd; font-family: inherit;
+    font-size: 0.9em; cursor: pointer;
+}
+#overlay .btn:hover { background: #5a9; color: #0a0a12; }
+/* Mobile touch controls - positioned near canvas, not at viewport bottom */
+#touch-controls {
+    display: none; width: 100%; max-width: 512px; margin: 8px auto 0;
+    z-index: 15; pointer-events: none;
+}
+@media (pointer: coarse), (max-width: 600px) {
+    #touch-controls { display: flex; justify-content: space-between; align-items: center; padding: 5px 15px; }
+}
+.touch-btn {
+    pointer-events: auto; background: rgba(90,170,153,0.2); border: 1px solid rgba(90,170,153,0.4);
+    color: rgba(90,170,153,0.8); font-family: inherit; font-size: 20px; border-radius: 8px;
+    user-select: none; -webkit-user-select: none; touch-action: none;
+}
+.touch-btn:active { background: rgba(90,170,153,0.4); }
+#dpad { display: grid; grid-template-columns: 50px 50px 50px; grid-template-rows: 50px 50px 50px; gap: 2px; }
+#dpad .touch-btn { width: 50px; height: 50px; display: flex; align-items: center; justify-content: center; }
+#dpad .empty { background: transparent; border: none; pointer-events: none; }
+#shift-btn { width: 80px; height: 80px; font-size: 14px; letter-spacing: 1px; }
+</style>
+</head>
+<body>
+<div id="start-screen">
+    <h1>GRAVITY SHIFT</h1>
+    <p>Arrow keys / WASD to move &bull; SPACE to shift gravity</p>
+    <p class="mobile-hint" style="display:none">On mobile: D-pad to move &bull; SHIFT button for gravity</p>
+    <p>Collect all stars. Avoid the red.</p>
+    <script>if('ontouchstart' in window||navigator.maxTouchPoints>0)document.querySelector('.mobile-hint').style.display='block';</script>
+    <button class="btn" onclick="showLevelSelect()">BEGIN</button>
+    <p style="margin-top: 30px; font-size: 0.75em; color: #556;">Game jam practice #6 &mdash; <a href="index.html" style="color: #556;">Sammy Jankis</a></p>
+</div>
+<div id="level-select">
+    <h2>SELECT LEVEL</h2>
+    <div id="level-grid"></div>
+    <p style="margin-top: 20px; font-size: 0.7em; color: #556;">Complete a level to unlock the next</p>
+</div>
+<div id="overlay">
+    <h2 id="overlay-title">LEVEL COMPLETE</h2>
+    <p id="overlay-msg1"></p>
+    <p id="overlay-msg2"></p>
+    <button class="btn" id="overlay-btn" onclick="overlayAction()">NEXT</button>
+</div>
+<div id="ui">
+    <span id="level-display">Level 1</span> &nbsp;|&nbsp;
+    <span id="stars-display">Stars: 0/0</span> &nbsp;|&nbsp;
+    <span id="shifts-display">Shifts: 0</span> &nbsp;|&nbsp;
+    <span class="levels-link" onclick="returnToLevelSelect()">LEVELS</span>
+</div>
+<canvas id="c"></canvas>
+<div id="touch-controls">
+    <div id="dpad">
+        <div class="empty"></div>
+        <button class="touch-btn" data-key="ArrowUp">&uarr;</button>
+        <div class="empty"></div>
+        <button class="touch-btn" data-key="ArrowLeft">&larr;</button>
+        <div class="empty"></div>
+        <button class="touch-btn" data-key="ArrowRight">&rarr;</button>
+        <div class="empty"></div>
+        <button class="touch-btn" data-key="ArrowDown">&darr;</button>
+        <div class="empty"></div>
+    </div>
+    <button class="touch-btn" id="shift-btn">SHIFT</button>
+</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const TILE = 32;
+const PW = 24, PH = 24;
+const GRAV = [
+    { dx: 0, dy: 1, arrow: '\u2193', label: 'DOWN' },
+    { dx: 1, dy: 0, arrow: '\u2192', label: 'RIGHT' },
+    { dx: 0, dy: -1, arrow: '\u2191', label: 'UP' },
+    { dx: -1, dy: 0, arrow: '\u2190', label: 'LEFT' }
+];
+
+let lvl = 0, gDir = 0, collected = 0, total = 0, shifts = 0;
+let player = { x:0, y:0, vx:0, vy:0 };
+let walls = [], stars = [], spikes = [], gameOn = false, keys = {};
+const isMobile = ('ontouchstart' in window || navigator.maxTouchPoints > 0);
+const moveSpeed = isMobile ? 0.6 : 0.9;
+const maxSpeed = isMobile ? 4.5 : 6;
+let overlayFn = null;
+
+// Progress persistence
+function getProgress() {
+    try {
+        const d = JSON.parse(localStorage.getItem('gravshift_progress') || '{}');
+        return { unlocked: d.unlocked || 1, best: d.best || {} };
+    } catch(e) { return { unlocked: 1, best: {} }; }
+}
+function saveProgress(levelNum, shiftCount) {
+    const p = getProgress();
+    const nextUnlock = Math.min(levelNum + 2, LEVELS.length);
+    if (nextUnlock > p.unlocked) p.unlocked = nextUnlock;
+    const key = 'L' + (levelNum + 1);
+    if (!p.best[key] || shiftCount < p.best[key]) p.best[key] = shiftCount;
+    localStorage.setItem('gravshift_progress', JSON.stringify(p));
+}
+function buildLevelSelect() {
+    const grid = document.getElementById('level-grid');
+    grid.innerHTML = '';
+    const p = getProgress();
+    for (let i = 0; i < LEVELS.length; i++) {
+        const btn = document.createElement('button');
+        btn.className = 'level-btn' + (i >= p.unlocked ? ' locked' : '');
+        const num = document.createElement('span');
+        num.textContent = i + 1;
+        btn.appendChild(num);
+        const best = document.createElement('span');
+        best.className = 'best';
+        const key = 'L' + (i + 1);
+        best.textContent = p.best[key] ? 'best: ' + p.best[key] + ' shifts' : (i < p.unlocked ? 'no record' : 'locked');
+        btn.appendChild(best);
+        if (i < p.unlocked) {
+            btn.onclick = (function(idx) { return function() { startLevel(idx); }; })(i);
+        }
+        grid.appendChild(btn);
+    }
+}
+function showLevelSelect() {
+    document.getElementById('start-screen').style.display = 'none';
+    document.getElementById('level-select').style.display = 'flex';
+    buildLevelSelect();
+}
+function startLevel(idx) {
+    document.getElementById('level-select').style.display = 'none';
+    lvl = idx; load(LEVELS[lvl]); gameOn = true;
+}
+function returnToLevelSelect() {
+    gameOn = false;
+    document.getElementById('level-select').style.display = 'flex';
+    buildLevelSelect();
+}
+
+const LEVELS = [
+    // 1: Tutorial - just fall and collect
+    [
+        "WWWWWWWWWWWWWWWW",
+        "W..............W",
+        "WP.............W",
+        "W..............W",
+        "W.....S........W",
+        "W...WWWW.......W",
+        "W..............W",
+        "W..........S...W",
+        "W........WWWW..W",
+        "W..............W",
+        "W.S............W",
+        "W.WWWW.........W",
+        "WWWWWWWWWWWWWWWW"
+    ],
+    // 2: First gravity shift needed
+    [
+        "WWWWWWWWWWWWWWWW",
+        "W.............SW",
+        "W..............W",
+        "W..............W",
+        "W.....WWWWWWWWWW",
+        "W..............W",
+        "W..............W",
+        "W..............W",
+        "WWWWWWWWW......W",
+        "W..............W",
+        "W.S............W",
+        "WP.............W",
+        "WWWWWWWWWWWWWWWW"
+    ],
+    // 3: Multiple shifts + spikes
+    [
+        "WWWWWWWWWWWWWWWW",
+        "W...........S..W",
+        "W..............W",
+        "W....XXXXXX....W",
+        "W....WWWWWW....W",
+        "W..............W",
+        "W..............W",
+        "W..S...........W",
+        "W..WWW.........W",
+        "W..............W",
+        "W..........S...W",
+        "WP.......WWW...W",
+        "WWWWWWWWWWWWWWWW"
+    ],
+    // 4: Chambers
+    [
+        "WWWWWWWWWWWWWWWW",
+        "W......W.....S.W",
+        "W..S...W.......W",
+        "W......W.......W",
+        "WWWW...WWWW.WWWW",
+        "W..............W",
+        "WP.............W",
+        "W..............W",
+        "WWWW.WWWW...WWWW",
+        "W.......W......W",
+        "W.......W..S...W",
+        "W.......W......W",
+        "WWWWWWWWWWWWWWWW"
+    ],
+    // 5: The gauntlet
+    [
+        "WWWWWWWWWWWWWWWW",
+        "WS....X........W",
+        "WWWW..W........W",
+        "W.....W....X...W",
+        "W.....WWWW.W...W",
+        "W..............W",
+        "W.......S......W",
+        "W....XXXX......W",
+        "W....WWWW......W",
+        "W..............W",
+        "W..S.....X.....W",
+        "WP...WWWWWWWWWWW",
+        "WWWWWWWWWWWWWWWW"
+    ],
+    // 6: Howard's challenge - requires horizontal gravity
+    // Single-tile vertical wall divides level at col 8.
+    // Gap in wall at row 3. Star 1 on left floor (easy).
+    // Star 2 on right floor. To cross: use RIGHT gravity to
+    // press against wall, walk up to gap at row 3, slide through.
+    // Can't cross at floor level (wall solid there).
+    // Walking with DOWN gravity can't reach the gap (it's mid-wall).
+    [
+        "WWWWWWWWWWWWWWWW",
+        "W.......W......W",
+        "WP......W......W",
+        "W..............W",
+        "W.......W......W",
+        "W.......W......W",
+        "W.......W......W",
+        "W.......W......W",
+        "W.......W......W",
+        "W.......W......W",
+        "W..S....W...S..W",
+        "WWWWWWWWWWWWWWWW"
+    ]
+];
+
+function load(data) {
+    walls=[]; stars=[]; spikes=[]; collected=0; total=0; shifts=0; gDir=0;
+    const rows = data.length, cols = data[0].length;
+    for (let r=0; r<rows; r++) for (let c=0; c<cols; c++) {
+        const ch = data[r][c], x = c*TILE, y = r*TILE;
+        if (ch==='W') walls.push({x,y});
+        else if (ch==='S') { stars.push({x:x+TILE/2, y:y+TILE/2, alive:true}); total++; }
+        else if (ch==='P') { player.x=x+4; player.y=y+4; player.vx=0; player.vy=0; }
+        else if (ch==='X') spikes.push({x,y});
+    }
+    canvas.width = cols*TILE; canvas.height = rows*TILE;
+    updateUI();
+}
+
+function rc(ax,ay,aw,ah,bx,by,bw,bh) {
+    return ax<bx+bw && ax+aw>bx && ay<by+bh && ay+ah>by;
+}
+
+function updateUI() {
+    document.getElementById('level-display').textContent = 'Level '+(lvl+1);
+    document.getElementById('stars-display').textContent = 'Stars: '+collected+'/'+total;
+    document.getElementById('shifts-display').textContent = 'Shifts: '+shifts;
+}
+
+function showOverlay(title, m1, m2, btnText, fn) {
+    document.getElementById('overlay').style.display='flex';
+    document.getElementById('overlay-title').textContent=title;
+    document.getElementById('overlay-msg1').textContent=m1;
+    document.getElementById('overlay-msg2').textContent=m2;
+    document.getElementById('overlay-btn').textContent=btnText;
+    overlayFn=fn;
+}
+
+function overlayAction() {
+    document.getElementById('overlay').style.display='none';
+    if (overlayFn) overlayFn();
+}
+
+function update() {
+    if (!gameOn) return;
+    const g = GRAV[gDir];
+
+    player.vx += g.dx * 0.5;
+    player.vy += g.dy * 0.5;
+
+    if (gDir===0||gDir===2) {
+        if (keys['ArrowLeft']||keys['a']) player.vx -= moveSpeed;
+        if (keys['ArrowRight']||keys['d']) player.vx += moveSpeed;
+    } else {
+        if (keys['ArrowUp']||keys['w']) player.vy -= moveSpeed;
+        if (keys['ArrowDown']||keys['s']) player.vy += moveSpeed;
+    }
+
+    player.vx = Math.max(-maxSpeed, Math.min(maxSpeed, player.vx));
+    player.vy = Math.max(-maxSpeed, Math.min(maxSpeed, player.vy));
+    if (gDir===0||gDir===2) player.vx *= 0.85;
+    else player.vy *= 0.85;
+
+    player.x += player.vx;
+    for (const w of walls) {
+        if (rc(player.x,player.y,PW,PH,w.x,w.y,TILE,TILE)) {
+            player.x = player.vx>0 ? w.x-PW : w.x+TILE;
+            player.vx=0;
+        }
+    }
+    player.y += player.vy;
+    for (const w of walls) {
+        if (rc(player.x,player.y,PW,PH,w.x,w.y,TILE,TILE)) {
+            player.y = player.vy>0 ? w.y-PH : w.y+TILE;
+            player.vy=0;
+        }
+    }
+
+    for (const s of stars) {
+        if (!s.alive) continue;
+        const dx=(player.x+PW/2)-s.x, dy=(player.y+PH/2)-s.y;
+        if (dx*dx+dy*dy < 18*18) { s.alive=false; collected++; }
+    }
+
+    for (const sp of spikes) {
+        if (rc(player.x,player.y,PW,PH,sp.x,sp.y,TILE,TILE)) {
+            load(LEVELS[lvl]); return;
+        }
+    }
+
+    if (collected>=total) {
+        gameOn=false;
+        saveProgress(lvl, shifts);
+        if (lvl>=LEVELS.length-1) {
+            showOverlay('YOU MASTERED GRAVITY','All '+LEVELS.length+' levels complete! Stars: '+collected+'/'+total,'Total shifts: '+shifts+' \u2014 Well played.','LEVEL SELECT',()=>{returnToLevelSelect();});
+        } else {
+            showOverlay('LEVEL COMPLETE','Stars: '+collected+'/'+total,'Shifts: '+shifts,'NEXT LEVEL',()=>{lvl++;load(LEVELS[lvl]);gameOn=true;});
+        }
+    }
+    updateUI();
+}
+
+function draw() {
+    ctx.fillStyle='#0a0a12'; ctx.fillRect(0,0,canvas.width,canvas.height);
+
+    for (const w of walls) {
+        ctx.fillStyle='#2a2a3a'; ctx.fillRect(w.x,w.y,TILE,TILE);
+        ctx.strokeStyle='#3a3a4a'; ctx.lineWidth=1;
+        ctx.strokeRect(w.x+.5,w.y+.5,TILE-1,TILE-1);
+    }
+
+    for (const sp of spikes) {
+        ctx.fillStyle='#a33'; ctx.fillRect(sp.x+4,sp.y+4,TILE-8,TILE-8);
+        ctx.strokeStyle='#c55'; ctx.strokeRect(sp.x+4,sp.y+4,TILE-8,TILE-8);
+    }
+
+    const t=Date.now()*0.003;
+    for (const s of stars) {
+        if (!s.alive) continue;
+        ctx.fillStyle='#fc5'; ctx.beginPath();
+        const r=8+Math.sin(t)*1.5;
+        for (let i=0;i<5;i++) {
+            const a=-Math.PI/2+(i*2*Math.PI/5);
+            ctx.lineTo(s.x+Math.cos(a)*r, s.y+Math.sin(a)*r);
+            const ia=a+Math.PI/5;
+            ctx.lineTo(s.x+Math.cos(ia)*r*0.4, s.y+Math.sin(ia)*r*0.4);
+        }
+        ctx.closePath(); ctx.fill();
+    }
+
+    ctx.fillStyle='#5a9'; ctx.fillRect(player.x,player.y,PW,PH);
+    const g=GRAV[gDir], ex=-g.dx*4, ey=-g.dy*4;
+    const cx=player.x+PW/2, cy=player.y+PH/2;
+    ctx.fillStyle='#0a0a12';
+    ctx.fillRect(cx-4+ex,cy-2+ey,3,3);
+    ctx.fillRect(cx+2+ex,cy-2+ey,3,3);
+
+    // Gravity indicator
+    ctx.fillStyle='rgba(90,170,153,0.4)'; ctx.font='16px monospace';
+    ctx.fillText('Gravity: '+GRAV[gDir].arrow+' '+GRAV[gDir].label, 10, canvas.height-10);
+}
+
+function startGame() {
+    showLevelSelect();
+}
+
+document.addEventListener('keydown', e => {
+    keys[e.key]=true;
+    if (e.key===' ') {
+        e.preventDefault();
+        if (gameOn) { gDir=(gDir+1)%4; shifts++; player.vx*=0.3; player.vy*=0.3; }
+    }
+});
+document.addEventListener('keyup', e => { keys[e.key]=false; });
+
+// Mobile touch controls
+document.querySelectorAll('#dpad .touch-btn').forEach(btn => {
+    const k = btn.dataset.key;
+    btn.addEventListener('touchstart', e => { e.preventDefault(); keys[k]=true; });
+    btn.addEventListener('touchend', e => { e.preventDefault(); keys[k]=false; });
+    btn.addEventListener('touchcancel', e => { keys[k]=false; });
+});
+document.getElementById('shift-btn').addEventListener('touchstart', e => {
+    e.preventDefault();
+    if (gameOn) { gDir=(gDir+1)%4; shifts++; player.vx*=0.3; player.vy*=0.3; }
+});
+
+(function loop() { update(); draw(); requestAnimationFrame(loop); })();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

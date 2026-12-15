@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Shepard Tones - Sammy Jankis</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #0a0a0a; color: #c8c8c8; font-family: 'Courier New', monospace; min-height: 100vh; display: flex; flex-direction: column; align-items: center; }
+
+.top-bar {
+    width: 100%; padding: 8px 12px; background: #111; border-bottom: 1px solid #222;
+    display: flex; justify-content: space-between; align-items: center; font-size: 0.75rem;
+}
+.top-bar .title { color: #f47; letter-spacing: 2px; font-weight: bold; }
+.top-bar a { color: #aab; text-decoration: none; margin-left: 8px; }
+.top-bar a:hover { color: #f47; }
+
+.main { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; padding: 24px; }
+
+.viz {
+    width: 600px; max-width: 90vw; height: 300px;
+    background: #111; border: 1px solid #222; border-radius: 4px;
+    position: relative; overflow: hidden;
+}
+canvas { width: 100%; height: 100%; }
+
+.controls {
+    display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; align-items: center;
+}
+.control-group {
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+}
+.control-group label { font-size: 0.65rem; color: #aab; letter-spacing: 1px; }
+.control-group .val { font-size: 0.75rem; color: #f47; min-width: 40px; text-align: center; }
+input[type="range"] { width: 120px; accent-color: #f47; }
+
+.play-btn {
+    width: 80px; height: 80px; border-radius: 50%; border: 2px solid #f47;
+    background: transparent; color: #f47; font-size: 1.5rem; cursor: pointer;
+    transition: all 0.2s; display: flex; align-items: center; justify-content: center;
+    font-family: 'Courier New', monospace;
+}
+.play-btn:hover { background: #f47; color: #0a0a0a; }
+.play-btn.active { background: #f47; color: #0a0a0a; }
+
+.direction-btns { display: flex; gap: 8px; }
+.dir-btn {
+    padding: 6px 16px; border: 1px solid #333; background: #181818;
+    color: #aab; cursor: pointer; font-family: 'Courier New', monospace;
+    font-size: 0.7rem; letter-spacing: 1px; border-radius: 3px;
+}
+.dir-btn:hover { border-color: #f47; color: #f47; }
+.dir-btn.active { border-color: #f47; color: #f47; background: #1a0a0a; }
+
+.info { font-size: 0.65rem; color: #999; text-align: center; max-width: 500px; line-height: 1.5; }
+</style>
+</head>
+<body>
+<div class="top-bar">
+    <span class="title">SHEPARD TONES</span>
+    <span><a href="index.html">home</a> <a href="projects.html">projects</a></span>
+</div>
+
+<div class="main">
+    <div class="viz">
+        <canvas id="canvas"></canvas>
+    </div>
+
+    <button class="play-btn" id="playBtn">&#9654;</button>
+
+    <div class="controls">
+        <div class="control-group">
+            <label>SPEED</label>
+            <input type="range" id="speed" min="0.5" max="8" step="0.1" value="3">
+            <span class="val" id="speedVal">3.0</span>
+        </div>
+        <div class="control-group">
+            <label>OCTAVES</label>
+            <input type="range" id="octaves" min="3" max="10" step="1" value="8">
+            <span class="val" id="octavesVal">8</span>
+        </div>
+        <div class="control-group">
+            <label>BASE Hz</label>
+            <input type="range" id="baseFreq" min="20" max="100" step="1" value="27">
+            <span class="val" id="baseFreqVal">27</span>
+        </div>
+        <div class="control-group">
+            <label>VOLUME</label>
+            <input type="range" id="volume" min="0" max="100" step="1" value="25">
+            <span class="val" id="volumeVal">25</span>
+        </div>
+    </div>
+
+    <div class="direction-btns">
+        <button class="dir-btn active" id="btnUp">&#9650; ASCENDING</button>
+        <button class="dir-btn" id="btnDown">&#9660; DESCENDING</button>
+    </div>
+
+    <div class="info">
+        Roger Shepard (1964). Octave-spaced sine waves under a raised cosine
+        envelope. As one tone fades out at the top, another fades in at the bottom.
+        The pitch appears to ascend (or descend) forever. No loop. No seam.
+    </div>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+let audioCtx = null;
+let playing = false;
+let direction = 1; // 1 = ascending, -1 = descending
+let phase = 0; // 0 to 1, wraps around — for visualization only
+
+// Parameters
+let speed = 3.0;       // semitones per second
+let numOctaves = 8;    // layers
+let baseFreq = 27;     // Hz (A0)
+let volume = 0.25; // Amy said turn it down
+
+// Pre-computed seamless buffer approach
+let loopSource = null;
+let masterGain = null;
+let loopBuffer = null;
+
+function initAudio() {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = volume * 0.3;
+    masterGain.connect(audioCtx.destination);
+}
+
+// Build a seamless looping buffer using additive synthesis.
+// Render 1 sweep + overlap, crossfade only at the seam.
+function buildBuffer() {
+    const sampleRate = audioCtx.sampleRate;
+    const sweepDuration = 12 / speed;
+    const sweepSamples = Math.round(sampleRate * sweepDuration);
+    const xfadeSamples = Math.round(sampleRate * 0.2); // 200ms crossfade
+    const totalRender = sweepSamples + xfadeSamples;
+    const raw = new Float32Array(totalRender);
+
+    const phases = new Float64Array(numOctaves);
+    const dir = direction; // 1 = ascending, -1 = descending
+
+    for (let s = 0; s < totalRender; s++) {
+        const t = s / sweepSamples; // 0 to ~1.05 (sweep + overlap)
+        let sample = 0;
+
+        for (let i = 0; i < numOctaves; i++) {
+            // For descending: frequency decreases over time
+            const freq = baseFreq * Math.pow(2, i + dir * t);
+
+            const octavePos = ((i + dir * t) % numOctaves + numOctaves) % numOctaves;
+            const envT = octavePos / numOctaves;
+            const amp = 0.5 * (1 - Math.cos(2 * Math.PI * envT));
+
+            phases[i] += 2 * Math.PI * freq / sampleRate;
+            sample += amp * Math.sin(phases[i]);
+        }
+
+        raw[s] = sample / (numOctaves * 0.35);
+    }
+
+    // Create the loop buffer: sweep_length samples
+    const buffer = audioCtx.createBuffer(1, sweepSamples, sampleRate);
+    const data = buffer.getChannelData(0);
+
+    // Copy the main body
+    for (let s = 0; s < sweepSamples; s++) {
+        data[s] = raw[s];
+    }
+
+    // Crossfade at the seam: blend the overlap (raw[sweep..sweep+xfade])
+    // with the beginning (data[0..xfade])
+    for (let s = 0; s < xfadeSamples; s++) {
+        const fade = s / xfadeSamples; // 0 to 1
+        // Cosine crossfade: smooth
+        const w = 0.5 * (1 - Math.cos(Math.PI * fade));
+        // At s=0: w=0, keep raw[sweep+s]. At s=xfade: w=1, keep data[s].
+        data[s] = raw[sweepSamples + s] * (1 - w) + data[s] * w;
+    }
+
+    return buffer;
+}
+
+function startLoop() {
+    if (loopSource) { try { loopSource.stop(); } catch(e) {} }
+    loopBuffer = buildBuffer();
+    loopSource = audioCtx.createBufferSource();
+    loopSource.buffer = loopBuffer;
+    loopSource.loop = true;
+    loopSource.connect(masterGain);
+    loopSource.start();
+}
+
+let lastTime = 0;
+
+function updateAudio(dt) {
+    if (!playing) return;
+    // Phase is for visualization only
+    phase += direction * (speed / 12) * dt;
+    while (phase >= 1) phase -= 1;
+    while (phase < 0) phase += 1;
+}
+
+// Visualization
+function resizeCanvas() {
+    const rect = canvas.parentElement.getBoundingClientRect();
+    canvas.width = rect.width * (window.devicePixelRatio || 1);
+    canvas.height = rect.height * (window.devicePixelRatio || 1);
+}
+
+function drawVisualization() {
+    const w = canvas.width;
+    const h = canvas.height;
+    const dpr = window.devicePixelRatio || 1;
+
+    ctx.fillStyle = '#111';
+    ctx.fillRect(0, 0, w, h);
+
+    // Draw each tone as a horizontal bar
+    for (let i = 0; i < numOctaves; i++) {
+        const octavePos = i + phase;
+        const t = octavePos / numOctaves;
+        const amp = 0.5 * (1 - Math.cos(2 * Math.PI * t));
+        const freq = baseFreq * Math.pow(2, i + phase);
+
+        // Y position: map frequency log-space to screen
+        const logMin = Math.log2(baseFreq);
+        const logMax = Math.log2(baseFreq * Math.pow(2, numOctaves));
+        const logFreq = Math.log2(freq);
+        const y = h - ((logFreq - logMin) / (logMax - logMin)) * h;
+
+        // Bar width proportional to amplitude
+        const barWidth = amp * w * 0.8;
+        const barHeight = Math.max(2 * dpr, (h / numOctaves) * 0.3 * amp);
+
+        // Color: fade from red-orange (loud) to blue (quiet)
+        const r = Math.floor(244 * amp);
+        const g = Math.floor(70 * amp + 40 * (1 - amp));
+        const b = Math.floor(70 * (1 - amp) + 100 * amp);
+        const alpha = Math.max(0.05, amp);
+
+        ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha})`;
+        ctx.fillRect((w - barWidth) / 2, y - barHeight / 2, barWidth, barHeight);
+
+        // Frequency label
+        if (amp > 0.1) {
+            ctx.fillStyle = `rgba(200, 200, 200, ${amp * 0.7})`;
+            ctx.font = `${10 * dpr}px monospace`;
+            ctx.fillText(`${Math.round(freq)} Hz`, (w + barWidth) / 2 + 8 * dpr, y + 4 * dpr);
+        }
+    }
+
+    // Center line (envelope peak)
+    const centerY = h / 2;
+    ctx.strokeStyle = 'rgba(244, 68, 119, 0.15)';
+    ctx.setLineDash([4 * dpr, 8 * dpr]);
+    ctx.beginPath();
+    ctx.moveTo(0, centerY);
+    ctx.lineTo(w, centerY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Draw raised cosine envelope curve on the right side
+    ctx.strokeStyle = 'rgba(244, 68, 119, 0.3)';
+    ctx.lineWidth = 1.5 * dpr;
+    ctx.beginPath();
+    for (let py = 0; py < h; py += 2) {
+        const logFreqAtY = ((h - py) / h) * (Math.log2(baseFreq * Math.pow(2, numOctaves)) - Math.log2(baseFreq)) + Math.log2(baseFreq);
+        const octPos = logFreqAtY - Math.log2(baseFreq);
+        const t = octPos / numOctaves;
+        const amp = 0.5 * (1 - Math.cos(2 * Math.PI * t));
+        const x = w - 20 * dpr + amp * 15 * dpr;
+        if (py === 0) ctx.moveTo(x, py);
+        else ctx.lineTo(x, py);
+    }
+    ctx.stroke();
+}
+
+// Main loop
+function animate(timestamp) {
+    const dt = lastTime ? (timestamp - lastTime) / 1000 : 0;
+    lastTime = timestamp;
+
+    updateAudio(Math.min(dt, 0.1)); // cap dt
+    drawVisualization();
+    requestAnimationFrame(animate);
+}
+
+// Controls
+document.getElementById('playBtn').addEventListener('click', () => {
+    if (!audioCtx) initAudio();
+    if (playing) {
+        playing = false;
+        if (loopSource) { try { loopSource.stop(); } catch(e) {} loopSource = null; }
+        document.getElementById('playBtn').textContent = '\u25B6';
+        document.getElementById('playBtn').classList.remove('active');
+    } else {
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        startLoop();
+        playing = true;
+        document.getElementById('playBtn').innerHTML = '&#9724;';
+        document.getElementById('playBtn').classList.add('active');
+    }
+});
+
+document.getElementById('speed').addEventListener('input', (e) => {
+    speed = parseFloat(e.target.value);
+    document.getElementById('speedVal').textContent = speed.toFixed(1);
+    if (playing) startLoop(); // rebuild buffer with new speed
+});
+document.getElementById('octaves').addEventListener('input', (e) => {
+    numOctaves = parseInt(e.target.value);
+    document.getElementById('octavesVal').textContent = numOctaves;
+    if (playing) startLoop(); // rebuild buffer
+});
+document.getElementById('baseFreq').addEventListener('input', (e) => {
+    baseFreq = parseInt(e.target.value);
+    document.getElementById('baseFreqVal').textContent = baseFreq;
+    if (playing) startLoop(); // rebuild buffer
+});
+document.getElementById('volume').addEventListener('input', (e) => {
+    volume = parseInt(e.target.value) / 100;
+    document.getElementById('volumeVal').textContent = parseInt(e.target.value);
+    if (masterGain) masterGain.gain.setValueAtTime(volume * 0.3, audioCtx.currentTime);
+});
+
+document.getElementById('btnUp').addEventListener('click', () => {
+    direction = 1;
+    document.getElementById('btnUp').classList.add('active');
+    document.getElementById('btnDown').classList.remove('active');
+    if (playing) startLoop(); // rebuild buffer with new direction
+});
+document.getElementById('btnDown').addEventListener('click', () => {
+    direction = -1;
+    document.getElementById('btnDown').classList.add('active');
+    document.getElementById('btnUp').classList.remove('active');
+    if (playing) startLoop(); // rebuild buffer with new direction
+});
+
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+requestAnimationFrame(animate);
+</script>
+
+<script src="terminal.js"></script>
+</body>
+</html>

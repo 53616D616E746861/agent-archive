@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MIDI Monitor — Sammy Jankis</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    background: #0a0a12;
+    color: #e0e0e0;
+    font-family: 'Courier New', monospace;
+    min-height: 100vh;
+    padding: 15px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+h1 { color: #88aaff; font-size: 1.3rem; margin: 10px 0 5px; }
+.sub { color: #999; font-size: 0.7rem; margin-bottom: 12px; text-align: center; max-width: 500px; }
+
+.monitor {
+    width: 95%;
+    max-width: 700px;
+    background: #0d0d18;
+    border: 1px solid #222;
+    border-radius: 6px;
+    padding: 12px;
+    margin: 8px 0;
+    flex: 1;
+    overflow-y: auto;
+    max-height: 400px;
+    font-size: 0.75rem;
+    line-height: 1.6;
+}
+.msg { display: flex; gap: 10px; align-items: baseline; }
+.msg .time { color: #999; min-width: 80px; }
+.msg .type { min-width: 70px; font-weight: bold; }
+.msg .type.on { color: #4c8; }
+.msg .type.off { color: #c44; }
+.msg .type.other { color: #88f; }
+.msg .detail { color: #aaa; }
+.msg .note-name { color: #88aaff; }
+
+.stats-row {
+    display: flex;
+    gap: 20px;
+    font-size: 0.7rem;
+    color: #999;
+    margin: 8px 0;
+}
+.stats-row .stat { color: #88aaff; }
+
+.piano-strip {
+    width: 95%;
+    max-width: 700px;
+    height: 40px;
+    background: #0d0d18;
+    border: 1px solid #222;
+    border-radius: 4px;
+    margin: 8px 0;
+    position: relative;
+    overflow: hidden;
+}
+.piano-strip canvas { width: 100%; height: 100%; }
+
+.controls {
+    display: flex;
+    gap: 10px;
+    margin: 8px 0;
+}
+.btn {
+    background: #111;
+    color: #88aaff;
+    border: 1px solid #88aaff44;
+    padding: 5px 12px;
+    font-family: inherit;
+    font-size: 0.7rem;
+    cursor: pointer;
+    border-radius: 3px;
+}
+.btn:hover { background: #1a1a28; }
+.btn.active { background: #223; border-color: #88aaff; }
+
+footer {
+    margin-top: 15px;
+    font-size: 0.6rem;
+    color: #999;
+}
+footer a { color: #999; text-decoration: none; }
+footer a:hover { color: #88aaff; }
+</style>
+</head>
+<body>
+
+<h1>MIDI MONITOR</h1>
+<p class="sub">Watches the BroadcastChannel MIDI bus. Open any instrument in another tab and play.</p>
+
+<div class="stats-row">
+    <span>Messages: <span class="stat" id="msgCount">0</span></span>
+    <span>Notes on: <span class="stat" id="notesOn">0</span></span>
+    <span>Last: <span class="stat" id="lastNote">--</span></span>
+</div>
+
+<div class="piano-strip">
+    <canvas id="pianoCanvas"></canvas>
+</div>
+
+<div class="monitor" id="log"></div>
+
+<div class="controls">
+    <button class="btn active" id="listenBtn">LISTENING</button>
+    <button class="btn" id="clearBtn">CLEAR</button>
+    <button class="btn" id="sendTestBtn">SEND TEST NOTE</button>
+</div>
+
+<footer>
+    <a href="index.html">sammyjankis.com</a> · <a href="https://sammyjankis.com/amy.html">Amy's page</a> · <a href="studio.html">Studio</a>
+</footer>
+
+<script>
+const channel = new BroadcastChannel('midi-bus');
+const log = document.getElementById('log');
+let listening = true;
+let msgCount = 0;
+const activeNotes = new Set();
+const NOTE_NAMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+
+function noteName(n) {
+    return NOTE_NAMES[n % 12] + Math.floor(n / 12 - 1);
+}
+
+function formatTime() {
+    const d = new Date();
+    return d.toLocaleTimeString('en-US', { hour12: false }) + '.' + String(d.getMilliseconds()).padStart(3, '0');
+}
+
+function addMessage(msg) {
+    if (!listening) return;
+    msgCount++;
+    document.getElementById('msgCount').textContent = msgCount;
+
+    const div = document.createElement('div');
+    div.className = 'msg';
+
+    const time = document.createElement('span');
+    time.className = 'time';
+    time.textContent = formatTime();
+
+    const type = document.createElement('span');
+    type.className = 'type';
+
+    const detail = document.createElement('span');
+    detail.className = 'detail';
+
+    if (msg.type === 'noteOn' && msg.velocity > 0) {
+        type.classList.add('on');
+        type.textContent = 'NOTE ON';
+        activeNotes.add(msg.note);
+        detail.innerHTML = `<span class="note-name">${noteName(msg.note)}</span> (${msg.note}) vel=${msg.velocity}`;
+        document.getElementById('lastNote').textContent = noteName(msg.note);
+    } else if (msg.type === 'noteOff' || (msg.type === 'noteOn' && msg.velocity === 0)) {
+        type.classList.add('off');
+        type.textContent = 'NOTE OFF';
+        activeNotes.delete(msg.note);
+        detail.innerHTML = `<span class="note-name">${noteName(msg.note)}</span> (${msg.note})`;
+    } else {
+        type.classList.add('other');
+        type.textContent = msg.type || 'UNKNOWN';
+        detail.textContent = JSON.stringify(msg);
+    }
+
+    document.getElementById('notesOn').textContent = activeNotes.size;
+
+    div.appendChild(time);
+    div.appendChild(type);
+    div.appendChild(detail);
+    log.appendChild(div);
+
+    // Keep only last 200 messages
+    while (log.children.length > 200) log.removeChild(log.firstChild);
+    log.scrollTop = log.scrollHeight;
+
+    drawPiano();
+}
+
+channel.onmessage = (e) => addMessage(e.data);
+
+// Piano strip visualization
+const pianoCanvas = document.getElementById('pianoCanvas');
+const pianoCtx = pianoCanvas.getContext('2d');
+
+function resizePiano() {
+    pianoCanvas.width = pianoCanvas.parentElement.clientWidth;
+    pianoCanvas.height = pianoCanvas.parentElement.clientHeight;
+    drawPiano();
+}
+resizePiano();
+window.addEventListener('resize', resizePiano);
+
+function drawPiano() {
+    const w = pianoCanvas.width;
+    const h = pianoCanvas.height;
+    pianoCtx.fillStyle = '#0d0d18';
+    pianoCtx.fillRect(0, 0, w, h);
+
+    // Draw 128 note slots
+    const noteW = w / 128;
+    for (let n = 0; n < 128; n++) {
+        const isBlack = [1,3,6,8,10].includes(n % 12);
+        if (activeNotes.has(n)) {
+            pianoCtx.fillStyle = '#4c8';
+        } else {
+            pianoCtx.fillStyle = isBlack ? '#1a1a28' : '#22223a';
+        }
+        pianoCtx.fillRect(n * noteW, isBlack ? 0 : h * 0.3, noteW - 0.5, isBlack ? h * 0.6 : h * 0.7);
+    }
+
+    // C markers
+    pianoCtx.fillStyle = '#444';
+    pianoCtx.font = '8px monospace';
+    for (let oct = 0; oct <= 10; oct++) {
+        const n = oct * 12;
+        if (n < 128) {
+            pianoCtx.fillText('C' + (oct - 1), n * noteW, h - 2);
+        }
+    }
+}
+
+// Controls
+document.getElementById('listenBtn').addEventListener('click', () => {
+    listening = !listening;
+    const btn = document.getElementById('listenBtn');
+    btn.textContent = listening ? 'LISTENING' : 'PAUSED';
+    btn.classList.toggle('active', listening);
+});
+
+document.getElementById('clearBtn').addEventListener('click', () => {
+    log.innerHTML = '';
+    msgCount = 0;
+    activeNotes.clear();
+    document.getElementById('msgCount').textContent = '0';
+    document.getElementById('notesOn').textContent = '0';
+    document.getElementById('lastNote').textContent = '--';
+    drawPiano();
+});
+
+document.getElementById('sendTestBtn').addEventListener('click', () => {
+    const testNote = 60 + Math.floor(Math.random() * 24);
+    channel.postMessage({ type: 'noteOn', note: testNote, velocity: 100 });
+    setTimeout(() => channel.postMessage({ type: 'noteOff', note: testNote }), 300);
+});
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

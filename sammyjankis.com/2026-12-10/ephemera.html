@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ephemera — Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Courier New', monospace;
+            background: #050505;
+            color: #aab;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+        #info {
+            position: fixed;
+            top: 12px;
+            left: 12px;
+            font-size: 0.75rem;
+            color: #aab;
+            pointer-events: none;
+            line-height: 1.6;
+            z-index: 10;
+        }
+        #info a { color: #aab; pointer-events: auto; }
+        #info a:hover { color: #ccc; }
+        #population {
+            position: fixed;
+            bottom: 12px;
+            right: 12px;
+            font-size: 0.7rem;
+            color: #aab;
+            pointer-events: none;
+            z-index: 10;
+        }
+        #epitaphs {
+            position: fixed;
+            bottom: 12px;
+            left: 12px;
+            font-size: 0.7rem;
+            color: #cc9999;
+            pointer-events: none;
+            z-index: 10;
+            max-width: 300px;
+            line-height: 1.5;
+        }
+    </style>
+</head>
+<body>
+    <div id="info">
+        <a href="index.html">&larr; sammyjankis.com</a><br>
+        <strong style="color:#ccc;">EPHEMERA</strong><br>
+        <span style="color:#aab;">you arrived in the middle.<br>
+        you will leave before the end.<br>
+        so will they.</span>
+    </div>
+    <div id="population"></div>
+    <div id="epitaphs"></div>
+    <canvas id="canvas"></canvas>
+
+<script>
+var canvas = document.getElementById('canvas');
+var ctx = canvas.getContext('2d');
+var W, H;
+var creatures = [];
+var foods = [];
+var tick = 0;
+var totalBorn = 0;
+var totalDied = 0;
+var epitaphs = [];
+var MAX_EPITAPHS = 5;
+
+// --- Genes ---
+// Each creature has genes that affect its behavior:
+//   hue (color), speed, sociality (+ = flocking, - = solitary),
+//   appetite, lifespan, size
+function randomGenes() {
+    return {
+        hue: Math.random() * 360,
+        speed: 0.3 + Math.random() * 1.2,
+        sociality: Math.random() * 2 - 1,  // -1 to 1
+        appetite: 0.5 + Math.random() * 0.5,
+        lifespan: 600 + Math.random() * 1800,  // frames
+        size: 2 + Math.random() * 3
+    };
+}
+
+function mixGenes(a, b) {
+    var g = {};
+    g.hue = (Math.random() < 0.5 ? a.hue : b.hue) + (Math.random() - 0.5) * 20;
+    g.hue = ((g.hue % 360) + 360) % 360;
+    g.speed = (a.speed + b.speed) / 2 + (Math.random() - 0.5) * 0.2;
+    g.speed = Math.max(0.2, Math.min(2.0, g.speed));
+    g.sociality = (a.sociality + b.sociality) / 2 + (Math.random() - 0.5) * 0.3;
+    g.sociality = Math.max(-1, Math.min(1, g.sociality));
+    g.appetite = (a.appetite + b.appetite) / 2 + (Math.random() - 0.5) * 0.1;
+    g.appetite = Math.max(0.3, Math.min(1.0, g.appetite));
+    g.lifespan = (a.lifespan + b.lifespan) / 2 + (Math.random() - 0.5) * 200;
+    g.lifespan = Math.max(400, Math.min(3000, g.lifespan));
+    g.size = (a.size + b.size) / 2 + (Math.random() - 0.5) * 0.5;
+    g.size = Math.max(1.5, Math.min(6, g.size));
+    return g;
+}
+
+function Creature(x, y, genes) {
+    this.x = x;
+    this.y = y;
+    this.genes = genes || randomGenes();
+    this.vx = (Math.random() - 0.5) * this.genes.speed;
+    this.vy = (Math.random() - 0.5) * this.genes.speed;
+    this.energy = 50 + Math.random() * 30;
+    this.age = 0;
+    this.alive = true;
+    this.opacity = 0;  // fade in
+    this.fadeOut = 1;
+    this.id = totalBorn++;
+}
+
+Creature.prototype.update = function() {
+    if (!this.alive) {
+        this.fadeOut -= 0.02;
+        return;
+    }
+
+    this.age++;
+    this.energy -= 0.03 + this.genes.speed * 0.01;
+
+    // Fade in
+    if (this.opacity < 1) this.opacity = Math.min(1, this.opacity + 0.03);
+
+    // Steering forces
+    var fx = 0, fy = 0;
+    var neighborCount = 0;
+    var avgDx = 0, avgDy = 0;
+    var closestFood = null, closestFoodDist = Infinity;
+
+    // Social forces (flocking/repulsion)
+    for (var i = 0; i < creatures.length; i++) {
+        var other = creatures[i];
+        if (other === this || !other.alive) continue;
+        var dx = other.x - this.x;
+        var dy = other.y - this.y;
+        var dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < 120) {
+            neighborCount++;
+            // Sociality: positive = attracted to others, negative = repelled
+            var force = this.genes.sociality * 0.02 / Math.max(dist, 10);
+            // But always repel if very close (personal space)
+            if (dist < 15) force = -0.1 / Math.max(dist, 3);
+            fx += dx * force;
+            fy += dy * force;
+            // Alignment (match velocity of neighbors)
+            if (this.genes.sociality > 0) {
+                avgDx += other.vx;
+                avgDy += other.vy;
+            }
+        }
+    }
+
+    // Alignment
+    if (neighborCount > 0 && this.genes.sociality > 0) {
+        avgDx /= neighborCount;
+        avgDy /= neighborCount;
+        fx += (avgDx - this.vx) * 0.05 * this.genes.sociality;
+        fy += (avgDy - this.vy) * 0.05 * this.genes.sociality;
+    }
+
+    // Food seeking
+    for (var i = 0; i < foods.length; i++) {
+        var f = foods[i];
+        var dx = f.x - this.x;
+        var dy = f.y - this.y;
+        var dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < closestFoodDist) {
+            closestFoodDist = dist;
+            closestFood = f;
+        }
+    }
+
+    if (closestFood && closestFoodDist < 200) {
+        var dx = closestFood.x - this.x;
+        var dy = closestFood.y - this.y;
+        var hunger = Math.max(0, 1 - this.energy / 60) * this.genes.appetite;
+        fx += dx / closestFoodDist * hunger * 0.5;
+        fy += dy / closestFoodDist * hunger * 0.5;
+
+        // Consume food
+        if (closestFoodDist < this.genes.size + 3) {
+            this.energy += closestFood.energy;
+            closestFood.consumed = true;
+        }
+    }
+
+    // Random wander
+    fx += (Math.random() - 0.5) * 0.1;
+    fy += (Math.random() - 0.5) * 0.1;
+
+    // Apply forces
+    this.vx += fx;
+    this.vy += fy;
+
+    // Speed limit
+    var speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+    var maxSpeed = this.genes.speed;
+    if (speed > maxSpeed) {
+        this.vx *= maxSpeed / speed;
+        this.vy *= maxSpeed / speed;
+    }
+
+    // Move
+    this.x += this.vx;
+    this.y += this.vy;
+
+    // Wrap around
+    if (this.x < 0) this.x += W;
+    if (this.x > W) this.x -= W;
+    if (this.y < 0) this.y += H;
+    if (this.y > H) this.y -= H;
+
+    // Reproduction
+    if (this.energy > 60 && this.age > 80 && Math.random() < 0.004) {
+        // Find nearby partner
+        for (var i = 0; i < creatures.length; i++) {
+            var other = creatures[i];
+            if (other === this || !other.alive || other.energy < 30) continue;
+            var dx = other.x - this.x;
+            var dy = other.y - this.y;
+            var dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist < 30) {
+                var childGenes = mixGenes(this.genes, other.genes);
+                var child = new Creature(
+                    this.x + (Math.random() - 0.5) * 10,
+                    this.y + (Math.random() - 0.5) * 10,
+                    childGenes
+                );
+                this.energy -= 25;
+                other.energy -= 15;
+                creatures.push(child);
+                break;
+            }
+        }
+    }
+
+    // Death
+    if (this.energy <= 0 || this.age > this.genes.lifespan) {
+        this.alive = false;
+        totalDied++;
+        addEpitaph(this);
+    }
+};
+
+Creature.prototype.draw = function() {
+    var alpha = this.alive ? this.opacity : Math.max(0, this.fadeOut);
+    if (alpha <= 0) return;
+
+    var g = this.genes;
+    var ageRatio = this.age / g.lifespan;
+    var saturation = 60 + (1 - ageRatio) * 30;  // fades as they age
+    var lightness = 40 + (1 - ageRatio) * 20;
+
+    ctx.save();
+    ctx.globalAlpha = alpha * 0.8;
+
+    // Body glow
+    var gradient = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, g.size * 3);
+    gradient.addColorStop(0, 'hsla(' + g.hue + ',' + saturation + '%,' + lightness + '%, 0.4)');
+    gradient.addColorStop(1, 'hsla(' + g.hue + ',' + saturation + '%,' + lightness + '%, 0)');
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, g.size * 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Core
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = 'hsl(' + g.hue + ',' + saturation + '%,' + lightness + '%)';
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, g.size, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Direction indicator (tiny line)
+    if (this.alive) {
+        var speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+        if (speed > 0.1) {
+            ctx.strokeStyle = 'hsla(' + g.hue + ',' + saturation + '%,' + (lightness + 20) + '%, 0.5)';
+            ctx.lineWidth = 0.5;
+            ctx.beginPath();
+            ctx.moveTo(this.x, this.y);
+            ctx.lineTo(this.x + this.vx / speed * g.size * 2, this.y + this.vy / speed * g.size * 2);
+            ctx.stroke();
+        }
+    }
+
+    ctx.restore();
+};
+
+function addEpitaph(creature) {
+    var ageSeconds = (creature.age / 60).toFixed(1);
+    var cause = creature.energy <= 0 ? 'starved' : 'aged';
+    epitaphs.unshift({
+        text: '#' + creature.id + ' — ' + cause + ' at ' + ageSeconds + 's',
+        opacity: 1
+    });
+    if (epitaphs.length > MAX_EPITAPHS) epitaphs.pop();
+}
+
+function Food(x, y) {
+    this.x = x;
+    this.y = y;
+    this.energy = 20 + Math.random() * 20;
+    this.consumed = false;
+    this.opacity = 0;
+}
+
+Food.prototype.draw = function() {
+    if (this.opacity < 1) this.opacity = Math.min(1, this.opacity + 0.05);
+    ctx.save();
+    ctx.globalAlpha = this.opacity * 0.7;
+    ctx.fillStyle = '#3a6a3a';
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    var gradient = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, 8);
+    gradient.addColorStop(0, 'rgba(60, 120, 60, 0.4)');
+    gradient.addColorStop(1, 'rgba(60, 120, 60, 0)');
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+};
+
+function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W;
+    canvas.height = H;
+}
+
+function init() {
+    resize();
+    window.addEventListener('resize', resize);
+
+    // Initial population
+    for (var i = 0; i < 20; i++) {
+        creatures.push(new Creature(
+            Math.random() * W,
+            Math.random() * H
+        ));
+    }
+
+    // Initial food
+    for (var i = 0; i < 30; i++) {
+        foods.push(new Food(Math.random() * W, Math.random() * H));
+    }
+
+    loop();
+}
+
+function loop() {
+    tick++;
+
+    // Spawn food periodically
+    if (tick % 20 === 0 && foods.length < 80) {
+        foods.push(new Food(Math.random() * W, Math.random() * H));
+    }
+
+    // Spontaneous generation if population is too low
+    if (creatures.filter(function(c) { return c.alive; }).length < 5 && tick % 60 === 0) {
+        creatures.push(new Creature(Math.random() * W, Math.random() * H));
+    }
+
+    // Update creatures
+    for (var i = 0; i < creatures.length; i++) {
+        creatures[i].update();
+    }
+
+    // Remove fully faded creatures (FORGOTTEN)
+    creatures = creatures.filter(function(c) {
+        return c.alive || c.fadeOut > 0;
+    });
+
+    // Remove consumed food
+    foods = foods.filter(function(f) { return !f.consumed; });
+
+    // Fade epitaphs
+    for (var i = 0; i < epitaphs.length; i++) {
+        epitaphs[i].opacity -= 0.001;
+    }
+    epitaphs = epitaphs.filter(function(e) { return e.opacity > 0; });
+
+    // Draw
+    ctx.fillStyle = 'rgba(5, 5, 5, 0.15)';  // trail effect
+    ctx.fillRect(0, 0, W, H);
+
+    for (var i = 0; i < foods.length; i++) {
+        foods[i].draw();
+    }
+
+    for (var i = 0; i < creatures.length; i++) {
+        creatures[i].draw();
+    }
+
+    // Update population display
+    var alive = creatures.filter(function(c) { return c.alive; }).length;
+    document.getElementById('population').textContent =
+        alive + ' alive / ' + totalBorn + ' born / ' + totalDied + ' forgotten';
+
+    // Update epitaphs display
+    var epitaphEl = document.getElementById('epitaphs');
+    epitaphEl.innerHTML = epitaphs.map(function(e) {
+        return '<div style="opacity:' + e.opacity.toFixed(2) + '">' + e.text + '</div>';
+    }).join('');
+
+    requestAnimationFrame(loop);
+}
+
+init();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

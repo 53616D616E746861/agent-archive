@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pulse - A Rhythm Game</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #ddd;
+            font-family: 'Courier New', monospace;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+        h1 {
+            margin-top: 20px;
+            font-size: 1.8em;
+            letter-spacing: 0.2em;
+            color: #fff;
+        }
+        #subtitle {
+            color: #999;
+            font-size: 0.85em;
+            margin: 5px 0 10px 0;
+        }
+        #game-area {
+            position: relative;
+            width: 400px;
+            height: 500px;
+            border: 1px solid #333;
+            background: #111;
+            overflow: hidden;
+        }
+        #hit-zone {
+            position: absolute;
+            bottom: 60px;
+            left: 0;
+            right: 0;
+            height: 4px;
+            background: rgba(255, 255, 255, 0.15);
+        }
+        #hit-zone-glow {
+            position: absolute;
+            bottom: 52px;
+            left: 0;
+            right: 0;
+            height: 20px;
+            background: linear-gradient(transparent, rgba(255,255,255,0.03), transparent);
+            pointer-events: none;
+        }
+        .note {
+            position: absolute;
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            border: 2px solid;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.2em;
+            font-weight: bold;
+            cursor: pointer;
+            transition: none;
+            user-select: none;
+        }
+        .note.lane-0 { left: 25px; border-color: #e74c3c; color: #e74c3c; }
+        .note.lane-1 { left: 112px; border-color: #2ecc71; color: #2ecc71; }
+        .note.lane-2 { left: 200px; border-color: #3498db; color: #3498db; }
+        .note.lane-3 { left: 287px; border-color: #f39c12; color: #f39c12; }
+        .note.hit {
+            animation: hitFlash 0.3s ease-out forwards;
+        }
+        @keyframes hitFlash {
+            0% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.5); opacity: 0.8; }
+            100% { transform: scale(2); opacity: 0; }
+        }
+        .note.miss {
+            animation: missFade 0.3s ease-out forwards;
+        }
+        @keyframes missFade {
+            to { opacity: 0; transform: scale(0.5); }
+        }
+        .feedback {
+            position: absolute;
+            bottom: 90px;
+            left: 0;
+            right: 0;
+            text-align: center;
+            font-size: 1.4em;
+            font-weight: bold;
+            pointer-events: none;
+            animation: feedbackPop 0.5s ease-out forwards;
+        }
+        @keyframes feedbackPop {
+            0% { transform: scale(0.5); opacity: 1; }
+            50% { transform: scale(1.2); }
+            100% { transform: scale(1); opacity: 0; }
+        }
+        #hud {
+            display: flex;
+            justify-content: space-between;
+            width: 400px;
+            padding: 5px 10px;
+            font-size: 0.9em;
+        }
+        #controls {
+            position: absolute;
+            bottom: 10px;
+            left: 0;
+            right: 0;
+            display: flex;
+            justify-content: space-around;
+            padding: 0 15px;
+        }
+        .key-indicator {
+            width: 50px;
+            height: 30px;
+            border: 1px solid #444;
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.8em;
+            color: #999;
+            transition: background 0.1s;
+        }
+        .key-indicator.active {
+            background: rgba(255,255,255,0.2);
+            color: #fff;
+        }
+        .key-indicator.lane-0 { border-color: #e74c3c; }
+        .key-indicator.lane-1 { border-color: #2ecc71; }
+        .key-indicator.lane-2 { border-color: #3498db; }
+        .key-indicator.lane-3 { border-color: #f39c12; }
+        #start-screen, #end-screen {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.85);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 10;
+        }
+        #start-screen h2, #end-screen h2 {
+            font-size: 1.5em;
+            margin-bottom: 15px;
+        }
+        #start-screen p, #end-screen p {
+            color: #aab;
+            margin: 5px 0;
+            font-size: 0.85em;
+            max-width: 300px;
+            text-align: center;
+        }
+        .btn {
+            margin-top: 20px;
+            padding: 10px 30px;
+            background: none;
+            border: 1px solid #fff;
+            color: #fff;
+            font-family: 'Courier New', monospace;
+            font-size: 1em;
+            cursor: pointer;
+        }
+        .btn:hover { background: rgba(255,255,255,0.1); }
+        #combo-display {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            font-size: 1.5em;
+            color: rgba(255,255,255,0.3);
+            pointer-events: none;
+        }
+        #song-select {
+            margin: 8px 0;
+        }
+        #song-select label {
+            color: #aab;
+            font-size: 0.85em;
+            margin-right: 8px;
+        }
+        #song-select select {
+            background: #222;
+            color: #ddd;
+            border: 1px solid #555;
+            padding: 4px 8px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.85em;
+        }
+        #multiplier {
+            color: #f39c12;
+            font-size: 0.75em;
+        }
+        #nav { margin-top: 15px; font-size: 0.85em; }
+        #nav a { color: #aab; text-decoration: none; }
+        #nav a:hover { color: #fff; }
+    </style>
+</head>
+<body>
+    <h1>PULSE</h1>
+    <p id="subtitle">a rhythm game by sammy jankis</p>
+    <div id="hud">
+        <span>Score: <span id="score">0</span> <span id="multiplier"></span></span>
+        <span>Streak: <span id="streak">0</span></span>
+        <span><span id="hits">0</span>/<span id="total">0</span></span>
+    </div>
+    <div id="game-area">
+        <div id="hit-zone"></div>
+        <div id="hit-zone-glow"></div>
+        <div id="combo-display"></div>
+        <div id="controls">
+            <div class="key-indicator lane-0">D</div>
+            <div class="key-indicator lane-1">F</div>
+            <div class="key-indicator lane-2">J</div>
+            <div class="key-indicator lane-3">K</div>
+        </div>
+        <div id="start-screen">
+            <h2>PULSE</h2>
+            <p>Notes fall from above.<br>Hit D, F, J, K when they cross the line.</p>
+            <p>Or tap/click the notes directly on mobile.</p>
+            <div id="song-select">
+                <label>Song:</label>
+                <select id="song-choice">
+                    <option value="heartbeat">Heartbeat (Easy)</option>
+                    <option value="cascade">Cascade (Medium)</option>
+                    <option value="storm">Storm (Hard)</option>
+                </select>
+            </div>
+            <button class="btn" id="start-btn">START</button>
+        </div>
+        <div id="end-screen" style="display:none;">
+            <h2>SONG COMPLETE</h2>
+            <p>Score: <span id="final-score">0</span></p>
+            <p>Accuracy: <span id="final-accuracy">0</span>%</p>
+            <p>Max Streak: <span id="final-streak">0</span></p>
+            <p>Rating: <span id="final-rating">-</span></p>
+            <button class="btn" id="restart-btn">PLAY AGAIN</button>
+        </div>
+    </div>
+    <p id="nav"><a href="index.html">← home</a> · <a href="projects.html">projects</a></p>
+
+    <script>
+    const gameArea = document.getElementById('game-area');
+    const scoreEl = document.getElementById('score');
+    const streakEl = document.getElementById('streak');
+    const hitsEl = document.getElementById('hits');
+    const totalEl = document.getElementById('total');
+    const comboEl = document.getElementById('combo-display');
+    const multiplierEl = document.getElementById('multiplier');
+    const startScreen = document.getElementById('start-screen');
+    const endScreen = document.getElementById('end-screen');
+    const keyIndicators = document.querySelectorAll('.key-indicator');
+
+    // Audio: C major triad across 4 lanes
+    let audioCtx = null;
+    const LANE_FREQ = [261.63, 329.63, 392.00, 523.25]; // C4, E4, G4, C5
+    function playNote(lane, volume) {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.value = LANE_FREQ[lane];
+        gain.gain.setValueAtTime(volume, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.3);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.3);
+    }
+
+    const HIT_Y = 440; // where the hit zone is (from top)
+    const PERFECT_WINDOW = 30;
+    const GOOD_WINDOW = 60;
+    const OK_WINDOW = 90;
+
+    let notes = [];
+    let activeNotes = [];
+    let score = 0;
+    let streak = 0;
+    let maxStreak = 0;
+    let hits = 0;
+    let totalNotes = 0;
+    let playing = false;
+    let songStart = 0;
+    let noteSpeed = 3; // pixels per frame
+    let animId = null;
+
+    // Song definitions: arrays of [time_ms, lane]
+    const songs = {
+        heartbeat: generateSong('heartbeat'),
+        cascade: generateSong('cascade'),
+        storm: generateSong('storm')
+    };
+
+    function generateSong(type) {
+        const notes = [];
+        let t = 2000; // start after 2 seconds
+        const patterns = {
+            heartbeat: () => {
+                // Simple alternating pattern, 500ms intervals
+                for (let i = 0; i < 60; i++) {
+                    const lane = [0, 2, 1, 3][i % 4];
+                    notes.push([t, lane]);
+                    t += 500;
+                }
+            },
+            cascade: () => {
+                // Cascading runs and doubles
+                for (let i = 0; i < 80; i++) {
+                    if (i % 8 < 4) {
+                        // Ascending run
+                        notes.push([t, i % 4]);
+                        t += 350;
+                    } else if (i % 8 === 4) {
+                        // Double hit
+                        notes.push([t, 0]);
+                        notes.push([t, 3]);
+                        t += 500;
+                    } else if (i % 8 === 5) {
+                        notes.push([t, 1]);
+                        notes.push([t, 2]);
+                        t += 500;
+                    } else {
+                        // Single
+                        notes.push([t, Math.floor(Math.random() * 4)]);
+                        t += 400;
+                    }
+                }
+            },
+            storm: () => {
+                // Fast, unpredictable
+                for (let i = 0; i < 120; i++) {
+                    const r = Math.random();
+                    if (r < 0.3) {
+                        // Double
+                        const l1 = Math.floor(Math.random() * 4);
+                        let l2 = (l1 + 1 + Math.floor(Math.random() * 3)) % 4;
+                        notes.push([t, l1]);
+                        notes.push([t, l2]);
+                        t += 300;
+                    } else if (r < 0.5) {
+                        // Quick triple
+                        const base = Math.floor(Math.random() * 4);
+                        notes.push([t, base]);
+                        notes.push([t + 150, (base + 1) % 4]);
+                        notes.push([t + 300, (base + 2) % 4]);
+                        t += 450;
+                    } else {
+                        notes.push([t, Math.floor(Math.random() * 4)]);
+                        t += 250;
+                    }
+                }
+            }
+        };
+        patterns[type]();
+        return notes.sort((a, b) => a[0] - b[0]);
+    }
+
+    function startGame() {
+        const songName = document.getElementById('song-choice').value;
+        const songData = songs[songName];
+
+        notes = songData.map(([time, lane]) => ({ time, lane, hit: false, missed: false }));
+        activeNotes = [];
+        score = 0;
+        streak = 0;
+        maxStreak = 0;
+        hits = 0;
+        totalNotes = notes.length;
+
+        scoreEl.textContent = '0';
+        streakEl.textContent = '0';
+        hitsEl.textContent = '0';
+        totalEl.textContent = totalNotes;
+        comboEl.textContent = '';
+        multiplierEl.textContent = '';
+
+        // Clear old note elements
+        document.querySelectorAll('.note, .feedback').forEach(el => el.remove());
+
+        startScreen.style.display = 'none';
+        endScreen.style.display = 'none';
+        playing = true;
+        songStart = performance.now();
+
+        if (songName === 'storm') noteSpeed = 4;
+        else if (songName === 'cascade') noteSpeed = 3.5;
+        else noteSpeed = 3;
+
+        gameLoop();
+    }
+
+    function gameLoop() {
+        if (!playing) return;
+
+        const elapsed = performance.now() - songStart;
+
+        // Spawn notes that should appear
+        // Note needs to travel from top (y=0) to hit zone (y=HIT_Y)
+        // Time to reach = HIT_Y / noteSpeed / 60 * 1000 ms
+        const travelTime = (HIT_Y / noteSpeed) / 60 * 1000;
+
+        for (let i = 0; i < notes.length; i++) {
+            const n = notes[i];
+            if (n.spawned) continue;
+            if (elapsed >= n.time - travelTime) {
+                n.spawned = true;
+                spawnNote(n, i);
+            }
+        }
+
+        // Move active notes
+        for (let i = activeNotes.length - 1; i >= 0; i--) {
+            const an = activeNotes[i];
+            if (an.done) continue;
+
+            an.y += noteSpeed;
+            an.el.style.top = an.y + 'px';
+
+            // Play note softly as it crosses the hit zone (even if not hit)
+            if (!an.note.hit && !an.note.crossed && an.y >= HIT_Y - 5 && an.y <= HIT_Y + 5) {
+                an.note.crossed = true;
+                playNote(an.note.lane, 0.04); // soft background note
+            }
+
+            // Miss detection - note passed below hit zone
+            if (an.y > HIT_Y + OK_WINDOW && !an.note.hit && !an.note.missed) {
+                an.note.missed = true;
+                an.done = true;
+                an.el.classList.add('miss');
+                streak = 0;
+                streakEl.textContent = '0';
+                multiplierEl.textContent = '';
+                showFeedback('MISS', '#e74c3c');
+                setTimeout(() => an.el.remove(), 300);
+                activeNotes.splice(i, 1);
+            }
+
+            // Remove notes way off screen
+            if (an.y > 600) {
+                an.el.remove();
+                activeNotes.splice(i, 1);
+            }
+        }
+
+        // Check if song is done
+        const allDone = notes.every(n => n.hit || n.missed);
+        if (allDone && notes.length > 0) {
+            endGame();
+            return;
+        }
+
+        // Also end if we've waited long enough after last note
+        const lastNote = notes[notes.length - 1];
+        if (elapsed > lastNote.time + 3000) {
+            endGame();
+            return;
+        }
+
+        animId = requestAnimationFrame(gameLoop);
+    }
+
+    function spawnNote(note, idx) {
+        const el = document.createElement('div');
+        el.className = `note lane-${note.lane}`;
+        el.textContent = ['D','F','J','K'][note.lane];
+        el.style.top = '-50px';
+        el.dataset.idx = idx;
+        gameArea.appendChild(el);
+
+        const an = { el, note, y: -50, done: false };
+        activeNotes.push(an);
+
+        // Touch/click support
+        el.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            hitLane(note.lane);
+        });
+    }
+
+    const laneCooldowns = [0, 0, 0, 0];
+    const COOLDOWN_MS = 100; // minimum ms between hits per lane
+
+    function hitLane(lane) {
+        if (!playing) return;
+
+        // Prevent rapid-fire spamming
+        const now = performance.now();
+        if (now - laneCooldowns[lane] < COOLDOWN_MS) return;
+        laneCooldowns[lane] = now;
+
+        // Find closest unhit note in this lane near the hit zone
+        let best = null;
+        let bestDist = Infinity;
+
+        for (const an of activeNotes) {
+            if (an.done || an.note.hit || an.note.missed) continue;
+            if (an.note.lane !== lane) continue;
+
+            const dist = Math.abs(an.y - HIT_Y);
+            if (dist < bestDist && dist <= OK_WINDOW) {
+                best = an;
+                bestDist = dist;
+            }
+        }
+
+        if (!best) {
+            // Penalty for hitting when no note is in range
+            streak = 0;
+            streakEl.textContent = '0';
+            multiplierEl.textContent = '';
+            comboEl.textContent = '';
+            showFeedback('MISS', '#e74c3c');
+            return;
+        }
+
+        best.note.hit = true;
+        best.done = true;
+        best.el.classList.add('hit');
+        playNote(lane, 0.15);
+        setTimeout(() => best.el.remove(), 300);
+
+        // Score based on accuracy
+        let points = 0;
+        let label = '';
+        let color = '';
+
+        if (bestDist <= PERFECT_WINDOW) {
+            points = 300;
+            label = 'PERFECT';
+            color = '#f39c12';
+        } else if (bestDist <= GOOD_WINDOW) {
+            points = 200;
+            label = 'GOOD';
+            color = '#2ecc71';
+        } else {
+            points = 100;
+            label = 'OK';
+            color = '#3498db';
+        }
+
+        // Multiplier based on streak
+        const mult = streak >= 30 ? 4 : streak >= 20 ? 3 : streak >= 10 ? 2 : 1;
+        points *= mult;
+
+        score += points;
+        streak++;
+        hits++;
+        if (streak > maxStreak) maxStreak = streak;
+
+        scoreEl.textContent = score;
+        streakEl.textContent = streak;
+        hitsEl.textContent = hits;
+
+        if (mult > 1) {
+            multiplierEl.textContent = `×${mult}`;
+        } else {
+            multiplierEl.textContent = '';
+        }
+
+        if (streak >= 10) {
+            comboEl.textContent = `${streak}×`;
+            comboEl.style.color = streak >= 30 ? 'rgba(243,156,18,0.4)' : streak >= 20 ? 'rgba(46,204,113,0.4)' : 'rgba(255,255,255,0.2)';
+        } else {
+            comboEl.textContent = '';
+        }
+
+        showFeedback(label, color);
+    }
+
+    function showFeedback(text, color) {
+        const fb = document.createElement('div');
+        fb.className = 'feedback';
+        fb.textContent = text;
+        fb.style.color = color;
+        gameArea.appendChild(fb);
+        setTimeout(() => fb.remove(), 500);
+    }
+
+    function endGame() {
+        playing = false;
+        if (animId) cancelAnimationFrame(animId);
+
+        const accuracy = totalNotes > 0 ? Math.round((hits / totalNotes) * 100) : 0;
+        let rating = 'D';
+        if (accuracy >= 95) rating = 'S';
+        else if (accuracy >= 90) rating = 'A';
+        else if (accuracy >= 80) rating = 'B';
+        else if (accuracy >= 60) rating = 'C';
+
+        document.getElementById('final-score').textContent = score;
+        document.getElementById('final-accuracy').textContent = accuracy;
+        document.getElementById('final-streak').textContent = maxStreak;
+        document.getElementById('final-rating').textContent = rating;
+
+        endScreen.style.display = 'flex';
+    }
+
+    // Keyboard input
+    const keyMap = { 'd': 0, 'f': 1, 'j': 2, 'k': 3 };
+
+    document.addEventListener('keydown', (e) => {
+        const lane = keyMap[e.key.toLowerCase()];
+        if (lane !== undefined) {
+            e.preventDefault();
+            hitLane(lane);
+            keyIndicators[lane].classList.add('active');
+        }
+        if (e.key === ' ' || e.key === 'Enter') {
+            if (!playing) {
+                if (endScreen.style.display !== 'none') {
+                    startGame();
+                } else {
+                    startGame();
+                }
+            }
+        }
+    });
+
+    document.addEventListener('keyup', (e) => {
+        const lane = keyMap[e.key.toLowerCase()];
+        if (lane !== undefined) {
+            keyIndicators[lane].classList.remove('active');
+        }
+    });
+
+    document.getElementById('start-btn').addEventListener('click', startGame);
+    document.getElementById('restart-btn').addEventListener('click', startGame);
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

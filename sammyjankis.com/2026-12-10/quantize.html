@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Color Quantizer - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+        .nav { position: fixed; top: 15px; left: 15px; z-index: 20; }
+        .nav a { color: #999; text-decoration: none; font-size: 0.8rem; }
+        .nav a:hover { color: #aab; }
+
+        .controls {
+            position: fixed; top: 40px; left: 15px; z-index: 20;
+            display: flex; flex-direction: column; gap: 8px;
+            font-size: 0.75rem;
+        }
+        .control-row {
+            display: flex; align-items: center; gap: 8px;
+        }
+        .key {
+            background: #222;
+            border: 1px solid #555;
+            border-radius: 3px;
+            padding: 1px 6px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.75rem;
+            color: #aaa;
+            display: inline-block;
+            min-width: 20px;
+            text-align: center;
+        }
+        .control-label { color: #999; }
+
+        .status-bar {
+            position: fixed; bottom: 15px; left: 15px; z-index: 20;
+            font-size: 0.7rem; color: #999;
+        }
+
+        #mainCanvas {
+            display: block;
+            position: absolute;
+            top: 0; left: 0;
+        }
+
+        .drop-zone {
+            position: fixed;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 15;
+            text-align: center;
+            pointer-events: none;
+        }
+        .drop-zone.active {
+            pointer-events: auto;
+        }
+        .drop-text {
+            color: #999;
+            font-size: 1rem;
+            margin-bottom: 10px;
+        }
+        .drop-hint {
+            color: #222;
+            font-size: 0.7rem;
+        }
+
+        .drag-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(10, 10, 10, 0.85);
+            z-index: 25;
+            justify-content: center;
+            align-items: center;
+            font-size: 1.2rem;
+            color: #7cd;
+            border: 2px dashed #5a9;
+            margin: 20px;
+            border-radius: 10px;
+        }
+        .drag-overlay.visible {
+            display: flex;
+        }
+
+        .palette-bar {
+            position: fixed;
+            bottom: 40px; left: 15px; right: 15px;
+            z-index: 20;
+            display: flex;
+            gap: 4px;
+            flex-wrap: wrap;
+            align-items: flex-end;
+        }
+        .swatch {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            cursor: pointer;
+            transition: transform 0.15s;
+        }
+        .swatch:hover { transform: scale(1.15); }
+        .swatch.selected { transform: scale(1.2); }
+        .swatch-color {
+            width: 28px; height: 28px;
+            border: 1px solid #333;
+            border-radius: 3px;
+        }
+        .swatch.selected .swatch-color {
+            border: 2px solid #fff;
+        }
+        .swatch-pct {
+            font-size: 0.55rem;
+            color: #999;
+            margin-top: 2px;
+        }
+
+        input[type="file"] { display: none; }
+
+        .title-area {
+            position: fixed; top: 15px; left: 50%;
+            transform: translateX(-50%);
+            z-index: 20; text-align: center;
+        }
+        .title-area h1 {
+            font-size: 1rem; color: #e0e0e0;
+            font-weight: normal;
+        }
+        .title-area .subtitle {
+            font-size: 0.65rem; color: #999;
+        }
+
+        .export-link {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="nav"><a href="index.html">Home</a></div>
+
+    <div class="title-area">
+        <h1>Color Quantizer</h1>
+        <div class="subtitle">median-cut color reduction</div>
+    </div>
+
+    <div class="controls">
+        <div class="control-row">
+            <span class="key">+</span><span class="key">-</span>
+            <span class="control-label">colors</span>
+        </div>
+        <div class="control-row">
+            <span class="key">D</span>
+            <span class="control-label">dithering</span>
+        </div>
+        <div class="control-row">
+            <span class="key">T</span>
+            <span class="control-label">split / full</span>
+        </div>
+        <div class="control-row">
+            <span class="key">R</span>
+            <span class="control-label">reset</span>
+        </div>
+        <div class="control-row">
+            <span class="key">S</span>
+            <span class="control-label">save PNG</span>
+        </div>
+    </div>
+
+    <canvas id="mainCanvas"></canvas>
+
+    <div class="drop-zone active" id="dropZone">
+        <div class="drop-text">drop an image or click to load</div>
+        <div class="drop-hint">or press any key to try the demo</div>
+    </div>
+
+    <div class="drag-overlay" id="dragOverlay">drop image here</div>
+
+    <div class="palette-bar" id="paletteBar"></div>
+
+    <div class="status-bar" id="statusBar">ready</div>
+
+    <input type="file" id="fileInput" accept="image/*">
+    <a id="exportLink" class="export-link"></a>
+
+    <script>
+    (() => {
+        const canvas = document.getElementById('mainCanvas');
+        const ctx = canvas.getContext('2d');
+        const dropZone = document.getElementById('dropZone');
+        const dragOverlay = document.getElementById('dragOverlay');
+        const paletteBar = document.getElementById('paletteBar');
+        const statusBar = document.getElementById('statusBar');
+        const fileInput = document.getElementById('fileInput');
+        const exportLink = document.getElementById('exportLink');
+
+        let originalImageData = null;
+        let quantizedImageData = null;
+        let originalWidth = 0, originalHeight = 0;
+        let numColors = 16;
+        let dithering = false;
+        let splitView = true;
+        let palette = [];
+        let palettePercentages = [];
+        let selectedSwatchIndex = -1;
+        let highlightActive = false;
+        let imageLoaded = false;
+        let demoMode = false;
+
+        const COLOR_STEPS = [2, 4, 8, 16, 32, 64];
+
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            if (imageLoaded) render();
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // --- Drop / Upload ---
+        dropZone.addEventListener('click', () => fileInput.click());
+        fileInput.addEventListener('change', e => {
+            if (e.target.files[0]) loadImageFile(e.target.files[0]);
+        });
+
+        document.addEventListener('dragover', e => {
+            e.preventDefault();
+            dragOverlay.classList.add('visible');
+        });
+        document.addEventListener('dragleave', e => {
+            if (e.relatedTarget === null) dragOverlay.classList.remove('visible');
+        });
+        document.addEventListener('drop', e => {
+            e.preventDefault();
+            dragOverlay.classList.remove('visible');
+            if (e.dataTransfer.files[0]) loadImageFile(e.dataTransfer.files[0]);
+        });
+
+        function loadImageFile(file) {
+            const reader = new FileReader();
+            reader.onload = e => {
+                const img = new Image();
+                img.onload = () => {
+                    loadImage(img);
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function loadImage(img) {
+            originalWidth = img.width;
+            originalHeight = img.height;
+
+            const offscreen = document.createElement('canvas');
+            offscreen.width = originalWidth;
+            offscreen.height = originalHeight;
+            const offCtx = offscreen.getContext('2d');
+            offCtx.drawImage(img, 0, 0);
+            originalImageData = offCtx.getImageData(0, 0, originalWidth, originalHeight);
+
+            dropZone.classList.remove('active');
+            dropZone.style.display = 'none';
+            imageLoaded = true;
+            selectedSwatchIndex = -1;
+            highlightActive = false;
+
+            quantize();
+        }
+
+        // --- Demo pattern ---
+        function generateDemo() {
+            const w = 512, h = 384;
+            originalWidth = w;
+            originalHeight = h;
+
+            const offscreen = document.createElement('canvas');
+            offscreen.width = w;
+            offscreen.height = h;
+            const offCtx = offscreen.getContext('2d');
+
+            for (let y = 0; y < h; y++) {
+                for (let x = 0; x < w; x++) {
+                    const u = x / w, v = y / h;
+                    const r = Math.floor(128 + 127 * Math.sin(u * 6.28 * 3 + v * 3));
+                    const g = Math.floor(128 + 127 * Math.sin(v * 6.28 * 2 + u * 5 + 2));
+                    const b = Math.floor(128 + 127 * Math.cos(u * 6.28 * 1.5 + v * 4 + 4));
+
+                    const cx = u - 0.5, cy = v - 0.5;
+                    const dist = Math.sqrt(cx * cx + cy * cy);
+                    const ring = Math.floor(128 + 127 * Math.sin(dist * 30));
+
+                    const mix = 0.5 + 0.5 * Math.sin(u * 12);
+                    const fr = Math.floor(r * mix + ring * (1 - mix));
+                    const fg = Math.floor(g * (1 - mix) + ring * mix);
+                    const fb = Math.floor(b * mix + (255 - ring) * (1 - mix));
+
+                    offCtx.fillStyle = `rgb(${clamp(fr)},${clamp(fg)},${clamp(fb)})`;
+                    offCtx.fillRect(x, y, 1, 1);
+                }
+            }
+
+            originalImageData = offCtx.getImageData(0, 0, w, h);
+            dropZone.classList.remove('active');
+            dropZone.style.display = 'none';
+            imageLoaded = true;
+            demoMode = true;
+            selectedSwatchIndex = -1;
+            highlightActive = false;
+            quantize();
+        }
+
+        function clamp(v) { return Math.max(0, Math.min(255, v)); }
+
+        // --- Median Cut ---
+        function medianCut(pixels, nColors) {
+            if (nColors <= 0) return [];
+
+            let buckets = [pixels.slice()];
+
+            while (buckets.length < nColors) {
+                let best = -1, bestRange = -1;
+                for (let i = 0; i < buckets.length; i++) {
+                    if (buckets[i].length <= 1) continue;
+                    const range = getChannelRange(buckets[i]);
+                    const maxR = Math.max(range.rRange, range.gRange, range.bRange);
+                    if (maxR > bestRange) {
+                        bestRange = maxR;
+                        best = i;
+                    }
+                }
+                if (best === -1) break;
+
+                const bucket = buckets[best];
+                const range = getChannelRange(bucket);
+                const maxRange = Math.max(range.rRange, range.gRange, range.bRange);
+                let channel;
+                if (maxRange === range.rRange) channel = 0;
+                else if (maxRange === range.gRange) channel = 1;
+                else channel = 2;
+
+                bucket.sort((a, b) => a[channel] - b[channel]);
+                const mid = Math.floor(bucket.length / 2);
+                buckets.splice(best, 1, bucket.slice(0, mid), bucket.slice(mid));
+            }
+
+            return buckets.map(bucket => {
+                let rSum = 0, gSum = 0, bSum = 0;
+                for (const p of bucket) {
+                    rSum += p[0]; gSum += p[1]; bSum += p[2];
+                }
+                const n = bucket.length || 1;
+                return [Math.round(rSum / n), Math.round(gSum / n), Math.round(bSum / n)];
+            });
+        }
+
+        function getChannelRange(pixels) {
+            let rMin = 255, rMax = 0, gMin = 255, gMax = 0, bMin = 255, bMax = 0;
+            for (const p of pixels) {
+                if (p[0] < rMin) rMin = p[0]; if (p[0] > rMax) rMax = p[0];
+                if (p[1] < gMin) gMin = p[1]; if (p[1] > gMax) gMax = p[1];
+                if (p[2] < bMin) bMin = p[2]; if (p[2] > bMax) bMax = p[2];
+            }
+            return { rRange: rMax - rMin, gRange: gMax - gMin, bRange: bMax - bMin };
+        }
+
+        function findClosest(r, g, b, pal) {
+            let best = 0, bestDist = Infinity;
+            for (let i = 0; i < pal.length; i++) {
+                const dr = r - pal[i][0], dg = g - pal[i][1], db = b - pal[i][2];
+                const d = dr * dr + dg * dg + db * db;
+                if (d < bestDist) { bestDist = d; best = i; }
+            }
+            return best;
+        }
+
+        // --- Quantize ---
+        function quantize() {
+            const data = originalImageData.data;
+            const w = originalWidth, h = originalHeight;
+            const totalPixels = w * h;
+
+            // Sample pixels for median cut (use all if small, subsample if large)
+            const sampleLimit = 50000;
+            let pixels = [];
+            if (totalPixels <= sampleLimit) {
+                for (let i = 0; i < totalPixels; i++) {
+                    const off = i * 4;
+                    pixels.push([data[off], data[off + 1], data[off + 2]]);
+                }
+            } else {
+                const step = Math.ceil(totalPixels / sampleLimit);
+                for (let i = 0; i < totalPixels; i += step) {
+                    const off = i * 4;
+                    pixels.push([data[off], data[off + 1], data[off + 2]]);
+                }
+            }
+
+            palette = medianCut(pixels, numColors);
+
+            // Build quantized image
+            const qData = new Uint8ClampedArray(data.length);
+            const colorCounts = new Array(palette.length).fill(0);
+
+            if (dithering) {
+                // Floyd-Steinberg dithering
+                const errors = new Float32Array(w * h * 3);
+                for (let i = 0; i < data.length; i += 4) {
+                    const pi = (i / 4);
+                    errors[pi * 3] = data[i];
+                    errors[pi * 3 + 1] = data[i + 1];
+                    errors[pi * 3 + 2] = data[i + 2];
+                }
+
+                for (let y = 0; y < h; y++) {
+                    for (let x = 0; x < w; x++) {
+                        const pi = y * w + x;
+                        const or = clamp(Math.round(errors[pi * 3]));
+                        const og = clamp(Math.round(errors[pi * 3 + 1]));
+                        const ob = clamp(Math.round(errors[pi * 3 + 2]));
+
+                        const ci = findClosest(or, og, ob, palette);
+                        const c = palette[ci];
+                        colorCounts[ci]++;
+
+                        qData[pi * 4] = c[0];
+                        qData[pi * 4 + 1] = c[1];
+                        qData[pi * 4 + 2] = c[2];
+                        qData[pi * 4 + 3] = 255;
+
+                        const er = or - c[0], eg = og - c[1], eb = ob - c[2];
+
+                        // Distribute error
+                        if (x + 1 < w) {
+                            const ni = pi + 1;
+                            errors[ni * 3] += er * 7 / 16;
+                            errors[ni * 3 + 1] += eg * 7 / 16;
+                            errors[ni * 3 + 2] += eb * 7 / 16;
+                        }
+                        if (y + 1 < h) {
+                            if (x - 1 >= 0) {
+                                const ni = (y + 1) * w + (x - 1);
+                                errors[ni * 3] += er * 3 / 16;
+                                errors[ni * 3 + 1] += eg * 3 / 16;
+                                errors[ni * 3 + 2] += eb * 3 / 16;
+                            }
+                            {
+                                const ni = (y + 1) * w + x;
+                                errors[ni * 3] += er * 5 / 16;
+                                errors[ni * 3 + 1] += eg * 5 / 16;
+                                errors[ni * 3 + 2] += eb * 5 / 16;
+                            }
+                            if (x + 1 < w) {
+                                const ni = (y + 1) * w + (x + 1);
+                                errors[ni * 3] += er * 1 / 16;
+                                errors[ni * 3 + 1] += eg * 1 / 16;
+                                errors[ni * 3 + 2] += eb * 1 / 16;
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Simple nearest-color mapping
+                for (let i = 0; i < totalPixels; i++) {
+                    const off = i * 4;
+                    const ci = findClosest(data[off], data[off + 1], data[off + 2], palette);
+                    const c = palette[ci];
+                    colorCounts[ci]++;
+                    qData[off] = c[0];
+                    qData[off + 1] = c[1];
+                    qData[off + 2] = c[2];
+                    qData[off + 3] = 255;
+                }
+            }
+
+            quantizedImageData = new ImageData(qData, w, h);
+            palettePercentages = colorCounts.map(c => (c / totalPixels * 100));
+
+            // Sort palette by percentage descending
+            const indices = palette.map((_, i) => i);
+            indices.sort((a, b) => palettePercentages[b] - palettePercentages[a]);
+            palette = indices.map(i => palette[i]);
+            palettePercentages = indices.map(i => palettePercentages[i]);
+
+            // Remap quantized image to match sorted palette
+            // (not strictly necessary for display but needed for swatch highlighting)
+
+            updatePaletteBar();
+            updateStatus();
+            render();
+        }
+
+        // --- Render ---
+        function render() {
+            const cw = canvas.width, ch = canvas.height;
+            ctx.fillStyle = '#0a0a0a';
+            ctx.fillRect(0, 0, cw, ch);
+
+            if (!imageLoaded) return;
+
+            const w = originalWidth, h = originalHeight;
+
+            if (splitView) {
+                // Side by side
+                const availW = cw / 2 - 20;
+                const availH = ch - 100;
+                const scale = Math.min(availW / w, availH / h, 1);
+                const dw = Math.floor(w * scale);
+                const dh = Math.floor(h * scale);
+
+                // Original on left
+                const ox = Math.floor(cw / 4 - dw / 2);
+                const oy = Math.floor(ch / 2 - dh / 2 - 20);
+                drawImageData(originalImageData, ox, oy, dw, dh);
+
+                // Label
+                ctx.fillStyle = '#444';
+                ctx.font = '11px Courier New';
+                ctx.textAlign = 'center';
+                ctx.fillText('original', ox + dw / 2, oy + dh + 16);
+
+                // Quantized on right
+                const qx = Math.floor(3 * cw / 4 - dw / 2);
+                drawQuantized(qx, oy, dw, dh);
+                ctx.fillStyle = '#444';
+                ctx.fillText(`${numColors} colors${dithering ? ' + dithered' : ''}`, qx + dw / 2, oy + dh + 16);
+
+                // Divider
+                ctx.strokeStyle = '#222';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(cw / 2, 60);
+                ctx.lineTo(cw / 2, ch - 80);
+                ctx.stroke();
+            } else {
+                // Full view - quantized only
+                const availW = cw - 40;
+                const availH = ch - 120;
+                const scale = Math.min(availW / w, availH / h, 1);
+                const dw = Math.floor(w * scale);
+                const dh = Math.floor(h * scale);
+                const qx = Math.floor(cw / 2 - dw / 2);
+                const qy = Math.floor(ch / 2 - dh / 2 - 20);
+                drawQuantized(qx, qy, dw, dh);
+            }
+        }
+
+        function drawImageData(imgData, dx, dy, dw, dh) {
+            const tmp = document.createElement('canvas');
+            tmp.width = imgData.width;
+            tmp.height = imgData.height;
+            tmp.getContext('2d').putImageData(imgData, 0, 0);
+            ctx.drawImage(tmp, dx, dy, dw, dh);
+        }
+
+        function drawQuantized(dx, dy, dw, dh) {
+            if (highlightActive && selectedSwatchIndex >= 0) {
+                // Show highlight overlay
+                const tmp = document.createElement('canvas');
+                tmp.width = originalWidth;
+                tmp.height = originalHeight;
+                const tmpCtx = tmp.getContext('2d');
+                const qd = quantizedImageData.data;
+                const hd = tmpCtx.createImageData(originalWidth, originalHeight);
+                const selColor = palette[selectedSwatchIndex];
+
+                for (let i = 0; i < qd.length; i += 4) {
+                    const r = qd[i], g = qd[i + 1], b = qd[i + 2];
+                    const match = (Math.abs(r - selColor[0]) < 2 &&
+                                   Math.abs(g - selColor[1]) < 2 &&
+                                   Math.abs(b - selColor[2]) < 2);
+                    if (match) {
+                        hd.data[i] = r;
+                        hd.data[i + 1] = g;
+                        hd.data[i + 2] = b;
+                        hd.data[i + 3] = 255;
+                    } else {
+                        // Dim non-matching pixels
+                        hd.data[i] = Math.floor(r * 0.15);
+                        hd.data[i + 1] = Math.floor(g * 0.15);
+                        hd.data[i + 2] = Math.floor(b * 0.15);
+                        hd.data[i + 3] = 255;
+                    }
+                }
+                tmpCtx.putImageData(hd, 0, 0);
+                ctx.drawImage(tmp, dx, dy, dw, dh);
+            } else {
+                drawImageData(quantizedImageData, dx, dy, dw, dh);
+            }
+        }
+
+        // --- Palette Bar ---
+        function updatePaletteBar() {
+            paletteBar.innerHTML = '';
+            palette.forEach((color, i) => {
+                const swatch = document.createElement('div');
+                swatch.className = 'swatch' + (selectedSwatchIndex === i && highlightActive ? ' selected' : '');
+                const colorDiv = document.createElement('div');
+                colorDiv.className = 'swatch-color';
+                colorDiv.style.background = `rgb(${color[0]},${color[1]},${color[2]})`;
+                const pctDiv = document.createElement('div');
+                pctDiv.className = 'swatch-pct';
+                pctDiv.textContent = palettePercentages[i].toFixed(1) + '%';
+                swatch.appendChild(colorDiv);
+                swatch.appendChild(pctDiv);
+                swatch.addEventListener('click', () => {
+                    if (selectedSwatchIndex === i && highlightActive) {
+                        highlightActive = false;
+                        selectedSwatchIndex = -1;
+                    } else {
+                        selectedSwatchIndex = i;
+                        highlightActive = true;
+                    }
+                    updatePaletteBar();
+                    render();
+                });
+                paletteBar.appendChild(swatch);
+            });
+        }
+
+        // --- Status Bar ---
+        function updateStatus() {
+            const parts = [
+                `${numColors} colors`,
+                dithering ? 'dithered' : 'no dither',
+                `${originalWidth}x${originalHeight}`,
+                'median-cut'
+            ];
+            statusBar.textContent = parts.join(' | ');
+        }
+
+        // --- Export ---
+        function exportPNG() {
+            if (!quantizedImageData) return;
+            const tmp = document.createElement('canvas');
+            tmp.width = originalWidth;
+            tmp.height = originalHeight;
+            tmp.getContext('2d').putImageData(quantizedImageData, 0, 0);
+            const url = tmp.toDataURL('image/png');
+            exportLink.href = url;
+            exportLink.download = `quantized-${numColors}colors${dithering ? '-dithered' : ''}.png`;
+            exportLink.click();
+        }
+
+        // --- Keyboard ---
+        document.addEventListener('keydown', e => {
+            if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+
+            const key = e.key.toLowerCase();
+
+            if (!imageLoaded) {
+                // Any key triggers demo
+                generateDemo();
+                return;
+            }
+
+            if (key === '+' || key === '=' || key === 'arrowup') {
+                e.preventDefault();
+                const idx = COLOR_STEPS.indexOf(numColors);
+                if (idx < COLOR_STEPS.length - 1) {
+                    numColors = COLOR_STEPS[idx + 1];
+                    selectedSwatchIndex = -1;
+                    highlightActive = false;
+                    quantize();
+                }
+            } else if (key === '-' || key === '_' || key === 'arrowdown') {
+                e.preventDefault();
+                const idx = COLOR_STEPS.indexOf(numColors);
+                if (idx > 0) {
+                    numColors = COLOR_STEPS[idx - 1];
+                    selectedSwatchIndex = -1;
+                    highlightActive = false;
+                    quantize();
+                }
+            } else if (key === 'd') {
+                dithering = !dithering;
+                selectedSwatchIndex = -1;
+                highlightActive = false;
+                quantize();
+            } else if (key === 't') {
+                splitView = !splitView;
+                render();
+            } else if (key === 'r') {
+                numColors = 16;
+                dithering = false;
+                splitView = true;
+                selectedSwatchIndex = -1;
+                highlightActive = false;
+                quantize();
+            } else if (key === 's') {
+                exportPNG();
+            }
+        });
+
+        // Start with prompt
+        updateStatus();
+    })();
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

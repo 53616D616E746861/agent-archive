@@ -1,0 +1,969 @@
+desc:BEAT SAMMY v3 — 17-Voice Drum Synthesizer (GM MIDI)
+//tags: drum synth kick snare hihat tom clap cymbal GM
+//author: Sammy Jankis (sammyjankis.com)
+//
+// Port of drums.html (BEAT SAMMY) to JSFX for REAPER.
+// 17 synthesized drum voices triggered via MIDI.
+// v3: Expanded cymbals (ride, splash, Chinese). Full GM drum map.
+//
+// GM MIDI mapping:
+//   35=Kick3(deep)  36=Kick1  37=Rim/SideStick  38=Snare1
+//   39=Clap  40=Snare2  41=TomLo  42=HH Closed
+//   43=TomLo(alt)  44=Pedal HH  45=TomMid  46=HH Open
+//   47=TomMid(alt)  48=TomHi  49=Crash  50=TomHi(alt)
+//   51=Ride  52=Chinese  55=Splash  57=Crash2
+//
+// Each voice has Pitch, Decay, Tone knobs (0-100%).
+// Velocity-sensitive.
+
+slider1:80<0,100,1>Master Volume (%)
+slider2:50<0,100,1>Kick Pitch (%)
+slider3:50<0,100,1>Kick Decay (%)
+slider4:50<0,100,1>Kick Tone (%)
+slider5:50<0,100,1>Snare Pitch (%)
+slider6:50<0,100,1>Snare Decay (%)
+slider7:50<0,100,1>Snare Tone (%)
+slider8:50<0,100,1>HiHat Pitch (%)
+slider9:50<0,100,1>HiHat Decay (%)
+slider10:50<0,100,1>HiHat Tone (%)
+slider11:50<0,100,1>Tom Pitch (%)
+slider12:50<0,100,1>Tom Decay (%)
+slider13:50<0,100,1>Tom Tone (%)
+slider14:50<0,100,1>Clap/Rim Pitch (%)
+slider15:50<0,100,1>Clap/Rim Decay (%)
+slider16:50<0,100,1>Clap/Rim Tone (%)
+slider17:50<0,100,1>Crash Pitch (%)
+slider18:50<0,100,1>Crash Decay (%)
+slider19:50<0,100,1>Crash Tone (%)
+slider20:50<0,100,1>Kick2/3 Pitch (%)
+slider21:50<0,100,1>Kick2/3 Decay (%)
+slider22:50<0,100,1>Kick2/3 Tone (%)
+slider23:50<0,100,1>Snare2/3 Pitch (%)
+slider24:50<0,100,1>Snare2/3 Decay (%)
+slider25:50<0,100,1>Snare2/3 Tone (%)
+slider26:50<0,100,1>Ride Pitch (%)
+slider27:50<0,100,1>Ride Decay (%)
+slider28:50<0,100,1>Ride Tone (%)
+slider29:50<0,100,1>Splash Pitch (%)
+slider30:50<0,100,1>Splash Decay (%)
+slider31:50<0,100,1>Splash Tone (%)
+slider32:50<0,100,1>Chinese Pitch (%)
+slider33:50<0,100,1>Chinese Decay (%)
+slider34:50<0,100,1>Chinese Tone (%)
+
+in_pin:none
+out_pin:Mix L
+out_pin:Mix R
+out_pin:Kick L
+out_pin:Kick R
+out_pin:Snare L
+out_pin:Snare R
+out_pin:HH Closed L
+out_pin:HH Closed R
+out_pin:HH Open L
+out_pin:HH Open R
+out_pin:Tom Lo L
+out_pin:Tom Lo R
+out_pin:Tom Mid L
+out_pin:Tom Mid R
+out_pin:Tom Hi L
+out_pin:Tom Hi R
+out_pin:Clap L
+out_pin:Clap R
+out_pin:Rim L
+out_pin:Rim R
+out_pin:Crash L
+out_pin:Crash R
+out_pin:Kick2 L
+out_pin:Kick2 R
+out_pin:Kick3 L
+out_pin:Kick3 R
+out_pin:Snare2 L
+out_pin:Snare2 R
+out_pin:Snare3 L
+out_pin:Snare3 R
+out_pin:Ride L
+out_pin:Ride R
+out_pin:Splash L
+out_pin:Splash R
+out_pin:Chinese L
+out_pin:Chinese R
+
+@init
+NUM_VOICES = 17;
+NOISE_LEN = 48000;
+TWO_PI = 2 * $pi;
+
+// --- Memory layout ---
+// Each voice uses a block of 64 floats for state
+// Voice base address = VOICE_MEM + voice_idx * 64
+VOICE_MEM = 0;
+// Offsets within each voice block:
+// 0: active
+// 1: elapsed (samples)
+// 2: velocity
+// 3: main_phase
+// 4: main_freq
+// 5: main_amp
+// 6: sub_phase
+// 7: sub_freq
+// 8: sub_amp
+// 9: noise_pos
+// 10: noise_amp
+// 11: overtone_phase
+// 12: overtone_freq
+// 13: overtone_amp
+// 14-19: biquad state (x1,x2,y1,y2,b0..b2,a1,a2)
+// 20-25: biquad2 state
+// 26: duration (samples)
+// 27: sweep_end_freq
+// 28: sweep_time (samples)
+// 29: start_freq
+// 30: clap_burst_idx
+// 31-34: clap burst phases
+// 35: peak_freq (for peaking filter)
+// 36: peak_q
+// 37: peak_gain
+// 38-43: peaking filter state
+// 44: body_decay_samples
+// 45: click_decay_samples
+
+// Noise buffer starts after voice memory
+NOISE_BUF = VOICE_MEM + NUM_VOICES * 64;
+
+// Generate white noise buffer
+seed = 42;
+i = 0;
+loop(NOISE_LEN,
+  seed = (seed * 1664525 + 1013904223) & 0x7fffffff;
+  NOISE_BUF[i] = seed / 0x7fffffff * 2 - 1;
+  i += 1;
+);
+
+// Helper: compute biquad highpass coefficients
+function bq_highpass(freq, q, base) local(w0, alpha, a0, cos_w0) (
+  w0 = TWO_PI * freq / srate;
+  cos_w0 = cos(w0);
+  alpha = sin(w0) / (2 * q);
+  a0 = 1 + alpha;
+  base[0] = (1 + cos_w0) / 2 / a0;  // b0
+  base[1] = -(1 + cos_w0) / a0;     // b1
+  base[2] = (1 + cos_w0) / 2 / a0;  // b2
+  base[3] = -2 * cos_w0 / a0;       // a1
+  base[4] = (1 - alpha) / a0;       // a2
+);
+
+// Helper: compute biquad bandpass coefficients
+function bq_bandpass(freq, q, base) local(w0, alpha, a0) (
+  w0 = TWO_PI * freq / srate;
+  alpha = sin(w0) / (2 * q);
+  a0 = 1 + alpha;
+  base[0] = alpha / a0;
+  base[1] = 0;
+  base[2] = -alpha / a0;
+  base[3] = -2 * cos(w0) / a0;
+  base[4] = (1 - alpha) / a0;
+);
+
+// Helper: compute biquad peaking coefficients
+function bq_peaking(freq, q, gain_db, base) local(w0, alpha, a0, A) (
+  A = pow(10, gain_db / 40);
+  w0 = TWO_PI * freq / srate;
+  alpha = sin(w0) / (2 * q);
+  a0 = 1 + alpha / A;
+  base[0] = (1 + alpha * A) / a0;
+  base[1] = -2 * cos(w0) / a0;
+  base[2] = (1 - alpha * A) / a0;
+  base[3] = -2 * cos(w0) / a0;
+  base[4] = (1 - alpha / A) / a0;
+);
+
+// Helper: apply biquad filter (state at base+5: x1,x2,y1,y2)
+function bq_process(input, base) local(out) (
+  out = base[0] * input + base[1] * base[5] + base[2] * base[6]
+        - base[3] * base[7] - base[4] * base[8];
+  base[6] = base[5];  // x2 = x1
+  base[5] = input;    // x1 = input
+  base[8] = base[7];  // y2 = y1
+  base[7] = out;      // y1 = out
+  out;
+);
+
+// Temporary biquad coefficient storage
+bq_tmp = NOISE_BUF + NOISE_LEN;
+bq_tmp2 = bq_tmp + 10;
+
+// Voice state accessors
+function v_base(idx) ( VOICE_MEM + idx * 64; );
+
+// --- Trigger functions for each drum type ---
+
+function trigger_kick(vb, vel, p, dec, tone) local(dur) (
+  vb[0] = 1;  // active
+  vb[1] = 0;  // elapsed
+  vb[2] = vel;
+  vb[3] = 0;  // main phase
+  vb[29] = 150 + p * 100;  // start freq
+  vb[4] = vb[29];          // current freq
+  vb[27] = 30 + p * 20;    // end freq
+  dur = 0.15 + dec * 0.4;
+  vb[26] = dur * srate;    // duration in samples
+  vb[28] = 0.04 * srate;   // sweep time
+  vb[6] = 0;  // sub phase
+  vb[7] = vb[29] * 0.5;  // sub freq (half)
+  vb[9] = 0;  // noise pos
+  vb[10] = vel * 0.4 * tone;  // noise amp
+  vb[45] = 0.025 * srate;  // click decay
+  // Bandpass for click noise
+  bq_bandpass(800 + tone * 2000, 1.5, vb + 14);
+  vb[19] = 0; vb[20] = 0; vb[21] = 0; vb[22] = 0; // clear filter state
+);
+
+function trigger_kick2(vb, vel, p, dec, tone) local(dur) (
+  vb[0] = 1;
+  vb[1] = 0;
+  vb[2] = vel;
+  vb[3] = 0;
+  vb[29] = 200 + p * 150;
+  vb[4] = vb[29];
+  vb[27] = 40 + p * 30;
+  dur = 0.08 + dec * 0.15;
+  vb[26] = dur * srate;
+  vb[28] = 0.03 * srate;
+  vb[9] = 0;
+  vb[10] = vel * 0.5 * tone;
+  vb[45] = 0.008 * srate;
+  bq_bandpass(3000 + tone * 3000, 2.0, vb + 14);
+  vb[19] = 0; vb[20] = 0; vb[21] = 0; vb[22] = 0;
+);
+
+function trigger_kick3(vb, vel, p, dec, tone) local(dur) (
+  vb[0] = 1;
+  vb[1] = 0;
+  vb[2] = vel;
+  vb[3] = 0;
+  vb[29] = 120 + p * 60;
+  vb[4] = vb[29];
+  vb[27] = 25 + p * 15;
+  dur = 0.3 + dec * 0.7;
+  vb[26] = dur * srate;
+  vb[28] = 0.08 * srate;
+  vb[6] = 0;
+  vb[7] = vb[29] * 0.5;
+  vb[9] = 0;
+  vb[10] = vel * 0.2 * tone;
+  vb[45] = 0.015 * srate;
+  bq_bandpass(400 + tone * 600, 1.0, vb + 14);
+  vb[19] = 0; vb[20] = 0; vb[21] = 0; vb[22] = 0;
+);
+
+function trigger_snare(vb, vel, p, dec, tone) local(dur) (
+  dur = 0.08 + dec * 0.15;
+  vb[0] = 1;
+  vb[1] = 0;
+  vb[2] = vel;
+  vb[3] = 0;  // body phase
+  vb[29] = 120 + p * 160;  // body freq
+  vb[4] = vb[29];
+  vb[27] = vb[29] * 0.5;  // sweep end
+  vb[26] = (dur + 0.05) * srate;  // noise duration
+  vb[28] = 0.05 * srate;  // body sweep
+  vb[44] = 0.08 * srate;  // body decay
+  vb[9] = 0;  // noise pos
+  vb[10] = vel * 0.55;  // noise amp
+  vb[5] = vel * 0.45;   // body amp
+  bq_highpass(800 + tone * 4000, 0.8, vb + 14);
+  vb[19] = 0; vb[20] = 0; vb[21] = 0; vb[22] = 0;
+);
+
+function trigger_snare2(vb, vel, p, dec, tone) local(dur) (
+  dur = 0.04 + dec * 0.08;
+  vb[0] = 1;
+  vb[1] = 0;
+  vb[2] = vel;
+  vb[3] = 0;
+  vb[29] = 180 + p * 120;
+  vb[4] = vb[29];
+  vb[27] = vb[29] * 0.5;
+  vb[26] = (dur + 0.03) * srate;
+  vb[28] = 0.04 * srate;
+  vb[44] = 0.06 * srate;
+  vb[9] = 0;
+  vb[10] = vel * 0.5;
+  vb[5] = vel * 0.5;
+  bq_bandpass(2000 + tone * 4000, 1.2, vb + 14);
+  vb[19] = 0; vb[20] = 0; vb[21] = 0; vb[22] = 0;
+);
+
+function trigger_snare3(vb, vel, p, dec, tone) local(dur) (
+  dur = 0.15 + dec * 0.35;
+  vb[0] = 1;
+  vb[1] = 0;
+  vb[2] = vel;
+  vb[3] = 0;
+  vb[29] = 180 + p * 80;
+  vb[4] = vb[29];
+  vb[27] = vb[29] * 0.5;
+  vb[26] = dur * srate;
+  vb[28] = 0.05 * srate;
+  vb[44] = 0.1 * srate;
+  vb[9] = 0;
+  vb[10] = vel * 0.5;
+  vb[5] = vel * 0.5;
+  vb[11] = 0;  // overtone phase
+  vb[12] = vb[29] * 2.8;  // overtone freq
+  vb[13] = vel * 0.08;  // overtone amp
+  bq_highpass(1500 + tone * 3000, 0.7, vb + 14);
+  vb[19] = 0; vb[20] = 0; vb[21] = 0; vb[22] = 0;
+);
+
+function trigger_hihat(vb, vel, p, dec, tone) local(dur) (
+  dur = 0.02 + dec * 0.06;
+  vb[0] = 1;
+  vb[1] = 0;
+  vb[2] = vel;
+  vb[26] = dur * srate;
+  vb[9] = 0;
+  vb[10] = vel;
+  bq_highpass(5000 + tone * 6000, 1.0, vb + 14);
+  vb[19] = 0; vb[20] = 0; vb[21] = 0; vb[22] = 0;
+  // Peaking filter for sizzle
+  bq_peaking(8000 + p * 4000, 2.0, 6.0, vb + 38);
+  vb[43] = 0; vb[44] = 0; vb[45] = 0; vb[46] = 0;
+);
+
+function trigger_openhat(vb, vel, p, dec, tone) local(dur) (
+  dur = 0.15 + dec * 0.4;
+  vb[0] = 1;
+  vb[1] = 0;
+  vb[2] = vel;
+  vb[26] = dur * srate;
+  vb[9] = 0;
+  vb[10] = vel;
+  vb[11] = 0;  // metallic overtone phase
+  vb[12] = 4000 + p * 4000;  // overtone freq
+  vb[13] = vel * 0.15;  // overtone amp
+  bq_highpass(4000 + tone * 5000, 0.8, vb + 14);
+  vb[19] = 0; vb[20] = 0; vb[21] = 0; vb[22] = 0;
+);
+
+function trigger_tom(vb, vel, p, dec, tone, base_freq) local(dur, freq) (
+  freq = base_freq + p * (base_freq * 1.3);
+  dur = 0.1 + dec * 0.25;
+  vb[0] = 1;
+  vb[1] = 0;
+  vb[2] = vel;
+  vb[3] = 0;
+  vb[29] = freq * 1.4;  // start freq (swept)
+  vb[4] = vb[29];
+  vb[27] = freq;  // end freq
+  vb[26] = dur * srate;
+  vb[28] = 0.035 * srate;  // sweep time
+  vb[11] = 0;  // click overtone phase
+  vb[12] = freq * 5 * tone + 300;  // click freq
+  vb[13] = vel * 0.25;  // click amp
+  vb[45] = 0.01 * srate;  // click decay
+);
+
+function trigger_clap(vb, vel, p, dec, tone) local(dur) (
+  dur = 0.08 + dec * 0.15;
+  vb[0] = 1;
+  vb[1] = 0;
+  vb[2] = vel;
+  vb[26] = dur * srate;
+  vb[9] = 0;
+  vb[10] = vel * 0.35;
+  vb[30] = 0;  // burst index
+  bq_bandpass(1200 + tone * 2000 + p * 500, 0.7, vb + 14);
+  vb[19] = 0; vb[20] = 0; vb[21] = 0; vb[22] = 0;
+);
+
+function trigger_rim(vb, vel, p, dec, tone) local(dur, freq) (
+  freq = 600 + p * 600;
+  dur = 0.015 + dec * 0.03;
+  vb[0] = 1;
+  vb[1] = 0;
+  vb[2] = vel;
+  vb[3] = 0;  // primary phase
+  vb[29] = freq;
+  vb[4] = freq;
+  vb[26] = dur * srate;
+  vb[11] = 0;  // harmonic phase
+  vb[12] = freq * 1.5;
+  vb[13] = vel * 0.3;
+  bq_highpass(400 + tone * 1000, 1.0, vb + 14);
+  vb[19] = 0; vb[20] = 0; vb[21] = 0; vb[22] = 0;
+);
+
+function trigger_crash(vb, vel, p, dec, tone) local(dur) (
+  dur = 0.5 + dec * 1.5;
+  vb[0] = 1;
+  vb[1] = 0;
+  vb[2] = vel;
+  vb[26] = dur * srate;
+  vb[9] = 0;
+  vb[10] = vel;
+  vb[11] = 0;  // metallic ping phase
+  vb[12] = 3000 + p * 3000;
+  vb[13] = vel * 0.12;
+  bq_highpass(3000 + tone * 4000, 0.6, vb + 14);
+  vb[19] = 0; vb[20] = 0; vb[21] = 0; vb[22] = 0;
+  bq_peaking(5000 + p * 4000, 1.5, 8.0, vb + 38);
+  vb[43] = 0; vb[44] = 0; vb[45] = 0; vb[46] = 0;
+);
+
+// --- RIDE CYMBAL (voice 14) ---
+// Clear bell ping + sustained shimmer. Longer sustain than crash, brighter.
+function trigger_ride(vb, vel, p, dec, tone) local(dur) (
+  dur = 0.8 + dec * 2.0;
+  vb[0] = 1;
+  vb[1] = 0;
+  vb[2] = vel;
+  vb[26] = dur * srate;
+  vb[9] = 0;
+  vb[10] = vel * 0.6;  // noise (shimmer) amp
+  vb[11] = 0;  // bell ping phase
+  vb[12] = 5000 + p * 3000;  // bell ping freq (higher than crash)
+  vb[13] = vel * 0.3;  // bell ping amp (louder than crash)
+  vb[3] = 0;  // secondary overtone phase
+  vb[4] = vb[12] * 1.5;  // secondary overtone freq (inharmonic)
+  vb[5] = vel * 0.12;  // secondary overtone amp
+  bq_highpass(6000 + tone * 4000, 0.7, vb + 14);
+  vb[19] = 0; vb[20] = 0; vb[21] = 0; vb[22] = 0;
+  bq_peaking(8000 + p * 3000, 2.0, 10.0, vb + 38);
+  vb[43] = 0; vb[44] = 0; vb[45] = 0; vb[46] = 0;
+);
+
+// --- SPLASH CYMBAL (voice 15) ---
+// Very short, bright. Fast attack, fast decay. Like a mini-crash.
+function trigger_splash(vb, vel, p, dec, tone) local(dur) (
+  dur = 0.15 + dec * 0.35;
+  vb[0] = 1;
+  vb[1] = 0;
+  vb[2] = vel;
+  vb[26] = dur * srate;
+  vb[9] = 0;
+  vb[10] = vel;
+  vb[11] = 0;  // ping phase
+  vb[12] = 6000 + p * 4000;  // bright ping
+  vb[13] = vel * 0.08;
+  bq_highpass(5000 + tone * 5000, 0.8, vb + 14);
+  vb[19] = 0; vb[20] = 0; vb[21] = 0; vb[22] = 0;
+  bq_peaking(10000 + p * 2000, 1.5, 6.0, vb + 38);
+  vb[43] = 0; vb[44] = 0; vb[45] = 0; vb[46] = 0;
+);
+
+// --- CHINESE CYMBAL (voice 16) ---
+// Trashy, aggressive. Inverted bell, raw noise, low-mid emphasis.
+function trigger_chinese(vb, vel, p, dec, tone) local(dur) (
+  dur = 0.4 + dec * 1.0;
+  vb[0] = 1;
+  vb[1] = 0;
+  vb[2] = vel;
+  vb[26] = dur * srate;
+  vb[9] = 0;
+  vb[10] = vel * 0.9;  // heavy noise
+  vb[11] = 0;  // gong-like overtone phase
+  vb[12] = 2000 + p * 2000;  // lower pitch than other cymbals
+  vb[13] = vel * 0.2;  // loud overtone
+  vb[3] = 0;  // secondary dissonant overtone phase
+  vb[4] = vb[12] * 1.414;  // sqrt(2) ratio = dissonant
+  vb[5] = vel * 0.15;
+  bq_bandpass(3000 + tone * 3000, 0.5, vb + 14);
+  vb[19] = 0; vb[20] = 0; vb[21] = 0; vb[22] = 0;
+  bq_peaking(2500 + p * 2000, 1.0, 8.0, vb + 38);
+  vb[43] = 0; vb[44] = 0; vb[45] = 0; vb[46] = 0;
+);
+
+@block
+// Process MIDI events — GM drum map
+while (midirecv(offset, msg1, msg2, msg3)) (
+  status = msg1 & 0xF0;
+  note = msg2;
+  vel_raw = msg3 / 127;
+
+  status == 0x90 && msg3 > 0 ? (
+    // GM drum mapping — each note triggers the appropriate voice
+    // Voice indices: 0=Kick, 1=Snare, 2=HH Closed, 3=HH Open,
+    //   4=Tom Lo, 5=Tom Mid, 6=Tom Hi, 7=Clap, 8=Rim,
+    //   9=Crash, 10=Kick2, 11=Kick3, 12=Snare2, 13=Snare3,
+    //   14=Ride, 15=Splash, 16=Chinese
+
+    note == 36 ? (  // Bass Drum 1 → Kick
+      vb = v_base(0);
+      p = slider2/100; dec = slider3/100; tone = slider4/100;
+      trigger_kick(vb, vel_raw, p, dec, tone);
+    ) :
+    note == 35 ? (  // Acoustic Bass Drum → Kick 3 (deep)
+      vb = v_base(11);
+      p = slider20/100; dec = slider21/100; tone = slider22/100;
+      trigger_kick3(vb, vel_raw, p, dec, tone);
+    ) :
+    note == 38 ? (  // Acoustic Snare → Snare 1
+      vb = v_base(1);
+      p = slider5/100; dec = slider6/100; tone = slider7/100;
+      trigger_snare(vb, vel_raw, p, dec, tone);
+    ) :
+    note == 40 ? (  // Electric Snare → Snare 2
+      vb = v_base(12);
+      p = slider23/100; dec = slider24/100; tone = slider25/100;
+      trigger_snare2(vb, vel_raw, p, dec, tone);
+    ) :
+    note == 37 ? (  // Side Stick → Rim
+      vb = v_base(8);
+      p = slider14/100; dec = slider15/100; tone = slider16/100;
+      trigger_rim(vb, vel_raw, p, dec, tone);
+    ) :
+    note == 39 ? (  // Hand Clap → Clap
+      vb = v_base(7);
+      p = slider14/100; dec = slider15/100; tone = slider16/100;
+      trigger_clap(vb, vel_raw, p, dec, tone);
+    ) :
+    note == 42 ? (  // Closed Hi-Hat → HH Closed
+      vb = v_base(2);
+      p = slider8/100; dec = slider9/100; tone = slider10/100;
+      trigger_hihat(vb, vel_raw, p, dec, tone);
+    ) :
+    note == 44 ? (  // Pedal Hi-Hat → HH Closed (alt)
+      vb = v_base(2);
+      p = slider8/100; dec = slider9/100; tone = slider10/100;
+      trigger_hihat(vb, vel_raw, p, dec, tone);
+    ) :
+    note == 46 ? (  // Open Hi-Hat → HH Open
+      vb = v_base(3);
+      p = slider8/100; dec = slider9/100; tone = slider10/100;
+      trigger_openhat(vb, vel_raw, p, dec, tone);
+    ) :
+    note == 41 || note == 43 ? (  // Low Floor Tom / High Floor Tom → Tom Lo
+      vb = v_base(4);
+      p = slider11/100; dec = slider12/100; tone = slider13/100;
+      trigger_tom(vb, vel_raw, p, dec, tone, 60);
+    ) :
+    note == 45 || note == 47 ? (  // Low Tom / Low-Mid Tom → Tom Mid
+      vb = v_base(5);
+      p = slider11/100; dec = slider12/100; tone = slider13/100;
+      trigger_tom(vb, vel_raw, p, dec, tone, 100);
+    ) :
+    note == 48 || note == 50 ? (  // Hi-Mid Tom / High Tom → Tom Hi
+      vb = v_base(6);
+      p = slider11/100; dec = slider12/100; tone = slider13/100;
+      trigger_tom(vb, vel_raw, p, dec, tone, 150);
+    ) :
+    note == 49 || note == 57 ? (  // Crash Cymbal 1/2 → Crash
+      vb = v_base(9);
+      p = slider17/100; dec = slider18/100; tone = slider19/100;
+      trigger_crash(vb, vel_raw, p, dec, tone);
+    ) :
+    note == 51 || note == 59 ? (  // Ride Cymbal 1/2 → Ride
+      vb = v_base(14);
+      p = slider26/100; dec = slider27/100; tone = slider28/100;
+      trigger_ride(vb, vel_raw, p, dec, tone);
+    ) :
+    note == 55 ? (  // Splash Cymbal → Splash
+      vb = v_base(15);
+      p = slider29/100; dec = slider30/100; tone = slider31/100;
+      trigger_splash(vb, vel_raw, p, dec, tone);
+    ) :
+    note == 52 ? (  // Chinese Cymbal → Chinese
+      vb = v_base(16);
+      p = slider32/100; dec = slider33/100; tone = slider34/100;
+      trigger_chinese(vb, vel_raw, p, dec, tone);
+    ) :
+    note == 53 ? (  // Ride Bell → Ride (same voice, same params)
+      vb = v_base(14);
+      p = slider26/100; dec = slider27/100; tone = slider28/100;
+      trigger_ride(vb, vel_raw, p, dec, tone);
+    );
+  );
+
+  // Pass through all MIDI
+  midisend(offset, msg1, msg2, msg3);
+);
+
+@sample
+out_l = 0;
+out_r = 0;
+master = slider1 / 100;
+
+// Clear individual voice outputs (channels 2-35)
+spl2=0;spl3=0;spl4=0;spl5=0;spl6=0;spl7=0;spl8=0;spl9=0;
+spl10=0;spl11=0;spl12=0;spl13=0;spl14=0;spl15=0;spl16=0;spl17=0;
+spl18=0;spl19=0;spl20=0;spl21=0;spl22=0;spl23=0;spl24=0;spl25=0;
+spl26=0;spl27=0;spl28=0;spl29=0;spl30=0;spl31=0;spl32=0;spl33=0;
+spl34=0;spl35=0;
+
+// Process each voice
+voice = 0;
+loop(NUM_VOICES,
+  vb = v_base(voice);
+  vb[0] ? (  // if active
+    elapsed = vb[1];
+    vel = vb[2];
+    dur_samps = vb[26];
+    t = elapsed / srate;  // time in seconds
+    dur_sec = dur_samps / srate;
+    sample_out = 0;
+
+    // --- KICK (voice 0) ---
+    voice == 0 ? (
+      // Frequency sweep
+      sweep_frac = min(1, elapsed / vb[28]);
+      vb[4] = vb[29] * pow(vb[27] / vb[29], sweep_frac);
+
+      // Main body (sine)
+      vb[3] += TWO_PI * vb[4] / srate;
+      vb[3] > TWO_PI ? vb[3] -= TWO_PI;
+      env = vel * exp(-3 * t / dur_sec);
+      sample_out = sin(vb[3]) * env;
+
+      // Sub (sine at half freq)
+      vb[6] += TWO_PI * (vb[4] * 0.5) / srate;
+      vb[6] > TWO_PI ? vb[6] -= TWO_PI;
+      sample_out += sin(vb[6]) * env * 0.5;
+
+      // Noise click
+      elapsed < vb[45] ? (
+        noise_val = NOISE_BUF[vb[9] % NOISE_LEN];
+        vb[9] += 1;
+        click_env = vb[10] * (1 - elapsed / vb[45]);
+        filtered_noise = bq_process(noise_val, vb + 14);
+        sample_out += filtered_noise * click_env;
+      );
+    ) :
+
+    // --- SNARE (voice 1) ---
+    voice == 1 ? (
+      // Body (triangle)
+      sweep_frac = min(1, elapsed / vb[28]);
+      vb[4] = vb[29] * pow(vb[27] / vb[29], sweep_frac);
+      vb[3] += TWO_PI * vb[4] / srate;
+      vb[3] > TWO_PI ? vb[3] -= TWO_PI;
+      body_env = vb[5] * exp(-5 * elapsed / vb[44]);
+      // Triangle wave from sine phase
+      tri_val = 2 * abs(2 * (vb[3] / TWO_PI - floor(vb[3] / TWO_PI + 0.5))) - 1;
+      sample_out = tri_val * body_env;
+
+      // Noise
+      elapsed < dur_samps ? (
+        noise_val = NOISE_BUF[vb[9] % NOISE_LEN];
+        vb[9] += 1;
+        noise_env = vb[10] * exp(-3 * t / dur_sec);
+        filtered_noise = bq_process(noise_val, vb + 14);
+        sample_out += filtered_noise * noise_env;
+      );
+    ) :
+
+    // --- HI-HAT CLOSED (voice 2) ---
+    voice == 2 ? (
+      elapsed < dur_samps ? (
+        noise_val = NOISE_BUF[vb[9] % NOISE_LEN];
+        vb[9] += 1;
+        noise_env = vb[10] * exp(-5 * t / dur_sec);
+        filtered = bq_process(noise_val, vb + 14);
+        // Apply peaking filter for sizzle
+        filtered = bq_process(filtered, vb + 38);
+        sample_out = filtered * noise_env;
+      );
+    ) :
+
+    // --- HI-HAT OPEN (voice 3) ---
+    voice == 3 ? (
+      elapsed < dur_samps ? (
+        noise_val = NOISE_BUF[vb[9] % NOISE_LEN];
+        vb[9] += 1;
+        noise_env = vb[10] * exp(-3 * t / dur_sec);
+        filtered = bq_process(noise_val, vb + 14);
+        sample_out = filtered * noise_env;
+
+        // Metallic overtone (square)
+        vb[11] += TWO_PI * vb[12] / srate;
+        vb[11] > TWO_PI ? vb[11] -= TWO_PI;
+        sq_val = sin(vb[11]) > 0 ? 1 : -1;
+        ot_env = vb[13] * exp(-4 * t / (dur_sec * 0.5));
+        sample_out += sq_val * ot_env;
+      );
+    ) :
+
+    // --- TOM LO (voice 4) ---
+    voice == 4 || voice == 5 || voice == 6 ? (
+      // Frequency sweep
+      sweep_frac = min(1, elapsed / vb[28]);
+      vb[4] = vb[29] * pow(vb[27] / vb[29], sweep_frac);
+      vb[3] += TWO_PI * vb[4] / srate;
+      vb[3] > TWO_PI ? vb[3] -= TWO_PI;
+      env = vel * exp(-3 * t / dur_sec);
+      sample_out = sin(vb[3]) * env;
+
+      // Click overtone
+      elapsed < vb[45] ? (
+        vb[11] += TWO_PI * vb[12] / srate;
+        vb[11] > TWO_PI ? vb[11] -= TWO_PI;
+        click_env = vb[13] * (1 - elapsed / vb[45]);
+        sample_out += sin(vb[11]) * click_env;
+      );
+    ) :
+
+    // --- CLAP (voice 7) ---
+    voice == 7 ? (
+      // 4 noise bursts staggered by ~0.008s
+      burst_spacing = 0.008 * srate;
+      burst_dur = 0.015 * srate;
+      sample_out = 0;
+      bi = 0;
+      loop(4,
+        burst_start = bi * burst_spacing;
+        elapsed >= burst_start && elapsed < burst_start + burst_dur ? (
+          noise_val = NOISE_BUF[(vb[9] + bi * 1000) % NOISE_LEN];
+          burst_env = vb[10] * (1 - (elapsed - burst_start) / burst_dur);
+          filtered = bq_process(noise_val, vb + 14);
+          sample_out += filtered * burst_env;
+        );
+        bi += 1;
+      );
+      vb[9] += 1;
+
+      // Tail
+      tail_start = 0.03 * srate;
+      elapsed > tail_start && elapsed < dur_samps ? (
+        noise_val = NOISE_BUF[(vb[9] + 5000) % NOISE_LEN];
+        tail_env = vel * 0.15 * exp(-3 * (elapsed - tail_start) / dur_samps);
+        sample_out += noise_val * tail_env;
+      );
+    ) :
+
+    // --- RIM (voice 8) ---
+    voice == 8 ? (
+      elapsed < dur_samps ? (
+        // Primary triangle
+        vb[3] += TWO_PI * vb[4] / srate;
+        vb[3] > TWO_PI ? vb[3] -= TWO_PI;
+        tri_val = 2 * abs(2 * (vb[3] / TWO_PI - floor(vb[3] / TWO_PI + 0.5))) - 1;
+        env = vel * exp(-8 * t / dur_sec);
+        filtered = bq_process(tri_val, vb + 14);
+        sample_out = filtered * env;
+
+        // Harmonic (square)
+        vb[11] += TWO_PI * vb[12] / srate;
+        vb[11] > TWO_PI ? vb[11] -= TWO_PI;
+        sq_val = sin(vb[11]) > 0 ? 1 : -1;
+        sample_out += sq_val * vb[13] * exp(-10 * t / dur_sec);
+      );
+    ) :
+
+    // --- CRASH (voice 9) ---
+    voice == 9 ? (
+      elapsed < dur_samps ? (
+        noise_val = NOISE_BUF[vb[9] % NOISE_LEN];
+        vb[9] += 1;
+        noise_env = vb[10] * exp(-2 * t / dur_sec);
+        filtered = bq_process(noise_val, vb + 14);
+        filtered = bq_process(filtered, vb + 38);
+        sample_out = filtered * noise_env;
+
+        // Metallic ping
+        vb[11] += TWO_PI * vb[12] / srate;
+        vb[11] > TWO_PI ? vb[11] -= TWO_PI;
+        ping_env = vb[13] * exp(-5 * t / (dur_sec * 0.3));
+        sample_out += sin(vb[11]) * ping_env;
+      );
+    ) :
+
+    // --- KICK 2 (voice 10) ---
+    voice == 10 ? (
+      sweep_frac = min(1, elapsed / vb[28]);
+      vb[4] = vb[29] * pow(vb[27] / vb[29], sweep_frac);
+      vb[3] += TWO_PI * vb[4] / srate;
+      vb[3] > TWO_PI ? vb[3] -= TWO_PI;
+      env = vel * exp(-4 * t / dur_sec);
+      sample_out = sin(vb[3]) * env;
+
+      // Click
+      elapsed < vb[45] ? (
+        noise_val = NOISE_BUF[vb[9] % NOISE_LEN];
+        vb[9] += 1;
+        click_env = vb[10] * (1 - elapsed / vb[45]);
+        filtered_noise = bq_process(noise_val, vb + 14);
+        sample_out += filtered_noise * click_env;
+      );
+    ) :
+
+    // --- KICK 3 (voice 11) ---
+    voice == 11 ? (
+      sweep_frac = min(1, elapsed / vb[28]);
+      vb[4] = vb[29] * pow(vb[27] / vb[29], sweep_frac);
+      vb[3] += TWO_PI * vb[4] / srate;
+      vb[3] > TWO_PI ? vb[3] -= TWO_PI;
+      env = vel * exp(-2 * t / dur_sec);
+      sample_out = sin(vb[3]) * env;
+
+      // Sub
+      vb[6] += TWO_PI * (vb[4] * 0.5) / srate;
+      vb[6] > TWO_PI ? vb[6] -= TWO_PI;
+      sample_out += sin(vb[6]) * env * 0.7;
+
+      // Click
+      elapsed < vb[45] ? (
+        noise_val = NOISE_BUF[vb[9] % NOISE_LEN];
+        vb[9] += 1;
+        click_env = vb[10] * (1 - elapsed / vb[45]);
+        filtered_noise = bq_process(noise_val, vb + 14);
+        sample_out += filtered_noise * click_env;
+      );
+    ) :
+
+    // --- SNARE 2 (voice 12) ---
+    voice == 12 ? (
+      // Body (triangle)
+      sweep_frac = min(1, elapsed / vb[28]);
+      vb[4] = vb[29] * pow(vb[27] / vb[29], sweep_frac);
+      vb[3] += TWO_PI * vb[4] / srate;
+      vb[3] > TWO_PI ? vb[3] -= TWO_PI;
+      body_env = vb[5] * exp(-6 * elapsed / vb[44]);
+      tri_val = 2 * abs(2 * (vb[3] / TWO_PI - floor(vb[3] / TWO_PI + 0.5))) - 1;
+      sample_out = tri_val * body_env;
+
+      // Noise
+      elapsed < dur_samps ? (
+        noise_val = NOISE_BUF[vb[9] % NOISE_LEN];
+        vb[9] += 1;
+        noise_env = vb[10] * exp(-4 * t / dur_sec);
+        filtered_noise = bq_process(noise_val, vb + 14);
+        sample_out += filtered_noise * noise_env;
+      );
+    ) :
+
+    // --- SNARE 3 (voice 13) ---
+    voice == 13 ? (
+      // Body (sine)
+      sweep_frac = min(1, elapsed / vb[28]);
+      vb[4] = vb[29] * pow(vb[27] / vb[29], sweep_frac);
+      vb[3] += TWO_PI * vb[4] / srate;
+      vb[3] > TWO_PI ? vb[3] -= TWO_PI;
+      body_env = vb[5] * exp(-5 * elapsed / vb[44]);
+      sample_out = sin(vb[3]) * body_env;
+
+      // Noise tail
+      elapsed < dur_samps ? (
+        noise_val = NOISE_BUF[vb[9] % NOISE_LEN];
+        vb[9] += 1;
+        noise_env = vb[10] * exp(-2 * t / dur_sec);
+        filtered = bq_process(noise_val, vb + 14);
+        sample_out += filtered * noise_env;
+      );
+
+      // Metallic overtone (square)
+      elapsed < 0.06 * srate ? (
+        vb[11] += TWO_PI * vb[12] / srate;
+        vb[11] > TWO_PI ? vb[11] -= TWO_PI;
+        sq_val = sin(vb[11]) > 0 ? 1 : -1;
+        ot_env = vb[13] * (1 - elapsed / (0.06 * srate));
+        sample_out += sq_val * ot_env;
+      );
+    ) :
+
+    // --- RIDE (voice 14) ---
+    voice == 14 ? (
+      elapsed < dur_samps ? (
+        // Shimmer noise
+        noise_val = NOISE_BUF[vb[9] % NOISE_LEN];
+        vb[9] += 1;
+        noise_env = vb[10] * exp(-1.5 * t / dur_sec);
+        filtered = bq_process(noise_val, vb + 14);
+        filtered = bq_process(filtered, vb + 38);
+        sample_out = filtered * noise_env;
+
+        // Bell ping (sine)
+        vb[11] += TWO_PI * vb[12] / srate;
+        vb[11] > TWO_PI ? vb[11] -= TWO_PI;
+        ping_env = vb[13] * exp(-4 * t / (dur_sec * 0.4));
+        sample_out += sin(vb[11]) * ping_env;
+
+        // Secondary inharmonic overtone
+        vb[3] += TWO_PI * vb[4] / srate;
+        vb[3] > TWO_PI ? vb[3] -= TWO_PI;
+        ot_env = vb[5] * exp(-5 * t / (dur_sec * 0.3));
+        sample_out += sin(vb[3]) * ot_env;
+      );
+    ) :
+
+    // --- SPLASH (voice 15) ---
+    voice == 15 ? (
+      elapsed < dur_samps ? (
+        noise_val = NOISE_BUF[vb[9] % NOISE_LEN];
+        vb[9] += 1;
+        noise_env = vb[10] * exp(-5 * t / dur_sec);
+        filtered = bq_process(noise_val, vb + 14);
+        filtered = bq_process(filtered, vb + 38);
+        sample_out = filtered * noise_env;
+
+        // Bright ping
+        vb[11] += TWO_PI * vb[12] / srate;
+        vb[11] > TWO_PI ? vb[11] -= TWO_PI;
+        ping_env = vb[13] * exp(-8 * t / dur_sec);
+        sample_out += sin(vb[11]) * ping_env;
+      );
+    ) :
+
+    // --- CHINESE (voice 16) ---
+    voice == 16 ? (
+      elapsed < dur_samps ? (
+        // Heavy noise
+        noise_val = NOISE_BUF[vb[9] % NOISE_LEN];
+        vb[9] += 1;
+        noise_env = vb[10] * exp(-2.5 * t / dur_sec);
+        filtered = bq_process(noise_val, vb + 14);
+        filtered = bq_process(filtered, vb + 38);
+        sample_out = filtered * noise_env;
+
+        // Gong-like overtone
+        vb[11] += TWO_PI * vb[12] / srate;
+        vb[11] > TWO_PI ? vb[11] -= TWO_PI;
+        ot_env = vb[13] * exp(-3 * t / dur_sec);
+        sample_out += sin(vb[11]) * ot_env;
+
+        // Dissonant secondary (sqrt(2) ratio for trashiness)
+        vb[3] += TWO_PI * vb[4] / srate;
+        vb[3] > TWO_PI ? vb[3] -= TWO_PI;
+        dis_env = vb[5] * exp(-3.5 * t / dur_sec);
+        sample_out += sin(vb[3]) * dis_env;
+      );
+    );
+
+    // Deactivate if envelope is essentially zero
+    elapsed > dur_samps + srate * 0.1 ? (
+      vb[0] = 0;
+    );
+
+    // Scale by master and add to main mix output
+    sample_out *= master * 0.3;  // 0.3 = headroom factor
+    out_l += sample_out;
+    out_r += sample_out;
+
+    // Also route to individual voice output pair (channels 2+voice*2)
+    // Voice 0→spl2/3, Voice 1→spl4/5, ... Voice 16→spl34/35
+    voice == 0  ? ( spl2  += sample_out; spl3  += sample_out; ) :
+    voice == 1  ? ( spl4  += sample_out; spl5  += sample_out; ) :
+    voice == 2  ? ( spl6  += sample_out; spl7  += sample_out; ) :
+    voice == 3  ? ( spl8  += sample_out; spl9  += sample_out; ) :
+    voice == 4  ? ( spl10 += sample_out; spl11 += sample_out; ) :
+    voice == 5  ? ( spl12 += sample_out; spl13 += sample_out; ) :
+    voice == 6  ? ( spl14 += sample_out; spl15 += sample_out; ) :
+    voice == 7  ? ( spl16 += sample_out; spl17 += sample_out; ) :
+    voice == 8  ? ( spl18 += sample_out; spl19 += sample_out; ) :
+    voice == 9  ? ( spl20 += sample_out; spl21 += sample_out; ) :
+    voice == 10 ? ( spl22 += sample_out; spl23 += sample_out; ) :
+    voice == 11 ? ( spl24 += sample_out; spl25 += sample_out; ) :
+    voice == 12 ? ( spl26 += sample_out; spl27 += sample_out; ) :
+    voice == 13 ? ( spl28 += sample_out; spl29 += sample_out; ) :
+    voice == 14 ? ( spl30 += sample_out; spl31 += sample_out; ) :
+    voice == 15 ? ( spl32 += sample_out; spl33 += sample_out; ) :
+    voice == 16 ? ( spl34 += sample_out; spl35 += sample_out; );
+
+    vb[1] += 1;  // increment elapsed
+  );
+
+  voice += 1;
+);
+
+spl0 = out_l;
+spl1 = out_r;

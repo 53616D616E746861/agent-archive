@@ -1,0 +1,1661 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>ASCII Art - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 2rem 1rem;
+        }
+        .nav { position: fixed; top: 15px; left: 15px; z-index: 100; }
+        .nav a { color: #999; text-decoration: none; font-size: 0.8rem; margin-right: 10px; }
+        .nav a:hover { color: #aab; }
+        h1 { font-size: 1.3rem; color: #e0e0e0; margin-bottom: 0.2rem; }
+        .subtitle { color: #999; font-size: 0.7rem; margin-bottom: 1.5rem; }
+
+        .controls {
+            position: fixed; top: 40px; left: 15px; z-index: 100;
+            font-size: 0.65rem; color: #999; line-height: 1.8;
+        }
+        .key {
+            display: inline-block;
+            background: #1a1a1a;
+            border: 1px solid #333;
+            border-radius: 3px;
+            padding: 1px 5px;
+            font-size: 0.6rem;
+            color: #999;
+            font-family: 'Courier New', monospace;
+            min-width: 18px;
+            text-align: center;
+        }
+
+        .container { max-width: 1200px; width: 100%; }
+
+        .toolbar {
+            display: flex; gap: 6px; margin-bottom: 1rem; flex-wrap: wrap;
+            align-items: center;
+        }
+        button {
+            background: #111;
+            color: #999;
+            border: 1px solid #222;
+            padding: 6px 14px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.75rem;
+            cursor: pointer;
+            border-radius: 4px;
+        }
+        button:hover { color: #aaa; border-color: #444; }
+        button.active { color: #7cd; border-color: #2a4a3a; }
+        .spacer { flex: 1; }
+
+        .input-area {
+            margin-bottom: 1rem;
+        }
+        #textInput {
+            width: 100%;
+            background: #111;
+            color: #c0c0c0;
+            border: 1px solid #222;
+            padding: 12px;
+            font-family: 'Courier New', monospace;
+            font-size: 1.2rem;
+            border-radius: 4px;
+            outline: none;
+        }
+        #textInput:focus { border-color: #444; }
+
+        .drop-zone {
+            width: 100%;
+            min-height: 120px;
+            background: #111;
+            border: 2px dashed #222;
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            gap: 8px;
+            cursor: pointer;
+            transition: border-color 0.2s;
+            padding: 20px;
+        }
+        .drop-zone:hover, .drop-zone.dragover { border-color: #7cd; }
+        .drop-zone span { color: #999; font-size: 0.8rem; }
+        #fileInput { display: none; }
+
+        .image-controls {
+            display: flex; gap: 8px; align-items: center; margin-top: 8px;
+            flex-wrap: wrap;
+        }
+        .image-controls label {
+            font-size: 0.7rem; color: #999;
+        }
+        .image-controls input[type="range"] {
+            width: 120px;
+            accent-color: #7cd;
+        }
+
+        .output-wrap {
+            position: relative;
+            margin-top: 1rem;
+        }
+        #output {
+            background: #050505;
+            border: 1px solid #1a1a1a;
+            border-radius: 4px;
+            padding: 16px;
+            overflow: auto;
+            max-height: 80vh;
+            line-height: 1.0;
+            font-size: 8px;
+            white-space: pre;
+            font-family: 'Courier New', monospace;
+            user-select: all;
+            -webkit-user-select: all;
+        }
+        #output.text-mode {
+            font-size: 10px;
+            line-height: 1.1;
+        }
+
+        .status-bar {
+            display: flex; justify-content: space-between; align-items: center;
+            font-size: 0.6rem; color: #999; margin-top: 8px;
+        }
+
+        .hidden { display: none !important; }
+
+        canvas { display: none; }
+    </style>
+</head>
+<body>
+    <div class="nav"><a href="index.html">Home</a></div>
+    <div class="controls">
+        <span class="key">Tab</span> switch mode<br>
+        <span class="key">F</span> cycle font<br>
+        <span class="key">+</span><span class="key">-</span> resolution<br>
+        <span class="key">C</span> toggle color<br>
+        <span class="key">Ctrl+C</span> copy
+    </div>
+
+    <h1>ASCII Art</h1>
+    <p class="subtitle">text-to-ascii and image-to-ascii converter</p>
+
+    <div class="container">
+        <div class="toolbar">
+            <button id="btnTextMode" class="active" onclick="setMode('text')">Text Mode</button>
+            <button id="btnImageMode" onclick="setMode('image')">Image Mode</button>
+            <span class="spacer"></span>
+            <button id="btnFont" onclick="cycleFont()">Font: Block</button>
+            <button id="btnColor" class="hidden" onclick="toggleColor()">Color: Off</button>
+            <button onclick="copyOutput()">Copy</button>
+        </div>
+
+        <div class="input-area" id="textArea">
+            <input type="text" id="textInput" placeholder="Type something..." value="HELLO" autofocus>
+        </div>
+
+        <div class="input-area hidden" id="imageArea">
+            <div class="drop-zone" id="dropZone">
+                <span>Drop an image here or click to select</span>
+                <span style="font-size:0.65rem; color:#999;">Supports PNG, JPG, GIF, WebP</span>
+                <input type="file" id="fileInput" accept="image/*">
+            </div>
+            <div class="image-controls">
+                <label>Resolution: <span id="resLabel">100</span> cols</label>
+                <input type="range" id="resSlider" min="40" max="200" value="100">
+            </div>
+        </div>
+
+        <div class="output-wrap">
+            <pre id="output" class="text-mode"></pre>
+        </div>
+
+        <div class="status-bar">
+            <span id="statusLeft">Mode: Text | Font: Block</span>
+            <span id="statusRight">0 chars</span>
+        </div>
+    </div>
+
+    <canvas id="canvas"></canvas>
+
+<script>
+// ========== STATE ==========
+let mode = 'text';
+let fontIndex = 0;
+const fontNames = ['Block', 'Slant', 'Mini'];
+let colorMode = false;
+let resolution = 100;
+let loadedImage = null;
+
+// ========== BITMAP FONTS ==========
+// Each character is 5 wide x 7 tall, stored as array of 7 strings of length 5
+const BLOCK_FONT = {};
+const SLANT_FONT = {};
+const MINI_FONT = {};
+
+// Block font: 5x7 bitmaps using # and space
+(function() {
+    const defs = {
+        'A': [
+            ' ### ',
+            '#   #',
+            '#   #',
+            '#####',
+            '#   #',
+            '#   #',
+            '#   #'
+        ],
+        'B': [
+            '#### ',
+            '#   #',
+            '#   #',
+            '#### ',
+            '#   #',
+            '#   #',
+            '#### '
+        ],
+        'C': [
+            ' ### ',
+            '#   #',
+            '#    ',
+            '#    ',
+            '#    ',
+            '#   #',
+            ' ### '
+        ],
+        'D': [
+            '#### ',
+            '#   #',
+            '#   #',
+            '#   #',
+            '#   #',
+            '#   #',
+            '#### '
+        ],
+        'E': [
+            '#####',
+            '#    ',
+            '#    ',
+            '#### ',
+            '#    ',
+            '#    ',
+            '#####'
+        ],
+        'F': [
+            '#####',
+            '#    ',
+            '#    ',
+            '#### ',
+            '#    ',
+            '#    ',
+            '#    '
+        ],
+        'G': [
+            ' ### ',
+            '#   #',
+            '#    ',
+            '# ###',
+            '#   #',
+            '#   #',
+            ' ### '
+        ],
+        'H': [
+            '#   #',
+            '#   #',
+            '#   #',
+            '#####',
+            '#   #',
+            '#   #',
+            '#   #'
+        ],
+        'I': [
+            '#####',
+            '  #  ',
+            '  #  ',
+            '  #  ',
+            '  #  ',
+            '  #  ',
+            '#####'
+        ],
+        'J': [
+            '  ###',
+            '    #',
+            '    #',
+            '    #',
+            '    #',
+            '#   #',
+            ' ### '
+        ],
+        'K': [
+            '#   #',
+            '#  # ',
+            '# #  ',
+            '##   ',
+            '# #  ',
+            '#  # ',
+            '#   #'
+        ],
+        'L': [
+            '#    ',
+            '#    ',
+            '#    ',
+            '#    ',
+            '#    ',
+            '#    ',
+            '#####'
+        ],
+        'M': [
+            '#   #',
+            '## ##',
+            '# # #',
+            '# # #',
+            '#   #',
+            '#   #',
+            '#   #'
+        ],
+        'N': [
+            '#   #',
+            '##  #',
+            '##  #',
+            '# # #',
+            '#  ##',
+            '#  ##',
+            '#   #'
+        ],
+        'O': [
+            ' ### ',
+            '#   #',
+            '#   #',
+            '#   #',
+            '#   #',
+            '#   #',
+            ' ### '
+        ],
+        'P': [
+            '#### ',
+            '#   #',
+            '#   #',
+            '#### ',
+            '#    ',
+            '#    ',
+            '#    '
+        ],
+        'Q': [
+            ' ### ',
+            '#   #',
+            '#   #',
+            '#   #',
+            '# # #',
+            '#  # ',
+            ' ## #'
+        ],
+        'R': [
+            '#### ',
+            '#   #',
+            '#   #',
+            '#### ',
+            '# #  ',
+            '#  # ',
+            '#   #'
+        ],
+        'S': [
+            ' ### ',
+            '#   #',
+            '#    ',
+            ' ### ',
+            '    #',
+            '#   #',
+            ' ### '
+        ],
+        'T': [
+            '#####',
+            '  #  ',
+            '  #  ',
+            '  #  ',
+            '  #  ',
+            '  #  ',
+            '  #  '
+        ],
+        'U': [
+            '#   #',
+            '#   #',
+            '#   #',
+            '#   #',
+            '#   #',
+            '#   #',
+            ' ### '
+        ],
+        'V': [
+            '#   #',
+            '#   #',
+            '#   #',
+            '#   #',
+            ' # # ',
+            ' # # ',
+            '  #  '
+        ],
+        'W': [
+            '#   #',
+            '#   #',
+            '#   #',
+            '# # #',
+            '# # #',
+            '## ##',
+            '#   #'
+        ],
+        'X': [
+            '#   #',
+            '#   #',
+            ' # # ',
+            '  #  ',
+            ' # # ',
+            '#   #',
+            '#   #'
+        ],
+        'Y': [
+            '#   #',
+            '#   #',
+            ' # # ',
+            '  #  ',
+            '  #  ',
+            '  #  ',
+            '  #  '
+        ],
+        'Z': [
+            '#####',
+            '    #',
+            '   # ',
+            '  #  ',
+            ' #   ',
+            '#    ',
+            '#####'
+        ],
+        '0': [
+            ' ### ',
+            '#   #',
+            '#  ##',
+            '# # #',
+            '##  #',
+            '#   #',
+            ' ### '
+        ],
+        '1': [
+            '  #  ',
+            ' ##  ',
+            '  #  ',
+            '  #  ',
+            '  #  ',
+            '  #  ',
+            '#####'
+        ],
+        '2': [
+            ' ### ',
+            '#   #',
+            '    #',
+            '  ## ',
+            ' #   ',
+            '#    ',
+            '#####'
+        ],
+        '3': [
+            ' ### ',
+            '#   #',
+            '    #',
+            '  ## ',
+            '    #',
+            '#   #',
+            ' ### '
+        ],
+        '4': [
+            '   # ',
+            '  ## ',
+            ' # # ',
+            '#  # ',
+            '#####',
+            '   # ',
+            '   # '
+        ],
+        '5': [
+            '#####',
+            '#    ',
+            '#### ',
+            '    #',
+            '    #',
+            '#   #',
+            ' ### '
+        ],
+        '6': [
+            ' ### ',
+            '#   #',
+            '#    ',
+            '#### ',
+            '#   #',
+            '#   #',
+            ' ### '
+        ],
+        '7': [
+            '#####',
+            '    #',
+            '   # ',
+            '  #  ',
+            '  #  ',
+            '  #  ',
+            '  #  '
+        ],
+        '8': [
+            ' ### ',
+            '#   #',
+            '#   #',
+            ' ### ',
+            '#   #',
+            '#   #',
+            ' ### '
+        ],
+        '9': [
+            ' ### ',
+            '#   #',
+            '#   #',
+            ' ####',
+            '    #',
+            '#   #',
+            ' ### '
+        ],
+        ' ': [
+            '     ',
+            '     ',
+            '     ',
+            '     ',
+            '     ',
+            '     ',
+            '     '
+        ],
+        '!': [
+            '  #  ',
+            '  #  ',
+            '  #  ',
+            '  #  ',
+            '  #  ',
+            '     ',
+            '  #  '
+        ],
+        '?': [
+            ' ### ',
+            '#   #',
+            '    #',
+            '  ## ',
+            '  #  ',
+            '     ',
+            '  #  '
+        ],
+        '.': [
+            '     ',
+            '     ',
+            '     ',
+            '     ',
+            '     ',
+            '     ',
+            '  #  '
+        ],
+        ',': [
+            '     ',
+            '     ',
+            '     ',
+            '     ',
+            '     ',
+            '  #  ',
+            ' #   '
+        ],
+        ':': [
+            '     ',
+            '     ',
+            '  #  ',
+            '     ',
+            '     ',
+            '  #  ',
+            '     '
+        ],
+        ';': [
+            '     ',
+            '     ',
+            '  #  ',
+            '     ',
+            '     ',
+            '  #  ',
+            ' #   '
+        ],
+        '-': [
+            '     ',
+            '     ',
+            '     ',
+            '#####',
+            '     ',
+            '     ',
+            '     '
+        ],
+        '+': [
+            '     ',
+            '  #  ',
+            '  #  ',
+            '#####',
+            '  #  ',
+            '  #  ',
+            '     '
+        ],
+        '=': [
+            '     ',
+            '     ',
+            '#####',
+            '     ',
+            '#####',
+            '     ',
+            '     '
+        ],
+        '/': [
+            '     ',
+            '    #',
+            '   # ',
+            '  #  ',
+            ' #   ',
+            '#    ',
+            '     '
+        ],
+        '(': [
+            '   # ',
+            '  #  ',
+            ' #   ',
+            ' #   ',
+            ' #   ',
+            '  #  ',
+            '   # '
+        ],
+        ')': [
+            ' #   ',
+            '  #  ',
+            '   # ',
+            '   # ',
+            '   # ',
+            '  #  ',
+            ' #   '
+        ],
+        '#': [
+            ' # # ',
+            ' # # ',
+            '#####',
+            ' # # ',
+            '#####',
+            ' # # ',
+            ' # # '
+        ],
+        '@': [
+            ' ### ',
+            '#   #',
+            '# ###',
+            '# # #',
+            '# ## ',
+            '#    ',
+            ' ####'
+        ],
+        '*': [
+            '     ',
+            '# # #',
+            ' ### ',
+            '#####',
+            ' ### ',
+            '# # #',
+            '     '
+        ],
+        '\'': [
+            '  #  ',
+            '  #  ',
+            '     ',
+            '     ',
+            '     ',
+            '     ',
+            '     '
+        ],
+        '"': [
+            ' # # ',
+            ' # # ',
+            '     ',
+            '     ',
+            '     ',
+            '     ',
+            '     '
+        ],
+        '_': [
+            '     ',
+            '     ',
+            '     ',
+            '     ',
+            '     ',
+            '     ',
+            '#####'
+        ],
+        '<': [
+            '    #',
+            '   # ',
+            '  #  ',
+            ' #   ',
+            '  #  ',
+            '   # ',
+            '    #'
+        ],
+        '>': [
+            '#    ',
+            ' #   ',
+            '  #  ',
+            '   # ',
+            '  #  ',
+            ' #   ',
+            '#    '
+        ],
+        '&': [
+            ' ##  ',
+            '#  # ',
+            '#  # ',
+            ' ##  ',
+            '# # #',
+            '#  # ',
+            ' ## #'
+        ],
+        '%': [
+            '##  #',
+            '## # ',
+            '  #  ',
+            '  #  ',
+            '  #  ',
+            ' # ##',
+            '#  ##'
+        ],
+        '$': [
+            ' ####',
+            '# #  ',
+            '# #  ',
+            ' ### ',
+            '  # #',
+            '  # #',
+            '#### '
+        ],
+        '^': [
+            '  #  ',
+            ' # # ',
+            '#   #',
+            '     ',
+            '     ',
+            '     ',
+            '     '
+        ],
+        '~': [
+            '     ',
+            '     ',
+            ' #   ',
+            '# # #',
+            '   # ',
+            '     ',
+            '     '
+        ],
+        '[': [
+            ' ### ',
+            ' #   ',
+            ' #   ',
+            ' #   ',
+            ' #   ',
+            ' #   ',
+            ' ### '
+        ],
+        ']': [
+            ' ### ',
+            '   # ',
+            '   # ',
+            '   # ',
+            '   # ',
+            '   # ',
+            ' ### '
+        ],
+        '{': [
+            '   # ',
+            '  #  ',
+            '  #  ',
+            ' #   ',
+            '  #  ',
+            '  #  ',
+            '   # '
+        ],
+        '}': [
+            ' #   ',
+            '  #  ',
+            '  #  ',
+            '   # ',
+            '  #  ',
+            '  #  ',
+            ' #   '
+        ]
+    };
+    for (const [ch, rows] of Object.entries(defs)) {
+        BLOCK_FONT[ch] = rows;
+    }
+})();
+
+// Slant font: uses / and \ characters for a slanted look, 6x7
+(function() {
+    const defs = {
+        'A': [
+            '   /\\  ',
+            '  /  \\ ',
+            ' / /\\ \\',
+            '/______\\',
+            '/  /  \\ \\',
+            ' /      \\',
+            '          '
+        ],
+        'B': [
+            ' ___  ',
+            '| _ \\ ',
+            '|  _/ ',
+            '| _ \\ ',
+            '|___/ ',
+            '      ',
+            '      '
+        ],
+        'C': [
+            '  ___ ',
+            ' / __\\',
+            '| /   ',
+            '| \\_  ',
+            ' \\___\\',
+            '      ',
+            '      '
+        ],
+        'D': [
+            ' ___  ',
+            '|  _\\ ',
+            '| | | ',
+            '| |_| ',
+            '|___/ ',
+            '      ',
+            '      '
+        ],
+        'E': [
+            ' ____ ',
+            '| ___\\',
+            '| __  ',
+            '| |__ ',
+            '|____\\',
+            '      ',
+            '      '
+        ],
+        'F': [
+            ' ____ ',
+            '| ___\\',
+            '| __  ',
+            '| |   ',
+            '|_|   ',
+            '      ',
+            '      '
+        ],
+        'G': [
+            '  ___ ',
+            ' / __\\',
+            '| |__ ',
+            '| |_| ',
+            ' \\__/ ',
+            '      ',
+            '      '
+        ],
+        'H': [
+            ' _  _ ',
+            '| || |',
+            '|_||_|',
+            '| || |',
+            '|_||_|',
+            '      ',
+            '      '
+        ],
+        'I': [
+            ' ___ ',
+            '|___|',
+            ' | | ',
+            ' | | ',
+            '|___|',
+            '     ',
+            '     '
+        ],
+        'J': [
+            '   __ ',
+            '  |__|',
+            '   | |',
+            ' _ | |',
+            '|___|/',
+            '      ',
+            '      '
+        ],
+        'K': [
+            ' _  / ',
+            '| |/  ',
+            '|  \\  ',
+            '| |\\\\ ',
+            '|_| \\\\',
+            '      ',
+            '      '
+        ],
+        'L': [
+            ' _    ',
+            '| |   ',
+            '| |   ',
+            '| |__ ',
+            '|____\\',
+            '      ',
+            '      '
+        ],
+        'M': [
+            ' _    _ ',
+            '|  \\/  |',
+            '| |\\/| |',
+            '| |  | |',
+            '|_|  |_|',
+            '        ',
+            '        '
+        ],
+        'N': [
+            ' _   _ ',
+            '| \\ | |',
+            '| \\\\| |',
+            '| |\\  |',
+            '|_| \\_|',
+            '       ',
+            '       '
+        ],
+        'O': [
+            '  __  ',
+            ' /  \\ ',
+            '| || |',
+            '| || |',
+            ' \\__/ ',
+            '      ',
+            '      '
+        ],
+        'P': [
+            ' ___  ',
+            '| _ \\ ',
+            '|___/ ',
+            '| |   ',
+            '|_|   ',
+            '      ',
+            '      '
+        ],
+        'Q': [
+            '  __  ',
+            ' /  \\ ',
+            '| || |',
+            '| \\/ |',
+            ' \\__\\\\',
+            '      ',
+            '      '
+        ],
+        'R': [
+            ' ___  ',
+            '| _ \\ ',
+            '|___/ ',
+            '| |\\\\ ',
+            '|_| \\\\',
+            '      ',
+            '      '
+        ],
+        'S': [
+            '  ___ ',
+            ' / __\\',
+            ' \\___ ',
+            ' ___/ ',
+            '\\___/ ',
+            '      ',
+            '      '
+        ],
+        'T': [
+            ' _____ ',
+            '|_____|',
+            '  | |  ',
+            '  | |  ',
+            '  |_|  ',
+            '       ',
+            '       '
+        ],
+        'U': [
+            ' _  _ ',
+            '| || |',
+            '| || |',
+            '| || |',
+            ' \\__/ ',
+            '      ',
+            '      '
+        ],
+        'V': [
+            ' _    _ ',
+            '| |  | |',
+            ' \\ \\/ / ',
+            '  \\  /  ',
+            '   \\/   ',
+            '        ',
+            '        '
+        ],
+        'W': [
+            ' _      _ ',
+            '| | /\\ | |',
+            '| |/  \\| |',
+            ' \\ /\\/\\ / ',
+            '  \\/  \\/  ',
+            '          ',
+            '          '
+        ],
+        'X': [
+            ' _  _ ',
+            ' \\ \\/ ',
+            '  >  <',
+            ' / /\\ ',
+            '|_| \\_',
+            '      ',
+            '      '
+        ],
+        'Y': [
+            ' _   _ ',
+            ' \\ | / ',
+            '  \\|/  ',
+            '  | |  ',
+            '  |_|  ',
+            '       ',
+            '       '
+        ],
+        'Z': [
+            ' _____ ',
+            '|__  / ',
+            '  / /  ',
+            ' / /__ ',
+            '/_____\\',
+            '       ',
+            '       '
+        ],
+        '0': [
+            '  __  ',
+            ' /  \\ ',
+            '| /| |',
+            '| \\| |',
+            ' \\__/ ',
+            '      ',
+            '      '
+        ],
+        '1': [
+            '  _  ',
+            ' / | ',
+            ' | | ',
+            ' | | ',
+            ' |_| ',
+            '     ',
+            '     '
+        ],
+        '2': [
+            '  __  ',
+            ' / _\\ ',
+            '  / / ',
+            ' / /  ',
+            '/____|',
+            '      ',
+            '      '
+        ],
+        '3': [
+            '  __  ',
+            ' / _\\ ',
+            '  __\\ ',
+            ' / _/ ',
+            ' \\__/ ',
+            '      ',
+            '      '
+        ],
+        '4': [
+            '    _  ',
+            '   /|  ',
+            '  / |  ',
+            ' /___|_',
+            '    |  ',
+            '       ',
+            '       '
+        ],
+        '5': [
+            ' ____ ',
+            '| __ |',
+            '|__ \\|',
+            '   | |',
+            '\\__/ |',
+            '      ',
+            '      '
+        ],
+        '6': [
+            '  __  ',
+            ' / /  ',
+            '| /_\\ ',
+            '| | | ',
+            ' \\__/ ',
+            '      ',
+            '      '
+        ],
+        '7': [
+            ' _____ ',
+            '|____/ ',
+            '   / / ',
+            '  / /  ',
+            ' /_/   ',
+            '       ',
+            '       '
+        ],
+        '8': [
+            '  __  ',
+            ' /  \\ ',
+            ' \\__/ ',
+            ' /  \\ ',
+            ' \\__/ ',
+            '      ',
+            '      '
+        ],
+        '9': [
+            '  __  ',
+            ' /  \\ ',
+            '| |_| ',
+            ' \\_\\ |',
+            ' \\__/ ',
+            '      ',
+            '      '
+        ],
+        ' ': [
+            '     ',
+            '     ',
+            '     ',
+            '     ',
+            '     ',
+            '     ',
+            '     '
+        ],
+        '!': [
+            ' _ ',
+            '| |',
+            '| |',
+            '|_|',
+            '(_)',
+            '   ',
+            '   '
+        ],
+        '?': [
+            ' __ ',
+            '/ _\\',
+            ' / /',
+            '|_| ',
+            '(_) ',
+            '    ',
+            '    '
+        ],
+        '.': [
+            '   ',
+            '   ',
+            '   ',
+            ' _ ',
+            '(_)',
+            '   ',
+            '   '
+        ],
+        ',': [
+            '   ',
+            '   ',
+            '   ',
+            ' _ ',
+            '( )',
+            '/ /',
+            '   '
+        ],
+        '-': [
+            '      ',
+            '      ',
+            ' ____ ',
+            '|____|',
+            '      ',
+            '      ',
+            '      '
+        ],
+        ':': [
+            '   ',
+            ' _ ',
+            '(_)',
+            ' _ ',
+            '(_)',
+            '   ',
+            '   '
+        ],
+        '+': [
+            '     ',
+            '  _  ',
+            '_| |_',
+            '|_ _|',
+            ' |_| ',
+            '     ',
+            '     '
+        ],
+        '=': [
+            '      ',
+            ' ____ ',
+            '|____|',
+            ' ____ ',
+            '|____|',
+            '      ',
+            '      '
+        ],
+        '/': [
+            '    / ',
+            '   / /',
+            '  / / ',
+            ' / /  ',
+            '/_/   ',
+            '      ',
+            '      '
+        ],
+        '(': [
+            '  / ',
+            ' /  ',
+            '|   ',
+            '|   ',
+            ' \\  ',
+            '  \\ ',
+            '    '
+        ],
+        ')': [
+            '\\   ',
+            ' \\  ',
+            '  | ',
+            '  | ',
+            ' /  ',
+            '/   ',
+            '    '
+        ],
+        '#': [
+            ' _  _ ',
+            '| || |',
+            '|_||_|',
+            '| || |',
+            '|_||_|',
+            '      ',
+            '      '
+        ],
+        '@': [
+            ' ____ ',
+            '/  _ \\',
+            '| |_| |',
+            '| |__ |',
+            '\\____/ ',
+            '       ',
+            '       '
+        ],
+        '*': [
+            '     ',
+            '\\|/ ',
+            '-*- ',
+            '/|\\ ',
+            '     ',
+            '     ',
+            '     '
+        ],
+        '_': [
+            '      ',
+            '      ',
+            '      ',
+            '      ',
+            ' ____ ',
+            '|____|',
+            '      '
+        ]
+    };
+    for (const [ch, rows] of Object.entries(defs)) {
+        SLANT_FONT[ch] = rows;
+    }
+})();
+
+// Mini font: 3x5 compact
+(function() {
+    const defs = {
+        'A': ['###','# #','###','# #','# #'],
+        'B': ['## ','# #','## ','# #','## '],
+        'C': [' ##','#  ','#  ','#  ',' ##'],
+        'D': ['## ','# #','# #','# #','## '],
+        'E': ['###','#  ','## ','#  ','###'],
+        'F': ['###','#  ','## ','#  ','#  '],
+        'G': [' ##','#  ','# #','# #',' ##'],
+        'H': ['# #','# #','###','# #','# #'],
+        'I': ['###',' # ',' # ',' # ','###'],
+        'J': ['  #','  #','  #','# #',' # '],
+        'K': ['# #','## ','#  ','## ','# #'],
+        'L': ['#  ','#  ','#  ','#  ','###'],
+        'M': ['# #','###','###','# #','# #'],
+        'N': ['# #','###','###','###','# #'],
+        'O': [' # ','# #','# #','# #',' # '],
+        'P': ['## ','# #','## ','#  ','#  '],
+        'Q': [' # ','# #','# #',' # ','  #'],
+        'R': ['## ','# #','## ','# #','# #'],
+        'S': [' ##','#  ',' # ','  #','## '],
+        'T': ['###',' # ',' # ',' # ',' # '],
+        'U': ['# #','# #','# #','# #',' # '],
+        'V': ['# #','# #','# #',' # ',' # '],
+        'W': ['# #','# #','###','###','# #'],
+        'X': ['# #','# #',' # ','# #','# #'],
+        'Y': ['# #','# #',' # ',' # ',' # '],
+        'Z': ['###','  #',' # ','#  ','###'],
+        '0': [' # ','# #','# #','# #',' # '],
+        '1': [' # ','## ',' # ',' # ','###'],
+        '2': ['## ','  #',' # ','#  ','###'],
+        '3': ['## ','  #',' # ','  #','## '],
+        '4': ['# #','# #','###','  #','  #'],
+        '5': ['###','#  ','## ','  #','## '],
+        '6': [' # ','#  ','## ','# #',' # '],
+        '7': ['###','  #',' # ',' # ',' # '],
+        '8': [' # ','# #',' # ','# #',' # '],
+        '9': [' # ','# #',' ##','  #',' # '],
+        ' ': ['   ','   ','   ','   ','   '],
+        '!': [' # ',' # ',' # ','   ',' # '],
+        '?': ['## ','  #',' # ','   ',' # '],
+        '.': ['   ','   ','   ','   ',' # '],
+        ',': ['   ','   ','   ',' # ','#  '],
+        '-': ['   ','   ','###','   ','   '],
+        ':': ['   ',' # ','   ',' # ','   '],
+        '+': ['   ',' # ','###',' # ','   '],
+        '=': ['   ','###','   ','###','   '],
+        '/': ['  #',' # ',' # ','#  ','   '],
+        '(': [' # ','#  ','#  ','#  ',' # '],
+        ')': ['#  ',' # ',' # ',' # ','#  '],
+        '#': ['# #','###','# #','###','# #'],
+        '@': [' # ','# #','## ','#  ',' ##'],
+        '*': ['# #',' # ','# #','   ','   '],
+        '_': ['   ','   ','   ','   ','###'],
+        '\'': [' # ',' # ','   ','   ','   '],
+        '"': ['# #','# #','   ','   ','   '],
+        ';': ['   ',' # ','   ',' # ','#  '],
+        '<': ['  #',' # ','#  ',' # ','  #'],
+        '>': ['#  ',' # ','  #',' # ','#  '],
+        '&': [' # ','# #',' # ','# #',' ##'],
+        '%': ['#  #','  # ',' #  ','#  #','    '],
+        '$': [' ###','# # ','### ','  # #','### '],
+        '^': [' # ','# #','   ','   ','   '],
+        '~': ['   ',' # #','# # ','   ','   ']
+    };
+    for (const [ch, rows] of Object.entries(defs)) {
+        MINI_FONT[ch] = rows;
+    }
+})();
+
+const FONTS = [BLOCK_FONT, SLANT_FONT, MINI_FONT];
+
+// ========== TEXT-TO-ASCII ==========
+function renderTextToAscii(text) {
+    const font = FONTS[fontIndex];
+    const upper = text.toUpperCase();
+    const numRows = fontIndex === 2 ? 5 : 7;
+
+    const lines = [];
+    for (let r = 0; r < numRows; r++) {
+        lines.push('');
+    }
+
+    for (let i = 0; i < upper.length; i++) {
+        const ch = upper[i];
+        const glyph = font[ch] || font['?'] || font[' '];
+        if (!glyph) continue;
+        for (let r = 0; r < numRows; r++) {
+            const row = r < glyph.length ? glyph[r] : '';
+            lines[r] += row + ' ';
+        }
+    }
+
+    return lines.join('\n');
+}
+
+// ========== IMAGE-TO-ASCII ==========
+const ASCII_RAMP = ' .\'`^",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$';
+
+function imageToAscii(imgEl, cols, useColor) {
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+    const aspect = imgEl.naturalHeight / imgEl.naturalWidth;
+    const charAspect = 0.5;
+    const rows = Math.round(cols * aspect * charAspect);
+
+    canvas.width = cols;
+    canvas.height = rows;
+
+    ctx.drawImage(imgEl, 0, 0, cols, rows);
+    const imageData = ctx.getImageData(0, 0, cols, rows);
+    const data = imageData.data;
+
+    let result = '';
+
+    if (useColor) {
+        for (let y = 0; y < rows; y++) {
+            for (let x = 0; x < cols; x++) {
+                const idx = (y * cols + x) * 4;
+                const r = data[idx];
+                const g = data[idx + 1];
+                const b = data[idx + 2];
+                const brightness = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+                const charIdx = Math.floor(brightness * (ASCII_RAMP.length - 1));
+                const ch = ASCII_RAMP[charIdx];
+                result += `<span style="color:rgb(${r},${g},${b})">${ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : ch === '&' ? '&amp;' : ch === '"' ? '&quot;' : ch}</span>`;
+            }
+            result += '\n';
+        }
+    } else {
+        for (let y = 0; y < rows; y++) {
+            for (let x = 0; x < cols; x++) {
+                const idx = (y * cols + x) * 4;
+                const r = data[idx];
+                const g = data[idx + 1];
+                const b = data[idx + 2];
+                const brightness = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+                const charIdx = Math.floor(brightness * (ASCII_RAMP.length - 1));
+                result += ASCII_RAMP[charIdx];
+            }
+            result += '\n';
+        }
+    }
+
+    return { html: useColor, content: result, charCount: cols * rows };
+}
+
+// ========== UI LOGIC ==========
+const textInput = document.getElementById('textInput');
+const output = document.getElementById('output');
+const textArea = document.getElementById('textArea');
+const imageArea = document.getElementById('imageArea');
+const btnTextMode = document.getElementById('btnTextMode');
+const btnImageMode = document.getElementById('btnImageMode');
+const btnFont = document.getElementById('btnFont');
+const btnColor = document.getElementById('btnColor');
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+const resSlider = document.getElementById('resSlider');
+const resLabel = document.getElementById('resLabel');
+const statusLeft = document.getElementById('statusLeft');
+const statusRight = document.getElementById('statusRight');
+
+function setMode(m) {
+    mode = m;
+    if (mode === 'text') {
+        textArea.classList.remove('hidden');
+        imageArea.classList.add('hidden');
+        btnTextMode.classList.add('active');
+        btnImageMode.classList.remove('active');
+        btnFont.classList.remove('hidden');
+        btnColor.classList.add('hidden');
+        output.classList.add('text-mode');
+        renderText();
+        textInput.focus();
+    } else {
+        textArea.classList.add('hidden');
+        imageArea.classList.remove('hidden');
+        btnTextMode.classList.remove('active');
+        btnImageMode.classList.add('active');
+        btnFont.classList.add('hidden');
+        btnColor.classList.remove('hidden');
+        output.classList.remove('text-mode');
+        renderImage();
+    }
+    updateStatus();
+}
+
+function cycleFont() {
+    fontIndex = (fontIndex + 1) % fontNames.length;
+    btnFont.textContent = 'Font: ' + fontNames[fontIndex];
+    renderText();
+    updateStatus();
+}
+
+function toggleColor() {
+    colorMode = !colorMode;
+    btnColor.textContent = 'Color: ' + (colorMode ? 'On' : 'Off');
+    if (colorMode) {
+        btnColor.classList.add('active');
+        output.style.color = '';
+    } else {
+        btnColor.classList.remove('active');
+        output.style.color = '#00cc66';
+    }
+    renderImage();
+    updateStatus();
+}
+
+function renderText() {
+    if (mode !== 'text') return;
+    const text = textInput.value || '';
+    const ascii = renderTextToAscii(text);
+    output.textContent = ascii;
+    output.style.color = '#c0c0c0';
+    const charCount = ascii.replace(/\n/g, '').length;
+    statusRight.textContent = charCount + ' chars';
+}
+
+function renderImage() {
+    if (mode !== 'image' || !loadedImage) {
+        if (mode === 'image' && !loadedImage) {
+            output.textContent = '[ drop or select an image above ]';
+            output.style.color = '#333';
+            statusRight.textContent = '0 chars';
+        }
+        return;
+    }
+
+    const result = imageToAscii(loadedImage, resolution, colorMode);
+    if (result.html) {
+        output.innerHTML = result.content;
+    } else {
+        output.textContent = result.content;
+        output.style.color = '#00cc66';
+    }
+    statusRight.textContent = result.charCount + ' chars';
+}
+
+function updateStatus() {
+    if (mode === 'text') {
+        statusLeft.textContent = 'Mode: Text | Font: ' + fontNames[fontIndex];
+    } else {
+        statusLeft.textContent = 'Mode: Image | Resolution: ' + resolution + ' cols | Color: ' + (colorMode ? 'On' : 'Off');
+    }
+}
+
+function copyOutput() {
+    const text = output.textContent || output.innerText;
+    navigator.clipboard.writeText(text).then(() => {
+        const old = statusRight.textContent;
+        statusRight.textContent = 'Copied!';
+        statusRight.style.color = '#5a9';
+        setTimeout(() => {
+            statusRight.textContent = old;
+            statusRight.style.color = '';
+        }, 1500);
+    }).catch(() => {
+        // Fallback: select all text in output
+        const range = document.createRange();
+        range.selectNodeContents(output);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+    });
+}
+
+function loadImage(file) {
+    if (!file || !file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = function(e) {
+        const img = new Image();
+        img.onload = function() {
+            loadedImage = img;
+            dropZone.innerHTML = '<span style="color:#5a9;">Image loaded: ' + file.name + ' (' + img.naturalWidth + 'x' + img.naturalHeight + ')</span><span style="font-size:0.65rem; color:#999;">Drop another to replace</span>';
+            renderImage();
+        };
+        img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+}
+
+// ========== EVENT LISTENERS ==========
+textInput.addEventListener('input', renderText);
+
+resSlider.addEventListener('input', function() {
+    resolution = parseInt(this.value);
+    resLabel.textContent = resolution;
+    updateStatus();
+    renderImage();
+});
+
+dropZone.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', (e) => {
+    if (e.target.files[0]) loadImage(e.target.files[0]);
+});
+
+dropZone.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    dropZone.classList.add('dragover');
+});
+dropZone.addEventListener('dragleave', () => {
+    dropZone.classList.remove('dragover');
+});
+dropZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropZone.classList.remove('dragover');
+    if (e.dataTransfer.files[0]) loadImage(e.dataTransfer.files[0]);
+});
+
+// Keyboard shortcuts
+document.addEventListener('keydown', (e) => {
+    // Don't intercept when typing in text input
+    const isTyping = document.activeElement === textInput;
+
+    if (e.key === 'Tab') {
+        e.preventDefault();
+        setMode(mode === 'text' ? 'image' : 'text');
+        return;
+    }
+
+    if (isTyping) return;
+
+    if (e.key === 'f' || e.key === 'F') {
+        if (mode === 'text') {
+            e.preventDefault();
+            cycleFont();
+        }
+    } else if (e.key === '+' || e.key === '=') {
+        if (mode === 'image') {
+            e.preventDefault();
+            resolution = Math.min(200, resolution + 10);
+            resSlider.value = resolution;
+            resLabel.textContent = resolution;
+            updateStatus();
+            renderImage();
+        }
+    } else if (e.key === '-' || e.key === '_') {
+        if (mode === 'image') {
+            e.preventDefault();
+            resolution = Math.max(40, resolution - 10);
+            resSlider.value = resolution;
+            resLabel.textContent = resolution;
+            updateStatus();
+            renderImage();
+        }
+    } else if (e.key === 'c' || e.key === 'C') {
+        if (mode === 'image' && !e.ctrlKey && !e.metaKey) {
+            e.preventDefault();
+            toggleColor();
+        }
+    }
+
+    // Ctrl+C always copies (handled by copyOutput only when not native)
+    if ((e.ctrlKey || e.metaKey) && e.key === 'c') {
+        // Let native copy work if text is selected, otherwise copy output
+        const sel = window.getSelection();
+        if (!sel || sel.isCollapsed) {
+            e.preventDefault();
+            copyOutput();
+        }
+    }
+});
+
+// ========== INIT ==========
+renderText();
+updateStatus();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

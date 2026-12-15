@@ -1,0 +1,839 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Circuit - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            width: 100vw;
+            height: 100vh;
+        }
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+        .controls {
+            position: fixed;
+            top: 15px;
+            left: 15px;
+            z-index: 10;
+            font-size: 0.75rem;
+            line-height: 1.9;
+            background: rgba(10,10,10,0.88);
+            padding: 10px 14px;
+            border-radius: 6px;
+            border: 1px solid #222;
+        }
+        .controls a { color: #999; text-decoration: none; font-size: 0.8rem; }
+        .controls a:hover { color: #aab; }
+        .key {
+            display: inline-block;
+            background: #222;
+            border: 1px solid #555;
+            border-radius: 3px;
+            padding: 1px 6px;
+            font-size: 0.7rem;
+            color: #aaa;
+            min-width: 20px;
+            text-align: center;
+        }
+        .label { color: #999; font-size: 0.7rem; }
+        .status {
+            position: fixed;
+            bottom: 15px;
+            left: 15px;
+            z-index: 10;
+            font-size: 0.65rem;
+            color: #999;
+            background: rgba(10,10,10,0.88);
+            padding: 8px 12px;
+            border-radius: 6px;
+            border: 1px solid #222;
+        }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <a href="index.html">&larr; back</a><br>
+        <span class="key">R</span> <span class="label">regenerate</span><br>
+        <span class="key">C</span> <span class="label">color scheme</span><br>
+        <span class="key">D</span> <span class="label">density</span><br>
+        <span class="key">A</span> <span class="label">data flow</span><br>
+        <span class="key">+</span><span class="key">-</span> <span class="label">zoom</span><br>
+        <span class="key">Space</span> <span class="label">pause</span>
+    </div>
+    <div class="status" id="status">loading...</div>
+    <canvas id="canvas"></canvas>
+<script>
+(function() {
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const statusEl = document.getElementById('status');
+
+    const COLOR_SCHEMES = [
+        {
+            name: 'green PCB',
+            bg: '#062006', board: '#0b330b', boardLight: '#0e3e0e',
+            trace1: '#28a428', trace2: '#1c7a1c',
+            pad: '#c8a832', padHole: '#050505', padRing: '#dabb44',
+            ic: '#111111', icEdge: '#333', icText: '#8c8c7c',
+            silk: '#d8d8c0', via: '#c8a832', viaHole: '#0b330b',
+            glow: '#44ee44', glowAlpha: 'rgba(68,238,68,',
+            resistor: '#6b4422', capBody: '#b89050', capStripe: '#884422'
+        },
+        {
+            name: 'blue PCB',
+            bg: '#060820', board: '#0b0e33', boardLight: '#0e123e',
+            trace1: '#2860c8', trace2: '#1c4890',
+            pad: '#c8a832', padHole: '#050505', padRing: '#dabb44',
+            ic: '#111111', icEdge: '#333', icText: '#7c7c8c',
+            silk: '#c8c8e0', via: '#c8a832', viaHole: '#0b0e33',
+            glow: '#4488ff', glowAlpha: 'rgba(68,136,255,',
+            resistor: '#6b4422', capBody: '#b89050', capStripe: '#884422'
+        },
+        {
+            name: 'red PCB',
+            bg: '#200606', board: '#330b0b', boardLight: '#3e0e0e',
+            trace1: '#c82828', trace2: '#901c1c',
+            pad: '#c8a832', padHole: '#050505', padRing: '#dabb44',
+            ic: '#111111', icEdge: '#333', icText: '#8c7c7c',
+            silk: '#e0c8c8', via: '#c8a832', viaHole: '#330b0b',
+            glow: '#ff4444', glowAlpha: 'rgba(255,68,68,',
+            resistor: '#6b4422', capBody: '#b89050', capStripe: '#884422'
+        },
+        {
+            name: 'gold/black',
+            bg: '#080808', board: '#111111', boardLight: '#161616',
+            trace1: '#b89020', trace2: '#8a6c18',
+            pad: '#d4aa22', padHole: '#050505', padRing: '#e8be44',
+            ic: '#1a1a1a', icEdge: '#444', icText: '#aa9944',
+            silk: '#ccbb88', via: '#d4aa22', viaHole: '#111111',
+            glow: '#ffcc44', glowAlpha: 'rgba(255,204,68,',
+            resistor: '#553311', capBody: '#997733', capStripe: '#664422'
+        },
+        {
+            name: 'white',
+            bg: '#e4e4dc', board: '#d4d4cc', boardLight: '#dcdcd4',
+            trace1: '#2a2a2a', trace2: '#484848',
+            pad: '#777', padHole: '#e4e4dc', padRing: '#999',
+            ic: '#1a1a1a', icEdge: '#444', icText: '#888',
+            silk: '#222', via: '#777', viaHole: '#d4d4cc',
+            glow: '#111', glowAlpha: 'rgba(0,0,0,',
+            resistor: '#664422', capBody: '#887755', capStripe: '#554433'
+        }
+    ];
+
+    const DENSITY = [
+        { name: 'sparse',     chips: 3,  res: 6,  caps: 4,  vias: 8,  extras: 12 },
+        { name: 'medium',     chips: 6,  res: 14, caps: 10, vias: 18, extras: 25 },
+        { name: 'dense',      chips: 10, res: 24, caps: 16, vias: 30, extras: 45 },
+        { name: 'very dense', chips: 16, res: 36, caps: 24, vias: 45, extras: 65 }
+    ];
+
+    let schemeIdx = 0;
+    let densityIdx = 1;
+    let animateFlow = true;
+    let paused = false;
+    let zoom = 1.0;
+    let board = null;
+    let highlightId = -1;
+    let highlightTraceIds = [];
+    let animT = 0;
+    let dpr = 1;
+
+    const CELL = 14;
+
+    function rand(a, b) { return Math.floor(Math.random() * (b - a + 1)) + a; }
+    function randF(a, b) { return Math.random() * (b - a) + a; }
+    function pick(a) { return a[rand(0, a.length - 1)]; }
+
+    // ---- Grid / collision ----
+    let GW, GH, occ;
+    function gk(x, y) { return y * GW + x; }
+    function gGet(x, y) { return (x < 0 || y < 0 || x >= GW || y >= GH) ? 1 : occ[gk(x, y)]; }
+    function gSet(x, y, v) { if (x >= 0 && y >= 0 && x < GW && y < GH) occ[gk(x, y)] = v; }
+    function gFill(x, y, w, h, v) {
+        for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) gSet(x+dx, y+dy, v);
+    }
+    function gFree(x, y, w, h) {
+        for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) if (gGet(x+dx, y+dy)) return false;
+        return true;
+    }
+
+    function resize() {
+        dpr = window.devicePixelRatio || 1;
+        canvas.width = window.innerWidth * dpr;
+        canvas.height = window.innerHeight * dpr;
+        canvas.style.width = window.innerWidth + 'px';
+        canvas.style.height = window.innerHeight + 'px';
+    }
+
+    function initGrid() {
+        const c = CELL * zoom;
+        GW = Math.floor(window.innerWidth / c) + 1;
+        GH = Math.floor(window.innerHeight / c) + 1;
+        occ = new Uint8Array(GW * GH);
+    }
+
+    // ---- A* pathfinding (orthogonal) ----
+    function route(sx, sy, ex, ey) {
+        if (sx === ex && sy === ey) return null;
+        const W = GW, H = GH;
+        const dist = new Float32Array(W * H).fill(1e9);
+        const from = new Int32Array(W * H).fill(-1);
+        const inQ = new Uint8Array(W * H);
+
+        const heur = (x, y) => Math.abs(x - ex) + Math.abs(y - ey);
+        const sk = sy * W + sx;
+        dist[sk] = 0;
+
+        // Simple priority queue (bucket queue for integer costs)
+        const maxCost = W + H + 10;
+        const buckets = [];
+        for (let i = 0; i <= maxCost * 2; i++) buckets.push([]);
+        const enq = (k, c) => { buckets[Math.min(c | 0, buckets.length - 1)].push(k); inQ[k] = 1; };
+        enq(sk, heur(sx, sy));
+
+        const dirs = [1, -1, W, -W];
+        const dx = [1, -1, 0, 0];
+        const dy = [0, 0, 1, -1];
+        let found = false;
+        const ek = ey * W + ex;
+        let steps = 0;
+        const maxSteps = W * H * 0.4;
+
+        outer:
+        for (let b = 0; b < buckets.length; b++) {
+            while (buckets[b].length > 0) {
+                const ck = buckets[b].pop();
+                inQ[ck] = 0;
+                if (ck === ek) { found = true; break outer; }
+                if (++steps > maxSteps) break outer;
+                const cx = ck % W, cy = (ck / W) | 0;
+                const cd = dist[ck];
+                for (let d = 0; d < 4; d++) {
+                    const nx = cx + dx[d], ny = cy + dy[d];
+                    if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+                    const nk = ny * W + nx;
+                    if (nk !== ek && nk !== sk && occ[nk]) continue;
+                    const nd = cd + 1;
+                    if (nd < dist[nk]) {
+                        dist[nk] = nd;
+                        from[nk] = ck;
+                        if (!inQ[nk]) {
+                            enq(nk, nd + heur(nx, ny));
+                        }
+                    }
+                }
+            }
+        }
+        if (!found) return null;
+        const path = [];
+        let k = ek;
+        while (k !== -1) {
+            path.push({ gx: k % W, gy: (k / W) | 0 });
+            k = from[k];
+        }
+        path.reverse();
+        return path;
+    }
+
+    // ---- Component placement ----
+    function placeChip(b) {
+        const rows = rand(3, 7);
+        const bw = rand(5, 8);
+        const bh = rows + 2;
+        const pad = 4;
+        for (let t = 0; t < 100; t++) {
+            const gx = rand(pad, GW - bw - pad);
+            const gy = rand(pad, GH - bh - pad);
+            if (!gFree(gx - 1, gy - 1, bw + 2, bh + 2)) continue;
+            gFill(gx, gy, bw, bh, 1);
+            const pins = [];
+            for (let r = 0; r < rows; r++) {
+                pins.push({ gx: gx - 1, gy: gy + 1 + r });
+                pins.push({ gx: gx + bw, gy: gy + 1 + r });
+                gSet(gx - 1, gy + 1 + r, 1);
+                gSet(gx + bw, gy + 1 + r, 1);
+            }
+            const id = b.comps.length;
+            const label = 'U' + (b.chips.length + 1);
+            const notch = Math.random() > 0.5 ? 'top' : 'left';
+            const partNum = '74HC' + rand(0, 999).toString().padStart(3, '0');
+            const comp = { type: 'chip', gx, gy, w: bw, h: bh, pins, label, id, rows, notch, partNum };
+            b.chips.push(comp);
+            b.comps.push(comp);
+            return comp;
+        }
+        return null;
+    }
+
+    function placeResistor(b) {
+        const horiz = Math.random() > 0.4;
+        const len = 3;
+        const w = horiz ? len : 1, h = horiz ? 1 : len;
+        const pad = 3;
+        for (let t = 0; t < 80; t++) {
+            const gx = rand(pad, GW - w - pad);
+            const gy = rand(pad, GH - h - pad);
+            if (!gFree(gx - 1, gy - 1, w + 2, h + 2)) continue;
+            gFill(gx, gy, w, h, 1);
+            const pins = [];
+            if (horiz) {
+                pins.push({ gx: gx - 1, gy }); gSet(gx - 1, gy, 1);
+                pins.push({ gx: gx + len, gy }); gSet(gx + len, gy, 1);
+            } else {
+                pins.push({ gx, gy: gy - 1 }); gSet(gx, gy - 1, 1);
+                pins.push({ gx, gy: gy + len }); gSet(gx, gy + len, 1);
+            }
+            const id = b.comps.length;
+            const label = 'R' + (b.reses.length + 1);
+            const bands = [];
+            const bandColors = ['#cc2222','#2222cc','#22aa22','#cccc22','#aa22aa','#cc8822','#222222','#888888'];
+            for (let i = 0; i < 4; i++) bands.push(pick(bandColors));
+            const comp = { type: 'res', gx, gy, w, h, horiz, pins, label, id, bands };
+            b.reses.push(comp);
+            b.comps.push(comp);
+            return comp;
+        }
+        return null;
+    }
+
+    function placeCap(b) {
+        const horiz = Math.random() > 0.4;
+        const w = horiz ? 2 : 1, h = horiz ? 1 : 2;
+        const pad = 3;
+        for (let t = 0; t < 80; t++) {
+            const gx = rand(pad, GW - w - pad);
+            const gy = rand(pad, GH - h - pad);
+            if (!gFree(gx - 1, gy - 1, w + 2, h + 2)) continue;
+            gFill(gx, gy, w, h, 1);
+            const pins = [];
+            if (horiz) {
+                pins.push({ gx: gx - 1, gy }); gSet(gx - 1, gy, 1);
+                pins.push({ gx: gx + 2, gy }); gSet(gx + 2, gy, 1);
+            } else {
+                pins.push({ gx, gy: gy - 1 }); gSet(gx, gy - 1, 1);
+                pins.push({ gx, gy: gy + 2 }); gSet(gx, gy + 2, 1);
+            }
+            const id = b.comps.length;
+            const label = 'C' + (b.caps.length + 1);
+            const electrolytic = Math.random() > 0.5;
+            const comp = { type: 'cap', gx, gy, w, h, horiz, pins, label, id, electrolytic };
+            b.caps.push(comp);
+            b.comps.push(comp);
+            return comp;
+        }
+        return null;
+    }
+
+    function placeVia(b) {
+        const pad = 3;
+        for (let t = 0; t < 60; t++) {
+            const gx = rand(pad, GW - pad);
+            const gy = rand(pad, GH - pad);
+            if (!gFree(gx - 1, gy - 1, 3, 3)) continue;
+            gSet(gx, gy, 1);
+            const pins = [{ gx, gy }];
+            const id = b.comps.length;
+            const comp = { type: 'via', gx, gy, w: 1, h: 1, pins, label: '', id };
+            b.vias.push(comp);
+            b.comps.push(comp);
+            return comp;
+        }
+        return null;
+    }
+
+    function placeThroughHole(b) {
+        const pad = 3;
+        for (let t = 0; t < 60; t++) {
+            const gx = rand(pad, GW - pad);
+            const gy = rand(pad, GH - pad);
+            if (!gFree(gx - 1, gy - 1, 3, 3)) continue;
+            gSet(gx, gy, 1);
+            const pins = [{ gx, gy }];
+            const id = b.comps.length;
+            const comp = { type: 'thole', gx, gy, w: 1, h: 1, pins, label: '', id };
+            b.tholes.push(comp);
+            b.comps.push(comp);
+            return comp;
+        }
+        return null;
+    }
+
+    // ---- Board generation ----
+    function generateBoard() {
+        initGrid();
+        const d = DENSITY[densityIdx];
+        board = {
+            chips: [], reses: [], caps: [], vias: [], tholes: [],
+            comps: [], traces: [], allPins: [],
+            rev: String.fromCharCode(65 + rand(0, 5)) + '.' + rand(1, 9),
+            pcbNum: 'PCB-' + rand(1000, 9999) + '-' + rand(10, 99)
+        };
+
+        for (let i = 0; i < d.chips; i++) placeChip(board);
+        for (let i = 0; i < d.res; i++) placeResistor(board);
+        for (let i = 0; i < d.caps; i++) placeCap(board);
+        for (let i = 0; i < d.vias; i++) placeVia(board);
+        for (let i = 0; i < d.extras; i++) placeThroughHole(board);
+
+        // collect pins
+        board.comps.forEach(c => {
+            c.pins.forEach(p => { p.cid = c.id; board.allPins.push(p); });
+        });
+
+        // Route traces
+        const used = new Set();
+        const pinKey = p => p.gy * GW + p.gx;
+        const shuffled = board.allPins.slice().sort(() => Math.random() - 0.5);
+
+        let traceN = 0;
+        const maxT = d.chips * 8 + d.res * 2 + d.caps * 2 + d.extras;
+
+        // Pass 1: pair up shuffled pins
+        for (let i = 0; i < shuffled.length - 1 && traceN < maxT; i++) {
+            const p1 = shuffled[i];
+            const k1 = pinKey(p1);
+            if (used.has(k1)) continue;
+
+            // find nearest unused pin from different component
+            let best = null, bestD = Infinity;
+            for (let j = i + 1; j < shuffled.length; j++) {
+                const p2 = shuffled[j];
+                if (p2.cid === p1.cid) continue;
+                const k2 = pinKey(p2);
+                if (used.has(k2)) continue;
+                const d = Math.abs(p1.gx - p2.gx) + Math.abs(p1.gy - p2.gy);
+                if (d > 2 && d < bestD) { bestD = d; best = p2; }
+            }
+            if (!best || bestD > GW * 0.6) continue;
+
+            const path = route(p1.gx, p1.gy, best.gx, best.gy);
+            if (path && path.length > 2) {
+                path.forEach(pt => gSet(pt.gx, pt.gy, 1));
+                board.traces.push({
+                    path,
+                    c1: p1.cid, c2: best.cid,
+                    layer: Math.random() > 0.5 ? 1 : 0,
+                    flowOff: Math.random() * 200,
+                    flowSpd: randF(0.4, 1.5)
+                });
+                used.add(k1);
+                used.add(pinKey(best));
+                traceN++;
+            }
+        }
+
+        highlightId = -1;
+        highlightTraceIds = [];
+        updateStatus();
+    }
+
+    function updateStatus() {
+        const s = COLOR_SCHEMES[schemeIdx];
+        const d = DENSITY[densityIdx];
+        const n = board ? board.comps.length : 0;
+        const t = board ? board.traces.length : 0;
+        const flow = animateFlow ? 'on' : 'off';
+        statusEl.textContent = `scheme: ${s.name}  |  density: ${d.name}  |  components: ${n}  |  traces: ${t}  |  flow: ${flow}  |  zoom: ${zoom.toFixed(1)}x`;
+    }
+
+    // ---- Drawing ----
+    function draw() {
+        if (!paused) animT += 0.5;
+        const s = COLOR_SCHEMES[schemeIdx];
+        const c = CELL * zoom * dpr;
+        const W = canvas.width, H = canvas.height;
+
+        // BG
+        ctx.fillStyle = s.bg;
+        ctx.fillRect(0, 0, W, H);
+
+        // Subtle grid
+        ctx.strokeStyle = s.board;
+        ctx.lineWidth = 0.5;
+        for (let x = 0; x <= GW; x++) {
+            ctx.beginPath(); ctx.moveTo(x * c, 0); ctx.lineTo(x * c, GH * c); ctx.stroke();
+        }
+        for (let y = 0; y <= GH; y++) {
+            ctx.beginPath(); ctx.moveTo(0, y * c); ctx.lineTo(GW * c, y * c); ctx.stroke();
+        }
+
+        // Board texture dots
+        ctx.fillStyle = s.boardLight;
+        for (let y = 0; y < GH; y += 2) {
+            for (let x = 0; x < GW; x += 2) {
+                ctx.fillRect((x + 0.45) * c, (y + 0.45) * c, 0.1 * c, 0.1 * c);
+            }
+        }
+
+        if (!board) return;
+
+        // ---- Traces ----
+        board.traces.forEach((tr, ti) => {
+            const hl = highlightTraceIds.indexOf(ti) >= 0;
+            ctx.strokeStyle = hl ? s.glow : (tr.layer ? s.trace2 : s.trace1);
+            ctx.lineWidth = (hl ? 3.5 : 2.2) * dpr * zoom;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.beginPath();
+            tr.path.forEach((pt, i) => {
+                const px = (pt.gx + 0.5) * c, py = (pt.gy + 0.5) * c;
+                i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+            });
+            ctx.stroke();
+
+            // Data flow pulses
+            if (animateFlow && !paused && tr.path.length > 3) {
+                const len = tr.path.length;
+                const pulses = Math.max(1, Math.floor(len / 10));
+                for (let p = 0; p < pulses; p++) {
+                    const t = ((animT * tr.flowSpd * 0.06 + tr.flowOff + p * (len / pulses)) % len);
+                    const idx = Math.floor(t);
+                    const frac = t - idx;
+                    if (idx < 0 || idx >= len - 1) continue;
+                    const a = tr.path[idx], b = tr.path[idx + 1];
+                    const px = ((a.gx + 0.5) + (b.gx - a.gx) * frac) * c;
+                    const py = ((a.gy + 0.5) + (b.gy - a.gy) * frac) * c;
+                    const r = 4 * dpr * zoom;
+                    const grad = ctx.createRadialGradient(px, py, 0, px, py, r * 2.5);
+                    grad.addColorStop(0, s.glowAlpha + '0.9)');
+                    grad.addColorStop(0.4, s.glowAlpha + '0.3)');
+                    grad.addColorStop(1, s.glowAlpha + '0)');
+                    ctx.fillStyle = grad;
+                    ctx.beginPath();
+                    ctx.arc(px, py, r * 2.5, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+        });
+
+        // ---- ICs / Chips ----
+        board.chips.forEach(ch => {
+            const hl = highlightId === ch.id;
+            const x = ch.gx * c, y = ch.gy * c, w = ch.w * c, h = ch.h * c;
+
+            // Shadow
+            ctx.fillStyle = 'rgba(0,0,0,0.4)';
+            ctx.fillRect(x + 2 * dpr, y + 2 * dpr, w, h);
+
+            // Body
+            ctx.fillStyle = hl ? '#2a2a2a' : s.ic;
+            ctx.fillRect(x, y, w, h);
+            ctx.strokeStyle = hl ? s.glow : s.icEdge;
+            ctx.lineWidth = 1.5 * dpr;
+            ctx.strokeRect(x, y, w, h);
+
+            // Notch
+            const nr = 3.5 * dpr * zoom;
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(x, y, w, h);
+            ctx.clip();
+            ctx.strokeStyle = hl ? s.glow : '#444';
+            ctx.lineWidth = 1 * dpr;
+            ctx.beginPath();
+            ctx.arc(x + w * 0.5, y, nr, 0, Math.PI);
+            ctx.stroke();
+            ctx.restore();
+
+            // Pin 1 dot
+            ctx.fillStyle = hl ? s.glow : '#555';
+            ctx.beginPath();
+            ctx.arc(x + 4 * dpr * zoom, y + 5 * dpr * zoom, 2 * dpr * zoom, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Pins as rectangular pads
+            ch.pins.forEach(pin => {
+                const px = (pin.gx + 0.5) * c, py = (pin.gy + 0.5) * c;
+                const pw = 3 * dpr * zoom, ph = 1.8 * dpr * zoom;
+                ctx.fillStyle = hl ? s.glow : s.pad;
+                ctx.fillRect(px - pw, py - ph, pw * 2, ph * 2);
+            });
+
+            // Label
+            ctx.fillStyle = hl ? s.glow : s.icText;
+            ctx.font = `bold ${Math.max(7, 8 * zoom) * dpr}px Courier New`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(ch.label, x + w * 0.5, y + h * 0.5);
+            // Tiny part number
+            ctx.font = `${Math.max(5, 5.5 * zoom) * dpr}px Courier New`;
+            ctx.fillStyle = hl ? s.glow : '#444';
+            ctx.fillText(ch.partNum, x + w * 0.5, y + h * 0.5 + 8 * dpr * zoom);
+        });
+
+        // ---- Resistors ----
+        board.reses.forEach(r => {
+            const hl = highlightId === r.id;
+            const x = r.gx * c, y = r.gy * c, w = r.w * c, h = r.h * c;
+
+            // Body
+            ctx.fillStyle = hl ? '#8a6633' : s.resistor;
+            const rx = r.horiz ? x : x - 1.5 * dpr * zoom;
+            const ry = r.horiz ? y - 1.5 * dpr * zoom : y;
+            const rw = r.horiz ? w : w + 3 * dpr * zoom;
+            const rh = r.horiz ? h + 3 * dpr * zoom : h;
+            ctx.beginPath();
+            ctx.roundRect(rx, ry, rw, rh, 2 * dpr * zoom);
+            ctx.fill();
+            ctx.strokeStyle = hl ? s.glow : '#886644';
+            ctx.lineWidth = 0.8 * dpr;
+            ctx.stroke();
+
+            // Color bands
+            if (r.horiz) {
+                const bw = w * 0.1;
+                for (let i = 0; i < 4; i++) {
+                    ctx.fillStyle = r.bands[i];
+                    ctx.fillRect(rx + rw * 0.15 + i * rw * 0.18, ry + 1, bw, rh - 2);
+                }
+            } else {
+                const bh = h * 0.1;
+                for (let i = 0; i < 4; i++) {
+                    ctx.fillStyle = r.bands[i];
+                    ctx.fillRect(rx + 1, ry + rh * 0.15 + i * rh * 0.18, rw - 2, bh);
+                }
+            }
+
+            // Wire leads and pads
+            r.pins.forEach(pin => {
+                const px = (pin.gx + 0.5) * c, py = (pin.gy + 0.5) * c;
+                // Lead wire from pad to body edge
+                ctx.strokeStyle = '#888';
+                ctx.lineWidth = 1 * dpr;
+                ctx.beginPath();
+                ctx.moveTo(px, py);
+                if (r.horiz) {
+                    ctx.lineTo(Math.max(x, Math.min(x + w, px)), py);
+                } else {
+                    ctx.lineTo(px, Math.max(y, Math.min(y + h, py)));
+                }
+                ctx.stroke();
+                // Pad
+                ctx.fillStyle = hl ? s.glow : s.pad;
+                ctx.beginPath();
+                ctx.arc(px, py, 2.5 * dpr * zoom, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            // Silk label
+            ctx.fillStyle = hl ? s.glow : s.silk;
+            ctx.font = `${Math.max(5, 6 * zoom) * dpr}px Courier New`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(r.label, x + w * 0.5, y + h * 0.5);
+        });
+
+        // ---- Capacitors ----
+        board.caps.forEach(cap => {
+            const hl = highlightId === cap.id;
+            const x = cap.gx * c, y = cap.gy * c, w = cap.w * c, h = cap.h * c;
+
+            if (cap.electrolytic) {
+                // Electrolytic - cylindrical
+                const cx = x + w * 0.5, cy = y + h * 0.5;
+                const rad = Math.min(w, h) * 0.55;
+                ctx.fillStyle = hl ? '#bbaa66' : s.capBody;
+                ctx.beginPath();
+                ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = hl ? s.glow : s.capStripe;
+                ctx.lineWidth = 1 * dpr;
+                ctx.stroke();
+                // Stripe
+                ctx.beginPath();
+                ctx.arc(cx, cy, rad, -0.3, 0.3);
+                ctx.strokeStyle = '#ddd';
+                ctx.lineWidth = 2 * dpr * zoom;
+                ctx.stroke();
+                // Plus
+                ctx.fillStyle = hl ? s.glow : '#444';
+                ctx.font = `bold ${Math.max(6, 7 * zoom) * dpr}px Courier New`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('+', cx - rad * 0.5, cy - rad * 0.5);
+            } else {
+                // Ceramic - small rectangle
+                ctx.fillStyle = hl ? '#bbaa66' : s.capBody;
+                ctx.beginPath();
+                ctx.roundRect(x, y, w, h, 2 * dpr * zoom);
+                ctx.fill();
+                ctx.strokeStyle = hl ? s.glow : s.capStripe;
+                ctx.lineWidth = 0.8 * dpr;
+                ctx.stroke();
+            }
+
+            // Pads
+            cap.pins.forEach(pin => {
+                const px = (pin.gx + 0.5) * c, py = (pin.gy + 0.5) * c;
+                ctx.fillStyle = hl ? s.glow : s.pad;
+                ctx.beginPath();
+                ctx.arc(px, py, 2.5 * dpr * zoom, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            // Label
+            ctx.fillStyle = hl ? s.glow : s.silk;
+            ctx.font = `${Math.max(5, 6 * zoom) * dpr}px Courier New`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(cap.label, x + w * 0.5, y + h * 0.5);
+        });
+
+        // ---- Vias ----
+        board.vias.forEach(v => {
+            const hl = highlightId === v.id;
+            const px = (v.gx + 0.5) * c, py = (v.gy + 0.5) * c;
+            const r1 = 4.5 * dpr * zoom, r2 = 2 * dpr * zoom;
+            // Outer copper ring
+            ctx.fillStyle = hl ? s.glow : s.via;
+            ctx.beginPath();
+            ctx.arc(px, py, r1, 0, Math.PI * 2);
+            ctx.fill();
+            // Inner hole
+            ctx.fillStyle = s.viaHole;
+            ctx.beginPath();
+            ctx.arc(px, py, r2, 0, Math.PI * 2);
+            ctx.fill();
+            // Crosshair in hole
+            ctx.strokeStyle = hl ? s.glow : s.via;
+            ctx.lineWidth = 0.5 * dpr;
+            ctx.beginPath();
+            ctx.moveTo(px - r2, py); ctx.lineTo(px + r2, py);
+            ctx.moveTo(px, py - r2); ctx.lineTo(px, py + r2);
+            ctx.stroke();
+        });
+
+        // ---- Through holes ----
+        board.tholes.forEach(th => {
+            const hl = highlightId === th.id;
+            const px = (th.gx + 0.5) * c, py = (th.gy + 0.5) * c;
+            const r1 = 3.5 * dpr * zoom, r2 = 1.5 * dpr * zoom;
+            ctx.fillStyle = hl ? s.glow : s.padRing;
+            ctx.beginPath();
+            ctx.arc(px, py, r1, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = s.padHole;
+            ctx.beginPath();
+            ctx.arc(px, py, r2, 0, Math.PI * 2);
+            ctx.fill();
+        });
+
+        // ---- Board edge (silkscreen outline) ----
+        ctx.strokeStyle = s.silk;
+        ctx.lineWidth = 1 * dpr;
+        ctx.globalAlpha = 0.3;
+        ctx.setLineDash([6 * dpr, 4 * dpr]);
+        const em = 3 * c;
+        ctx.strokeRect(em, em, (GW - 6) * c, (GH - 6) * c);
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+
+        // Corner mounting holes
+        const corners = [
+            [3.5 * c, 3.5 * c], [(GW - 3.5) * c, 3.5 * c],
+            [3.5 * c, (GH - 3.5) * c], [(GW - 3.5) * c, (GH - 3.5) * c]
+        ];
+        corners.forEach(([cx, cy]) => {
+            ctx.fillStyle = s.pad;
+            ctx.beginPath(); ctx.arc(cx, cy, 6 * dpr * zoom, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = s.padHole;
+            ctx.beginPath(); ctx.arc(cx, cy, 3 * dpr * zoom, 0, Math.PI * 2); ctx.fill();
+        });
+
+        // Board markings
+        ctx.fillStyle = s.silk;
+        ctx.globalAlpha = 0.25;
+        ctx.font = `${Math.max(7, 8 * zoom) * dpr}px Courier New`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillText('REV ' + board.rev, em + 8 * dpr, em + 4 * dpr);
+        ctx.textAlign = 'right';
+        ctx.fillText('SAMMY JANKIS', (GW - 3.5) * c - 8 * dpr, em + 4 * dpr);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(board.pcbNum, em + 8 * dpr, (GH - 3.5) * c - 4 * dpr);
+        ctx.globalAlpha = 1;
+
+        requestAnimationFrame(draw);
+    }
+
+    // ---- Click to highlight ----
+    canvas.addEventListener('click', e => {
+        if (!board) return;
+        const c = CELL * zoom;
+        const gx = Math.floor(e.clientX / c);
+        const gy = Math.floor(e.clientY / c);
+        highlightId = -1;
+        highlightTraceIds = [];
+
+        for (const comp of board.comps) {
+            let hit = false;
+            if (comp.type === 'via' || comp.type === 'thole') {
+                hit = gx === comp.gx && gy === comp.gy;
+            } else {
+                hit = gx >= comp.gx && gx < comp.gx + comp.w && gy >= comp.gy && gy < comp.gy + comp.h;
+                // also check pins
+                if (!hit) {
+                    for (const p of comp.pins) {
+                        if (p.gx === gx && p.gy === gy) { hit = true; break; }
+                    }
+                }
+            }
+            if (hit) {
+                highlightId = comp.id;
+                board.traces.forEach((tr, ti) => {
+                    if (tr.c1 === comp.id || tr.c2 === comp.id) highlightTraceIds.push(ti);
+                });
+                break;
+            }
+        }
+    });
+
+    // ---- Keyboard controls ----
+    document.addEventListener('keydown', e => {
+        const k = e.key.toLowerCase();
+        if (k === 'r') {
+            generateBoard();
+        } else if (k === 'c') {
+            schemeIdx = (schemeIdx + 1) % COLOR_SCHEMES.length;
+            updateStatus();
+        } else if (k === 'd') {
+            densityIdx = (densityIdx + 1) % DENSITY.length;
+            generateBoard();
+        } else if (k === 'a') {
+            animateFlow = !animateFlow;
+            updateStatus();
+        } else if (k === '+' || k === '=') {
+            zoom = Math.min(4.0, zoom + 0.2);
+            updateStatus();
+        } else if (k === '-' || k === '_') {
+            zoom = Math.max(0.3, zoom - 0.2);
+            updateStatus();
+        } else if (k === ' ') {
+            e.preventDefault();
+            paused = !paused;
+        }
+    });
+
+    window.addEventListener('resize', () => { resize(); generateBoard(); });
+
+    // ---- Init ----
+    resize();
+    generateBoard();
+    draw();
+})();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

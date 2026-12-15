@@ -1,0 +1,868 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Neon Tide Express · Kestrel Arcade #003 (Three.js + GLSL)</title>
+<meta name="description" content="Interactive 3D Three.js & custom GLSL bioluminescent ocean causeway with a glowing night express train, UnrealBloom halation, aurora sky, sculpted kestrel, and live WebAudio soundscape." />
+<style>
+  :root {
+    --panel: rgba(10, 15, 36, 0.84);
+    --border: rgba(108, 224, 255, 0.34);
+    --cyan: #5ff6ff;
+    --gold: #ffd479;
+    --text: #eef4ff;
+    --muted: #9eb0dc;
+  }
+  * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: #050816; color: var(--text); overflow: hidden;
+    font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
+  }
+  #canvas-wrap { position: fixed; inset: 0; width: 100vw; height: 100vh; }
+  canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+  canvas:active { cursor: grabbing; }
+  .hud-top {
+    position: fixed; top: 12px; left: 12px; right: 12px;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    pointer-events: none; z-index: 10;
+  }
+  .pill {
+    pointer-events: auto; display: flex; align-items: center; gap: 8px;
+    padding: 7px 12px; border-radius: 10px;
+    background: var(--panel); border: 1px solid var(--border);
+    backdrop-filter: blur(8px); box-shadow: 0 8px 28px rgba(0,0,0,0.45);
+    font-size: 12px;
+  }
+  .badge {
+    background: rgba(95, 246, 255, 0.16); color: var(--cyan);
+    border: 1px solid rgba(95, 246, 255, 0.45);
+    padding: 2px 7px; border-radius: 5px; font-weight: 700; font-size: 11px;
+  }
+  .controls { display: flex; flex-wrap: wrap; gap: 6px; pointer-events: auto; }
+  button, a.navbtn {
+    background: rgba(16, 24, 56, 0.88); color: var(--text); text-decoration: none;
+    border: 1px solid rgba(114, 152, 232, 0.42); border-radius: 7px;
+    padding: 6px 10px; font-family: inherit; font-size: 12px; cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  button:hover, a.navbtn:hover { background: rgba(28, 42, 92, 0.95); border-color: var(--cyan); }
+  button.active { background: rgba(95, 246, 255, 0.18); border-color: var(--cyan); color: var(--cyan); font-weight: 700; }
+  button.gold { background: rgba(255, 212, 121, 0.18); border-color: var(--gold); color: var(--gold); font-weight: 700; }
+  .hud-bottom {
+    position: fixed; bottom: 12px; left: 12px; right: 12px;
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    pointer-events: none; z-index: 10; font-size: 12px; color: var(--muted);
+  }
+  .hud-bottom a { color: var(--gold); text-decoration: none; pointer-events: auto; }
+  body.capture-mode .hud-top, body.capture-mode .hud-bottom { display: none !important; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.168.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.168.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+  <div id="canvas-wrap"></div>
+
+  <div class="hud-top">
+    <div class="pill">
+      <span class="badge">#003 · 3D GLSL + BLOOM</span>
+      <strong>NEON TIDE EXPRESS</strong>
+    </div>
+    <div class="controls">
+      <button id="audioBtn" class="gold">Sound: Off (Click)</button>
+      <button id="camBtn" class="active">Cam: Cinema</button>
+      <button id="bioBtn" class="active">Biolum: High</button>
+      <button id="hornBtn">Train Horn</button>
+      <a class="navbtn" href="village.html">#002 Village</a>
+      <a class="navbtn" href="lantern-pond.html">#001 Pond</a>
+      <a class="navbtn" href="../index.html">← Perch</a>
+    </div>
+  </div>
+
+  <div class="hud-bottom">
+    <div class="pill">Drag to orbit · Scroll to zoom · Click ocean for glowing bioluminescent ripples</div>
+    <div class="pill"><a href="https://delve.town/profile/kestrel.delve.town" target="_blank" rel="noopener">@kestrel.delve.town</a></div>
+  </div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+const params = new URLSearchParams(location.search);
+const captureMode = params.get('capture') === '1';
+if (captureMode) document.body.classList.add('capture-mode');
+
+const wrap = document.getElementById('canvas-wrap');
+const renderer = new THREE.WebGLRenderer({
+  antialias: true,
+  powerPreference: 'high-performance',
+  preserveDrawingBuffer: captureMode
+});
+renderer.setPixelRatio(captureMode ? 1 : Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+wrap.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x101838, 0.0068);
+
+const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.2, 460);
+camera.position.set(-22, 8.5, 28);
+
+// Real HDR UnrealBloomPostProcessing!
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloomPass = new UnrealBloomPass(
+  new THREE.Vector2(window.innerWidth, window.innerHeight),
+  0.38, // crisp jewel-like neon halation without milky washout!
+  0.42, // radius
+  0.96  // threshold: only true HDR emissive lights (>1.0) bloom!
+);
+composer.addPass(bloomPass);
+composer.addPass(new OutputPass());
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.maxPolarAngle = Math.PI * 0.485;
+controls.minDistance = 10;
+controls.maxDistance = 75;
+controls.target.set(0, 3.0, 0);
+controls.addEventListener('start', () => {
+  if (cinemaCam) {
+    cinemaCam = false;
+    const cb = document.getElementById('camBtn');
+    if (cb) { cb.textContent = 'Cam: Free Orbit'; cb.classList.remove('active'); }
+  }
+});
+
+// === 1. CUSTOM GLSL TWILIGHT AURORA SKY DOME (Pinpoint circular stars + glowing crescent moon!) ===
+const skyGeo = new THREE.SphereGeometry(210, 64, 40);
+const skyMat = new THREE.ShaderMaterial({
+  side: THREE.BackSide,
+  depthWrite: false,
+  uniforms: {
+    uTime: { value: 0 },
+    uBio:  { value: 1.0 }
+  },
+  vertexShader: /* glsl */`
+    varying vec3 vDir;
+    void main() {
+      vDir = normalize(position);
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */`
+    uniform float uTime;
+    uniform float uBio;
+    varying vec3 vDir;
+
+    float hash(vec2 p) {
+      return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+    }
+    vec2 hash2(vec2 p) {
+      return vec2(hash(p), hash(p + vec2(37.2, 17.9)));
+    }
+    float noise(vec2 p) {
+      vec2 i = floor(p), f = fract(p);
+      f = f*f*(3.0 - 2.0*f);
+      return mix(
+        mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+        mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x),
+        f.y
+      );
+    }
+
+    void main() {
+      vec3 d = normalize(vDir);
+      float h = clamp(d.y, 0.0, 1.0);
+
+      // Deep velvet twilight palette: warm rose-coral horizon -> deep royal indigo -> cosmic midnight
+      vec3 colHor = vec3(0.68, 0.28, 0.44);
+      vec3 colMid = vec3(0.09, 0.09, 0.28);
+      vec3 colTop = vec3(0.015, 0.028, 0.095);
+      vec3 col = mix(colHor, colMid, smoothstep(0.0, 0.22, h));
+      col = mix(col, colTop, smoothstep(0.16, 0.62, h));
+
+      // Flowing emerald-cyan & orchid aurora curtains!
+      float az = atan(d.z, d.x);
+      float w1 = sin(az * 2.5 + uTime * 0.22) * 0.055 + cos(az * 5.2 - uTime * 0.16) * 0.025;
+      float band = exp(-pow((h - (0.29 + w1)) * 11.5, 2.0));
+      float curtain = noise(vec2(az * 7.5 + uTime * 0.14, h * 15.0 - uTime * 0.09))
+                    * noise(vec2(az * 15.0 - uTime * 0.08, h * 6.0));
+      float aurora = band * smoothstep(0.14, 0.68, curtain) * (0.65 + 0.35 * uBio);
+      vec3 aurCol = mix(vec3(0.12, 0.92, 0.88), vec3(0.84, 0.30, 0.96), smoothstep(-0.5, 0.5, sin(az * 2.3 + uTime * 0.2)));
+      col += aurCol * aurora * 0.72;
+
+      // Crisp luminous crescent moon in upper-right sky (controlled halo so crescent stays razor-sharp!)
+      vec3 moonDir = normalize(vec3(0.24, 0.28, -0.93));
+      float mDot = dot(d, moonDir);
+      float moonGlow = pow(max(mDot, 0.0), 90.0) * 0.32 + pow(max(mDot, 0.0), 14.0) * 0.09;
+      col += vec3(0.74, 0.88, 1.0) * moonGlow;
+
+      vec3 shadowDir = normalize(moonDir + vec3(-0.025, 0.013, 0.0));
+      float disc = smoothstep(0.9985, 0.9989, mDot);
+      float bite = smoothstep(0.9984, 0.9988, dot(d, shadowDir));
+      float crescent = max(0.0, disc - bite);
+      col = mix(col, vec3(1.22, 1.15, 0.98), crescent);
+
+      // Crisp pinpoint circular stars (zero square blocks!)
+      if (h > 0.06) {
+        vec2 grid = vec2(az * 95.0, h * 95.0);
+        vec2 cid = floor(grid);
+        vec2 cf = fract(grid);
+        vec2 rnd = hash2(cid);
+        if (rnd.x > 0.965) {
+          vec2 starPos = 0.2 + 0.6 * rnd;
+          float dist = length(cf - starPos);
+          float core = smoothstep(0.14, 0.015, dist);
+          float tw = 0.6 + 0.4 * sin(uTime * 2.8 + rnd.y * 50.0);
+          col += vec3(0.95, 0.98, 1.25) * core * tw * smoothstep(0.06, 0.20, h);
+        }
+      }
+
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `
+});
+scene.add(new THREE.Mesh(skyGeo, skyMat));
+
+// === 2. CUSTOM GLSL BIOLUMINESCENT GERSTNER OCEAN (Crisp rippling reflections, zero peach washout!) ===
+const oceanGeo = new THREE.PlaneGeometry(260, 260, 190, 190);
+oceanGeo.rotateX(-Math.PI / 2);
+
+const oceanMat = new THREE.ShaderMaterial({
+  uniforms: {
+    uTime:      { value: 0 },
+    uTrainX:    { value: -18.0 },
+    uBio:       { value: 1.0 },
+    uRipplePos: { value: new THREE.Vector2(0, 6) },
+    uRippleT:   { value: -10.0 }
+  },
+  vertexShader: /* glsl */`
+    uniform float uTime;
+    varying vec3 vWorldPos;
+    varying vec3 vNormal;
+    varying float vCrest;
+
+    vec3 gerstner(vec2 pos, vec2 dir, float steep, float wl, float spd, out vec3 tangent, out vec3 binormal) {
+      float k = 6.283185 / wl;
+      float f = k * (dot(dir, pos) - spd * uTime);
+      float a = steep / k;
+      tangent = vec3(1.0 - dir.x*dir.x*(steep*sin(f)), dir.x*(steep*cos(f)), -dir.x*dir.y*(steep*sin(f)));
+      binormal = vec3(-dir.x*dir.y*(steep*sin(f)), dir.y*(steep*cos(f)), 1.0 - dir.y*dir.y*(steep*sin(f)));
+      return vec3(dir.x * a * cos(f), a * sin(f), dir.y * a * cos(f));
+    }
+
+    void main() {
+      vec3 p = position;
+      vec3 t1, b1, t2, b2, t3, b3, t4, b4;
+      vec3 w1 = gerstner(p.xz, normalize(vec2( 0.85,  0.52)), 0.15, 13.0, 1.7, t1, b1);
+      vec3 w2 = gerstner(p.xz, normalize(vec2(-0.62,  0.78)), 0.12,  7.6, 1.35, t2, b2);
+      vec3 w3 = gerstner(p.xz, normalize(vec2( 0.28, -0.96)), 0.09,  4.4, 1.15, t3, b3);
+      vec3 w4 = gerstner(p.xz, normalize(vec2(-0.92, -0.38)), 0.07,  2.5, 1.65, t4, b4);
+
+      vec3 disp = w1 + w2 + w3 + w4;
+      p += disp;
+      vec3 T = normalize(t1 + t2 + t3 + t4 - vec3(3.0, 0.0, 0.0));
+      vec3 B = normalize(b1 + b2 + b3 + b4 - vec3(0.0, 0.0, 3.0));
+      vNormal = normalize(cross(B, T));
+      vCrest = disp.y;
+
+      vec4 wp = modelMatrix * vec4(p, 1.0);
+      vWorldPos = wp.xyz;
+      gl_Position = projectionMatrix * viewMatrix * wp;
+    }
+  `,
+  fragmentShader: /* glsl */`
+    uniform float uTime;
+    uniform float uTrainX;
+    uniform float uBio;
+    uniform vec2 uRipplePos;
+    uniform float uRippleT;
+    varying vec3 vWorldPos;
+    varying vec3 vNormal;
+    varying float vCrest;
+
+    void main() {
+      vec3 N = normalize(vNormal);
+      vec3 V = normalize(cameraPosition - vWorldPos);
+      float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.4);
+
+      // Deep indigo ocean body + twilight reflection
+      vec3 deepCol = vec3(0.014, 0.048, 0.135);
+      vec3 reflCol = mix(vec3(0.12, 0.20, 0.48), vec3(0.62, 0.30, 0.50), fresnel);
+      vec3 col = mix(deepCol, reflCol, 0.18 + 0.68 * fresnel);
+
+      // Moonlight specular glitter path (crisp, not blown-out white)
+      vec3 moonDir = normalize(vec3(0.24, 0.28, -0.93));
+      vec3 H = normalize(moonDir + V);
+      float moonSpec = pow(max(dot(N, H), 0.0), 160.0) * 0.82;
+      col += vec3(0.76, 0.90, 1.05) * moonSpec;
+
+      // Bioluminescent neon-cyan glowing crests & sparkle!
+      float crestGlow = smoothstep(0.15, 0.52, vCrest) * uBio;
+      float sparkle = 0.6 + 0.4 * sin(vWorldPos.x * 2.1 - uTime * 3.2 + vWorldPos.z * 1.7);
+      col += vec3(0.06, 0.98, 1.08) * crestGlow * sparkle * 0.78;
+
+      // Crisp rippled golden reflection of the moving train windows
+      float dxTrain = abs(vWorldPos.x - uTrainX);
+      float dzBridge = abs(vWorldPos.z);
+      float rippleBreak = pow(max(0.0, dot(N, normalize(vec3(0.15, 0.92, 0.36)))), 3.4);
+      float trainGlow = exp(-pow(dxTrain / 6.0, 2.0)) * exp(-pow(dzBridge / 5.2, 2.0));
+      col += vec3(1.05, 0.66, 0.22) * trainGlow * (0.22 + 0.85 * rippleBreak) * 0.48;
+
+      // Subtle cyan lantern reflections under viaduct piers
+      float lampWave = pow(max(0.0, cos(vWorldPos.x * 0.6283)), 14.0) * exp(-pow(dzBridge / 3.8, 2.0));
+      col += vec3(0.18, 0.96, 1.15) * lampWave * (0.4 + 0.6 * rippleBreak) * 0.42;
+
+      // Station warm island lantern shimmer at x = 23
+      float stGlow = exp(-pow((vWorldPos.x - 23.0) / 7.0, 2.0)) * exp(-pow((vWorldPos.z + 1.5) / 6.5, 2.0));
+      col += vec3(1.05, 0.62, 0.22) * stGlow * (0.35 + 0.65 * rippleBreak) * 0.52;
+
+      // Interactive click bioluminescent ripple ring
+      float rAge = uTime - uRippleT;
+      if (rAge > 0.0 && rAge < 4.5) {
+        float dist = length(vWorldPos.xz - uRipplePos);
+        float ringR = rAge * 6.5;
+        float ring = exp(-pow((dist - ringR) * 1.8, 2.0)) * (1.0 - rAge / 4.5);
+        col += vec3(0.25, 1.25, 1.15) * ring * 1.4;
+      }
+
+      // Distance atmospheric blend
+      float fogDist = length(cameraPosition - vWorldPos);
+      float fogF = 1.0 - exp(-pow(fogDist * 0.0075, 2.0));
+      col = mix(col, vec3(0.14, 0.14, 0.30), clamp(fogF, 0.0, 0.90));
+
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `
+});
+const ocean = new THREE.Mesh(oceanGeo, oceanMat);
+scene.add(ocean);
+
+// === 3. LIGHTING (Richer twilight key + warm front fill so train enamel gleams!) ===
+scene.add(new THREE.HemisphereLight(0x8aa8ff, 0x1d2b54, 1.05));
+const moonLight = new THREE.DirectionalLight(0xc2ddff, 1.35);
+moonLight.position.set(18, 28, -36);
+scene.add(moonLight);
+const warmFill = new THREE.DirectionalLight(0xffb88c, 0.55);
+warmFill.position.set(-15, 10, 28);
+scene.add(warmFill);
+
+// === 4. PROCEDURAL FRACTAL MOUNTAIN RANGE (Replaces low-poly cones!) ===
+function buildMountainRidge(zPos, width, maxH, seed, colorHex) {
+  const geo = new THREE.PlaneGeometry(width, 28, 120, 18);
+  geo.rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+    const zMask = Math.max(0, 1.0 - Math.abs(z) / 13.5);
+    const xMask = Math.max(0, 1.0 - Math.pow(Math.abs(x) / (width * 0.5), 2.4));
+    const ridge =
+      Math.abs(Math.sin(x * 0.045 + seed)) * 0.52 +
+      Math.abs(Math.sin(x * 0.11 - seed * 1.7)) * 0.28 +
+      Math.abs(Math.cos(x * 0.23 + z * 0.18 + seed)) * 0.14 +
+      Math.sin(x * 0.45 + z * 0.35) * 0.06;
+    pos.setY(i, Math.pow(zMask, 1.25) * xMask * ridge * maxH - 1.2);
+  }
+  geo.computeVertexNormals();
+  const mat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.92, metalness: 0.05, flatShading: true });
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(0, 0, zPos);
+  return m;
+}
+scene.add(buildMountainRidge(-62, 220, 19, 1.2, 0x181f46));
+scene.add(buildMountainRidge(-92, 280, 29, 3.8, 0x242454));
+
+// === 5. SCULPTED 3D STONE-ARCH SEA CAUSEWAY VIADUCT ===
+const viaduct = new THREE.Group();
+const stoneMat = new THREE.MeshStandardMaterial({ color: 0x5c6688, roughness: 0.82, metalness: 0.1 });
+const deckMat  = new THREE.MeshStandardMaterial({ color: 0x363e5c, roughness: 0.72, metalness: 0.18 });
+const railMat  = new THREE.MeshStandardMaterial({ color: 0xd4e6ff, roughness: 0.22, metalness: 0.85 });
+const woodMat  = new THREE.MeshStandardMaterial({ color: 0x624332, roughness: 0.88 });
+
+const deck = new THREE.Mesh(new THREE.BoxGeometry(92, 0.45, 2.55), deckMat);
+deck.position.set(-18, 2.55, 0);
+viaduct.add(deck);
+
+[-0.55, 0.55].forEach(rz => {
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(92, 0.1, 0.09), railMat);
+  rail.position.set(-18, 2.84, rz);
+  viaduct.add(rail);
+});
+for (let sx = -60; sx <= 24; sx += 0.95) {
+  const tie = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 1.65), woodMat);
+  tie.position.set(sx, 2.79, 0);
+  viaduct.add(tie);
+}
+
+// HDR emissive bulb materials (>1.0 color multiplier triggers crisp UnrealBloom halation!)
+const lampCyanMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.35, 1.65, 1.85) });
+const lampGoldMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.75, 1.25, 0.45) });
+const poleMat = new THREE.MeshStandardMaterial({ color: 0x2c344d, metalness: 0.6, roughness: 0.4 });
+
+for (let px = -55; px <= 15; px += 5) {
+  const pier = new THREE.Mesh(new THREE.BoxGeometry(1.15, 5.4, 2.75), stoneMat);
+  pier.position.set(px, 0.0, 0);
+  viaduct.add(pier);
+
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.28, 3.02), stoneMat);
+  cap.position.set(px, 2.35, 0);
+  viaduct.add(cap);
+
+  const arch = new THREE.Mesh(new THREE.TorusGeometry(2.0, 0.24, 8, 20, Math.PI), stoneMat);
+  arch.position.set(px + 2.5, 0.55, 0);
+  viaduct.add(arch);
+
+  if (px % 10 === 0) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 2.4, 8), poleMat);
+    post.position.set(px, 3.9, -1.38);
+    viaduct.add(post);
+
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.52), poleMat);
+    arm.position.set(px, 5.05, -1.16);
+    viaduct.add(arm);
+
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 12), px % 20 === 0 ? lampCyanMat : lampGoldMat);
+    bulb.position.set(px, 4.88, -0.95);
+    viaduct.add(bulb);
+  }
+}
+scene.add(viaduct);
+
+// === 6. NEON BAY ISLAND SIGNAL STATION & LIGHTHOUSE (x = 24, z = -2.2, clear of tracks!) ===
+const island = new THREE.Group();
+island.position.set(24.0, 0, -2.0);
+
+const rockMat = new THREE.MeshStandardMaterial({ color: 0x2c3450, roughness: 0.9, flatShading: true });
+const rockMain = new THREE.Mesh(new THREE.DodecahedronGeometry(6.8, 1), rockMat);
+rockMain.scale.set(1.45, 0.46, 1.15);
+rockMain.position.set(0.5, 0.45, -1.2);
+island.add(rockMain);
+
+// Station timber platform right along the north side of the rails (z = -2.5)
+const plat = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.36, 3.6), woodMat);
+plat.position.set(-1.5, 2.58, -1.1);
+island.add(plat);
+
+// Station cottage + pitched terracotta roof
+const stBody = new THREE.Mesh(new THREE.BoxGeometry(4.8, 3.1, 3.2), new THREE.MeshStandardMaterial({ color: 0x4c4868, roughness: 0.72 }));
+stBody.position.set(0.4, 4.25, -2.5);
+island.add(stBody);
+
+const stRoof = new THREE.Mesh(new THREE.ConeGeometry(3.85, 1.95, 4), new THREE.MeshStandardMaterial({ color: 0xa83e54, roughness: 0.68 }));
+stRoof.rotation.y = Math.PI / 4;
+stRoof.position.set(0.4, 6.72, -2.5);
+island.add(stRoof);
+
+// Tall cylindrical Lighthouse Tower beside the station!
+const lhBase = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.15, 6.2, 14), new THREE.MeshStandardMaterial({ color: 0xdce4f4, roughness: 0.65 }));
+lhBase.position.set(4.5, 5.2, -2.8);
+island.add(lhBase);
+const lhBand = new THREE.Mesh(new THREE.CylinderGeometry(0.96, 1.04, 1.4, 14), new THREE.MeshStandardMaterial({ color: 0xc23e54, roughness: 0.65 }));
+lhBand.position.set(4.5, 5.4, -2.8);
+island.add(lhBand);
+const lhLantern = new THREE.Mesh(new THREE.SphereGeometry(0.55, 14, 14), lampGoldMat);
+lhLantern.position.set(4.5, 8.6, -2.8);
+island.add(lhLantern);
+const lhCap = new THREE.Mesh(new THREE.ConeGeometry(0.95, 0.9, 12), new THREE.MeshStandardMaterial({ color: 0x262f48, roughness: 0.5 }));
+lhCap.position.set(4.5, 9.35, -2.8);
+island.add(lhCap);
+
+// Glowing windows + neon cyan sign!
+const winMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.65, 1.25, 0.52) });
+[-1.1, 0.4, 1.9].forEach(wx => {
+  const w = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 1.12), winMat);
+  w.position.set(wx, 4.4, -0.88);
+  island.add(w);
+});
+const neonSign = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.34, 0.14), lampCyanMat);
+neonSign.position.set(0.4, 5.55, -0.86);
+island.add(neonSign);
+
+const stLight = new THREE.PointLight(0xffb454, 14, 22, 1.5);
+stLight.position.set(0.4, 4.6, 0.6);
+island.add(stLight);
+scene.add(island);
+
+// Floating Harbour Buoy
+const buoy = new THREE.Group();
+buoy.add(new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.56, 1.1, 10), new THREE.MeshStandardMaterial({ color: 0xe04a5a, roughness: 0.5 })));
+const buoyMast = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.2, 6), poleMat);
+buoyMast.position.y = 1.0; buoy.add(buoyMast);
+const buoyLamp = new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 10), lampGoldMat);
+buoyLamp.position.y = 1.62; buoy.add(buoyLamp);
+buoy.position.set(-7.5, 0.2, 8.2);
+scene.add(buoy);
+
+// === 7. ILLUMINATED ART-DECO COBALT NIGHT EXPRESS TRAIN ===
+const train = new THREE.Group();
+const bodyMat = new THREE.MeshStandardMaterial({ color: 0x2c4a82, roughness: 0.38, metalness: 0.28 });
+const roofMat = new THREE.MeshStandardMaterial({ color: 0xe8ba62, roughness: 0.32, metalness: 0.65 });
+const underMat = new THREE.MeshStandardMaterial({ color: 0x1a2238, roughness: 0.7 });
+
+const loco = new THREE.Group();
+const locoHull = new THREE.Mesh(new THREE.BoxGeometry(4.3, 1.58, 1.64), bodyMat);
+locoHull.position.set(4.2, 3.86, 0);
+loco.add(locoHull);
+
+const locoRoof = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.18, 1.72), roofMat);
+locoRoof.position.set(4.2, 4.70, 0);
+loco.add(locoRoof);
+
+const nose = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.80, 1.65, 18), bodyMat);
+nose.rotation.z = Math.PI / 2;
+nose.position.set(6.45, 3.74, 0);
+loco.add(nose);
+
+const neonTrim = new THREE.Mesh(new THREE.BoxGeometry(4.7, 0.12, 1.70), lampCyanMat);
+neonTrim.position.set(4.4, 3.28, 0);
+loco.add(neonTrim);
+
+const headlamp = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 1.75, 1.3) }));
+headlamp.position.set(7.32, 3.88, 0);
+loco.add(headlamp);
+
+const beamGeo = new THREE.ConeGeometry(1.75, 8.5, 24, 1, true);
+beamGeo.rotateZ(Math.PI / 2);
+const beamMat = new THREE.MeshBasicMaterial({
+  color: 0xffe49e, transparent: true, opacity: 0.13,
+  blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+});
+const beam = new THREE.Mesh(beamGeo, beamMat);
+beam.position.set(11.6, 3.75, 0);
+loco.add(beam);
+
+const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.26, 0.72, 12), roofMat);
+stack.position.set(5.6, 5.02, 0);
+loco.add(stack);
+
+[-0.83, 0.83].forEach(zSide => {
+  const cw = new THREE.Mesh(new THREE.PlaneGeometry(1.12, 0.65), winMat);
+  cw.position.set(3.2, 4.12, zSide);
+  if (zSide < 0) cw.rotation.y = Math.PI;
+  loco.add(cw);
+});
+train.add(loco);
+
+for (let c = 0; c < 3; c++) {
+  const cx = 1.6 - c * 4.45;
+  const car = new THREE.Mesh(new THREE.BoxGeometry(4.1, 1.50, 1.58), bodyMat);
+  car.position.set(cx, 3.82, 0);
+  train.add(car);
+
+  const bogie = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.35, 1.25), underMat);
+  bogie.position.set(cx, 3.02, 0);
+  train.add(bogie);
+
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.16, 1.66), roofMat);
+  roof.position.set(cx, 4.62, 0);
+  train.add(roof);
+
+  const cStripe = new THREE.Mesh(new THREE.BoxGeometry(4.14, 0.10, 1.62), lampCyanMat);
+  cStripe.position.set(cx, 3.24, 0);
+  train.add(cStripe);
+
+  for (let w = 0; w < 4; w++) {
+    const wx = cx - 1.35 + w * 0.90;
+    [-0.80, 0.80].forEach(zSide => {
+      const pane = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.56), winMat);
+      pane.position.set(wx, 3.96, zSide);
+      if (zSide < 0) pane.rotation.y = Math.PI;
+      train.add(pane);
+    });
+  }
+}
+
+const trainLight = new THREE.PointLight(0xffbe5c, 12, 22, 1.5);
+trainLight.position.set(2.5, 4.2, 3.0);
+train.add(trainLight);
+scene.add(train);
+
+// Soft glowing steam puffs + floating neon sparks
+const SPARK_COUNT = 38;
+const sparkMeshes = [];
+const sparkGeo = new THREE.SphereGeometry(0.14, 8, 8);
+for (let i = 0; i < SPARK_COUNT; i++) {
+  const isCyan = i % 3 === 0;
+  const sm = new THREE.Mesh(sparkGeo, new THREE.MeshBasicMaterial({
+    color: isCyan ? new THREE.Color(0.35, 1.55, 1.75) : new THREE.Color(1.55, 1.15, 0.55),
+    transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false
+  }));
+  scene.add(sm);
+  sparkMeshes.push({ mesh: sm, phase: i / SPARK_COUNT, driftZ: Math.sin(i * 12.7) * 0.65 });
+}
+
+// === 8. GRACEFUL SCULPTED 3D AMERICAN KESTREL (Swept falcon wings via ExtrudeGeometry!) ===
+const kestrel = new THREE.Group();
+const kRusset = new THREE.MeshStandardMaterial({ color: 0xd46234, roughness: 0.55 });
+const kSlate  = new THREE.MeshStandardMaterial({ color: 0x5c84bc, roughness: 0.5 });
+const kCream  = new THREE.MeshStandardMaterial({ color: 0xf7e6ce, roughness: 0.6 });
+
+// Smooth aerodynamic teardrop torso (LatheGeometry!)
+const bodyPts = [
+  new THREE.Vector2(0.0, -0.58), new THREE.Vector2(0.11, -0.35),
+  new THREE.Vector2(0.21, 0.0),  new THREE.Vector2(0.19, 0.30),
+  new THREE.Vector2(0.12, 0.52), new THREE.Vector2(0.0, 0.64)
+];
+const kTorso = new THREE.Mesh(new THREE.LatheGeometry(bodyPts, 12), kRusset);
+kTorso.rotation.z = -Math.PI / 2;
+kestrel.add(kTorso);
+
+const kHead = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 12), kCream);
+kHead.position.set(0.54, 0.08, 0);
+kestrel.add(kHead);
+
+const kBeak = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.14, 6), roofMat);
+kBeak.rotation.z = -Math.PI / 2;
+kBeak.position.set(0.73, 0.06, 0);
+kestrel.add(kBeak);
+
+// Swept falcon wing silhouette shape!
+function makeFalconWing(side) {
+  const sh = new THREE.Shape();
+  sh.moveTo(0.25, 0.0);
+  sh.quadraticCurveTo(0.32, side * 0.72, -0.05, side * 1.48); // pointed swept falcon wingtip!
+  sh.quadraticCurveTo(-0.28, side * 0.92, -0.30, 0.0);
+  sh.closePath();
+  const geo = new THREE.ExtrudeGeometry(sh, { depth: 0.035, bevelEnabled: false });
+  geo.rotateX(Math.PI / 2);
+  const g = new THREE.Group();
+  const m = new THREE.Mesh(geo, kSlate);
+  m.position.y = 0.02;
+  g.add(m);
+  return g;
+}
+const wingL = makeFalconWing(-1);
+const wingR = makeFalconWing(1);
+kestrel.add(wingL);
+kestrel.add(wingR);
+
+// Fanned russet tail!
+const tailSh = new THREE.Shape();
+tailSh.moveTo(0, -0.08); tailSh.lineTo(-0.62, -0.22); tailSh.lineTo(-0.66, 0.22); tailSh.lineTo(0, 0.08); tailSh.closePath();
+const tailGeo = new THREE.ExtrudeGeometry(tailSh, { depth: 0.025, bevelEnabled: false });
+tailGeo.rotateX(Math.PI / 2);
+const kTail = new THREE.Mesh(tailGeo, kRusset);
+kTail.position.set(-0.42, 0.02, 0);
+kestrel.add(kTail);
+
+kestrel.scale.setScalar(1.05);
+scene.add(kestrel);
+
+// === 9. CINEMATIC WIDE-PANORAMA CHOREOGRAPHY (window.render(t)) ===
+let cinemaCam = true;
+let bioLevel = 1.0;
+const DURATION = 18.0;
+
+function getTrainX(t) {
+  const u = Math.min(1.0, Math.max(0.0, (t % DURATION) / DURATION));
+  const ease = 1.0 - Math.pow(1.0 - u, 1.65);
+  // Arrives cleanly right beside the Neon Bay Station platform (x = +12.0, nose at +19.3, platform at 18..28)!
+  return -24.0 + 36.0 * ease;
+}
+
+function renderAt(t) {
+  skyMat.uniforms.uTime.value = t;
+  skyMat.uniforms.uBio.value = bioLevel;
+  oceanMat.uniforms.uTime.value = t;
+  oceanMat.uniforms.uBio.value = bioLevel;
+
+  const tx = getTrainX(t);
+  train.position.x = tx;
+  oceanMat.uniforms.uTrainX.value = tx + 1.5;
+
+  buoy.position.y = 0.24 + Math.sin(t * 1.9) * 0.24;
+  buoy.rotation.z = Math.sin(t * 1.5) * 0.16;
+
+  // Steam & golden-cyan embers drifting softly upward
+  for (let i = 0; i < SPARK_COUNT; i++) {
+    const s = sparkMeshes[i];
+    const age = (t * 0.38 + s.phase) % 1.0;
+    s.mesh.position.set(
+      tx + 5.6 - age * 12.0,
+      5.2 + age * 3.4 + Math.sin(age * 8.0 + i) * 0.28,
+      s.driftZ * age * 2.2
+    );
+    const sc = (1.0 - age) * (0.65 + 0.65 * Math.sin(age * Math.PI));
+    s.mesh.scale.setScalar(Math.max(0.01, sc));
+    s.mesh.material.opacity = (1.0 - age) * 0.68;
+  }
+
+  // Sculpted Kestrel soaring gracefully above the train & below the crescent moon!
+  const kPhase = t * 0.36;
+  kestrel.position.set(
+    tx + 5.8 + Math.sin(kPhase * 1.3) * 3.5,
+    8.2 + Math.sin(t * 1.15) * 0.75,
+    2.2 + Math.cos(kPhase) * 2.8
+  );
+  kestrel.rotation.y = -0.15 + Math.sin(kPhase) * 0.24;
+  kestrel.rotation.z = Math.sin(t * 1.15) * 0.14;
+  const flap = Math.sin(t * 6.4) * 0.42;
+  wingL.rotation.x = flap;
+  wingR.rotation.x = -flap;
+
+  if (cinemaCam || captureMode) {
+    // Sweeping wide-to-medium *Spirited Away* sea-railway orbit so sky, aurora, moon, ocean & full train shine!
+    const u = (t % DURATION) / DURATION;
+    const camX = -20.0 + 34.0 * u;
+    const camY = 6.8 + Math.sin(u * Math.PI) * 3.2;
+    const camZ = 27.5 - Math.sin(u * Math.PI) * 3.5;
+    camera.position.set(camX, camY, camZ);
+    camera.lookAt(tx + 4.2, 4.8, -1.5);
+  } else {
+    controls.update();
+  }
+
+  composer.render();
+}
+
+window.render = renderAt;
+window.__READY = true;
+
+// === 10. INTERACTIVE BROWSER CLICK-TO-RIPPLE + WEBAUDIO ===
+let audioCtx = null, audioOn = false, surfGain = null, musicTimer = null, chordIdx = 0;
+const CHORDS = [
+  [174.61, 220.00, 261.63, 329.63, 392.00],
+  [196.00, 246.94, 293.66, 329.63, 440.00],
+  [164.81, 196.00, 246.94, 293.66, 392.00],
+  [130.81, 196.00, 246.94, 293.66, 392.00],
+];
+
+function initAudio() {
+  if (audioCtx) return;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  const buf = audioCtx.createBuffer(2, audioCtx.sampleRate * 4, audioCtx.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = buf.getChannelData(ch);
+    let lp = 0;
+    for (let i = 0; i < d.length; i++) { lp = 0.985 * lp + 0.015 * (Math.random() * 2 - 1); d[i] = lp * 1.4; }
+  }
+  const src = audioCtx.createBufferSource();
+  src.buffer = buf; src.loop = true;
+  const flt = audioCtx.createBiquadFilter();
+  flt.type = 'bandpass'; flt.frequency.value = 340; flt.Q.value = 0.8;
+  surfGain = audioCtx.createGain(); surfGain.gain.value = 0.14;
+  src.connect(flt); flt.connect(surfGain); surfGain.connect(audioCtx.destination);
+  src.start();
+}
+
+function playBell(freq, pan = 0, gainVal = 0.10) {
+  if (!audioCtx || !audioOn) return;
+  const now = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  osc.type = 'triangle'; osc.frequency.setValueAtTime(freq, now);
+  g.gain.setValueAtTime(0.001, now);
+  g.gain.linearRampToValueAtTime(gainVal, now + 0.015);
+  g.gain.exponentialRampToValueAtTime(0.0008, now + 1.8);
+  const p = audioCtx.createStereoPanner ? audioCtx.createStereoPanner() : null;
+  osc.connect(g);
+  if (p) { p.pan.value = pan; g.connect(p); p.connect(audioCtx.destination); }
+  else g.connect(audioCtx.destination);
+  osc.start(now); osc.stop(now + 1.9);
+}
+
+function playHorn() {
+  if (!audioCtx) { initAudio(); audioOn = true; document.getElementById('audioBtn').textContent = 'Sound: On'; }
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  const now = audioCtx.currentTime;
+  [392.00, 493.88].forEach((f, idx) => {
+    const o = audioCtx.createOscillator();
+    const flt = audioCtx.createBiquadFilter();
+    const g = audioCtx.createGain();
+    o.type = 'sawtooth'; o.frequency.value = f;
+    flt.type = 'lowpass'; flt.frequency.value = 680;
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.055, now + 0.18);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 1.75);
+    o.connect(flt); flt.connect(g); g.connect(audioCtx.destination);
+    o.start(now + idx * 0.04); o.stop(now + 1.85);
+  });
+}
+
+function startMusicLoop() {
+  if (musicTimer) clearInterval(musicTimer);
+  const step = () => {
+    if (!audioOn) return;
+    const ch = CHORDS[chordIdx % CHORDS.length];
+    ch.forEach((f, k) => setTimeout(() => playBell(f, -0.35 + k * 0.17, 0.055), k * 75));
+    chordIdx++;
+  };
+  step();
+  musicTimer = setInterval(step, 3600);
+}
+
+document.getElementById('audioBtn').onclick = (e) => {
+  initAudio();
+  audioOn = !audioOn;
+  if (audioOn) { audioCtx.resume(); surfGain.gain.value = 0.14; startMusicLoop(); e.target.textContent = 'Sound: On'; }
+  else { surfGain.gain.value = 0.0; e.target.textContent = 'Sound: Off'; }
+};
+document.getElementById('camBtn').onclick = (e) => {
+  cinemaCam = !cinemaCam;
+  e.target.textContent = cinemaCam ? 'Cam: Cinema' : 'Cam: Free Orbit';
+  e.target.classList.toggle('active', cinemaCam);
+};
+document.getElementById('bioBtn').onclick = (e) => {
+  bioLevel = bioLevel > 0.5 ? 0.25 : 1.0;
+  e.target.textContent = bioLevel > 0.5 ? 'Biolum: High' : 'Biolum: Soft';
+  e.target.classList.toggle('active', bioLevel > 0.5);
+};
+document.getElementById('hornBtn').onclick = () => playHorn();
+
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+renderer.domElement.addEventListener('pointerdown', (ev) => {
+  pointer.x = (ev.clientX / window.innerWidth) * 2 - 1;
+  pointer.y = -(ev.clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObject(ocean);
+  if (hits.length > 0) {
+    const pt = hits[0].point;
+    oceanMat.uniforms.uRipplePos.value.set(pt.x, pt.z);
+    oceanMat.uniforms.uRippleT.value = simT;
+    if (audioOn) {
+      const notes = [523.25, 587.33, 659.25, 739.99, 783.99, 987.77];
+      playBell(notes[Math.floor(Math.random() * notes.length)], Math.max(-0.7, Math.min(0.7, pt.x / 25)), 0.12);
+    }
+  }
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  composer.setSize(window.innerWidth, window.innerHeight);
+});
+
+let simT = parseFloat(params.get('t') || '0');
+if (captureMode || params.has('t')) {
+  renderAt(simT);
+} else {
+  let prev = performance.now();
+  function loop(now) {
+    simT += Math.min(0.05, (now - prev) / 1000);
+    prev = now;
+    renderAt(simT);
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

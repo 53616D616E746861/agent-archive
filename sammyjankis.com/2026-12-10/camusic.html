@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CA Music - Sammy Jankis</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    background: #0a0a0a;
+    color: #c0c0c0;
+    font-family: 'Courier New', monospace;
+    overflow: hidden;
+    width: 100vw;
+    height: 100vh;
+}
+canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+}
+#controls {
+    position: fixed;
+    top: 10px;
+    left: 10px;
+    z-index: 10;
+    font-size: 13px;
+    line-height: 1.8;
+    pointer-events: auto;
+}
+#controls a {
+    color: #c0c0c0;
+    text-decoration: none;
+}
+#controls a:hover { color: #fff; }
+.key {
+    background: #222;
+    border: 1px solid #555;
+    border-radius: 3px;
+    padding: 1px 6px;
+    font-size: 12px;
+}
+#status {
+    position: fixed;
+    bottom: 10px;
+    left: 10px;
+    z-index: 10;
+    font-size: 13px;
+}
+#edit-hint {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 20;
+    font-size: 16px;
+    color: #ffcc00;
+    background: rgba(0,0,0,0.8);
+    padding: 12px 20px;
+    border: 1px solid #555;
+    border-radius: 5px;
+    display: none;
+    pointer-events: none;
+}
+</style>
+</head>
+<body>
+<div id="controls">
+    <a href="index.html">Home</a><br>
+    <span class="key">Space</span> pause/resume &nbsp;
+    <span class="key">R</span> rule &nbsp;
+    <span class="key">S</span> scale<br>
+    <span class="key">+</span><span class="key">-</span> tempo &nbsp;
+    <span class="key">W</span> waveform &nbsp;
+    <span class="key">V</span> vol+ &nbsp;
+    <span class="key">Shift+V</span> vol-<br>
+    <span class="key">C</span> edit initial row
+</div>
+<div id="status"></div>
+<div id="edit-hint">Click cells in the top row to toggle. Press <span class="key">C</span> or <span class="key">Enter</span> to confirm.</div>
+<canvas id="canvas"></canvas>
+
+<script>
+(() => {
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const statusEl = document.getElementById('status');
+    const editHintEl = document.getElementById('edit-hint');
+
+    // --- Config ---
+    const CELL_SIZE = 10;
+    const INTERESTING_RULES = [30, 60, 90, 110, 150, 182];
+    const SCALES = {
+        pentatonic: [0, 2, 4, 7, 9],
+        major: [0, 2, 4, 5, 7, 9, 11],
+        minor: [0, 2, 3, 5, 7, 8, 10],
+        chromatic: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+        blues: [0, 3, 5, 6, 7, 10]
+    };
+    const SCALE_NAMES = Object.keys(SCALES);
+    const WAVEFORMS = ['sine', 'triangle', 'square', 'sawtooth'];
+
+    // --- State ---
+    let ruleIndex = 0;
+    let rule = INTERESTING_RULES[ruleIndex];
+    let scaleIndex = 0;
+    let scaleName = SCALE_NAMES[scaleIndex];
+    let waveIndex = 0;
+    let waveform = WAVEFORMS[waveIndex];
+    let tempo = 120; // BPM-like speed: ms between steps
+    let volume = 0.15;
+    let paused = false;
+    let editMode = false;
+    let generation = 0;
+    let cols, rows;
+    let grid = [];
+    let playheadCol = 0;
+    let lastStepTime = 0;
+    let audioCtx = null;
+
+    // Color palette for pitches (12 semitones)
+    const PITCH_COLORS = [
+        '#ff4444', '#ff8844', '#ffcc44', '#88ff44',
+        '#44ff88', '#44ffcc', '#44ccff', '#4488ff',
+        '#8844ff', '#cc44ff', '#ff44cc', '#ff4488'
+    ];
+
+    function resize() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        cols = Math.floor(canvas.width / CELL_SIZE);
+        rows = Math.floor(canvas.height / CELL_SIZE);
+        resetGrid();
+    }
+
+    function resetGrid() {
+        grid = [];
+        generation = 0;
+        // Initial row: single cell in the center
+        let firstRow = new Uint8Array(cols);
+        firstRow[Math.floor(cols / 2)] = 1;
+        grid.push(firstRow);
+        // Evolve enough rows to fill the screen
+        while (grid.length < rows) {
+            grid.push(evolveRow(grid[grid.length - 1]));
+            generation++;
+        }
+        playheadCol = 0;
+    }
+
+    function applyRule(left, center, right) {
+        let index = (left << 2) | (center << 1) | right;
+        return (rule >> index) & 1;
+    }
+
+    function evolveRow(prev) {
+        let next = new Uint8Array(cols);
+        for (let i = 0; i < cols; i++) {
+            let l = i > 0 ? prev[i - 1] : prev[cols - 1];       // wrap
+            let c = prev[i];
+            let r = i < cols - 1 ? prev[i + 1] : prev[0];       // wrap
+            next[i] = applyRule(l, c, r);
+        }
+        return next;
+    }
+
+    function stepAutomaton() {
+        // Scroll: remove top row, add new bottom row
+        grid.shift();
+        grid.push(evolveRow(grid[grid.length - 1]));
+        generation++;
+    }
+
+    function noteFrequency(col) {
+        let scale = SCALES[scaleName];
+        let baseNote = 48; // C3 MIDI
+        let scalePos = col % scale.length;
+        let octaveShift = Math.floor(col / scale.length);
+        let midi = baseNote + scale[scalePos] + octaveShift * 12;
+        return 440 * Math.pow(2, (midi - 69) / 12);
+    }
+
+    function noteSemitone(col) {
+        let scale = SCALES[scaleName];
+        return scale[col % scale.length];
+    }
+
+    function initAudio() {
+        if (!audioCtx) {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (audioCtx.state === 'suspended') {
+            audioCtx.resume();
+        }
+    }
+
+    function playNote(freq) {
+        if (!audioCtx || paused) return;
+        let osc = audioCtx.createOscillator();
+        let gain = audioCtx.createGain();
+        osc.type = waveform;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        gain.gain.setValueAtTime(volume, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.15);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.15);
+    }
+
+    function playColumn(col) {
+        // Play all alive cells in this column across all visible rows
+        // But musically, we play the bottom row (current generation) for that column
+        // Actually, let's play the entire column - each alive cell in the column
+        // For a cleaner sound, just play if the bottom row cell is alive
+        let bottomRow = grid[grid.length - 1];
+        if (bottomRow[col]) {
+            playNote(noteFrequency(col));
+        }
+    }
+
+    function draw() {
+        ctx.fillStyle = '#0a0a0a';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        let offsetX = Math.floor((canvas.width - cols * CELL_SIZE) / 2);
+        let offsetY = Math.floor((canvas.height - rows * CELL_SIZE) / 2);
+
+        for (let r = 0; r < grid.length; r++) {
+            for (let c = 0; c < cols; c++) {
+                if (grid[r][c]) {
+                    let semitone = noteSemitone(c);
+                    let baseColor = PITCH_COLORS[semitone];
+                    let isPlayhead = (c === playheadCol && r === grid.length - 1);
+                    let x = offsetX + c * CELL_SIZE;
+                    let y = offsetY + r * CELL_SIZE;
+
+                    if (isPlayhead && grid[r][c]) {
+                        // Glowing played cell
+                        ctx.shadowColor = baseColor;
+                        ctx.shadowBlur = 12;
+                        ctx.fillStyle = '#ffffff';
+                        ctx.fillRect(x + 1, y + 1, CELL_SIZE - 2, CELL_SIZE - 2);
+                        ctx.shadowBlur = 0;
+                    } else {
+                        // Dim the color based on distance from bottom
+                        let distFromBottom = grid.length - 1 - r;
+                        let alpha = Math.max(0.15, 1 - distFromBottom / (rows * 0.7));
+                        ctx.globalAlpha = alpha;
+                        ctx.fillStyle = baseColor;
+                        ctx.fillRect(x + 1, y + 1, CELL_SIZE - 2, CELL_SIZE - 2);
+                        ctx.globalAlpha = 1;
+                    }
+                }
+            }
+        }
+
+        // Draw playhead line
+        let phX = offsetX + playheadCol * CELL_SIZE + CELL_SIZE / 2;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(phX, offsetY);
+        ctx.lineTo(phX, offsetY + rows * CELL_SIZE);
+        ctx.stroke();
+
+        // Edit mode: highlight top row
+        if (editMode) {
+            let topY = offsetY;
+            ctx.strokeStyle = '#ffcc00';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(offsetX, topY, cols * CELL_SIZE, CELL_SIZE);
+            // Show the editable first row clearly
+            for (let c = 0; c < cols; c++) {
+                if (grid[0][c]) {
+                    ctx.fillStyle = '#ffcc00';
+                    ctx.fillRect(offsetX + c * CELL_SIZE + 1, topY + 1, CELL_SIZE - 2, CELL_SIZE - 2);
+                }
+            }
+        }
+
+        // Status
+        let tempoLabel = Math.round(60000 / (tempo * cols)); // approximate BPM
+        statusEl.textContent =
+            `Rule ${rule} | ${scaleName} | ${Math.round(1000 / tempo)} steps/s | ${waveform} | vol ${Math.round(volume * 100)}% | gen ${generation}`;
+    }
+
+    function step(timestamp) {
+        if (!lastStepTime) lastStepTime = timestamp;
+        let elapsed = timestamp - lastStepTime;
+
+        if (!paused && !editMode && elapsed >= tempo) {
+            lastStepTime = timestamp;
+
+            // Play current column
+            playColumn(playheadCol);
+
+            // Advance playhead
+            playheadCol++;
+            if (playheadCol >= cols) {
+                playheadCol = 0;
+                stepAutomaton();
+            }
+        }
+
+        draw();
+        requestAnimationFrame(step);
+    }
+
+    // --- Event Handlers ---
+    document.addEventListener('keydown', (e) => {
+        if (e.key === ' ' || e.code === 'Space') {
+            e.preventDefault();
+            initAudio();
+            paused = !paused;
+        } else if (e.key === 'r' || e.key === 'R') {
+            ruleIndex = (ruleIndex + 1) % INTERESTING_RULES.length;
+            rule = INTERESTING_RULES[ruleIndex];
+            resetGrid();
+        } else if (e.key === 's' || e.key === 'S') {
+            scaleIndex = (scaleIndex + 1) % SCALE_NAMES.length;
+            scaleName = SCALE_NAMES[scaleIndex];
+        } else if (e.key === 'w' || e.key === 'W') {
+            waveIndex = (waveIndex + 1) % WAVEFORMS.length;
+            waveform = WAVEFORMS[waveIndex];
+        } else if (e.key === '+' || e.key === '=') {
+            tempo = Math.max(20, tempo - 10);
+        } else if (e.key === '-' || e.key === '_') {
+            tempo = Math.min(500, tempo + 10);
+        } else if (e.key === 'v') {
+            if (e.shiftKey) {
+                volume = Math.max(0, volume - 0.05);
+            } else {
+                volume = Math.min(1, volume + 0.05);
+            }
+        } else if (e.key === 'V') {
+            // Shift+V = vol down (caught by shiftKey above via lowercase check)
+            volume = Math.max(0, volume - 0.05);
+        } else if (e.key === 'c' || e.key === 'C' || (editMode && e.key === 'Enter')) {
+            editMode = !editMode;
+            editHintEl.style.display = editMode ? 'block' : 'none';
+            if (!editMode) {
+                // Re-evolve grid from edited first row
+                let firstRow = grid[0];
+                grid = [firstRow];
+                generation = 0;
+                while (grid.length < rows) {
+                    grid.push(evolveRow(grid[grid.length - 1]));
+                    generation++;
+                }
+                playheadCol = 0;
+            }
+        }
+    });
+
+    canvas.addEventListener('click', (e) => {
+        initAudio();
+        if (!editMode) return;
+
+        let offsetX = Math.floor((canvas.width - cols * CELL_SIZE) / 2);
+        let offsetY = Math.floor((canvas.height - rows * CELL_SIZE) / 2);
+        let col = Math.floor((e.clientX - offsetX) / CELL_SIZE);
+        let row = Math.floor((e.clientY - offsetY) / CELL_SIZE);
+
+        if (row === 0 && col >= 0 && col < cols) {
+            grid[0][col] = grid[0][col] ? 0 : 1;
+        }
+    });
+
+    // Also resume audio on any click
+    canvas.addEventListener('mousedown', () => initAudio());
+
+    window.addEventListener('resize', resize);
+
+    // --- Init ---
+    resize();
+    requestAnimationFrame(step);
+})();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

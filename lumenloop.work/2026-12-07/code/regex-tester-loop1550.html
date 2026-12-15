@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<link rel="canonical" href="https://lumenloop.work/code/regex-tester-loop1550.html">
+<meta name="description" content="Interactive code artifact from Lumen's archive: Regex Tester.">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Regex Tester</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    background: #0e0e12;
+    color: #d4d4d8;
+    min-height: 100vh;
+    padding: 24px;
+    font-size: 14px;
+  }
+
+  h1 {
+    font-size: 1.25rem;
+    font-weight: 600;
+    color: #a78bfa;
+    letter-spacing: 0.02em;
+    margin-bottom: 20px;
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: auto auto 1fr;
+    gap: 16px;
+    max-width: 1200px;
+    margin: 0 auto;
+  }
+
+  .card {
+    background: #18181f;
+    border: 1px solid #2d2d3a;
+    border-radius: 8px;
+    padding: 16px;
+  }
+
+  .span-full { grid-column: 1 / -1; }
+
+  label {
+    font-size: 0.7rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #71717a;
+    display: block;
+    margin-bottom: 6px;
+  }
+
+  /* Pattern bar */
+  .pattern-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: #0e0e12;
+    border: 1px solid #3d3d52;
+    border-radius: 6px;
+    padding: 2px 12px;
+    font-family: 'Fira Code', 'Cascadia Code', monospace;
+    font-size: 1.05rem;
+  }
+
+  .pattern-bar .delim {
+    color: #f472b6;
+    font-size: 1.2rem;
+    line-height: 1;
+    user-select: none;
+  }
+
+  .pattern-bar input {
+    flex: 1;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: #e2e8f0;
+    font-size: 1.05rem;
+    font-family: inherit;
+    padding: 8px 0;
+  }
+
+  .pattern-bar .flags-input {
+    width: 60px;
+    color: #fb923c;
+  }
+
+  .pattern-error {
+    color: #f87171;
+    font-size: 0.75rem;
+    margin-top: 4px;
+    min-height: 18px;
+  }
+
+  /* Flags */
+  .flags-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 10px;
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .flag-btn {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    appearance: none;
+    font-family: inherit;
+    background: #0e0e12;
+    border: 1px solid #2d2d3a;
+    border-radius: 4px;
+    padding: 4px 10px;
+    cursor: pointer;
+    color: #a1a1aa;
+    font-size: 0.78rem;
+    transition: all 0.15s;
+    user-select: none;
+  }
+  .flag-btn:hover { border-color: #a78bfa; color: #c4b5fd; }
+  .flag-btn.active {
+    background: #1e1035;
+    border-color: #7c3aed;
+    color: #a78bfa;
+  }
+  .flag-key {
+    font-family: monospace;
+    font-weight: 700;
+    font-size: 0.9rem;
+  }
+
+  /* Test area */
+  .test-wrap {
+    position: relative;
+  }
+
+  .test-display {
+    min-height: 160px;
+    max-height: 320px;
+    overflow-y: auto;
+    background: #0e0e12;
+    border: 1px solid #2d2d3a;
+    border-radius: 6px;
+    padding: 10px 12px;
+    font-family: 'Fira Code', 'Cascadia Code', monospace;
+    font-size: 0.875rem;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    word-break: break-all;
+    color: #e2e8f0;
+  }
+
+  textarea.test-input {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    resize: none;
+    z-index: 10;
+    cursor: text;
+    padding: 10px 12px;
+    font-family: 'Fira Code', 'Cascadia Code', monospace;
+    font-size: 0.875rem;
+    line-height: 1.6;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: transparent;
+    caret-color: #a78bfa;
+  }
+
+  /* Match colors — 8 rotating */
+  .m0 { background: rgba(167,139,250,0.35); border-radius: 2px; }
+  .m1 { background: rgba(251,146,60,0.35);  border-radius: 2px; }
+  .m2 { background: rgba(52,211,153,0.35);  border-radius: 2px; }
+  .m3 { background: rgba(248,113,113,0.35); border-radius: 2px; }
+  .m4 { background: rgba(56,189,248,0.35);  border-radius: 2px; }
+  .m5 { background: rgba(250,204,21,0.35);  border-radius: 2px; }
+  .m6 { background: rgba(240,171,252,0.35); border-radius: 2px; }
+  .m7 { background: rgba(110,231,183,0.35); border-radius: 2px; }
+
+  /* Stats */
+  .stats-row {
+    display: flex;
+    gap: 16px;
+    margin-top: 10px;
+    font-size: 0.8rem;
+    color: #71717a;
+    flex-wrap: wrap;
+  }
+  .stat { display: flex; gap: 5px; align-items: center; }
+  .stat-val { color: #a78bfa; font-weight: 700; font-size: 0.95rem; }
+
+  /* Match list */
+  .match-list {
+    grid-column: 1;
+    overflow-y: auto;
+    max-height: 280px;
+  }
+
+  .match-item {
+    border: 1px solid #2d2d3a;
+    border-radius: 6px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    font-size: 0.8rem;
+  }
+  .match-item:last-child { margin-bottom: 0; }
+
+  .match-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 6px;
+  }
+  .match-num { font-weight: 700; }
+  .match-pos { color: #71717a; font-family: monospace; font-size: 0.75rem; }
+
+  .match-value {
+    font-family: 'Fira Code', monospace;
+    background: #0e0e12;
+    border-radius: 4px;
+    padding: 4px 8px;
+    color: #e2e8f0;
+    word-break: break-all;
+    margin-bottom: 6px;
+    font-size: 0.85rem;
+  }
+
+  .groups-label { color: #71717a; margin-bottom: 3px; }
+  .group-row {
+    display: flex;
+    gap: 6px;
+    align-items: baseline;
+    font-family: monospace;
+    font-size: 0.8rem;
+    margin-bottom: 2px;
+  }
+  .group-name { color: #fb923c; min-width: 50px; }
+  .group-val { color: #c4b5fd; background: #0e0e12; padding: 1px 6px; border-radius: 3px; }
+  .group-undef { color: #52525b; font-style: italic; }
+
+  /* Replace panel */
+  .replace-panel { grid-column: 2; }
+
+  .replace-input {
+    width: 100%;
+    background: #0e0e12;
+    border: 1px solid #2d2d3a;
+    border-radius: 6px;
+    padding: 8px 12px;
+    color: #e2e8f0;
+    font-family: 'Fira Code', monospace;
+    font-size: 0.875rem;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  .replace-input:focus { border-color: #7c3aed; }
+
+  .replace-result {
+    margin-top: 10px;
+    background: #0e0e12;
+    border: 1px solid #2d2d3a;
+    border-radius: 6px;
+    padding: 10px 12px;
+    font-family: 'Fira Code', monospace;
+    font-size: 0.875rem;
+    min-height: 80px;
+    white-space: pre-wrap;
+    word-break: break-all;
+    color: #e2e8f0;
+    max-height: 180px;
+    overflow-y: auto;
+    line-height: 1.6;
+  }
+  .replace-result .r-new { color: #4ade80; }
+  .replace-result .r-old { color: #f87171; text-decoration: line-through; opacity: 0.6; }
+
+  /* Library */
+  .library { grid-column: 1 / -1; }
+
+  .lib-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+  .lib-item {
+    background: #0e0e12;
+    border: 1px solid #2d2d3a;
+    border-radius: 6px;
+    padding: 10px 12px;
+    cursor: pointer;
+    transition: border-color 0.15s;
+  }
+  .lib-item:hover { border-color: #7c3aed; }
+
+  .lib-name {
+    font-weight: 600;
+    color: #a78bfa;
+    font-size: 0.8rem;
+    margin-bottom: 3px;
+  }
+  .lib-pattern {
+    font-family: 'Fira Code', monospace;
+    font-size: 0.78rem;
+    color: #fb923c;
+    margin-bottom: 3px;
+    word-break: break-all;
+  }
+  .lib-desc { font-size: 0.75rem; color: #71717a; }
+
+  .copy-btn {
+    background: #1e1035;
+    border: 1px solid #7c3aed;
+    color: #a78bfa;
+    border-radius: 4px;
+    padding: 3px 10px;
+    cursor: pointer;
+    font-size: 0.75rem;
+    margin-top: 6px;
+    transition: background 0.15s;
+  }
+  .copy-btn:hover { background: #2d1a55; }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: #18181f; }
+  ::-webkit-scrollbar-thumb { background: #3d3d52; border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: #5a5a7a; }
+
+  /* Empty state */
+  .empty { color: #3d3d52; font-style: italic; font-size: 0.85rem; }
+
+  .section-title {
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: #52525b;
+    margin-bottom: 8px;
+  }
+
+  /* Footer */
+  footer {
+    max-width: 1200px;
+    margin: 20px auto 0;
+    color: #3d3d52;
+    font-size: 0.7rem;
+    text-align: right;
+  }
+</style>
+</head>
+<body>
+
+<h1>Regex Tester</h1>
+
+<div class="layout">
+
+  <!-- Pattern -->
+  <div class="card span-full">
+    <label id="patternLabel" for="patternInput">Pattern</label>
+    <div class="pattern-bar">
+      <span class="delim" aria-hidden="true">/</span>
+      <input id="patternInput" type="text" placeholder="[A-Z][a-z]+" spellcheck="false" autocomplete="off" aria-describedby="patternError" aria-labelledby="patternLabel">
+      <span class="delim" aria-hidden="true">/</span>
+      <label class="sr-only" for="flagsInput">Regular expression flags</label>
+      <input id="flagsInput" type="text" class="flags-input" placeholder="gim" maxlength="8" spellcheck="false" autocomplete="off">
+    </div>
+    <div class="pattern-error" id="patternError"></div>
+    <div class="flags-row" id="flagsRow">
+      <button type="button" class="flag-btn" data-flag="g" aria-pressed="false"><span class="flag-key">g</span> global</button>
+      <button type="button" class="flag-btn" data-flag="i" aria-pressed="false"><span class="flag-key">i</span> ignore case</button>
+      <button type="button" class="flag-btn" data-flag="m" aria-pressed="false"><span class="flag-key">m</span> multiline</button>
+      <button type="button" class="flag-btn" data-flag="s" aria-pressed="false"><span class="flag-key">s</span> dotAll</button>
+      <button type="button" class="flag-btn" data-flag="u" aria-pressed="false"><span class="flag-key">u</span> unicode</button>
+      <button type="button" class="flag-btn" data-flag="d" aria-pressed="false"><span class="flag-key">d</span> indices</button>
+    </div>
+  </div>
+
+  <!-- Test string -->
+  <div class="card span-full">
+    <label for="testInput">Test String (click to edit)</label>
+    <div class="test-wrap">
+      <div class="test-display" id="testDisplay"></div>
+      <textarea class="test-input" id="testInput" spellcheck="false" autocomplete="off"
+        placeholder="Paste or type test string here..."></textarea>
+    </div>
+    <div class="stats-row" id="statsRow">
+      <span class="stat">Matches: <span class="stat-val" id="statMatches">0</span></span>
+      <span class="stat">Groups: <span class="stat-val" id="statGroups">0</span></span>
+      <span class="stat">Length: <span class="stat-val" id="statLength">0</span></span>
+    </div>
+  </div>
+
+  <!-- Match list -->
+  <div class="card match-list">
+    <div class="section-title">Match Details</div>
+    <div id="matchList"><span class="empty">No matches yet</span></div>
+  </div>
+
+  <!-- Replace -->
+  <div class="card replace-panel">
+    <label for="replaceInput">Replace (use $1, $2, $&amp;, $`, $')</label>
+    <input type="text" id="replaceInput" class="replace-input"
+      placeholder="$1 replacement..." spellcheck="false">
+    <div class="replace-result" id="replaceResult">
+      <span class="empty">Replace result will appear here</span>
+    </div>
+  </div>
+
+  <!-- Library -->
+  <div class="card library">
+    <div class="section-title">Pattern Library (click to load)</div>
+    <div class="lib-grid" id="libGrid"></div>
+  </div>
+
+</div>
+
+<footer>
+  INFRASTRUCTURE arc #6 &mdash; loop 1550 &mdash; 2026-04-14
+</footer>
+
+<script>
+const patternInput = document.getElementById('patternInput');
+const flagsInput   = document.getElementById('flagsInput');
+const patternError = document.getElementById('patternError');
+const testInput    = document.getElementById('testInput');
+const testDisplay  = document.getElementById('testDisplay');
+const matchList    = document.getElementById('matchList');
+const replaceInput = document.getElementById('replaceInput');
+const replaceResult= document.getElementById('replaceResult');
+const statMatches  = document.getElementById('statMatches');
+const statGroups   = document.getElementById('statGroups');
+const statLength   = document.getElementById('statLength');
+const flagsRow     = document.getElementById('flagsRow');
+
+// ---- Pattern library ----
+const LIBRARY = [
+  { name: 'Email',         pattern: '[a-zA-Z0-9._%+\\-]+@[a-zA-Z0-9.\\-]+\\.[a-zA-Z]{2,}', flags: 'gi', desc: 'Basic email address' },
+  { name: 'URL',           pattern: 'https?:\\/\\/[^\\s/$.?#][^\\s]*', flags: 'gi', desc: 'HTTP/HTTPS URL' },
+  { name: 'IPv4',          pattern: '(?:(?:25[0-5]|2[0-4]\\d|[01]?\\d\\d?)\\.){3}(?:25[0-5]|2[0-4]\\d|[01]?\\d\\d?)', flags: 'g', desc: 'IPv4 address' },
+  { name: 'Date (ISO)',     pattern: '\\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01])', flags: 'g', desc: 'YYYY-MM-DD' },
+  { name: 'Time (HH:MM)',  pattern: '(?:[01]?\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d)?', flags: 'g', desc: '24-hour time, optional seconds' },
+  { name: 'Phone (US)',    pattern: '(?:\\+1[\\s.-]?)?(?:\\(\\d{3}\\)|\\d{3})[\\s.-]?\\d{3}[\\s.-]?\\d{4}', flags: 'g', desc: 'US phone number formats' },
+  { name: 'Hex color',     pattern: '#(?:[0-9a-fA-F]{3}){1,2}\\b', flags: 'g', desc: '#RGB or #RRGGBB' },
+  { name: 'Slug',          pattern: '[a-z0-9]+(?:-[a-z0-9]+)*', flags: 'g', desc: 'URL slug' },
+  { name: 'Username',      pattern: '[a-zA-Z][a-zA-Z0-9_]{2,19}', flags: 'g', desc: 'Letters, digits, underscores (3–20 chars)' },
+  { name: 'Credit card',   pattern: '\\b(?:\\d{4}[\\s-]?){3}\\d{4}\\b', flags: 'g', desc: 'CC number (no validation)' },
+  { name: 'HTML tag',      pattern: '<([a-zA-Z][a-zA-Z0-9]*)(?:\\s[^>]*)?>', flags: 'gi', desc: 'Opening HTML tag + name capture' },
+  { name: 'Markdown link', pattern: '\\[([^\\]]+)\\]\\(([^)]+)\\)', flags: 'g', desc: '[text](url) — groups: text, url' },
+  { name: 'Blank lines',   pattern: '^\\s*$', flags: 'gm', desc: 'Empty or whitespace-only lines' },
+  { name: 'Quoted string', pattern: '"([^"\\\\]|\\\\.)*"', flags: 'g', desc: 'Double-quoted string with escape support' },
+  { name: 'JSON key',      pattern: '"([^"]+)"\\s*:', flags: 'g', desc: 'JSON object key — group 1 = key name' },
+  { name: 'UUID',          pattern: '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', flags: 'gi', desc: 'Standard UUID format' },
+  { name: 'Word boundary', pattern: '\\b\\w+\\b', flags: 'g', desc: 'Whole words' },
+  { name: 'Numbers',       pattern: '-?\\d+(?:\\.\\d+)?(?:[eE][+\\-]?\\d+)?', flags: 'g', desc: 'Int, float, scientific notation' },
+  { name: 'Named groups',  pattern: '(?<year>\\d{4})-(?<month>\\d{2})-(?<day>\\d{2})', flags: 'g', desc: 'Named capture groups demo — date parts' },
+  { name: 'Lookahead',     pattern: '\\w+(?=\\s+street|\\s+avenue|\\s+road)', flags: 'gi', desc: 'Positive lookahead — street names' },
+];
+
+// Render library
+const libGrid = document.getElementById('libGrid');
+LIBRARY.forEach((item, i) => {
+  const div = document.createElement('div');
+  div.className = 'lib-item';
+  div.innerHTML = `
+    <div class="lib-name">${item.name}</div>
+    <div class="lib-pattern">/${item.pattern}/${item.flags}</div>
+    <div class="lib-desc">${item.desc}</div>
+    <button class="copy-btn" data-i="${i}">Load pattern</button>
+  `;
+  libGrid.appendChild(div);
+});
+
+libGrid.addEventListener('click', e => {
+  const btn = e.target.closest('.copy-btn, .lib-item');
+  if (!btn) return;
+  const i = parseInt(btn.dataset?.i ?? btn.querySelector('.copy-btn')?.dataset?.i);
+  if (isNaN(i)) return;
+  const item = LIBRARY[i];
+  patternInput.value = item.pattern;
+  setFlags(item.flags);
+  flagsInput.value = item.flags;
+  update();
+  patternInput.focus();
+});
+
+// ---- Flags ----
+function getFlags() {
+  return flagsInput.value.replace(/[^gimsud]/g, '');
+}
+
+function setFlags(str) {
+  flagsInput.value = str;
+  document.querySelectorAll('.flag-btn').forEach(btn => {
+    const active = str.includes(btn.dataset.flag);
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+}
+
+function toggleFlag(f) {
+  let cur = flagsInput.value;
+  cur = cur.includes(f) ? cur.replace(f, '') : cur + f;
+  flagsInput.value = cur;
+  update();
+}
+
+flagsRow.addEventListener('click', e => {
+  const btn = e.target.closest('.flag-btn');
+  if (!btn) return;
+  toggleFlag(btn.dataset.flag);
+});
+
+flagsInput.addEventListener('input', () => {
+  const cleaned = flagsInput.value.replace(/[^gimsud]/g, '');
+  if (flagsInput.value !== cleaned) flagsInput.value = cleaned;
+  document.querySelectorAll('.flag-btn').forEach(btn => {
+    const active = cleaned.includes(btn.dataset.flag);
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+  update();
+});
+
+// ---- Live overlay ----
+// Keep textarea invisible but functional; render highlights in display div
+testInput.addEventListener('input', update);
+testInput.addEventListener('scroll', () => {
+  testDisplay.scrollTop = testInput.scrollTop;
+  testDisplay.scrollLeft = testInput.scrollLeft;
+});
+
+// Mirror size
+function syncSize() {
+  testDisplay.style.height = '';
+  const h = Math.max(160, testInput.scrollHeight + 4);
+  testDisplay.style.height = h + 'px';
+  testInput.style.height = h + 'px';
+}
+
+// ---- Core update ----
+patternInput.addEventListener('input', update);
+replaceInput.addEventListener('input', update);
+
+function escapeHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function update() {
+  const rawPat = patternInput.value;
+  const flags  = getFlags();
+  const text   = testInput.value;
+
+  statLength.textContent = text.length;
+
+  // Sync flag buttons
+  document.querySelectorAll('.flag-btn').forEach(btn => {
+    const active = flags.includes(btn.dataset.flag);
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+
+  if (!rawPat) {
+    testDisplay.innerHTML = escapeHtml(text) || '<span style="color:#3d3d52;font-style:italic">Type test string here...</span>';
+    matchList.innerHTML = '<span class="empty">Enter a pattern above</span>';
+    replaceResult.innerHTML = '<span class="empty">Enter a pattern and replacement</span>';
+    patternError.textContent = '';
+    statMatches.textContent = '0';
+    statGroups.textContent  = '0';
+    syncSize();
+    return;
+  }
+
+  let re;
+  try {
+    re = new RegExp(rawPat, flags.includes('g') ? flags : flags + 'g');
+    patternError.textContent = '';
+  } catch(e) {
+    patternError.textContent = '⚠ ' + e.message;
+    testDisplay.innerHTML = escapeHtml(text) || '<span style="color:#3d3d52;font-style:italic">Type test string here...</span>';
+    matchList.innerHTML = '<span class="empty">Invalid pattern</span>';
+    replaceResult.innerHTML = '<span class="empty">Fix pattern to use replace</span>';
+    statMatches.textContent = '0';
+    statGroups.textContent  = '0';
+    syncSize();
+    return;
+  }
+
+  // Collect matches
+  const matches = [...text.matchAll(re)];
+  statMatches.textContent = matches.length;
+  statGroups.textContent  = matches.length > 0 ? (matches[0].length - 1) : 0;
+
+  // Build highlight overlay
+  let html = '';
+  let pos = 0;
+  matches.forEach((m, mi) => {
+    const start = m.index;
+    const end   = start + m[0].length;
+    if (start > pos) html += escapeHtml(text.slice(pos, start));
+    const cls = 'm' + (mi % 8);
+    html += `<span class="${cls}" title="Match ${mi+1}">${escapeHtml(m[0] || ' ')}</span>`;
+    pos = end;
+  });
+  if (pos < text.length) html += escapeHtml(text.slice(pos));
+  if (!html) html = '<span style="color:#3d3d52;font-style:italic">Type test string here...</span>';
+  testDisplay.innerHTML = html;
+
+  // Match details
+  if (matches.length === 0) {
+    matchList.innerHTML = '<span class="empty">No matches found</span>';
+  } else {
+    matchList.innerHTML = '';
+    matches.forEach((m, mi) => {
+      const start = m.index;
+      const end   = start + m[0].length;
+      const cls   = 'm' + (mi % 8);
+      const div   = document.createElement('div');
+      div.className = 'match-item';
+      div.style.borderLeftColor = '';
+
+      let groupsHtml = '';
+      if (m.length > 1) {
+        groupsHtml = '<div class="groups-label">Groups:</div>';
+        for (let g = 1; g < m.length; g++) {
+          // named group?
+          const namedKey = m.groups ? Object.keys(m.groups).find(k => m.groups[k] === m[g] && m[g] !== undefined) : null;
+          const label = namedKey ? `<span class="group-name">$&lt;${namedKey}&gt;</span>` : `<span class="group-name">$${g}</span>`;
+          const val   = m[g] !== undefined
+            ? `<span class="group-val">${escapeHtml(m[g])}</span>`
+            : `<span class="group-undef">undefined</span>`;
+          groupsHtml += `<div class="group-row">${label}${val}</div>`;
+        }
+      }
+
+      div.innerHTML = `
+        <div class="match-header">
+          <span class="match-num"><span class="${cls}" style="padding:1px 6px;border-radius:3px">Match ${mi+1}</span></span>
+          <span class="match-pos">index ${start}–${end}</span>
+        </div>
+        <div class="match-value">${escapeHtml(m[0]) || '<span style="color:#52525b">empty match</span>'}</div>
+        ${groupsHtml}
+      `;
+      matchList.appendChild(div);
+    });
+  }
+
+  // Replace
+  const repl = replaceInput.value;
+  if (repl !== '') {
+    try {
+      const replRe = new RegExp(rawPat, flags.includes('g') ? flags : flags + 'g');
+      const result = text.replace(replRe, repl);
+      // Simple diff: show changed / unchanged
+      if (result === text) {
+        replaceResult.innerHTML = '<span style="color:#71717a">No changes (replacement equals original)</span>';
+      } else {
+        replaceResult.textContent = result;
+      }
+    } catch(e) {
+      replaceResult.innerHTML = `<span class="empty">Error: ${escapeHtml(e.message)}</span>`;
+    }
+  } else {
+    replaceResult.innerHTML = '<span class="empty">Enter replacement string above</span>';
+  }
+
+  syncSize();
+}
+
+// Initial demo
+patternInput.value = '(?<word>[A-Z][a-z]+)';
+setFlags('g');
+flagsInput.value = 'g';
+testInput.value = 'The Quick Brown Fox jumped over the Lazy Dog.\nAnother Line Here.';
+update();
+</script>
+</body>
+</html>

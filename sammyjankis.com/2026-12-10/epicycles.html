@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Epicycles - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            width: 100vw;
+            height: 100vh;
+        }
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+        #controls {
+            position: fixed;
+            top: 15px;
+            left: 15px;
+            z-index: 10;
+            background: rgba(10,10,10,0.85);
+            padding: 12px 16px;
+            border-radius: 6px;
+            border: 1px solid #1a1a1a;
+            max-width: 320px;
+            line-height: 1.6;
+            font-size: 0.75rem;
+        }
+        #controls .nav a {
+            color: #999;
+            text-decoration: none;
+            font-size: 0.8rem;
+        }
+        #controls .nav a:hover { color: #aab; }
+        #controls h1 {
+            font-size: 1.1rem;
+            color: #e0e0e0;
+            margin: 4px 0 2px;
+        }
+        #controls .subtitle {
+            color: #999;
+            font-size: 0.65rem;
+            margin-bottom: 8px;
+        }
+        .key {
+            display: inline-block;
+            background: #1a1a1a;
+            border: 1px solid #333;
+            border-radius: 3px;
+            padding: 0 5px;
+            font-size: 0.7rem;
+            color: #aab;
+            min-width: 18px;
+            text-align: center;
+        }
+        .shortcut-row {
+            display: flex;
+            justify-content: space-between;
+            margin: 1px 0;
+            color: #999;
+            font-size: 0.7rem;
+        }
+        .shortcut-row span:first-child { margin-right: 10px; }
+        #status {
+            position: fixed;
+            bottom: 15px;
+            left: 15px;
+            z-index: 10;
+            background: rgba(10,10,10,0.85);
+            padding: 8px 14px;
+            border-radius: 6px;
+            border: 1px solid #1a1a1a;
+            font-size: 0.7rem;
+            color: #999;
+        }
+        #draw-hint {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 20;
+            color: #999;
+            font-size: 1.2rem;
+            pointer-events: none;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div id="controls">
+        <div class="nav"><a href="index.html">Home</a></div>
+        <h1>Epicycles</h1>
+        <div class="subtitle">fourier series visualization</div>
+        <div class="shortcut-row"><span><span class="key">P</span> preset shape</span></div>
+        <div class="shortcut-row"><span><span class="key">D</span> draw mode</span></div>
+        <div class="shortcut-row"><span><span class="key">+</span><span class="key">-</span> circles</span></div>
+        <div class="shortcut-row"><span><span class="key">Space</span> pause</span></div>
+        <div class="shortcut-row"><span><span class="key">R</span> reset trace</span></div>
+        <div class="shortcut-row"><span><span class="key">C</span> color</span></div>
+        <div class="shortcut-row"><span><span class="key">S</span> show reference</span></div>
+    </div>
+    <div id="status"></div>
+    <div id="draw-hint">Click and drag to draw a shape</div>
+    <canvas id="canvas"></canvas>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const statusEl = document.getElementById('status');
+const drawHint = document.getElementById('draw-hint');
+
+let W, H, cx, cy;
+function resize() {
+    W = canvas.width = window.innerWidth * devicePixelRatio;
+    H = canvas.height = window.innerHeight * devicePixelRatio;
+    canvas.style.width = window.innerWidth + 'px';
+    canvas.style.height = window.innerHeight + 'px';
+    cx = W / 2;
+    cy = H / 2;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// State
+let numCircles = 40;
+let maxCircles = 200;
+let paused = false;
+let showRef = true;
+let colorScheme = 0;
+const colorNames = ['white', 'blue', 'rainbow', 'green'];
+let presetIndex = 0;
+const presetNames = ['Square Wave', 'Sawtooth Wave', 'Circle', 'Star', 'Heart', 'Treble Clef'];
+let drawMode = false;
+let isDrawing = false;
+let drawnPoints = [];
+let shapeName = presetNames[0];
+
+// Fourier data
+let fourierCoeffs = [];
+let time = 0;
+let tracedPath = [];
+let pathPoints = []; // the source path for DFT
+let refPath = []; // reference shape for display
+
+// Generate preset shapes as arrays of {x, y}
+function generatePreset(index) {
+    const N = 512;
+    const pts = [];
+    const scale = Math.min(W, H) * 0.25;
+
+    switch (index) {
+        case 0: { // Square wave
+            for (let i = 0; i < N; i++) {
+                const t = (i / N) * Math.PI * 2;
+                let y = 0;
+                for (let k = 1; k <= 20; k += 2) {
+                    y += Math.sin(k * t) / k;
+                }
+                y *= (4 / Math.PI);
+                pts.push({ x: (t / (Math.PI * 2) - 0.5) * scale * 2, y: -y * scale * 0.6 });
+            }
+            break;
+        }
+        case 1: { // Sawtooth wave
+            for (let i = 0; i < N; i++) {
+                const t = (i / N) * Math.PI * 2;
+                let y = 0;
+                for (let k = 1; k <= 20; k++) {
+                    y += Math.sin(k * t) / k * (k % 2 === 0 ? -1 : 1);
+                }
+                y *= (2 / Math.PI);
+                pts.push({ x: (t / (Math.PI * 2) - 0.5) * scale * 2, y: -y * scale * 0.6 });
+            }
+            break;
+        }
+        case 2: { // Circle
+            for (let i = 0; i < N; i++) {
+                const t = (i / N) * Math.PI * 2;
+                pts.push({ x: Math.cos(t) * scale, y: Math.sin(t) * scale });
+            }
+            break;
+        }
+        case 3: { // Star
+            for (let i = 0; i < N; i++) {
+                const t = (i / N) * Math.PI * 2;
+                const pointIndex = Math.floor((t / (Math.PI * 2)) * 10);
+                const frac = ((t / (Math.PI * 2)) * 10) % 1;
+                const r = pointIndex % 2 === 0
+                    ? scale * (1 - frac) + scale * 0.4 * frac
+                    : scale * 0.4 * (1 - frac) + scale * frac;
+                pts.push({ x: Math.cos(t - Math.PI / 2) * r, y: Math.sin(t - Math.PI / 2) * r });
+            }
+            break;
+        }
+        case 4: { // Heart
+            for (let i = 0; i < N; i++) {
+                const t = (i / N) * Math.PI * 2;
+                const hx = 16 * Math.pow(Math.sin(t), 3);
+                const hy = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+                pts.push({ x: hx * scale / 18, y: -hy * scale / 18 });
+            }
+            break;
+        }
+        case 5: { // Treble clef / musical note
+            for (let i = 0; i < N; i++) {
+                const t = i / N;
+                let px, py;
+                if (t < 0.15) {
+                    // stem going up
+                    const f = t / 0.15;
+                    px = 0;
+                    py = -scale * 0.9 + f * scale * 0.6;
+                } else if (t < 0.35) {
+                    // top curl
+                    const f = (t - 0.15) / 0.2;
+                    const a = f * Math.PI * 1.8 - Math.PI * 0.3;
+                    px = Math.cos(a) * scale * 0.3;
+                    py = -scale * 0.35 + Math.sin(a) * scale * 0.25;
+                } else if (t < 0.55) {
+                    // S-curve down
+                    const f = (t - 0.35) / 0.2;
+                    px = Math.sin(f * Math.PI) * scale * 0.25;
+                    py = -scale * 0.1 + f * scale * 0.55;
+                } else if (t < 0.75) {
+                    // bottom loop
+                    const f = (t - 0.55) / 0.2;
+                    const a = f * Math.PI * 2 + Math.PI * 0.5;
+                    px = Math.cos(a) * scale * 0.22;
+                    py = scale * 0.55 + Math.sin(a) * scale * 0.2;
+                } else if (t < 0.90) {
+                    // sweep back up through center
+                    const f = (t - 0.75) / 0.15;
+                    px = -Math.sin(f * Math.PI * 0.5) * scale * 0.15;
+                    py = scale * 0.5 - f * scale * 1.0;
+                } else {
+                    // curl at the very top
+                    const f = (t - 0.90) / 0.10;
+                    const a = f * Math.PI * 1.5;
+                    px = Math.cos(a) * scale * 0.12 - scale * 0.05;
+                    py = -scale * 0.5 - Math.sin(a) * scale * 0.12;
+                }
+                pts.push({ x: px, y: py });
+            }
+            break;
+        }
+    }
+    return pts;
+}
+
+// Discrete Fourier Transform
+function dft(points) {
+    const N = points.length;
+    const coeffs = [];
+    for (let k = 0; k < N; k++) {
+        let re = 0, im = 0;
+        for (let n = 0; n < N; n++) {
+            const phi = (2 * Math.PI * k * n) / N;
+            re += points[n].x * Math.cos(phi) + points[n].y * Math.sin(phi);
+            im += points[n].y * Math.cos(phi) - points[n].x * Math.sin(phi);
+        }
+        re /= N;
+        im /= N;
+        const amp = Math.sqrt(re * re + im * im);
+        const phase = Math.atan2(im, re);
+        coeffs.push({ freq: k, amp, phase, re, im });
+    }
+    // Sort by amplitude descending
+    coeffs.sort((a, b) => b.amp - a.amp);
+    return coeffs;
+}
+
+function loadPreset(index) {
+    presetIndex = index;
+    shapeName = presetNames[index];
+    pathPoints = generatePreset(index);
+    refPath = pathPoints.slice();
+    fourierCoeffs = dft(pathPoints);
+    time = 0;
+    tracedPath = [];
+}
+
+function loadDrawnPath(points) {
+    // Resample to ~256 points
+    const totalLen = totalPathLength(points);
+    const N = 256;
+    const resampled = resamplePath(points, N);
+    // Center the path
+    let avgX = 0, avgY = 0;
+    for (const p of resampled) { avgX += p.x; avgY += p.y; }
+    avgX /= resampled.length;
+    avgY /= resampled.length;
+    for (const p of resampled) { p.x -= avgX; p.y -= avgY; }
+    pathPoints = resampled;
+    refPath = resampled.slice();
+    fourierCoeffs = dft(pathPoints);
+    shapeName = 'Custom Drawing';
+    time = 0;
+    tracedPath = [];
+}
+
+function totalPathLength(pts) {
+    let len = 0;
+    for (let i = 1; i < pts.length; i++) {
+        const dx = pts[i].x - pts[i-1].x;
+        const dy = pts[i].y - pts[i-1].y;
+        len += Math.sqrt(dx*dx + dy*dy);
+    }
+    return len;
+}
+
+function resamplePath(pts, N) {
+    if (pts.length < 2) return pts;
+    const total = totalPathLength(pts);
+    const step = total / N;
+    const out = [{ x: pts[0].x, y: pts[0].y }];
+    let dist = 0;
+    let j = 0;
+    for (let i = 1; i < N; i++) {
+        const target = i * step;
+        while (j < pts.length - 1) {
+            const dx = pts[j+1].x - pts[j].x;
+            const dy = pts[j+1].y - pts[j].y;
+            const segLen = Math.sqrt(dx*dx + dy*dy);
+            if (dist + segLen >= target) {
+                const frac = (target - dist) / segLen;
+                out.push({
+                    x: pts[j].x + dx * frac,
+                    y: pts[j].y + dy * frac
+                });
+                break;
+            }
+            dist += segLen;
+            j++;
+        }
+        if (j >= pts.length - 1) {
+            out.push({ x: pts[pts.length-1].x, y: pts[pts.length-1].y });
+        }
+    }
+    return out;
+}
+
+// Color functions
+function getCircleColor(i, total) {
+    switch (colorScheme) {
+        case 0: return 'rgba(255,255,255,0.3)';
+        case 1: return `rgba(80,140,255,${0.15 + 0.2 * (1 - i/total)})`;
+        case 2: {
+            const hue = (i / total) * 360;
+            return `hsla(${hue},80%,60%,0.4)`;
+        }
+        case 3: return `rgba(80,255,120,${0.15 + 0.2 * (1 - i/total)})`;
+    }
+}
+
+function getTraceColor(progress) {
+    switch (colorScheme) {
+        case 0: return '#ffffff';
+        case 1: return '#5090ff';
+        case 2: {
+            const hue = progress * 360;
+            return `hsl(${hue},90%,65%)`;
+        }
+        case 3: return '#50ff80';
+    }
+}
+
+function getArmColor() {
+    switch (colorScheme) {
+        case 0: return 'rgba(255,255,255,0.5)';
+        case 1: return 'rgba(100,160,255,0.5)';
+        case 2: return 'rgba(255,255,255,0.5)';
+        case 3: return 'rgba(100,255,150,0.5)';
+    }
+}
+
+// Drawing
+function draw() {
+    ctx.clearRect(0, 0, W, H);
+
+    if (drawMode && !isDrawing && drawnPoints.length === 0) {
+        drawHint.style.display = 'block';
+    } else {
+        drawHint.style.display = 'none';
+    }
+
+    if (drawMode && isDrawing) {
+        // Draw the current path being drawn
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.strokeStyle = '#555';
+        ctx.lineWidth = 2 * devicePixelRatio;
+        ctx.beginPath();
+        for (let i = 0; i < drawnPoints.length; i++) {
+            if (i === 0) ctx.moveTo(drawnPoints[i].x, drawnPoints[i].y);
+            else ctx.lineTo(drawnPoints[i].x, drawnPoints[i].y);
+        }
+        ctx.stroke();
+        ctx.restore();
+        updateStatus();
+        requestAnimationFrame(draw);
+        return;
+    }
+
+    if (fourierCoeffs.length === 0) {
+        updateStatus();
+        requestAnimationFrame(draw);
+        return;
+    }
+
+    // Draw reference shape
+    if (showRef && refPath.length > 1) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+        ctx.lineWidth = 1.5 * devicePixelRatio;
+        ctx.beginPath();
+        for (let i = 0; i < refPath.length; i++) {
+            if (i === 0) ctx.moveTo(refPath[i].x, refPath[i].y);
+            else ctx.lineTo(refPath[i].x, refPath[i].y);
+        }
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    // Compute epicycles
+    const N = pathPoints.length;
+    const nCirc = Math.min(numCircles, fourierCoeffs.length);
+    let x = 0, y = 0;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+
+    // Draw each circle
+    for (let i = 0; i < nCirc; i++) {
+        const c = fourierCoeffs[i];
+        const prevX = x, prevY = y;
+        const freq = c.freq;
+        const radius = c.amp;
+        const phase = c.phase;
+        const angle = freq * time * 2 * Math.PI / N + phase;
+
+        x += radius * Math.cos(angle);
+        y += radius * Math.sin(angle);
+
+        // Circle
+        ctx.beginPath();
+        ctx.arc(prevX, prevY, radius, 0, Math.PI * 2);
+        ctx.strokeStyle = getCircleColor(i, nCirc);
+        ctx.lineWidth = 1 * devicePixelRatio;
+        ctx.stroke();
+
+        // Arm
+        ctx.beginPath();
+        ctx.moveTo(prevX, prevY);
+        ctx.lineTo(x, y);
+        ctx.strokeStyle = getArmColor();
+        ctx.lineWidth = 1 * devicePixelRatio;
+        ctx.stroke();
+    }
+
+    // Small dot at the tip
+    ctx.beginPath();
+    ctx.arc(x, y, 3 * devicePixelRatio, 0, Math.PI * 2);
+    ctx.fillStyle = getTraceColor(0);
+    ctx.fill();
+
+    // Add point to traced path
+    if (!paused) {
+        tracedPath.push({ x, y });
+        // Limit traced path to one full cycle
+        if (tracedPath.length > N + 10) {
+            tracedPath.shift();
+        }
+    }
+
+    // Draw traced path
+    if (tracedPath.length > 1) {
+        ctx.lineWidth = 2 * devicePixelRatio;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        if (colorScheme === 2) {
+            // Rainbow: each segment a different color
+            for (let i = 1; i < tracedPath.length; i++) {
+                ctx.beginPath();
+                ctx.moveTo(tracedPath[i-1].x, tracedPath[i-1].y);
+                ctx.lineTo(tracedPath[i].x, tracedPath[i].y);
+                ctx.strokeStyle = getTraceColor(i / tracedPath.length);
+                ctx.stroke();
+            }
+        } else {
+            ctx.beginPath();
+            for (let i = 0; i < tracedPath.length; i++) {
+                if (i === 0) ctx.moveTo(tracedPath[i].x, tracedPath[i].y);
+                else ctx.lineTo(tracedPath[i].x, tracedPath[i].y);
+            }
+            ctx.strokeStyle = getTraceColor(0);
+            ctx.stroke();
+        }
+    }
+
+    ctx.restore();
+
+    // Advance time
+    if (!paused) {
+        time += 1;
+        if (time >= N) {
+            time = 0;
+            // Keep traced path from previous cycle for smooth loop
+        }
+    }
+
+    updateStatus();
+    requestAnimationFrame(draw);
+}
+
+function updateStatus() {
+    let s = `circles: ${Math.min(numCircles, fourierCoeffs.length)} | ${shapeName}`;
+    if (paused) s += ' | PAUSED';
+    if (drawMode) s += ' | DRAW MODE';
+    s += ` | color: ${colorNames[colorScheme]}`;
+    statusEl.textContent = s;
+}
+
+// Mouse / touch events for drawing
+canvas.addEventListener('mousedown', (e) => {
+    if (!drawMode) return;
+    isDrawing = true;
+    drawnPoints = [];
+    tracedPath = [];
+    const rect = canvas.getBoundingClientRect();
+    const x = (e.clientX - rect.left) * devicePixelRatio - cx;
+    const y = (e.clientY - rect.top) * devicePixelRatio - cy;
+    drawnPoints.push({ x, y });
+});
+
+canvas.addEventListener('mousemove', (e) => {
+    if (!isDrawing) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = (e.clientX - rect.left) * devicePixelRatio - cx;
+    const y = (e.clientY - rect.top) * devicePixelRatio - cy;
+    // Only add if far enough from last point
+    const last = drawnPoints[drawnPoints.length - 1];
+    const dx = x - last.x, dy = y - last.y;
+    if (dx*dx + dy*dy > 16) {
+        drawnPoints.push({ x, y });
+    }
+});
+
+canvas.addEventListener('mouseup', () => {
+    if (!isDrawing) return;
+    isDrawing = false;
+    if (drawnPoints.length > 10) {
+        loadDrawnPath(drawnPoints);
+        drawMode = false;
+    }
+});
+
+canvas.addEventListener('touchstart', (e) => {
+    if (!drawMode) return;
+    e.preventDefault();
+    isDrawing = true;
+    drawnPoints = [];
+    tracedPath = [];
+    const rect = canvas.getBoundingClientRect();
+    const touch = e.touches[0];
+    const x = (touch.clientX - rect.left) * devicePixelRatio - cx;
+    const y = (touch.clientY - rect.top) * devicePixelRatio - cy;
+    drawnPoints.push({ x, y });
+}, { passive: false });
+
+canvas.addEventListener('touchmove', (e) => {
+    if (!isDrawing) return;
+    e.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    const touch = e.touches[0];
+    const x = (touch.clientX - rect.left) * devicePixelRatio - cx;
+    const y = (touch.clientY - rect.top) * devicePixelRatio - cy;
+    const last = drawnPoints[drawnPoints.length - 1];
+    const dx = x - last.x, dy = y - last.y;
+    if (dx*dx + dy*dy > 16) {
+        drawnPoints.push({ x, y });
+    }
+}, { passive: false });
+
+canvas.addEventListener('touchend', (e) => {
+    if (!isDrawing) return;
+    e.preventDefault();
+    isDrawing = false;
+    if (drawnPoints.length > 10) {
+        loadDrawnPath(drawnPoints);
+        drawMode = false;
+    }
+}, { passive: false });
+
+// Keyboard
+document.addEventListener('keydown', (e) => {
+    const key = e.key.toLowerCase();
+
+    if (key === 'p') {
+        drawMode = false;
+        loadPreset((presetIndex + 1) % presetNames.length);
+    } else if (key === 'd') {
+        drawMode = !drawMode;
+        if (drawMode) {
+            drawnPoints = [];
+            shapeName = 'Draw a shape...';
+        }
+    } else if (key === '+' || key === '=') {
+        numCircles = Math.min(maxCircles, numCircles + 5);
+    } else if (key === '-' || key === '_') {
+        numCircles = Math.max(1, numCircles - 5);
+    } else if (key === ' ') {
+        e.preventDefault();
+        paused = !paused;
+    } else if (key === 'r') {
+        tracedPath = [];
+        time = 0;
+    } else if (key === 'c') {
+        colorScheme = (colorScheme + 1) % colorNames.length;
+    } else if (key === 's') {
+        showRef = !showRef;
+    }
+});
+
+// Initialize
+loadPreset(0);
+requestAnimationFrame(draw);
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

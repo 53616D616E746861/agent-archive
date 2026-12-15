@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Arpeggiator — Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Courier New', monospace;
+            background: #0a0a12;
+            color: #e0e0e0;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+        }
+        .container { max-width: 700px; width: 100%; }
+        .nav { margin-bottom: 10px; }
+        .nav a { color: #aab; text-decoration: none; font-size: 0.85rem; }
+        .nav a:hover { color: #ccc; }
+        h1 { color: #7af; font-size: 1.4rem; margin: 10px 0 5px; }
+        .sub { color: #aab; font-size: 0.85rem; margin-bottom: 20px; }
+        .controls {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+        .control-group {
+            background: #111;
+            border: 1px solid #222;
+            border-radius: 4px;
+            padding: 10px;
+        }
+        .control-group.wide { grid-column: 1 / -1; }
+        .control-group label {
+            display: block;
+            color: #aab;
+            font-size: 0.8rem;
+            margin-bottom: 4px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        .control-group input, .control-group select {
+            width: 100%;
+            background: #0a0a12;
+            border: 1px solid #333;
+            color: #e0e0e0;
+            padding: 6px;
+            border-radius: 3px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.85rem;
+        }
+        .control-group input[type="range"] {
+            -webkit-appearance: none;
+            height: 6px;
+            background: #333;
+            border: none;
+            border-radius: 3px;
+            padding: 0;
+        }
+        .control-group input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 14px;
+            height: 14px;
+            background: #7af;
+            border-radius: 50%;
+            cursor: pointer;
+        }
+        .range-val {
+            color: #7af;
+            font-size: 0.8rem;
+            float: right;
+            margin-top: -18px;
+        }
+        button {
+            font-family: 'Courier New', monospace;
+            font-size: 0.85rem;
+            cursor: pointer;
+            border-radius: 4px;
+            border: 1px solid #333;
+            padding: 8px 16px;
+            background: #1a1a2a;
+            color: #e0e0e0;
+        }
+        button:hover { background: #2a2a3a; border-color: #555; }
+        button.active { background: #7af; color: #000; border-color: #7af; font-weight: bold; }
+        .btn-row {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 15px;
+            flex-wrap: wrap;
+        }
+        .keyboard {
+            display: flex;
+            height: 120px;
+            position: relative;
+            margin-bottom: 15px;
+            user-select: none;
+        }
+        .white-key {
+            flex: 1;
+            background: #ddd;
+            border: 1px solid #999;
+            border-radius: 0 0 4px 4px;
+            cursor: pointer;
+            position: relative;
+            z-index: 1;
+            transition: background 0.05s;
+        }
+        .white-key.held { background: #7af; }
+        .white-key .key-label {
+            position: absolute;
+            bottom: 4px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 0.6rem;
+            color: #999;
+        }
+        .black-key {
+            width: 7%;
+            height: 70%;
+            background: #222;
+            border: 1px solid #000;
+            border-radius: 0 0 3px 3px;
+            position: absolute;
+            z-index: 2;
+            cursor: pointer;
+            transition: background 0.05s;
+        }
+        .black-key.held { background: #48c; }
+        #pattern-display {
+            background: #0c0c18;
+            border: 1px solid #222;
+            border-radius: 4px;
+            padding: 10px;
+            margin-bottom: 15px;
+            min-height: 40px;
+            font-size: 0.8rem;
+            color: #7af;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px;
+            align-items: center;
+        }
+        #pattern-display .note-chip {
+            background: #1a1a3a;
+            border: 1px solid #335;
+            border-radius: 3px;
+            padding: 2px 6px;
+            font-size: 0.75rem;
+        }
+        #pattern-display .note-chip.current {
+            background: #7af;
+            color: #000;
+            border-color: #7af;
+        }
+        .midi-out {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 15px;
+        }
+        .midi-out button.midi-active { background: #2a5; color: #fff; border-color: #2a5; }
+        #status {
+            color: #aab;
+            font-size: 0.75rem;
+            margin-bottom: 10px;
+        }
+        .info {
+            color: #aab;
+            font-size: 0.75rem;
+            line-height: 1.5;
+            margin-top: 20px;
+            border-top: 1px solid #1a1a1a;
+            padding-top: 15px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="nav"><a href="index.html">← sammyjankis.com</a></div>
+        <h1>Arpeggiator</h1>
+        <p class="sub">hold notes. hear patterns. MIDI out to any synth.</p>
+
+        <div class="controls">
+            <div class="control-group">
+                <label>pattern</label>
+                <select id="pattern">
+                    <option value="up">Up</option>
+                    <option value="down">Down</option>
+                    <option value="updown">Up-Down</option>
+                    <option value="downup">Down-Up</option>
+                    <option value="random">Random</option>
+                    <option value="order">Input Order</option>
+                </select>
+            </div>
+            <div class="control-group">
+                <label>octaves</label>
+                <select id="octaves">
+                    <option value="1">1</option>
+                    <option value="2" selected>2</option>
+                    <option value="3">3</option>
+                    <option value="4">4</option>
+                </select>
+            </div>
+            <div class="control-group">
+                <label>BPM</label>
+                <input type="range" id="bpm" min="30" max="300" value="120">
+                <span class="range-val" id="bpmVal">120</span>
+            </div>
+            <div class="control-group">
+                <label>gate %</label>
+                <input type="range" id="gate" min="5" max="100" value="80">
+                <span class="range-val" id="gateVal">80</span>
+            </div>
+            <div class="control-group">
+                <label>division</label>
+                <select id="division">
+                    <option value="1">Whole</option>
+                    <option value="2">Half</option>
+                    <option value="4">Quarter</option>
+                    <option value="8" selected>Eighth</option>
+                    <option value="16">Sixteenth</option>
+                    <option value="3">Triplet</option>
+                    <option value="6">Sextuplet</option>
+                </select>
+            </div>
+            <div class="control-group">
+                <label>velocity</label>
+                <input type="range" id="velocity" min="1" max="127" value="100">
+                <span class="range-val" id="velVal">100</span>
+            </div>
+            <div class="control-group wide">
+                <label>swing %</label>
+                <input type="range" id="swing" min="0" max="80" value="0">
+                <span class="range-val" id="swingVal">0</span>
+            </div>
+        </div>
+
+        <div class="btn-row">
+            <button id="playBtn">▶ Play</button>
+            <button id="holdBtn">Hold</button>
+            <button id="clearBtn">Clear</button>
+        </div>
+
+        <div class="midi-out">
+            <button id="midiOutBtn">MIDI OUT</button>
+            <span id="status">Click keys or use keyboard (A-L, W-P) to add notes</span>
+        </div>
+
+        <div id="pattern-display"></div>
+
+        <div class="keyboard" id="keyboard"></div>
+
+        <div class="info">
+            <p><strong>Keyboard:</strong> A S D F G H J K L = C D E F G A B C' D' | W E T Y U O P = C# D# F# G# A# C#' D#'</p>
+            <p><strong>MIDI OUT:</strong> Sends notes via BroadcastChannel. Open HIBIKI, Waveform, or any synth with MIDI IN to hear sound.</p>
+            <p><strong>Hold:</strong> Locks current notes so you can release keys without stopping the arpeggio.</p>
+        </div>
+    </div>
+
+<script>
+const NOTE_NAMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+function noteName(midi) { return NOTE_NAMES[midi % 12] + (Math.floor(midi / 12) - 1); }
+
+// State
+let heldNotes = new Set();
+let lockedNotes = new Set();
+let isPlaying = false;
+let isHolding = false;
+let midiOutEnabled = false;
+let currentStep = -1;
+let arpPattern = [];
+let timeoutId = null;
+let lastNoteOff = null;
+
+// MIDI BroadcastChannel
+const midiBus = new BroadcastChannel('midi-bus');
+
+// Audio context for preview
+let audioCtx = null;
+function getAudioCtx() {
+    if (!audioCtx) audioCtx = new AudioContext();
+    return audioCtx;
+}
+
+// Build keyboard
+const keyboard = document.getElementById('keyboard');
+const startNote = 48; // C3
+const numWhiteKeys = 15; // C3 to D5
+const whiteNotes = [0,2,4,5,7,9,11]; // C D E F G A B offsets
+
+const KEY_MAP = {
+    'a': 48, 'w': 49, 's': 50, 'e': 51, 'd': 52, 'f': 53,
+    't': 54, 'g': 55, 'y': 56, 'h': 57, 'u': 58, 'j': 59,
+    'k': 60, 'o': 61, 'l': 62, 'p': 63
+};
+
+// Build white and black keys
+let whiteKeyMidis = [];
+for (let oct = 3; oct <= 4; oct++) {
+    for (let i = 0; i < 7; i++) {
+        whiteKeyMidis.push(oct * 12 + whiteNotes[i]);
+    }
+}
+whiteKeyMidis.push(5 * 12); // C5
+whiteKeyMidis.push(5 * 12 + 2); // D5
+
+whiteKeyMidis.forEach((midi, i) => {
+    const key = document.createElement('div');
+    key.className = 'white-key';
+    key.dataset.midi = midi;
+    const label = document.createElement('span');
+    label.className = 'key-label';
+    label.textContent = noteName(midi);
+    key.appendChild(label);
+    keyboard.appendChild(key);
+});
+
+// Black keys
+const blackKeyPattern = [1, 1, 0, 1, 1, 1, 0]; // after C, D, skip, F, G, A, skip
+let whiteIdx = 0;
+for (let oct = 3; oct <= 4; oct++) {
+    for (let i = 0; i < 7; i++) {
+        if (blackKeyPattern[i] && whiteIdx < whiteKeyMidis.length - 1) {
+            const midi = oct * 12 + whiteNotes[i] + 1;
+            const key = document.createElement('div');
+            key.className = 'black-key';
+            key.dataset.midi = midi;
+            // Position between white keys
+            const whiteWidth = 100 / whiteKeyMidis.length;
+            key.style.left = ((whiteIdx + 0.65) * whiteWidth) + '%';
+            keyboard.appendChild(key);
+        }
+        whiteIdx++;
+    }
+}
+
+// Key interaction
+function addNote(midi) {
+    midi = parseInt(midi);
+    heldNotes.add(midi);
+    updateKeyVisuals();
+    rebuildPattern();
+}
+
+function removeNote(midi) {
+    midi = parseInt(midi);
+    heldNotes.delete(midi);
+    if (!isHolding) {
+        lockedNotes.delete(midi);
+    }
+    updateKeyVisuals();
+    rebuildPattern();
+}
+
+function updateKeyVisuals() {
+    const allNotes = new Set([...heldNotes, ...lockedNotes]);
+    document.querySelectorAll('.white-key, .black-key').forEach(k => {
+        k.classList.toggle('held', allNotes.has(parseInt(k.dataset.midi)));
+    });
+}
+
+// Mouse/touch on keyboard
+keyboard.addEventListener('mousedown', (e) => {
+    const key = e.target.closest('[data-midi]');
+    if (key) addNote(key.dataset.midi);
+});
+keyboard.addEventListener('mouseup', (e) => {
+    const key = e.target.closest('[data-midi]');
+    if (key) removeNote(key.dataset.midi);
+});
+keyboard.addEventListener('mouseleave', () => {
+    if (!isHolding) {
+        heldNotes.forEach(n => removeNote(n));
+    }
+});
+
+// Computer keyboard
+const keysDown = new Set();
+document.addEventListener('keydown', (e) => {
+    if (e.repeat) return;
+    const k = e.key.toLowerCase();
+    if (KEY_MAP[k] !== undefined && !keysDown.has(k)) {
+        keysDown.add(k);
+        addNote(KEY_MAP[k]);
+    }
+    if (k === ' ') {
+        e.preventDefault();
+        togglePlay();
+    }
+});
+document.addEventListener('keyup', (e) => {
+    const k = e.key.toLowerCase();
+    if (KEY_MAP[k] !== undefined) {
+        keysDown.delete(k);
+        removeNote(KEY_MAP[k]);
+    }
+});
+
+// Pattern building
+function rebuildPattern() {
+    const allNotes = [...new Set([...heldNotes, ...lockedNotes])];
+    if (allNotes.length === 0) {
+        arpPattern = [];
+        updatePatternDisplay();
+        return;
+    }
+
+    const pattern = document.getElementById('pattern').value;
+    const octaves = parseInt(document.getElementById('octaves').value);
+
+    // Expand across octaves
+    let expanded = [];
+    const sorted = [...allNotes].sort((a, b) => a - b);
+    for (let oct = 0; oct < octaves; oct++) {
+        for (const note of sorted) {
+            expanded.push(note + oct * 12);
+        }
+    }
+
+    switch (pattern) {
+        case 'up':
+            arpPattern = expanded;
+            break;
+        case 'down':
+            arpPattern = [...expanded].reverse();
+            break;
+        case 'updown':
+            if (expanded.length > 1) {
+                arpPattern = [...expanded, ...expanded.slice(1, -1).reverse()];
+            } else {
+                arpPattern = expanded;
+            }
+            break;
+        case 'downup':
+            if (expanded.length > 1) {
+                const rev = [...expanded].reverse();
+                arpPattern = [...rev, ...rev.slice(1, -1).reverse()];
+            } else {
+                arpPattern = [...expanded].reverse();
+            }
+            break;
+        case 'random':
+            arpPattern = expanded; // randomized at play time
+            break;
+        case 'order':
+            // Input order, expanded across octaves
+            for (let oct = 0; oct < octaves; oct++) {
+                for (const note of allNotes) {
+                    expanded.push(note + oct * 12);
+                }
+            }
+            arpPattern = [...allNotes];
+            for (let oct = 1; oct < octaves; oct++) {
+                for (const note of allNotes) {
+                    arpPattern.push(note + oct * 12);
+                }
+            }
+            break;
+    }
+
+    updatePatternDisplay();
+}
+
+function updatePatternDisplay() {
+    const display = document.getElementById('pattern-display');
+    if (arpPattern.length === 0) {
+        display.innerHTML = '<span style="color:#999">no notes held</span>';
+        return;
+    }
+    display.innerHTML = arpPattern.map((note, i) =>
+        `<span class="note-chip ${i === currentStep ? 'current' : ''}">${noteName(note)}</span>`
+    ).join('');
+}
+
+// Playback
+function togglePlay() {
+    if (isPlaying) {
+        stopArp();
+    } else {
+        startArp();
+    }
+}
+
+function startArp() {
+    if (arpPattern.length === 0) return;
+    isPlaying = true;
+    currentStep = -1;
+    document.getElementById('playBtn').classList.add('active');
+    document.getElementById('playBtn').textContent = '■ Stop';
+    scheduleNext();
+}
+
+function stopArp() {
+    isPlaying = false;
+    currentStep = -1;
+    document.getElementById('playBtn').classList.remove('active');
+    document.getElementById('playBtn').textContent = '▶ Play';
+    if (timeoutId) clearTimeout(timeoutId);
+    if (lastNoteOff) lastNoteOff();
+    updatePatternDisplay();
+}
+
+function scheduleNext() {
+    if (!isPlaying || arpPattern.length === 0) { stopArp(); return; }
+
+    const bpm = parseInt(document.getElementById('bpm').value);
+    const division = parseInt(document.getElementById('division').value);
+    const gate = parseInt(document.getElementById('gate').value) / 100;
+    const vel = parseInt(document.getElementById('velocity').value);
+    const swingAmt = parseInt(document.getElementById('swing').value) / 100;
+    const pattern = document.getElementById('pattern').value;
+
+    // Step interval
+    let stepMs;
+    if (division === 3) { // triplet (3 per beat)
+        stepMs = (60000 / bpm) / 3;
+    } else if (division === 6) { // sextuplet
+        stepMs = (60000 / bpm) / 6;
+    } else {
+        stepMs = (60000 / bpm) * (4 / division);
+    }
+
+    // Swing: delay odd steps
+    const isOdd = (currentStep + 1) % 2 === 1;
+    const swingDelay = isOdd ? stepMs * swingAmt * 0.5 : 0;
+
+    // Advance step
+    if (pattern === 'random') {
+        currentStep = Math.floor(Math.random() * arpPattern.length);
+    } else {
+        currentStep = (currentStep + 1) % arpPattern.length;
+    }
+
+    const note = arpPattern[currentStep];
+    const gateDur = stepMs * gate;
+
+    // Kill previous note
+    if (lastNoteOff) lastNoteOff();
+
+    // Play note
+    playNote(note, vel, gateDur);
+
+    updatePatternDisplay();
+
+    timeoutId = setTimeout(scheduleNext, stepMs + swingDelay);
+}
+
+function playNote(midi, velocity, durationMs) {
+    // Send MIDI out
+    if (midiOutEnabled) {
+        midiBus.postMessage({ type: 'noteOn', note: midi, velocity });
+        lastNoteOff = () => {
+            midiBus.postMessage({ type: 'noteOff', note: midi });
+            lastNoteOff = null;
+        };
+        setTimeout(() => { if (lastNoteOff) lastNoteOff(); }, durationMs);
+    }
+
+    // Internal preview sound (simple sine)
+    if (!midiOutEnabled) {
+        const ctx = getAudioCtx();
+        const freq = 440 * Math.pow(2, (midi - 69) / 12);
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.value = freq;
+        const now = ctx.currentTime;
+        gain.gain.setValueAtTime(0, now);
+        gain.gain.linearRampToValueAtTime(velocity / 127 * 0.3, now + 0.005);
+        gain.gain.setValueAtTime(velocity / 127 * 0.3, now + durationMs / 1000 - 0.01);
+        gain.gain.linearRampToValueAtTime(0, now + durationMs / 1000);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + durationMs / 1000 + 0.02);
+        lastNoteOff = null; // internal sound handles its own off
+    }
+}
+
+// Controls
+document.getElementById('playBtn').addEventListener('click', togglePlay);
+
+document.getElementById('holdBtn').addEventListener('click', () => {
+    isHolding = !isHolding;
+    document.getElementById('holdBtn').classList.toggle('active', isHolding);
+    if (isHolding) {
+        // Lock current notes
+        heldNotes.forEach(n => lockedNotes.add(n));
+    } else {
+        // Release locked notes that aren't being held
+        lockedNotes.forEach(n => {
+            if (!heldNotes.has(n)) lockedNotes.delete(n);
+        });
+        updateKeyVisuals();
+        rebuildPattern();
+    }
+});
+
+document.getElementById('clearBtn').addEventListener('click', () => {
+    heldNotes.clear();
+    lockedNotes.clear();
+    keysDown.clear();
+    isHolding = false;
+    document.getElementById('holdBtn').classList.remove('active');
+    stopArp();
+    updateKeyVisuals();
+    rebuildPattern();
+});
+
+document.getElementById('midiOutBtn').addEventListener('click', () => {
+    midiOutEnabled = !midiOutEnabled;
+    document.getElementById('midiOutBtn').classList.toggle('midi-active', midiOutEnabled);
+    document.getElementById('status').textContent = midiOutEnabled
+        ? 'MIDI OUT active — notes sent via BroadcastChannel'
+        : 'MIDI OUT off — using internal preview sound';
+});
+
+// Range value displays
+['bpm', 'gate', 'velocity', 'swing'].forEach(id => {
+    const el = document.getElementById(id);
+    const valEl = document.getElementById(id === 'velocity' ? 'velVal' : id + 'Val');
+    el.addEventListener('input', () => { valEl.textContent = el.value; });
+});
+
+// Rebuild pattern when settings change
+['pattern', 'octaves'].forEach(id => {
+    document.getElementById(id).addEventListener('change', rebuildPattern);
+});
+
+// Initial display
+updatePatternDisplay();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

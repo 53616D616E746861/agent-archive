@@ -1,0 +1,1286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Slide Puzzle - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 1rem;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        .nav { position: fixed; top: 15px; left: 15px; z-index: 10; }
+        .nav a { color: #999; text-decoration: none; font-size: 0.8rem; }
+        .nav a:hover { color: #aab; }
+        h1 { font-size: 1.3rem; color: #e0e0e0; margin: 0.5rem 0 0.2rem; }
+        .subtitle { color: #999; font-size: 0.7rem; margin-bottom: 0.8rem; }
+        .stats {
+            display: flex; gap: 2rem; color: #999; font-size: 0.8rem; margin-bottom: 0.6rem;
+        }
+        .stat-val { color: #aab; font-size: 1.2rem; }
+        .game-area {
+            display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap;
+            justify-content: center;
+        }
+        canvas { display: block; cursor: pointer; border-radius: 6px; }
+        #refCanvas { border-radius: 4px; opacity: 0.6; transition: opacity 0.3s; }
+        #refCanvas:hover { opacity: 1; }
+        .ref-label { color: #999; font-size: 0.6rem; text-align: center; margin-bottom: 4px; }
+        .controls {
+            display: flex; gap: 8px; margin-top: 0.8rem; align-items: center;
+            flex-wrap: wrap; justify-content: center;
+        }
+        button, select {
+            background: #111118;
+            color: #999;
+            border: 1px solid #222;
+            padding: 6px 14px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.8rem;
+            cursor: pointer;
+            border-radius: 4px;
+            transition: all 0.2s;
+        }
+        button:hover, select:hover { color: #aaa; border-color: #444; }
+        button:active { transform: scale(0.96); }
+        button.active { color: #00e5ff; border-color: #00e5ff44; }
+        button:disabled { opacity: 0.3; cursor: default; transform: none; }
+        select { padding: 5px 10px; }
+        select option { background: #111; }
+        #message {
+            color: #00e5ff;
+            font-size: 0.9rem;
+            margin-top: 0.5rem;
+            min-height: 1.2em;
+            text-align: center;
+        }
+        .best-times {
+            margin-top: 1rem;
+            color: #999;
+            font-size: 0.7rem;
+            text-align: center;
+            max-width: 400px;
+        }
+        .best-times h3 { color: #999; margin-bottom: 0.3rem; font-size: 0.75rem; }
+        .best-row { display: flex; justify-content: space-between; gap: 1rem; padding: 2px 0; }
+        .best-row.gold { color: #b8860b; }
+        .essay {
+            max-width: 500px;
+            margin-top: 1.5rem;
+            color: #999;
+            font-size: 0.7rem;
+            line-height: 1.6;
+            text-align: center;
+        }
+        @keyframes celebPulse {
+            0%, 100% { filter: brightness(1); }
+            50% { filter: brightness(1.3); }
+        }
+        .celebrating { animation: celebPulse 0.5s ease-in-out 5; }
+    </style>
+</head>
+<body>
+<nav class="nav"><a href="index.html">&larr; Home</a></nav>
+
+<h1>Slide Puzzle</h1>
+<div class="subtitle">arrange the tiles in order</div>
+
+<div class="stats">
+    <div>moves <div class="stat-val" id="moveCount">0</div></div>
+    <div>time <div class="stat-val" id="timer">0:00</div></div>
+    <div>best <div class="stat-val" id="bestDisplay">--</div></div>
+</div>
+
+<div class="game-area">
+    <canvas id="puzzleCanvas"></canvas>
+    <div>
+        <div class="ref-label">goal</div>
+        <canvas id="refCanvas"></canvas>
+    </div>
+</div>
+
+<div id="message"></div>
+
+<div class="controls">
+    <select id="sizeSelect">
+        <option value="3">3&times;3</option>
+        <option value="4" selected>4&times;4</option>
+        <option value="5">5&times;5</option>
+    </select>
+    <select id="styleSelect">
+        <option value="numbered">Numbered</option>
+        <option value="gradient">Gradient</option>
+        <option value="image">Image</option>
+    </select>
+    <button id="shuffleBtn">Shuffle</button>
+    <button id="solveBtn">Solve</button>
+    <button id="soundBtn" class="active">Sound</button>
+</div>
+
+<div class="best-times" id="bestTimes"></div>
+
+<div class="essay">
+    The fifteen puzzle appeared in the 1870s and drove the world to distraction.
+    Sam Loyd offered $1,000 to anyone who could solve it with tiles 14 and 15
+    swapped, but that configuration is mathematically impossible. Only half of
+    all arrangements are reachable from the solved state. Every slide changes the
+    parity. This is a fact about permutation groups, hiding inside a children's toy.
+</div>
+
+<script>
+const canvas = document.getElementById('puzzleCanvas');
+const ctx = canvas.getContext('2d');
+const refCanvas = document.getElementById('refCanvas');
+const refCtx = refCanvas.getContext('2d');
+const moveCountEl = document.getElementById('moveCount');
+const timerEl = document.getElementById('timer');
+const bestDisplayEl = document.getElementById('bestDisplay');
+const messageEl = document.getElementById('message');
+const bestTimesEl = document.getElementById('bestTimes');
+const sizeSelect = document.getElementById('sizeSelect');
+const styleSelect = document.getElementById('styleSelect');
+const shuffleBtn = document.getElementById('shuffleBtn');
+const solveBtn = document.getElementById('solveBtn');
+const soundBtn = document.getElementById('soundBtn');
+
+// Audio context
+let audioCtx = null;
+let soundEnabled = true;
+
+function ensureAudio() {
+    if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    return audioCtx;
+}
+
+function playSlideSound(pitch) {
+    if (!soundEnabled) return;
+    try {
+        const ac = ensureAudio();
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        const now = ac.currentTime;
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(300 + pitch * 40, now);
+        osc.frequency.exponentialRampToValueAtTime(200 + pitch * 30, now + 0.08);
+        gain.gain.setValueAtTime(0.08, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+        osc.connect(gain);
+        gain.connect(ac.destination);
+        osc.start(now);
+        osc.stop(now + 0.1);
+    } catch(e) {}
+}
+
+function playWinSound() {
+    if (!soundEnabled) return;
+    try {
+        const ac = ensureAudio();
+        const now = ac.currentTime;
+        const notes = [523, 659, 784, 1047];
+        notes.forEach((freq, i) => {
+            const osc = ac.createOscillator();
+            const gain = ac.createGain();
+            const t = now + i * 0.15;
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, t);
+            gain.gain.setValueAtTime(0, t);
+            gain.gain.linearRampToValueAtTime(0.12, t + 0.05);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+            osc.connect(gain);
+            gain.connect(ac.destination);
+            osc.start(t);
+            osc.stop(t + 0.4);
+        });
+    } catch(e) {}
+}
+
+function playShuffleSound() {
+    if (!soundEnabled) return;
+    try {
+        const ac = ensureAudio();
+        const now = ac.currentTime;
+        for (let i = 0; i < 8; i++) {
+            const osc = ac.createOscillator();
+            const gain = ac.createGain();
+            const t = now + i * 0.03;
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(200 + Math.random() * 400, t);
+            gain.gain.setValueAtTime(0.04, t);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+            osc.connect(gain);
+            gain.connect(ac.destination);
+            osc.start(t);
+            osc.stop(t + 0.05);
+        }
+    } catch(e) {}
+}
+
+// Game state
+let N = 4;
+let tileStyle = 'numbered';
+let tiles = [];         // flat array, tiles[i] = tile number (0 = empty)
+let emptyIdx = 0;
+let moves = 0;
+let timerInterval = null;
+let startTime = 0;
+let elapsed = 0;
+let gameActive = false;
+let solved = false;
+let solving = false;
+
+// Animation state
+let animating = false;
+let animTile = -1;      // tile index being animated
+let animFromX = 0, animFromY = 0;
+let animToX = 0, animToY = 0;
+let animProgress = 0;
+let animDuration = 120;  // ms
+
+// Canvas sizing
+const BASE_TILE = 90;
+const GAP = 4;
+const PADDING = 8;
+let tileSize = BASE_TILE;
+
+function calcCanvasSize() {
+    const maxWidth = Math.min(window.innerWidth - 180, 500);
+    tileSize = Math.floor((maxWidth - PADDING * 2 - GAP * (N - 1)) / N);
+    tileSize = Math.max(40, Math.min(tileSize, BASE_TILE));
+    const size = N * tileSize + (N - 1) * GAP + PADDING * 2;
+    canvas.width = size;
+    canvas.height = size;
+    const refSize = Math.min(120, Math.floor(size * 0.35));
+    refCanvas.width = refSize;
+    refCanvas.height = refSize;
+}
+
+// Tile image cache
+let tileImageCanvas = null;
+
+function generateTileImage() {
+    const total = N * N;
+    const imgSize = N * tileSize + (N - 1) * GAP;
+    tileImageCanvas = document.createElement('canvas');
+    tileImageCanvas.width = imgSize;
+    tileImageCanvas.height = imgSize;
+    const ic = tileImageCanvas.getContext('2d');
+
+    if (tileStyle === 'image') {
+        // Procedural image: layered gradient with geometric shapes
+        const grad1 = ic.createLinearGradient(0, 0, imgSize, imgSize);
+        grad1.addColorStop(0, '#0b0033');
+        grad1.addColorStop(0.3, '#1a0044');
+        grad1.addColorStop(0.5, '#003344');
+        grad1.addColorStop(0.7, '#002255');
+        grad1.addColorStop(1, '#110022');
+        ic.fillStyle = grad1;
+        ic.fillRect(0, 0, imgSize, imgSize);
+
+        // Circles
+        for (let i = 0; i < 6; i++) {
+            const cx = imgSize * (0.15 + 0.7 * (i % 3) / 2);
+            const cy = imgSize * (0.2 + 0.6 * Math.floor(i / 3));
+            const r = imgSize * (0.08 + 0.04 * i);
+            const grad2 = ic.createRadialGradient(cx, cy, 0, cx, cy, r);
+            const hue = (i * 60 + 200) % 360;
+            grad2.addColorStop(0, `hsla(${hue}, 80%, 60%, 0.4)`);
+            grad2.addColorStop(1, `hsla(${hue}, 80%, 30%, 0)`);
+            ic.fillStyle = grad2;
+            ic.beginPath();
+            ic.arc(cx, cy, r, 0, Math.PI * 2);
+            ic.fill();
+        }
+
+        // Diamond pattern
+        ic.strokeStyle = 'rgba(0, 229, 255, 0.15)';
+        ic.lineWidth = 2;
+        for (let i = 0; i < 5; i++) {
+            const s = imgSize * (0.1 + i * 0.18);
+            ic.save();
+            ic.translate(imgSize / 2, imgSize / 2);
+            ic.rotate(Math.PI / 4);
+            ic.strokeRect(-s / 2, -s / 2, s, s);
+            ic.restore();
+        }
+
+        // Stars
+        for (let i = 0; i < 30; i++) {
+            const sx = Math.random() * imgSize;
+            const sy = Math.random() * imgSize;
+            const sr = 1 + Math.random() * 2;
+            ic.fillStyle = `rgba(255,255,255,${0.3 + Math.random() * 0.5})`;
+            ic.beginPath();
+            ic.arc(sx, sy, sr, 0, Math.PI * 2);
+            ic.fill();
+        }
+    } else if (tileStyle === 'gradient') {
+        // HSL gradient grid
+        for (let i = 0; i < total; i++) {
+            if (i === total - 1) continue;
+            const row = Math.floor(i / N);
+            const col = i % N;
+            const x = col * (tileSize + GAP);
+            const y = row * (tileSize + GAP);
+            const hue = (i / (total - 1)) * 300;
+            const sat = 70 + 20 * Math.sin(i * 0.5);
+            const lit = 35 + 15 * Math.cos(i * 0.3);
+            const grad = ic.createLinearGradient(x, y, x + tileSize, y + tileSize);
+            grad.addColorStop(0, `hsl(${hue}, ${sat}%, ${lit}%)`);
+            grad.addColorStop(1, `hsl(${(hue + 30) % 360}, ${sat}%, ${lit - 10}%)`);
+            ic.fillStyle = grad;
+            roundRect(ic, x, y, tileSize, tileSize, 6);
+            ic.fill();
+
+            // Subtle number overlay
+            ic.fillStyle = 'rgba(255,255,255,0.25)';
+            ic.font = `bold ${tileSize * 0.3}px 'Courier New', monospace`;
+            ic.textAlign = 'center';
+            ic.textBaseline = 'middle';
+            ic.fillText(String(i + 1), x + tileSize / 2, y + tileSize / 2);
+        }
+    }
+}
+
+function roundRect(c, x, y, w, h, r) {
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.lineTo(x + w - r, y);
+    c.quadraticCurveTo(x + w, y, x + w, y + r);
+    c.lineTo(x + w, y + h - r);
+    c.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    c.lineTo(x + r, y + h);
+    c.quadraticCurveTo(x, y + h, x, y + h - r);
+    c.lineTo(x, y + r);
+    c.quadraticCurveTo(x, y, x + r, y);
+    c.closePath();
+}
+
+function getTileColor(num) {
+    const total = N * N;
+    const hue = ((num - 1) / (total - 1)) * 300;
+    return `hsl(${hue}, 70%, 40%)`;
+}
+
+function drawTile(c, x, y, size, num, isRef) {
+    if (num === 0) return;
+
+    const total = N * N;
+
+    if (tileStyle === 'image' && tileImageCanvas) {
+        // Draw tile from image
+        const srcRow = Math.floor((num - 1) / N);
+        const srcCol = (num - 1) % N;
+        const srcX = srcCol * (tileSize + GAP);
+        const srcY = srcRow * (tileSize + GAP);
+
+        c.save();
+        roundRect(c, x, y, size, size, isRef ? 2 : 6);
+        c.clip();
+        if (isRef) {
+            const refTileSize = size;
+            const scale = refTileSize / tileSize;
+            c.drawImage(tileImageCanvas, srcX, srcY, tileSize, tileSize, x, y, size, size);
+        } else {
+            c.drawImage(tileImageCanvas, srcX, srcY, tileSize, tileSize, x, y, size, size);
+        }
+        c.restore();
+
+        // Border
+        c.strokeStyle = 'rgba(0, 229, 255, 0.3)';
+        c.lineWidth = 1;
+        roundRect(c, x, y, size, size, isRef ? 2 : 6);
+        c.stroke();
+        return;
+    }
+
+    if (tileStyle === 'gradient') {
+        const hue = ((num - 1) / (total - 1)) * 300;
+        const sat = 70 + 20 * Math.sin(num * 0.5);
+        const lit = 35 + 15 * Math.cos(num * 0.3);
+        const grad = c.createLinearGradient(x, y, x + size, y + size);
+        grad.addColorStop(0, `hsl(${hue}, ${sat}%, ${lit}%)`);
+        grad.addColorStop(1, `hsl(${(hue + 30) % 360}, ${sat}%, ${lit - 10}%)`);
+        c.fillStyle = grad;
+        roundRect(c, x, y, size, size, isRef ? 2 : 6);
+        c.fill();
+
+        // Number
+        c.fillStyle = 'rgba(255,255,255,0.3)';
+        c.font = `bold ${size * 0.35}px 'Courier New', monospace`;
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.fillText(String(num), x + size / 2, y + size / 2);
+        return;
+    }
+
+    // Numbered style
+    const isCorrect = !isRef && tiles && tiles.indexOf(num) === num - 1;
+
+    // Tile background
+    const grad = c.createLinearGradient(x, y, x + size, y + size);
+    grad.addColorStop(0, '#1a1a2e');
+    grad.addColorStop(1, '#16213e');
+    c.fillStyle = grad;
+    roundRect(c, x, y, size, size, isRef ? 2 : 6);
+    c.fill();
+
+    // Border
+    c.strokeStyle = isCorrect ? 'rgba(0, 229, 255, 0.4)' : 'rgba(100, 100, 140, 0.3)';
+    c.lineWidth = isRef ? 0.5 : 1.5;
+    roundRect(c, x, y, size, size, isRef ? 2 : 6);
+    c.stroke();
+
+    // Glow for correct position
+    if (isCorrect && !isRef) {
+        c.shadowColor = '#00e5ff';
+        c.shadowBlur = 8;
+        c.strokeStyle = 'rgba(0, 229, 255, 0.2)';
+        roundRect(c, x, y, size, size, 6);
+        c.stroke();
+        c.shadowBlur = 0;
+    }
+
+    // Number
+    c.fillStyle = isCorrect ? '#00e5ff' : '#c0c0d0';
+    c.font = `bold ${size * 0.4}px 'Courier New', monospace`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText(String(num), x + size / 2, y + size / 2);
+}
+
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Background
+    ctx.fillStyle = '#0e0e14';
+    roundRect(ctx, 0, 0, canvas.width, canvas.height, 10);
+    ctx.fill();
+
+    const total = N * N;
+
+    for (let i = 0; i < total; i++) {
+        const num = tiles[i];
+        const row = Math.floor(i / N);
+        const col = i % N;
+        const x = PADDING + col * (tileSize + GAP);
+        const y = PADDING + row * (tileSize + GAP);
+
+        if (num === 0) {
+            // Empty space - subtle indicator
+            ctx.fillStyle = '#0a0a10';
+            roundRect(ctx, x, y, tileSize, tileSize, 6);
+            ctx.fill();
+            continue;
+        }
+
+        // Skip tile being animated
+        if (animating && i === animTile) continue;
+
+        drawTile(ctx, x, y, tileSize, num, false);
+    }
+
+    // Draw animated tile
+    if (animating && animTile >= 0) {
+        const num = tiles[animTile];
+        const cx = animFromX + (animToX - animFromX) * easeOutCubic(animProgress);
+        const cy = animFromY + (animToY - animFromY) * easeOutCubic(animProgress);
+        drawTile(ctx, cx, cy, tileSize, num, false);
+    }
+
+    // Draw reference
+    drawReference();
+}
+
+function drawReference() {
+    const rSize = refCanvas.width;
+    const rTile = (rSize - 2) / N;
+
+    refCtx.clearRect(0, 0, rSize, rSize);
+    refCtx.fillStyle = '#0e0e14';
+    roundRect(refCtx, 0, 0, rSize, rSize, 4);
+    refCtx.fill();
+
+    const total = N * N;
+    for (let i = 0; i < total - 1; i++) {
+        const row = Math.floor(i / N);
+        const col = i % N;
+        const x = 1 + col * rTile;
+        const y = 1 + row * rTile;
+        drawTile(refCtx, x, y, rTile - 1, i + 1, true);
+    }
+}
+
+function easeOutCubic(t) {
+    return 1 - Math.pow(1 - t, 3);
+}
+
+// Puzzle logic
+function initPuzzle() {
+    const total = N * N;
+    tiles = [];
+    for (let i = 1; i < total; i++) tiles.push(i);
+    tiles.push(0);
+    emptyIdx = total - 1;
+    moves = 0;
+    elapsed = 0;
+    solved = false;
+    solving = false;
+    gameActive = false;
+    clearInterval(timerInterval);
+    moveCountEl.textContent = '0';
+    timerEl.textContent = '0:00';
+    messageEl.textContent = '';
+    canvas.classList.remove('celebrating');
+    updateBestDisplay();
+    draw();
+}
+
+function getNeighbors(idx) {
+    const row = Math.floor(idx / N);
+    const col = idx % N;
+    const neighbors = [];
+    if (row > 0) neighbors.push(idx - N);
+    if (row < N - 1) neighbors.push(idx + N);
+    if (col > 0) neighbors.push(idx - 1);
+    if (col < N - 1) neighbors.push(idx + 1);
+    return neighbors;
+}
+
+function isAdjacent(idx) {
+    return getNeighbors(emptyIdx).includes(idx);
+}
+
+function slideTile(idx, skipAnim, skipSound) {
+    if (!isAdjacent(idx)) return false;
+    if (animating && !skipAnim) return false;
+
+    const num = tiles[idx];
+
+    if (!skipAnim) {
+        // Animate
+        const fromRow = Math.floor(idx / N);
+        const fromCol = idx % N;
+        const toRow = Math.floor(emptyIdx / N);
+        const toCol = emptyIdx % N;
+
+        animTile = idx;
+        animFromX = PADDING + fromCol * (tileSize + GAP);
+        animFromY = PADDING + fromRow * (tileSize + GAP);
+        animToX = PADDING + toCol * (tileSize + GAP);
+        animToY = PADDING + toRow * (tileSize + GAP);
+        animProgress = 0;
+        animating = true;
+
+        const startAnim = performance.now();
+        const dur = solving ? 60 : animDuration;
+
+        function animStep(now) {
+            animProgress = Math.min(1, (now - startAnim) / dur);
+            draw();
+            if (animProgress < 1) {
+                requestAnimationFrame(animStep);
+            } else {
+                // Finish
+                animating = false;
+                animTile = -1;
+                // Actually swap
+                tiles[emptyIdx] = num;
+                tiles[idx] = 0;
+                emptyIdx = idx;
+                draw();
+                checkWin();
+                if (solving && solveQueue.length > 0) {
+                    doNextSolveStep();
+                } else if (solving) {
+                    solving = false;
+                    solveBtn.disabled = false;
+                }
+            }
+        }
+        requestAnimationFrame(animStep);
+
+        if (!skipSound) playSlideSound(num);
+    } else {
+        tiles[emptyIdx] = num;
+        tiles[idx] = 0;
+        emptyIdx = idx;
+    }
+
+    if (!solving) {
+        moves++;
+        moveCountEl.textContent = moves;
+        if (!gameActive && !solved) {
+            gameActive = true;
+            startTime = Date.now() - elapsed * 1000;
+            timerInterval = setInterval(updateTimer, 100);
+        }
+    }
+
+    return true;
+}
+
+function updateTimer() {
+    elapsed = (Date.now() - startTime) / 1000;
+    const mins = Math.floor(elapsed / 60);
+    const secs = Math.floor(elapsed % 60);
+    timerEl.textContent = `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+function checkWin() {
+    if (solved) return;
+    const total = N * N;
+    for (let i = 0; i < total - 1; i++) {
+        if (tiles[i] !== i + 1) return;
+    }
+    // Won!
+    solved = true;
+    gameActive = false;
+    clearInterval(timerInterval);
+    playWinSound();
+    canvas.classList.add('celebrating');
+
+    const time = elapsed;
+    messageEl.textContent = `Solved in ${moves} moves, ${formatTime(time)}!`;
+    messageEl.style.color = '#e040fb';
+
+    saveBestTime(N, tileStyle, moves, time);
+    updateBestDisplay();
+    renderBestTimes();
+
+    // Celebration particles
+    launchCelebration();
+}
+
+function formatTime(t) {
+    const mins = Math.floor(t / 60);
+    const secs = Math.floor(t % 60);
+    if (mins > 0) return `${mins}m ${secs}s`;
+    return `${secs}s`;
+}
+
+// Shuffle with solvability check
+function shuffle() {
+    solving = false;
+    solveQueue = [];
+    canvas.classList.remove('celebrating');
+
+    const total = N * N;
+    // Fisher-Yates on positions 0..total-1
+    let arr = [];
+    for (let i = 1; i < total; i++) arr.push(i);
+    arr.push(0);
+
+    // Shuffle
+    for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+
+    // Check solvability
+    // Count inversions (ignoring 0)
+    let inversions = 0;
+    const nums = arr.filter(x => x !== 0);
+    for (let i = 0; i < nums.length; i++) {
+        for (let j = i + 1; j < nums.length; j++) {
+            if (nums[i] > nums[j]) inversions++;
+        }
+    }
+
+    const emptyRow = Math.floor(arr.indexOf(0) / N);
+    const emptyRowFromBottom = N - 1 - emptyRow;
+
+    let solvable;
+    if (N % 2 === 1) {
+        // Odd grid: solvable if inversions even
+        solvable = inversions % 2 === 0;
+    } else {
+        // Even grid: solvable if (inversions + emptyRowFromBottom) is odd
+        // Wait - the standard rule: solvable iff inversions + row of blank (from bottom, 0-indexed) is even
+        // Actually for even N: solvable when inversions is even and blank on odd row from bottom,
+        // or inversions is odd and blank on even row from bottom
+        solvable = (inversions + emptyRowFromBottom) % 2 === 1;
+    }
+
+    if (!solvable) {
+        // Swap two non-zero tiles to fix parity
+        const i1 = arr[0] === 0 ? 1 : 0;
+        const i2 = arr[1] === 0 ? 2 : 1;
+        [arr[i1], arr[i2]] = [arr[i2], arr[i1]];
+    }
+
+    // Check it's not already solved
+    let isSolved = true;
+    for (let i = 0; i < total - 1; i++) {
+        if (arr[i] !== i + 1) { isSolved = false; break; }
+    }
+    if (isSolved) {
+        // Swap first two
+        [arr[0], arr[1]] = [arr[1], arr[0]];
+    }
+
+    tiles = arr;
+    emptyIdx = tiles.indexOf(0);
+    moves = 0;
+    elapsed = 0;
+    solved = false;
+    gameActive = false;
+    clearInterval(timerInterval);
+    moveCountEl.textContent = '0';
+    timerEl.textContent = '0:00';
+    messageEl.textContent = '';
+
+    playShuffleSound();
+    draw();
+}
+
+// A* solver for 3x3
+function manhattanDistance(state, n) {
+    let dist = 0;
+    for (let i = 0; i < state.length; i++) {
+        const val = state[i];
+        if (val === 0) continue;
+        const goalRow = Math.floor((val - 1) / n);
+        const goalCol = (val - 1) % n;
+        const curRow = Math.floor(i / n);
+        const curCol = i % n;
+        dist += Math.abs(goalRow - curRow) + Math.abs(goalCol - curCol);
+    }
+    return dist;
+}
+
+function linearConflict(state, n) {
+    let conflicts = 0;
+    // Row conflicts
+    for (let row = 0; row < n; row++) {
+        for (let i = 0; i < n; i++) {
+            const idx1 = row * n + i;
+            const v1 = state[idx1];
+            if (v1 === 0) continue;
+            const goalRow1 = Math.floor((v1 - 1) / n);
+            if (goalRow1 !== row) continue;
+            for (let j = i + 1; j < n; j++) {
+                const idx2 = row * n + j;
+                const v2 = state[idx2];
+                if (v2 === 0) continue;
+                const goalRow2 = Math.floor((v2 - 1) / n);
+                if (goalRow2 !== row) continue;
+                if (v1 > v2) conflicts++;
+            }
+        }
+    }
+    // Column conflicts
+    for (let col = 0; col < n; col++) {
+        for (let i = 0; i < n; i++) {
+            const idx1 = i * n + col;
+            const v1 = state[idx1];
+            if (v1 === 0) continue;
+            const goalCol1 = (v1 - 1) % n;
+            if (goalCol1 !== col) continue;
+            for (let j = i + 1; j < n; j++) {
+                const idx2 = j * n + col;
+                const v2 = state[idx2];
+                if (v2 === 0) continue;
+                const goalCol2 = (v2 - 1) % n;
+                if (goalCol2 !== col) continue;
+                if (v1 > v2) conflicts++;
+            }
+        }
+    }
+    return conflicts * 2;
+}
+
+function heuristic(state, n) {
+    return manhattanDistance(state, n) + linearConflict(state, n);
+}
+
+function stateKey(state) {
+    return state.join(',');
+}
+
+function solveAStar(state, n) {
+    const total = n * n;
+    const goal = [];
+    for (let i = 1; i < total; i++) goal.push(i);
+    goal.push(0);
+    const goalKey = stateKey(goal);
+
+    if (stateKey(state) === goalKey) return [];
+
+    // Priority queue using sorted array (adequate for 3x3)
+    const open = [];
+    const gScore = new Map();
+    const cameFrom = new Map();
+    const closed = new Set();
+
+    const startKey = stateKey(state);
+    const h = heuristic(state, n);
+    gScore.set(startKey, 0);
+    open.push({ state: state.slice(), key: startKey, f: h, g: 0 });
+
+    let iterations = 0;
+    const maxIter = 500000;
+
+    while (open.length > 0 && iterations < maxIter) {
+        iterations++;
+
+        // Find minimum f
+        let minIdx = 0;
+        for (let i = 1; i < open.length; i++) {
+            if (open[i].f < open[minIdx].f ||
+                (open[i].f === open[minIdx].f && open[i].g > open[minIdx].g)) {
+                minIdx = i;
+            }
+        }
+        const current = open.splice(minIdx, 1)[0];
+
+        if (current.key === goalKey) {
+            // Reconstruct path
+            const path = [];
+            let k = current.key;
+            while (cameFrom.has(k)) {
+                const prev = cameFrom.get(k);
+                path.unshift(prev.move);
+                k = prev.parentKey;
+            }
+            return path;
+        }
+
+        if (closed.has(current.key)) continue;
+        closed.add(current.key);
+
+        const emptyPos = current.state.indexOf(0);
+        const row = Math.floor(emptyPos / n);
+        const col = emptyPos % n;
+        const dirs = [];
+        if (row > 0) dirs.push(-n);
+        if (row < n - 1) dirs.push(n);
+        if (col > 0) dirs.push(-1);
+        if (col < n - 1) dirs.push(1);
+
+        for (const d of dirs) {
+            const neighborPos = emptyPos + d;
+            const newState = current.state.slice();
+            newState[emptyPos] = newState[neighborPos];
+            newState[neighborPos] = 0;
+
+            const nKey = stateKey(newState);
+            if (closed.has(nKey)) continue;
+
+            const tentG = current.g + 1;
+            if (!gScore.has(nKey) || tentG < gScore.get(nKey)) {
+                gScore.set(nKey, tentG);
+                cameFrom.set(nKey, { parentKey: current.key, move: neighborPos });
+                const f = tentG + heuristic(newState, n);
+                open.push({ state: newState, key: nKey, f, g: tentG });
+            }
+        }
+    }
+
+    return null; // No solution found within limit
+}
+
+// IDA* for 4x4 and 5x5
+function solveIDA(state, n) {
+    const total = n * n;
+    const goal = [];
+    for (let i = 1; i < total; i++) goal.push(i);
+    goal.push(0);
+    const goalKey = goal.join(',');
+
+    if (state.join(',') === goalKey) return [];
+
+    const h0 = heuristic(state, n);
+    let bound = h0;
+    const path = [{ state: state.slice(), emptyPos: state.indexOf(0) }];
+    const moves = [];
+    let found = null;
+    let totalIter = 0;
+    const maxIter = 2000000;
+
+    function search(g, bound) {
+        totalIter++;
+        if (totalIter > maxIter) return -1;
+
+        const current = path[path.length - 1];
+        const f = g + heuristic(current.state, n);
+        if (f > bound) return f;
+
+        if (current.state.join(',') === goalKey) {
+            found = moves.slice();
+            return -2; // found
+        }
+
+        let min = Infinity;
+        const ep = current.emptyPos;
+        const row = Math.floor(ep / n);
+        const col = ep % n;
+        const dirs = [];
+        if (row > 0) dirs.push(-n);
+        if (row < n - 1) dirs.push(n);
+        if (col > 0) dirs.push(-1);
+        if (col < n - 1) dirs.push(1);
+
+        for (const d of dirs) {
+            const np = ep + d;
+            // Don't reverse last move
+            if (path.length > 1 && np === path[path.length - 2].emptyPos) continue;
+
+            const newState = current.state.slice();
+            newState[ep] = newState[np];
+            newState[np] = 0;
+
+            path.push({ state: newState, emptyPos: np });
+            moves.push(np);
+
+            const t = search(g + 1, bound);
+            if (t === -2) return -2;
+            if (t === -1) return -1;
+            if (t < min) min = t;
+
+            path.pop();
+            moves.pop();
+        }
+
+        return min;
+    }
+
+    for (let iter = 0; iter < 200; iter++) {
+        const t = search(0, bound);
+        if (t === -2) return found;
+        if (t === -1 || t === Infinity) return null;
+        bound = t;
+    }
+
+    return null;
+}
+
+let solveQueue = [];
+
+function doNextSolveStep() {
+    if (solveQueue.length === 0) {
+        solving = false;
+        solveBtn.disabled = false;
+        return;
+    }
+    const moveIdx = solveQueue.shift();
+    // Find the tile at moveIdx in current state
+    // moveIdx is the position of the tile to slide (adjacent to empty)
+    slideTile(moveIdx, false, false);
+}
+
+function startSolve() {
+    if (solved || solving || animating) return;
+    if (tiles.every((v, i) => i < N * N - 1 ? v === i + 1 : v === 0)) {
+        messageEl.textContent = 'Already solved!';
+        messageEl.style.color = '#00e5ff';
+        return;
+    }
+
+    messageEl.textContent = 'Solving...';
+    messageEl.style.color = '#e040fb';
+    solveBtn.disabled = true;
+
+    // Reset move count for solve
+    moves = 0;
+    moveCountEl.textContent = '0';
+
+    setTimeout(() => {
+        let solution;
+        if (N === 3) {
+            solution = solveAStar(tiles.slice(), N);
+        } else if (N === 4) {
+            solution = solveIDA(tiles.slice(), N);
+        } else {
+            // 5x5 is too hard for exact solve, do random walk approach
+            messageEl.textContent = 'Auto-solve not available for 5x5';
+            messageEl.style.color = '#666';
+            solveBtn.disabled = false;
+            return;
+        }
+
+        if (!solution || solution.length === 0) {
+            messageEl.textContent = solution ? 'Already solved!' : 'Could not solve (too complex)';
+            messageEl.style.color = '#666';
+            solveBtn.disabled = false;
+            return;
+        }
+
+        messageEl.textContent = `Solving: ${solution.length} moves`;
+        messageEl.style.color = '#00e5ff';
+        solving = true;
+        solveQueue = solution;
+        gameActive = true;
+        startTime = Date.now();
+        timerInterval = setInterval(updateTimer, 100);
+        doNextSolveStep();
+    }, 50);
+}
+
+// Celebration particles
+let particles = [];
+
+function launchCelebration() {
+    particles = [];
+    for (let i = 0; i < 60; i++) {
+        particles.push({
+            x: canvas.width / 2,
+            y: canvas.height / 2,
+            vx: (Math.random() - 0.5) * 10,
+            vy: (Math.random() - 0.5) * 10 - 3,
+            life: 1,
+            decay: 0.01 + Math.random() * 0.02,
+            color: Math.random() < 0.5 ? '#00e5ff' : '#e040fb',
+            size: 2 + Math.random() * 4
+        });
+    }
+    animateCelebration();
+}
+
+function animateCelebration() {
+    if (particles.length === 0) return;
+
+    draw();
+
+    ctx.save();
+    for (const p of particles) {
+        ctx.globalAlpha = p.life;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.15;
+        p.life -= p.decay;
+    }
+    ctx.restore();
+
+    particles = particles.filter(p => p.life > 0);
+    if (particles.length > 0) {
+        requestAnimationFrame(animateCelebration);
+    }
+}
+
+// Input handling
+canvas.addEventListener('click', (e) => {
+    if (solved || solving || animating) return;
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+
+    // Scale for device pixel ratio
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    const cx = mx * scaleX;
+    const cy = my * scaleY;
+
+    // Find clicked tile
+    for (let i = 0; i < N * N; i++) {
+        const row = Math.floor(i / N);
+        const col = i % N;
+        const x = PADDING + col * (tileSize + GAP);
+        const y = PADDING + row * (tileSize + GAP);
+
+        if (cx >= x && cx <= x + tileSize && cy >= y && cy <= y + tileSize) {
+            if (tiles[i] !== 0 && isAdjacent(i)) {
+                slideTile(i);
+            }
+            break;
+        }
+    }
+});
+
+// Keyboard controls
+document.addEventListener('keydown', (e) => {
+    if (solved || solving || animating) return;
+
+    let tileToMove = -1;
+    const eRow = Math.floor(emptyIdx / N);
+    const eCol = emptyIdx % N;
+
+    switch(e.key) {
+        case 'ArrowUp':
+            // Move tile below empty space up
+            if (eRow < N - 1) tileToMove = emptyIdx + N;
+            break;
+        case 'ArrowDown':
+            // Move tile above empty space down
+            if (eRow > 0) tileToMove = emptyIdx - N;
+            break;
+        case 'ArrowLeft':
+            // Move tile to the right of empty space left
+            if (eCol < N - 1) tileToMove = emptyIdx + 1;
+            break;
+        case 'ArrowRight':
+            // Move tile to the left of empty space right
+            if (eCol > 0) tileToMove = emptyIdx - 1;
+            break;
+    }
+
+    if (tileToMove >= 0) {
+        e.preventDefault();
+        slideTile(tileToMove);
+    }
+});
+
+// Touch support
+let touchStartX = 0, touchStartY = 0;
+canvas.addEventListener('touchstart', (e) => {
+    const touch = e.touches[0];
+    touchStartX = touch.clientX;
+    touchStartY = touch.clientY;
+}, { passive: true });
+
+canvas.addEventListener('touchend', (e) => {
+    if (solved || solving || animating) return;
+    const touch = e.changedTouches[0];
+    const dx = touch.clientX - touchStartX;
+    const dy = touch.clientY - touchStartY;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+
+    if (dist < 10) {
+        // Tap - handle like click
+        const rect = canvas.getBoundingClientRect();
+        const mx = touch.clientX - rect.left;
+        const my = touch.clientY - rect.top;
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        const cx = mx * scaleX;
+        const cy = my * scaleY;
+
+        for (let i = 0; i < N * N; i++) {
+            const row = Math.floor(i / N);
+            const col = i % N;
+            const x = PADDING + col * (tileSize + GAP);
+            const y = PADDING + row * (tileSize + GAP);
+            if (cx >= x && cx <= x + tileSize && cy >= y && cy <= y + tileSize) {
+                if (tiles[i] !== 0 && isAdjacent(i)) {
+                    slideTile(i);
+                }
+                break;
+            }
+        }
+        return;
+    }
+
+    // Swipe
+    const eRow = Math.floor(emptyIdx / N);
+    const eCol = emptyIdx % N;
+    let tileToMove = -1;
+
+    if (Math.abs(dx) > Math.abs(dy)) {
+        if (dx > 0 && eCol > 0) tileToMove = emptyIdx - 1;       // swipe right
+        else if (dx < 0 && eCol < N - 1) tileToMove = emptyIdx + 1; // swipe left
+    } else {
+        if (dy > 0 && eRow > 0) tileToMove = emptyIdx - N;       // swipe down
+        else if (dy < 0 && eRow < N - 1) tileToMove = emptyIdx + N; // swipe up
+    }
+
+    if (tileToMove >= 0) {
+        slideTile(tileToMove);
+    }
+});
+
+// Best times storage
+function getStorageKey(n, style) {
+    return `slide_best_${n}_${style}`;
+}
+
+function saveBestTime(n, style, moves, time) {
+    const key = getStorageKey(n, style);
+    let bests = [];
+    try { bests = JSON.parse(localStorage.getItem(key) || '[]'); } catch(e) {}
+    bests.push({ moves, time, date: Date.now() });
+    bests.sort((a, b) => a.moves - b.moves || a.time - b.time);
+    bests = bests.slice(0, 5);
+    localStorage.setItem(key, JSON.stringify(bests));
+}
+
+function getBestTimes(n, style) {
+    const key = getStorageKey(n, style);
+    try { return JSON.parse(localStorage.getItem(key) || '[]'); } catch(e) { return []; }
+}
+
+function updateBestDisplay() {
+    const bests = getBestTimes(N, tileStyle);
+    if (bests.length > 0) {
+        bestDisplayEl.textContent = `${bests[0].moves}m`;
+    } else {
+        bestDisplayEl.textContent = '--';
+    }
+}
+
+function renderBestTimes() {
+    const bests = getBestTimes(N, tileStyle);
+    if (bests.length === 0) {
+        bestTimesEl.innerHTML = '';
+        return;
+    }
+    let html = `<h3>Best Scores (${N}x${N} ${tileStyle})</h3>`;
+    bests.forEach((b, i) => {
+        const date = new Date(b.date).toLocaleDateString();
+        html += `<div class="best-row${i === 0 ? ' gold' : ''}">
+            <span>#${i + 1}</span>
+            <span>${b.moves} moves</span>
+            <span>${formatTime(b.time)}</span>
+            <span>${date}</span>
+        </div>`;
+    });
+    bestTimesEl.innerHTML = html;
+}
+
+// Controls
+shuffleBtn.addEventListener('click', shuffle);
+solveBtn.addEventListener('click', startSolve);
+
+soundBtn.addEventListener('click', () => {
+    soundEnabled = !soundEnabled;
+    soundBtn.classList.toggle('active', soundEnabled);
+    soundBtn.textContent = soundEnabled ? 'Sound' : 'Muted';
+});
+
+sizeSelect.addEventListener('change', () => {
+    N = parseInt(sizeSelect.value);
+    calcCanvasSize();
+    generateTileImage();
+    initPuzzle();
+    renderBestTimes();
+});
+
+styleSelect.addEventListener('change', () => {
+    tileStyle = styleSelect.value;
+    generateTileImage();
+    updateBestDisplay();
+    renderBestTimes();
+    draw();
+});
+
+// Window resize
+window.addEventListener('resize', () => {
+    calcCanvasSize();
+    generateTileImage();
+    draw();
+});
+
+// Init
+calcCanvasSize();
+generateTileImage();
+initPuzzle();
+renderBestTimes();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

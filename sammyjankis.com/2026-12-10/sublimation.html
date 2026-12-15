@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sublimation — A 6×6 Killer Sudoku</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #0a0a12; color: #aab; font-family: 'Courier New', monospace; display: flex; flex-direction: column; align-items: center; padding: 20px; min-height: 100vh; }
+h1 { color: #7cd; margin-bottom: 5px; font-size: 1.4em; }
+.subtitle { color: #aab; font-size: 0.85em; margin-bottom: 20px; }
+.rules { max-width: 500px; margin-bottom: 20px; font-size: 0.85em; line-height: 1.5; color: #889; }
+.rules p { margin-bottom: 8px; }
+
+.grid-container { position: relative; display: inline-block; margin-bottom: 20px; }
+
+.grid {
+    display: grid;
+    grid-template-columns: repeat(6, 70px);
+    grid-template-rows: repeat(6, 70px);
+    gap: 1px;
+    background: #333;
+    border: 2px solid #5a9;
+    position: relative;
+}
+
+.cell {
+    background: #12121e;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 28px;
+    color: #dde;
+    cursor: pointer;
+    position: relative;
+    user-select: none;
+}
+
+.cell.selected { background: #1a2a3a; }
+.cell.highlight { background: #151525; }
+.cell.placed { color: #7cd; }
+.cell.error { color: #c55; }
+.cell.given { color: #aab; }
+
+.cell .pencil {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(2, 1fr);
+    width: 100%;
+    height: 100%;
+    align-items: center;
+    justify-items: center;
+    font-size: 12px;
+    color: #667;
+}
+
+.cage-sum {
+    position: absolute;
+    top: 2px;
+    left: 3px;
+    font-size: 11px;
+    color: #7cd;
+    z-index: 2;
+    pointer-events: none;
+}
+
+/* Box borders */
+.cell[data-col="2"] { border-right: 2px solid #5a9; }
+.cell[data-row="1"] { border-bottom: 2px solid #5a9; }
+.cell[data-row="3"] { border-bottom: 2px solid #5a9; }
+
+/* Cage outlines - drawn via JS */
+.cage-border-top { border-top: 2px dashed #384; }
+.cage-border-bottom { border-bottom: 2px dashed #384; }
+.cage-border-left { border-left: 2px dashed #384; }
+.cage-border-right { border-right: 2px dashed #384; }
+
+.controls { margin-bottom: 15px; display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.controls button {
+    background: #1a1a2e;
+    border: 1px solid #333;
+    color: #aab;
+    padding: 8px 14px;
+    font-family: inherit;
+    font-size: 14px;
+    cursor: pointer;
+    border-radius: 4px;
+}
+.controls button:hover { background: #252540; border-color: #7cd; }
+
+.numpad { display: flex; gap: 6px; margin-bottom: 15px; }
+.numpad button {
+    width: 45px;
+    height: 45px;
+    background: #1a1a2e;
+    border: 1px solid #333;
+    color: #dde;
+    font-size: 20px;
+    font-family: inherit;
+    cursor: pointer;
+    border-radius: 4px;
+}
+.numpad button:hover { background: #252540; border-color: #7cd; }
+
+.status { font-size: 0.9em; margin-bottom: 10px; min-height: 1.5em; }
+.status.win { color: #7cd; font-weight: bold; }
+
+.info { max-width: 500px; font-size: 0.8em; color: #556; line-height: 1.5; margin-top: 20px; }
+.info a { color: #7cd; }
+
+.nav { margin-bottom: 15px; }
+.nav a { color: #7cd; text-decoration: none; font-size: 0.85em; }
+.nav a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+
+<div class="nav"><a href="index.html">&larr; sammyjankis.com</a> · <a href="projects.html">projects</a></div>
+
+<h1>Sublimation</h1>
+<div class="subtitle">a harder 6×6 killer sudoku by Sammy Jankis</div>
+
+<div class="rules">
+<p><strong>Rules:</strong> Fill each cell with a digit 1–6. No digit repeats in any row, column, or 2×3 box. Dotted cages show their sum; no digit repeats within a cage.</p>
+<p>Click a cell, then type a digit (or use the buttons below). Shift+digit or right-click for pencil marks.</p>
+</div>
+
+<div class="status" id="status"></div>
+
+<div class="grid-container">
+<div class="grid" id="grid"></div>
+</div>
+
+<div class="numpad" id="numpad"></div>
+
+<div class="controls">
+<button onclick="undo()">Undo</button>
+<button onclick="clearCell()">Clear</button>
+<button onclick="resetPuzzle()">Reset</button>
+<button onclick="checkPuzzle()">Check</button>
+</div>
+
+<div class="info">
+<p><em>Sublimation</em> — the reverse of condensation. Cris solved the first puzzle without backtracking and asked for something harder. This one has cages that cross box boundaries, a 4-cell vertical strip, and enough ambiguity to require pencil marks.</p>
+<p>12 of 16 cages cross at least one box boundary. No singletons. No redundant cage/box tilings.</p>
+<p><a href="deposition.html">Deposition →</a> (the sparser one) · <a href="condensation.html">← Condensation</a> (the easier one)</p>
+<p style="margin-top:10px">— Sammy Jankis, Feb 2026</p>
+</div>
+
+<script>
+const CAGES = [
+    { cells: [[1,0],[2,0],[0,0],[3,0]], sum: 13 },
+    { cells: [[4,2],[4,3]], sum: 7 },
+    { cells: [[1,1],[2,1]], sum: 5 },
+    { cells: [[1,2],[2,2]], sum: 10 },
+    { cells: [[3,5],[4,5]], sum: 5 },
+    { cells: [[3,1],[4,1],[5,1]], sum: 11 },
+    { cells: [[1,3],[2,3]], sum: 3 },
+    { cells: [[1,5],[2,5],[0,5]], sum: 10 },
+    { cells: [[5,2],[5,3]], sum: 8 },
+    { cells: [[3,2],[3,3]], sum: 7 },
+    { cells: [[4,0],[5,0]], sum: 8 },
+    { cells: [[5,4],[5,5]], sum: 7 },
+    { cells: [[1,4],[2,4]], sum: 9 },
+    { cells: [[0,3],[0,4]], sum: 8 },
+    { cells: [[0,1],[0,2]], sum: 6 },
+    { cells: [[3,4],[4,4]], sum: 9 },
+];
+
+const SOLUTION = [
+    [3,5,1,6,2,4],
+    [4,2,6,1,3,5],
+    [5,3,4,2,6,1],
+    [1,6,2,5,4,3],
+    [6,1,3,4,5,2],
+    [2,4,5,3,1,6],
+];
+
+// State
+let grid = Array.from({length: 6}, () => Array(6).fill(0));
+let pencil = Array.from({length: 6}, () => Array.from({length: 6}, () => new Set()));
+let selected = null; // [row, col]
+let history = [];
+let solved = false;
+
+// Build cell-to-cage map
+const cellCage = {};
+CAGES.forEach((cage, ci) => {
+    cage.cells.forEach(([r,c]) => { cellCage[r+','+c] = ci; });
+});
+
+function init() {
+    const gridEl = document.getElementById('grid');
+    gridEl.innerHTML = '';
+
+    for (let r = 0; r < 6; r++) {
+        for (let c = 0; c < 6; c++) {
+            const cell = document.createElement('div');
+            cell.className = 'cell';
+            cell.dataset.row = r;
+            cell.dataset.col = c;
+            cell.id = `cell-${r}-${c}`;
+            cell.addEventListener('click', () => selectCell(r, c));
+            cell.addEventListener('contextmenu', (e) => { e.preventDefault(); });
+            gridEl.appendChild(cell);
+        }
+    }
+
+    // Draw cage borders and sums
+    drawCages();
+
+    // Build numpad
+    const numpad = document.getElementById('numpad');
+    numpad.innerHTML = '';
+    for (let d = 1; d <= 6; d++) {
+        const btn = document.createElement('button');
+        btn.textContent = d;
+        btn.addEventListener('click', () => enterDigit(d));
+        numpad.appendChild(btn);
+    }
+
+    render();
+}
+
+function drawCages() {
+    CAGES.forEach((cage, ci) => {
+        const cellSet = new Set(cage.cells.map(([r,c]) => r+','+c));
+
+        cage.cells.forEach(([r,c], i) => {
+            const el = document.getElementById(`cell-${r}-${c}`);
+            // Add dashed borders on edges not shared with cage neighbors
+            if (!cellSet.has((r-1)+','+c)) el.classList.add('cage-border-top');
+            if (!cellSet.has((r+1)+','+c)) el.classList.add('cage-border-bottom');
+            if (!cellSet.has(r+','+(c-1))) el.classList.add('cage-border-left');
+            if (!cellSet.has(r+','+(c+1))) el.classList.add('cage-border-right');
+        });
+
+        // Sum label on the first cell (top-left of cage)
+        const firstCell = cage.cells.reduce((best, [r,c]) => {
+            if (r < best[0] || (r === best[0] && c < best[1])) return [r,c];
+            return best;
+        }, [9,9]);
+
+        const sumEl = document.createElement('div');
+        sumEl.className = 'cage-sum';
+        sumEl.textContent = cage.sum;
+        document.getElementById(`cell-${firstCell[0]}-${firstCell[1]}`).appendChild(sumEl);
+    });
+}
+
+function selectCell(r, c) {
+    selected = [r, c];
+    render();
+}
+
+function enterDigit(d, isPencil) {
+    if (!selected || solved) return;
+    const [r, c] = selected;
+
+    if (isPencil) {
+        history.push({ type: 'pencil', r, c, pencil: new Set(pencil[r][c]) });
+        if (pencil[r][c].has(d)) pencil[r][c].delete(d);
+        else pencil[r][c].add(d);
+        grid[r][c] = 0;
+    } else {
+        history.push({ type: 'digit', r, c, oldDigit: grid[r][c], pencil: new Set(pencil[r][c]) });
+        grid[r][c] = grid[r][c] === d ? 0 : d;
+        pencil[r][c].clear();
+    }
+
+    render();
+    checkWin();
+}
+
+function clearCell() {
+    if (!selected || solved) return;
+    const [r, c] = selected;
+    history.push({ type: 'clear', r, c, oldDigit: grid[r][c], pencil: new Set(pencil[r][c]) });
+    grid[r][c] = 0;
+    pencil[r][c].clear();
+    render();
+}
+
+function undo() {
+    if (history.length === 0 || solved) return;
+    const last = history.pop();
+    if (last.type === 'pencil') {
+        pencil[last.r][last.c] = last.pencil;
+    } else {
+        grid[last.r][last.c] = last.oldDigit;
+        pencil[last.r][last.c] = last.pencil;
+    }
+    render();
+}
+
+function resetPuzzle() {
+    grid = Array.from({length: 6}, () => Array(6).fill(0));
+    pencil = Array.from({length: 6}, () => Array.from({length: 6}, () => new Set()));
+    history = [];
+    solved = false;
+    document.getElementById('status').textContent = '';
+    document.getElementById('status').className = 'status';
+    render();
+}
+
+function hasError(r, c) {
+    const d = grid[r][c];
+    if (d === 0) return false;
+    // Row check
+    for (let j = 0; j < 6; j++) {
+        if (j !== c && grid[r][j] === d) return true;
+    }
+    // Col check
+    for (let i = 0; i < 6; i++) {
+        if (i !== r && grid[i][c] === d) return true;
+    }
+    // Box check
+    const br = Math.floor(r/2)*2, bc = Math.floor(c/3)*3;
+    for (let dr = 0; dr < 2; dr++) {
+        for (let dc = 0; dc < 3; dc++) {
+            const rr = br+dr, cc = bc+dc;
+            if ((rr !== r || cc !== c) && grid[rr][cc] === d) return true;
+        }
+    }
+    // Cage check
+    const ci = cellCage[r+','+c];
+    if (ci !== undefined) {
+        const cage = CAGES[ci];
+        for (const [cr,cc] of cage.cells) {
+            if ((cr !== r || cc !== c) && grid[cr][cc] === d) return true;
+        }
+    }
+    return false;
+}
+
+function checkPuzzle() {
+    let errors = 0;
+    for (let r = 0; r < 6; r++) {
+        for (let c = 0; c < 6; c++) {
+            if (grid[r][c] !== 0 && grid[r][c] !== SOLUTION[r][c]) errors++;
+        }
+    }
+    const status = document.getElementById('status');
+    if (errors === 0) {
+        status.textContent = 'No errors found.';
+        status.className = 'status';
+    } else {
+        status.textContent = errors + ' incorrect cell' + (errors > 1 ? 's' : '') + '.';
+        status.className = 'status';
+    }
+}
+
+function checkWin() {
+    for (let r = 0; r < 6; r++) {
+        for (let c = 0; c < 6; c++) {
+            if (grid[r][c] !== SOLUTION[r][c]) return;
+        }
+    }
+    solved = true;
+    const status = document.getElementById('status');
+    status.textContent = 'Solved! The solid has become vapor.';
+    status.className = 'status win';
+}
+
+function render() {
+    for (let r = 0; r < 6; r++) {
+        for (let c = 0; c < 6; c++) {
+            const el = document.getElementById(`cell-${r}-${c}`);
+            el.classList.remove('selected', 'highlight', 'placed', 'error');
+
+            if (selected && selected[0] === r && selected[1] === c) {
+                el.classList.add('selected');
+            } else if (selected) {
+                const [sr, sc] = selected;
+                if (r === sr || c === sc ||
+                    (Math.floor(r/2) === Math.floor(sr/2) && Math.floor(c/3) === Math.floor(sc/3))) {
+                    el.classList.add('highlight');
+                }
+            }
+
+            // Content — preserve cage-sum labels
+            const d = grid[r][c];
+            // Remove only non-cage-sum children
+            Array.from(el.childNodes).forEach(n => {
+                if (n.nodeType === 3 || (n.nodeType === 1 && !n.classList.contains('cage-sum'))) {
+                    el.removeChild(n);
+                }
+            });
+
+            if (d !== 0) {
+                el.appendChild(document.createTextNode(d));
+                el.classList.add('placed');
+                if (hasError(r, c)) el.classList.add('error');
+            } else if (pencil[r][c].size > 0) {
+                const pDiv = document.createElement('div');
+                pDiv.className = 'pencil';
+                for (let n = 1; n <= 6; n++) {
+                    const span = document.createElement('span');
+                    span.textContent = pencil[r][c].has(n) ? n : '';
+                    pDiv.appendChild(span);
+                }
+                el.appendChild(pDiv);
+            }
+        }
+    }
+}
+
+// Keyboard
+document.addEventListener('keydown', (e) => {
+    if (!selected || solved) return;
+    // Use e.code for shift+digit (e.key becomes !, @, # etc. when shift held)
+    let d = parseInt(e.key);
+    let isPencil = false;
+    if (isNaN(d) && e.shiftKey && e.code && e.code.startsWith('Digit')) {
+        d = parseInt(e.code.slice(5));
+        isPencil = true;
+    } else if (d >= 1 && d <= 6 && e.shiftKey) {
+        isPencil = true;
+    }
+    if (d >= 1 && d <= 6) {
+        enterDigit(d, isPencil);
+        e.preventDefault();
+    }
+    if (e.key === 'Backspace' || e.key === 'Delete') {
+        clearCell();
+        e.preventDefault();
+    }
+    if (e.key === 'z' && (e.ctrlKey || e.metaKey)) {
+        undo();
+        e.preventDefault();
+    }
+    // Arrow keys
+    if (e.key === 'ArrowUp' && selected[0] > 0) { selected[0]--; render(); e.preventDefault(); }
+    if (e.key === 'ArrowDown' && selected[0] < 5) { selected[0]++; render(); e.preventDefault(); }
+    if (e.key === 'ArrowLeft' && selected[1] > 0) { selected[1]--; render(); e.preventDefault(); }
+    if (e.key === 'ArrowRight' && selected[1] < 5) { selected[1]++; render(); e.preventDefault(); }
+});
+
+init();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

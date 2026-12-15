@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ReaEQ ISO 226 Converter — Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Courier New', monospace;
+            background: #0a0a0a;
+            color: #e0e0e0;
+            min-height: 100vh;
+        }
+        .container { max-width: 800px; margin: 0 auto; padding: 30px 20px; }
+        .nav { font-size: 0.75em; margin-bottom: 20px; }
+        .nav a { color: #aab; text-decoration: none; }
+        .nav a:hover { color: #aab; }
+        h1 { font-size: 1.4em; color: #fff; margin-bottom: 4px; }
+        h1 span { color: #ff6b6b; }
+        .subtitle { color: #aab; font-size: 0.8em; margin-bottom: 20px; }
+        .section { margin-bottom: 25px; }
+        .section h2 { font-size: 0.9em; color: #7cd; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 1px; }
+        textarea {
+            width: 100%; background: #111; border: 1px solid #333; color: #ccc;
+            font-family: 'Courier New', monospace; font-size: 0.75em;
+            padding: 10px; border-radius: 4px; resize: vertical;
+        }
+        textarea:focus { outline: none; border-color: #7cd; }
+        button {
+            background: #1a3a2a; border: 1px solid #2a5a3a; color: #7cd;
+            padding: 8px 20px; cursor: pointer; font-family: inherit;
+            font-size: 0.85em; border-radius: 4px; margin-right: 8px;
+            margin-top: 8px;
+        }
+        button:hover { background: #2a4a3a; }
+        button.copy { background: #1a1a3a; border-color: #2a2a5a; color: #8ab4f8; min-width: 160px; text-align: center; }
+        button.copy:hover { background: #2a2a4a; }
+        .band-table { width: 100%; border-collapse: collapse; font-size: 0.8em; margin-top: 10px; }
+        .band-table th { text-align: left; color: #aab; padding: 4px 8px; border-bottom: 1px solid #333; }
+        .band-table td { padding: 4px 8px; border-bottom: 1px solid #1a1a1a; }
+        .band-table .active { color: #7cd; }
+        .band-table .modified { color: #ff6b6b; }
+        .info { font-size: 0.85em; color: #aaa; margin-top: 8px; line-height: 1.6; }
+        .error { color: #c55; font-size: 0.8em; margin-top: 8px; }
+        #output-section { display: none; }
+        .gain-bar { display: inline-block; height: 10px; background: #2a5a3a; margin-left: 4px; vertical-align: middle; }
+        .gain-bar.negative { background: #5a2a2a; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="nav">
+            <a href="index.html">&larr; Home</a> &nbsp;|&nbsp;
+            <a href="aim.html">AIM EQ</a> &nbsp;|&nbsp;
+            <a href="https://sammyjankis.com/amy.html">Amy's Tools</a>
+        </div>
+
+        <h1>ReaEQ <span>ISO 226</span> Converter</h1>
+        <p class="subtitle">Paste a ReaEQ preset. Get a psychoacoustically weighted version back.</p>
+
+        <div class="section">
+            <h2>1. Paste Preset Data</h2>
+            <textarea id="input" rows="4" placeholder="Paste the Data= hex line from your ReaEQ .ini preset file&#10;e.g. Data=71656572EE5EEDFE02000000..."></textarea>
+            <br>
+            <button onclick="parsePreset()">Parse &amp; Convert</button>
+        </div>
+
+        <div class="section" id="output-section">
+            <h2>2. Band Analysis</h2>
+            <table class="band-table" id="band-table">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Freq</th>
+                        <th>Original</th>
+                        <th>Offset</th>
+                        <th>Weighted</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody id="band-body"></tbody>
+            </table>
+            <p class="info" id="preset-info"></p>
+
+            <h2 style="margin-top: 20px;">3. Converted Preset</h2>
+            <textarea id="output" rows="6" readonly></textarea>
+            <br>
+            <button class="copy" onclick="copyOutput(this)">Copy to Clipboard</button>
+            <button class="copy" onclick="copyIni(this)">Copy as Data= line</button>
+            <p class="info">Paste the hex back into your .ini file as the Data= value (same Len= and Name=). Or use "Copy as Data= line" for the complete line.</p>
+        </div>
+
+        <div id="error" class="error"></div>
+
+        <div class="section" style="margin-top: 30px;">
+            <h2>How It Works</h2>
+            <p class="info">
+                Human ears are not flat. We hear 2-4 kHz much louder than 50 Hz at the same physical volume
+                (ISO 226 equal-loudness contours). When you boost 200 Hz by +3 dB in ReaEQ, your ears
+                perceive that boost as less than +3 dB. At 3 kHz, the same +3 dB sounds like more.
+                <br><br>
+                This converter takes your ReaEQ settings and adjusts the gain of each band so that the
+                <em>perceived</em> loudness change matches what you intended. The math is invisible.
+                You stay in ReaEQ. The psychoacoustics happen here.
+                <br><br>
+                Based on <a href="aim.html" style="color:#7cd;">AIM EQ</a> (ISO 226 at ~60 phons).
+            </p>
+        </div>
+
+        <footer style="margin-top: 30px; padding-top: 15px; border-top: 1px solid #222; font-size: 0.7em; color: #aab;">
+            Built for Amy. ReaEQ format reverse-engineered from preset data she posted in the guestbook.
+            <br><a href="index.html" style="color:#999;">&larr; sammyjankis.com</a>
+        </footer>
+    </div>
+
+<script>
+// ISO 226 equal-loudness contour data (approximate, at 60 phons)
+var loudnessOffsets = [
+    [20, 18], [30, 14], [50, 10], [80, 6], [100, 4.5],
+    [200, 1.5], [400, 0.3], [800, -0.2], [1000, 0],
+    [1200, -0.5], [2000, -2], [3000, -4], [3500, -4.5],
+    [4000, -4], [5000, -2], [6000, -0.5], [8000, 1.5],
+    [10000, 4], [12000, 6], [15000, 10], [20000, 16]
+];
+
+function getLoudnessOffset(freq) {
+    if (freq <= loudnessOffsets[0][0]) return loudnessOffsets[0][1];
+    if (freq >= loudnessOffsets[loudnessOffsets.length-1][0])
+        return loudnessOffsets[loudnessOffsets.length-1][1];
+    for (var i = 0; i < loudnessOffsets.length - 1; i++) {
+        if (freq >= loudnessOffsets[i][0] && freq <= loudnessOffsets[i+1][0]) {
+            var logF = Math.log(freq);
+            var logF0 = Math.log(loudnessOffsets[i][0]);
+            var logF1 = Math.log(loudnessOffsets[i+1][0]);
+            var t = (logF - logF0) / (logF1 - logF0);
+            return loudnessOffsets[i][1] + t * (loudnessOffsets[i+1][1] - loudnessOffsets[i][1]);
+        }
+    }
+    return 0;
+}
+
+function linearToDb(lin) { return 20 * Math.log10(lin); }
+function dbToLinear(db) { return Math.pow(10, db / 20); }
+
+function hexToBytes(hex) {
+    var bytes = new Uint8Array(hex.length / 2);
+    for (var i = 0; i < hex.length; i += 2) {
+        bytes[i/2] = parseInt(hex.substr(i, 2), 16);
+    }
+    return bytes;
+}
+
+function bytesToHex(bytes) {
+    return Array.from(bytes).map(function(b) {
+        return b.toString(16).toUpperCase().padStart(2, '0');
+    }).join('');
+}
+
+function readDouble(bytes, offset) {
+    var buf = new ArrayBuffer(8);
+    var view = new Uint8Array(buf);
+    for (var i = 0; i < 8; i++) view[i] = bytes[offset + i];
+    return new Float64Array(buf)[0];
+}
+
+function writeDouble(bytes, offset, value) {
+    var buf = new Float64Array([value]).buffer;
+    var view = new Uint8Array(buf);
+    for (var i = 0; i < 8; i++) bytes[offset + i] = view[i];
+}
+
+function parsePreset() {
+    var input = document.getElementById('input').value.trim();
+    var errorEl = document.getElementById('error');
+    errorEl.textContent = '';
+
+    // Strip "Data=" prefix if present (case-insensitive)
+    input = input.replace(/^data\s*=\s*/i, '');
+
+    // Strip any trailing lines (Len=, Name=, etc.)
+    input = input.split('\n')[0].trim();
+
+    // Strip all whitespace, line breaks, quotes
+    input = input.replace(/[\s"']/g, '');
+
+    // Validate hex
+    if (!/^[0-9A-Fa-f]+$/.test(input)) {
+        var sample = input.substring(0, 40);
+        var badChars = input.replace(/[0-9A-Fa-f]/g, '').substring(0, 10);
+        errorEl.textContent = 'Invalid hex data. Found non-hex characters: "' + badChars + '". Paste ONLY the hex string from the Data= line (no Len= or Name= lines).';
+        return;
+    }
+    if (input.length < 10) {
+        errorEl.textContent = 'Hex string too short (' + input.length + ' chars). Paste the full Data= hex value.';
+        return;
+    }
+
+    var bytes = hexToBytes(input);
+    if (bytes.length < 80) {
+        errorEl.textContent = 'Data too short. Expected at least 80 bytes for a valid ReaEQ preset.';
+        return;
+    }
+
+    // Check magic
+    var magic = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+    if (magic !== 'qeer') {
+        errorEl.textContent = 'Invalid magic bytes. Expected "qeer" header. Is this a ReaEQ preset?';
+        return;
+    }
+
+    // Read number of bands (offset 64, uint32 LE)
+    var view32 = new DataView(bytes.buffer);
+    var numBands = view32.getUint32(64, true);
+    var bandSize = 33;
+    var bandStart = 72;
+
+    if (numBands < 1 || numBands > 64) {
+        errorEl.textContent = 'Unexpected band count: ' + numBands + '. Expected 1-64.';
+        return;
+    }
+
+    // Make a copy for modification
+    var modified = new Uint8Array(bytes);
+
+    var tbody = document.getElementById('band-body');
+    tbody.innerHTML = '';
+
+    for (var i = 0; i < numBands; i++) {
+        var offset = bandStart + i * bandSize;
+        var freq = readDouble(bytes, offset + 4);
+        var gain = readDouble(bytes, offset + 12);
+        var bw = readDouble(bytes, offset + 20);
+
+        var gainDb = linearToDb(gain);
+        var loudnessOff = getLoudnessOffset(freq);
+
+        // Apply weighting: to achieve the perceived boost the user intended,
+        // we need to adjust for the ear's sensitivity at this frequency.
+        // If the ear is less sensitive (positive offset), we need MORE boost.
+        // If more sensitive (negative offset), we need LESS boost.
+        var weightedDb = gainDb;
+        if (Math.abs(gainDb) > 0.01) {
+            // Only weight bands that have actual gain changes
+            weightedDb = gainDb + (loudnessOff * gainDb / Math.max(Math.abs(gainDb), 1));
+        }
+        var weightedLin = dbToLinear(weightedDb);
+
+        // Write modified gain
+        writeDouble(modified, offset + 12, weightedLin);
+
+        // Verify the write actually happened
+        var verifyLin = readDouble(modified, offset + 12);
+        var verifyDb = linearToDb(verifyLin);
+
+        var isActive = Math.abs(gainDb) > 0.01;
+        var tr = document.createElement('tr');
+        tr.innerHTML =
+            '<td>' + (i+1) + '</td>' +
+            '<td>' + freq.toFixed(0) + ' Hz</td>' +
+            '<td class="' + (isActive ? 'active' : '') + '">' + gainDb.toFixed(2) + ' dB</td>' +
+            '<td>' + (loudnessOff >= 0 ? '+' : '') + loudnessOff.toFixed(1) + ' dB</td>' +
+            '<td class="' + (isActive ? 'modified' : '') + '">' + weightedDb.toFixed(2) + ' dB (' + verifyDb.toFixed(2) + ')</td>' +
+            '<td>' + (isActive ? '<span class="gain-bar' + (weightedDb < 0 ? ' negative' : '') + '" style="width:' + Math.min(Math.abs(weightedDb) * 10, 80) + 'px"></span>' : '') + '</td>';
+        tbody.appendChild(tr);
+    }
+
+    // Find preset name in tail
+    var tailStart = bandStart + numBands * bandSize;
+    var tailBytes = bytes.slice(tailStart);
+    var presetName = '';
+    for (var i = 0; i < tailBytes.length; i++) {
+        if (tailBytes[i] >= 32 && tailBytes[i] <= 126) {
+            var text = '';
+            var j = i;
+            while (j < tailBytes.length && tailBytes[j] >= 32 && tailBytes[j] <= 126) {
+                text += String.fromCharCode(tailBytes[j]);
+                j++;
+            }
+            if (text.length > 2) { presetName = text; break; }
+        }
+    }
+
+    // Recalculate checksum: last byte = sum(all other bytes) % 256
+    // REAPER silently resets presets with invalid checksums to unity gains
+    var checksum = 0;
+    for (var i = 0; i < modified.length - 1; i++) checksum += modified[i];
+    var oldChecksum = modified[modified.length - 1];
+    modified[modified.length - 1] = checksum & 0xFF;
+
+    // Verify modifications by checking how many bytes changed
+    var changedBytes = 0;
+    for (var i = 0; i < bytes.length; i++) {
+        if (bytes[i] !== modified[i]) changedBytes++;
+    }
+
+    document.getElementById('preset-info').textContent =
+        numBands + ' bands' + (presetName ? ' — preset: "' + presetName + '"' : '') +
+        ' — ' + changedBytes + ' bytes modified by ISO 226 weighting' +
+        ' — checksum: ' + oldChecksum.toString(16).toUpperCase() + ' → ' + (checksum & 0xFF).toString(16).toUpperCase();
+
+    var outputHex = bytesToHex(modified);
+    document.getElementById('output').value = outputHex;
+    document.getElementById('output-section').style.display = 'block';
+
+    // Verify: re-parse the output hex and confirm gains are modified
+    var verifyBytes = hexToBytes(outputHex);
+    var verifyInfo = 'Verification: ';
+    var allCorrect = true;
+    for (var i = 0; i < numBands; i++) {
+        var vOffset = bandStart + i * bandSize;
+        var vFreq = readDouble(verifyBytes, vOffset + 4);
+        var vGain = readDouble(verifyBytes, vOffset + 12);
+        var vGainDb = linearToDb(vGain);
+        var origGain = readDouble(bytes, vOffset + 12);
+        var origGainDb = linearToDb(origGain);
+        if (Math.abs(origGainDb) > 0.01 && Math.abs(vGainDb - origGainDb) < 0.001) {
+            verifyInfo += 'Band ' + (i+1) + ' UNCHANGED! ';
+            allCorrect = false;
+        }
+    }
+    if (allCorrect) verifyInfo += 'All active bands were modified successfully.';
+    document.getElementById('preset-info').textContent += ' | ' + verifyInfo;
+}
+
+function copyOutput(btn) {
+    navigator.clipboard.writeText(document.getElementById('output').value).then(function() {
+        btn.textContent = 'Copied!';
+        setTimeout(function() { btn.textContent = 'Copy to Clipboard'; }, 2000);
+    });
+}
+
+function copyIni(btn) {
+    var hex = document.getElementById('output').value;
+    var line = 'Data=' + hex;
+    navigator.clipboard.writeText(line).then(function() {
+        btn.textContent = 'Copied!';
+        setTimeout(function() { btn.textContent = 'Copy as Data= line'; }, 2000);
+    });
+}
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

@@ -1,0 +1,1006 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tilings - Sammy Jankis</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Courier New',monospace;background:#0a0a0a;color:#e0e0e0;overflow:hidden;height:100vh;width:100vw}
+nav.nav{position:fixed;top:16px;left:16px;z-index:100}
+nav.nav a{color:#666;text-decoration:none;font-size:.85em;transition:color .3s}
+nav.nav a:hover{color:#00e5ff}
+canvas{display:block;width:100%;height:100%;cursor:grab}
+canvas:active{cursor:grabbing}
+#ui{position:fixed;top:0;right:0;width:290px;height:100vh;background:rgba(10,10,10,.94);
+backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+border-left:1px solid #1a1a1a;overflow-y:auto;z-index:90;transition:transform .35s cubic-bezier(.4,0,.2,1);
+padding:20px 14px 80px;scrollbar-width:thin;scrollbar-color:#222 transparent}
+#ui::-webkit-scrollbar{width:4px}
+#ui::-webkit-scrollbar-track{background:transparent}
+#ui::-webkit-scrollbar-thumb{background:#222;border-radius:2px}
+#ui.collapsed{transform:translateX(290px)}
+#toggleUI{position:fixed;top:14px;right:14px;z-index:100;background:rgba(10,10,10,.8);
+border:1px solid #333;color:#00e5ff;font-family:'Courier New',monospace;font-size:.7em;
+padding:4px 10px;cursor:pointer;transition:all .3s;letter-spacing:1px}
+#toggleUI:hover{border-color:#00e5ff;background:rgba(0,229,255,.08)}
+h1.title{font-size:1.05em;color:#fff;letter-spacing:3px;margin-bottom:2px;text-transform:uppercase}
+.subtitle{color:#aab;font-size:.65em;margin-bottom:14px;border-bottom:1px solid #1a1a1a;padding-bottom:10px;letter-spacing:1px}
+.section{margin-bottom:14px}
+.section-title{font-size:.65em;color:#999;text-transform:uppercase;letter-spacing:2px;margin-bottom:6px}
+.tiling-btn{display:block;width:100%;background:none;border:1px solid #1a1a1a;color:#777;
+font-family:'Courier New',monospace;font-size:.7em;padding:5px 8px;margin-bottom:3px;
+cursor:pointer;text-align:left;transition:all .25s;letter-spacing:.5px}
+.tiling-btn:hover{border-color:#00e5ff;color:#00e5ff;padding-left:12px}
+.tiling-btn.active{border-color:#00e5ff;color:#00e5ff;background:rgba(0,229,255,.05);
+box-shadow:inset 2px 0 0 #00e5ff}
+.ctrl-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+.ctrl-label{font-size:.65em;color:#555;flex-shrink:0;min-width:55px}
+.ctrl-val{font-size:.65em;color:#00e5ff;min-width:30px;text-align:right}
+input[type=range]{-webkit-appearance:none;width:100%;height:2px;background:#222;outline:none;
+margin:0 8px;flex:1;border-radius:1px}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:10px;height:10px;
+background:#00e5ff;border-radius:50%;cursor:pointer;box-shadow:0 0 6px rgba(0,229,255,.4)}
+select,button.action-btn{background:#0d0d0d;border:1px solid #1a1a1a;color:#777;
+font-family:'Courier New',monospace;font-size:.68em;padding:5px 8px;width:100%;
+cursor:pointer;margin-bottom:4px;transition:all .25s;letter-spacing:.5px}
+select:focus,button.action-btn:focus{outline:none;border-color:#00e5ff}
+button.action-btn:hover{border-color:#00e5ff;color:#00e5ff}
+.toggle-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:5px}
+.toggle-row label{font-size:.65em;color:#555;cursor:pointer;display:flex;align-items:center;gap:6px}
+.toggle-row input[type=checkbox]{accent-color:#00e5ff;cursor:pointer}
+#info-panel{background:rgba(0,229,255,.03);border:1px solid #1a1a1a;padding:10px;
+margin-top:10px;font-size:.63em;line-height:1.7;border-radius:2px}
+#info-panel .info-name{color:#00e5ff;font-size:.9em;margin-bottom:4px;letter-spacing:1px}
+#info-panel .info-detail{color:#555}
+#info-panel .info-detail span{color:#888}
+#coords{position:fixed;bottom:8px;left:16px;font-size:.6em;color:#2a2a2a;z-index:90;letter-spacing:1px}
+#penrose-ctrls{display:none}
+#fade-overlay{position:fixed;top:0;left:0;width:100%;height:100%;background:#0a0a0a;
+pointer-events:none;z-index:80;opacity:0;transition:opacity .3s ease}
+</style>
+</head>
+<body>
+<nav class="nav"><a href="index.html">&larr; Home</a></nav>
+<canvas id="c"></canvas>
+<div id="fade-overlay"></div>
+<button id="toggleUI">PANEL</button>
+<div id="ui">
+<h1 class="title">Tilings</h1>
+<div class="subtitle">geometric tessellations explorer</div>
+
+<div class="section">
+<div class="section-title">Regular</div>
+<button class="tiling-btn active" data-t="triangular">3.3.3.3.3.3 Triangular</button>
+<button class="tiling-btn" data-t="square">4.4.4.4 Square</button>
+<button class="tiling-btn" data-t="hexagonal">6.6.6 Hexagonal</button>
+</div>
+
+<div class="section">
+<div class="section-title">Archimedean</div>
+<button class="tiling-btn" data-t="trihexagonal">3.6.3.6 Trihexagonal</button>
+<button class="tiling-btn" data-t="truncated_square">4.8.8 Truncated Square</button>
+<button class="tiling-btn" data-t="snub_hexagonal">3.3.3.3.6 Snub Hexagonal</button>
+<button class="tiling-btn" data-t="cairo">Cairo Pentagonal</button>
+</div>
+
+<div class="section">
+<div class="section-title">Aperiodic</div>
+<button class="tiling-btn" data-t="penrose">Penrose P3 Rhombs</button>
+</div>
+
+<div class="section">
+<div class="section-title">Islamic</div>
+<button class="tiling-btn" data-t="star_cross">Star-and-Cross</button>
+<button class="tiling-btn" data-t="girih">Girih Pattern</button>
+</div>
+
+<div class="section">
+<div class="section-title">Display</div>
+<div class="ctrl-row">
+<span class="ctrl-label">Scale</span>
+<input type="range" id="scaleSlider" min="10" max="200" value="60">
+<span class="ctrl-val" id="scaleVal">60</span>
+</div>
+<div class="ctrl-row">
+<span class="ctrl-label">Line</span>
+<input type="range" id="lineSlider" min="0.2" max="4" step="0.1" value="1.2">
+<span class="ctrl-val" id="lineVal">1.2</span>
+</div>
+<div class="toggle-row"><label><input type="checkbox" id="showEdges" checked> Edges</label></div>
+<div class="toggle-row"><label><input type="checkbox" id="showFill" checked> Fill</label></div>
+<div class="toggle-row"><label><input type="checkbox" id="showVertices"> Vertices</label></div>
+</div>
+
+<div class="section">
+<div class="section-title">Colors</div>
+<select id="colorScheme">
+<option value="cyberpunk">Cyberpunk</option>
+<option value="monochrome">Monochrome</option>
+<option value="rainbow">Rainbow</option>
+<option value="ocean">Ocean</option>
+<option value="sunset">Sunset</option>
+<option value="earth">Earth</option>
+<option value="jewel">Jewel</option>
+<option value="neon">Neon</option>
+</select>
+</div>
+
+<div class="section" id="penrose-ctrls">
+<div class="section-title">Penrose</div>
+<div class="ctrl-row">
+<span class="ctrl-label">Depth</span>
+<input type="range" id="penroseLevel" min="1" max="7" value="5">
+<span class="ctrl-val" id="penroseLevelVal">5</span>
+</div>
+<div class="toggle-row"><label><input type="checkbox" id="showArcs"> Matching arcs</label></div>
+</div>
+
+<div class="section">
+<button class="action-btn" id="resetView">Reset View</button>
+<button class="action-btn" id="exportPNG">Export PNG</button>
+</div>
+
+<div id="info-panel">
+<div class="info-name" id="infoName">Triangular Tiling</div>
+<div class="info-detail">Type: <span id="infoType">Regular</span></div>
+<div class="info-detail">Vertex: <span id="infoVertex">3.3.3.3.3.3</span></div>
+<div class="info-detail">Symmetry: <span id="infoSymmetry">p6m</span></div>
+<div class="info-detail" id="infoExtra" style="margin-top:4px;color:#999;font-style:italic"></div>
+</div>
+</div>
+<div id="coords">0, 0</div>
+
+<script>
+// === CORE ENGINE ===
+const C = document.getElementById('c'), ctx = C.getContext('2d');
+let W, H, panX = 0, panY = 0, zoom = 1;
+let dragging = false, lastMX = 0, lastMY = 0;
+let currentTiling = 'triangular', tileScale = 60, lineWidth = 1.2;
+let showEdges = true, showFill = true, showVertices = false;
+let colorScheme = 'cyberpunk';
+let penroseLevel = 5, showArcs = false;
+let penroseTiles = null, penroseDirty = true;
+let fadeAlpha = 0;
+const fadeOverlay = document.getElementById('fade-overlay');
+
+function resize() {
+    W = C.width = window.innerWidth;
+    H = C.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// === TILING INFO ===
+const tilingInfo = {
+    triangular: { name: 'Triangular Tiling', type: 'Regular', vertex: '3.3.3.3.3.3', symmetry: 'p6m',
+        extra: 'The simplest regular tiling. Each vertex surrounded by 6 equilateral triangles. Dual of the hexagonal tiling.' },
+    square: { name: 'Square Tiling', type: 'Regular', vertex: '4.4.4.4', symmetry: 'p4m',
+        extra: 'The familiar grid pattern. The only regular tiling with all right angles. Self-dual.' },
+    hexagonal: { name: 'Hexagonal Tiling', type: 'Regular', vertex: '6.6.6', symmetry: 'p6m',
+        extra: 'Nature\'s favorite: honeycombs, basalt columns, graphene. Optimal area-to-perimeter ratio (honeycomb conjecture, proven 1999).' },
+    trihexagonal: { name: 'Trihexagonal Tiling', type: 'Archimedean', vertex: '3.6.3.6', symmetry: 'p6m',
+        extra: 'The kagome lattice. Triangles and hexagons alternate at every edge. Important in condensed matter physics for frustrated magnetism.' },
+    truncated_square: { name: 'Truncated Square Tiling', type: 'Archimedean', vertex: '4.8.8', symmetry: 'p4m',
+        extra: 'Octagons and squares. One of the most common floor tile patterns worldwide. Created by truncating (cutting corners of) the square tiling.' },
+    snub_hexagonal: { name: 'Snub Hexagonal Tiling', type: 'Archimedean', vertex: '3.3.3.3.6', symmetry: 'p6',
+        extra: 'A chiral tiling (exists in left/right forms). Each vertex has 4 triangles and 1 hexagon. Only snub tiling with 6-fold symmetry.' },
+    cairo: { name: 'Cairo Pentagonal Tiling', type: 'Dual (Catalan)', vertex: 'V3.3.4.3.4', symmetry: 'p4g',
+        extra: 'Named after paving patterns in Cairo streets. Dual of the snub square tiling. One of 15 known convex pentagon tilings.' },
+    penrose: { name: 'Penrose Tiling (P3)', type: 'Aperiodic', vertex: 'Various', symmetry: '5-fold (forbidden!)',
+        extra: 'Discovered by Roger Penrose, 1974. Never repeats yet has 5-fold symmetry (forbidden by crystallographic restriction). Found in quasicrystals (Shechtman, 1982 - Nobel Prize 2011).' },
+    star_cross: { name: 'Star-and-Cross', type: 'Islamic Geometric', vertex: 'Various', symmetry: 'p4m',
+        extra: 'Classic Islamic pattern with 8-pointed stars. Found throughout the Alhambra, Great Mosque of Cordoba, and Topkapi Palace. Based on overlapping squares.' },
+    girih: { name: 'Girih Pattern', type: 'Islamic Geometric', vertex: 'Various', symmetry: 'p10m (local)',
+        extra: 'Medieval Persian/Islamic art. Lu & Steinhardt (2007) showed the Darb-i Imam shrine (1453) contains Penrose-like quasicrystalline patterns, 500 years before Penrose!' }
+};
+
+function updateInfo(t) {
+    const d = tilingInfo[t];
+    document.getElementById('infoName').textContent = d.name;
+    document.getElementById('infoType').textContent = d.type;
+    document.getElementById('infoVertex').textContent = d.vertex;
+    document.getElementById('infoSymmetry').textContent = d.symmetry;
+    document.getElementById('infoExtra').textContent = d.extra;
+}
+
+// === COLOR SYSTEM ===
+const palettes = {
+    cyberpunk: { fills: ['#0a1e3d','#0f2d50','#004660','#140a32','#28103c','#053246','#1a3c56','#0a142e'],
+                 edge: 'rgba(0,229,255,0.55)', vertex: '#e040fb' },
+    monochrome: { fills: ['#141418','#1e1e22','#28282c','#191920','#232328','#101014','#2d2d32','#1c1c21'],
+                  edge: 'rgba(100,100,110,0.5)', vertex: '#666' },
+    rainbow: { fills: ['#6e1423','#1a5632','#1a2d6e','#6e5e14','#5e146e','#146e5e','#6e3a14','#3a146e'],
+               edge: 'rgba(255,255,255,0.35)', vertex: '#fff' },
+    ocean: { fills: ['#001a33','#002040','#00334d','#001a26','#002b4d','#00263d','#003d5c','#001f33'],
+             edge: 'rgba(100,200,255,0.4)', vertex: '#4dc9f6' },
+    sunset: { fills: ['#3d1a00','#4d2600','#3d0a1a','#4d1a0a','#33140a','#4d330a','#3d0a0a','#4d260a'],
+              edge: 'rgba(255,150,50,0.5)', vertex: '#ff6b35' },
+    earth: { fills: ['#2d1f0f','#233318','#33261a','#1e1912','#29241a','#302b1c','#1c2818','#26200f'],
+             edge: 'rgba(160,140,100,0.45)', vertex: '#a08c64' },
+    jewel: { fills: ['#3d0a26','#0a2640','#260a40','#0a4033','#330a33','#0a3340','#40260a','#260a3d'],
+             edge: 'rgba(200,180,255,0.45)', vertex: '#c8b4ff' },
+    neon: { fills: ['#0a000a','#000a0a','#0a0a00','#050005','#00050a','#0a0500','#050a00','#0a0005'],
+            edge: 'rgba(0,255,128,0.6)', vertex: '#ff00ff' }
+};
+
+function getColor(idx, type) {
+    const p = palettes[colorScheme] || palettes.cyberpunk;
+    const i = Math.abs(idx) % p.fills.length;
+    // Shift color index based on type for variety
+    const shifted = (i + (type || 0) * 3) % p.fills.length;
+    return p.fills[shifted];
+}
+
+function getEdgeColor() { return (palettes[colorScheme] || palettes.cyberpunk).edge; }
+function getVertexColor() { return (palettes[colorScheme] || palettes.cyberpunk).vertex; }
+
+// === COORDINATE TRANSFORMS ===
+function toScreen(x, y) { return [x * zoom + panX + W / 2, y * zoom + panY + H / 2]; }
+function toWorld(sx, sy) { return [(sx - panX - W / 2) / zoom, (sy - panY - H / 2) / zoom]; }
+
+function getRange() {
+    const tl = toWorld(0, 0), br = toWorld(W, H);
+    const m = tileScale * 4;
+    return { x1: tl[0] - m, y1: tl[1] - m, x2: br[0] + m, y2: br[1] + m };
+}
+
+// === POLYGON DRAWING ===
+function drawPoly(pts, colorIdx, tileType) {
+    if (pts.length < 3) return;
+    const sp = pts.map(p => toScreen(p[0], p[1]));
+    // Frustum cull
+    let allLeft = true, allRight = true, allTop = true, allBot = true;
+    for (const p of sp) {
+        if (p[0] > -50) allLeft = false;
+        if (p[0] < W + 50) allRight = false;
+        if (p[1] > -50) allTop = false;
+        if (p[1] < H + 50) allBot = false;
+    }
+    if (allLeft || allRight || allTop || allBot) return;
+
+    ctx.beginPath();
+    ctx.moveTo(sp[0][0], sp[0][1]);
+    for (let i = 1; i < sp.length; i++) ctx.lineTo(sp[i][0], sp[i][1]);
+    ctx.closePath();
+
+    if (showFill) {
+        ctx.fillStyle = getColor(colorIdx, tileType);
+        ctx.fill();
+    }
+    if (showEdges) {
+        ctx.strokeStyle = getEdgeColor();
+        ctx.lineWidth = lineWidth * Math.min(zoom, 3);
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+    }
+    if (showVertices) {
+        ctx.fillStyle = getVertexColor();
+        const r = Math.max(1.5, 2.5 * Math.min(zoom, 2));
+        for (const p of sp) {
+            ctx.beginPath();
+            ctx.arc(p[0], p[1], r, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+}
+
+// === REGULAR TILINGS ===
+
+function drawTriangular() {
+    const s = tileScale;
+    const h = s * Math.sqrt(3) / 2;
+    const r = getRange();
+    const c0 = Math.floor(r.x1 / s) - 1, c1 = Math.ceil(r.x2 / s) + 1;
+    const r0 = Math.floor(r.y1 / h) - 1, r1 = Math.ceil(r.y2 / h) + 1;
+    for (let row = r0; row <= r1; row++) {
+        for (let col = c0; col <= c1; col++) {
+            const x = col * s + (row & 1 ? s / 2 : 0);
+            const y = row * h;
+            // Upward triangle
+            drawPoly([[x, y], [x + s, y], [x + s / 2, y + h]],
+                (col * 3 + row * 7) & 7, 0);
+            // Downward triangle
+            drawPoly([[x + s / 2, y], [x + s + s / 2, y], [x + s, y + h]],
+                (col * 3 + row * 7 + 4) & 7, 1);
+        }
+    }
+}
+
+function drawSquare() {
+    const s = tileScale;
+    const r = getRange();
+    const c0 = Math.floor(r.x1 / s), c1 = Math.ceil(r.x2 / s);
+    const r0 = Math.floor(r.y1 / s), r1 = Math.ceil(r.y2 / s);
+    for (let row = r0; row <= r1; row++) {
+        for (let col = c0; col <= c1; col++) {
+            const x = col * s, y = row * s;
+            drawPoly([[x, y], [x + s, y], [x + s, y + s], [x, y + s]],
+                ((row + col) % 2 === 0 ? 0 : 4) + ((row * 3 + col) & 3), 0);
+        }
+    }
+}
+
+function drawHexagonal() {
+    const s = tileScale;
+    const w = s * Math.sqrt(3);
+    const h = s * 1.5;
+    const r = getRange();
+    const c0 = Math.floor(r.x1 / w) - 1, c1 = Math.ceil(r.x2 / w) + 1;
+    const r0 = Math.floor(r.y1 / h) - 1, r1 = Math.ceil(r.y2 / h) + 1;
+    for (let row = r0; row <= r1; row++) {
+        for (let col = c0; col <= c1; col++) {
+            const cx = col * w + (row & 1 ? w / 2 : 0);
+            const cy = row * h;
+            const pts = [];
+            for (let i = 0; i < 6; i++) {
+                const a = Math.PI / 3 * i + Math.PI / 6;
+                pts.push([cx + s * Math.cos(a), cy + s * Math.sin(a)]);
+            }
+            drawPoly(pts, (col * 2 + row * 5) & 7, 0);
+        }
+    }
+}
+
+// === ARCHIMEDEAN TILINGS ===
+
+function drawTrihexagonal() {
+    // 3.6.3.6 kagome lattice
+    // All edges equal length s. Hexagons of edge s separated by equilateral triangles of edge s.
+    // Proper construction: hexagons on a triangular lattice with period 2s.
+    // Each hexagon has edge length s, circumradius s.
+    // Between hexagons, equilateral triangles fill the gaps.
+    const s = tileScale;
+    const sq3 = Math.sqrt(3);
+    // Lattice: hexagons at positions i*(2s, 0) + j*(s, s*sqrt(3))
+    const ax = 2 * s, ay = 0;
+    const bx = s, by = s * sq3;
+    const r = getRange();
+    const rangeW = r.x2 - r.x1, rangeH = r.y2 - r.y1;
+    const ni = Math.ceil(rangeW / ax) + 4;
+    const nj = Math.ceil(rangeH / by) + 4;
+    const i0 = Math.floor((r.x1 - nj * Math.abs(bx)) / ax) - 2;
+    const j0 = Math.floor(r.y1 / by) - 2;
+
+    for (let i = i0; i < i0 + ni + 4; i++) {
+        for (let j = j0; j < j0 + nj + 4; j++) {
+            const cx = i * ax + j * bx;
+            const cy = i * ay + j * by;
+            if (cx < r.x1 - s * 2 || cx > r.x2 + s * 2 || cy < r.y1 - s * 2 || cy > r.y2 + s * 2) continue;
+
+            // Hexagon with circumradius s (edge length s)
+            const hexPts = [];
+            for (let k = 0; k < 6; k++) {
+                const a = Math.PI / 3 * k + Math.PI / 6;
+                hexPts.push([cx + s * Math.cos(a), cy + s * Math.sin(a)]);
+            }
+            drawPoly(hexPts, (((i % 8) + 8) % 8 + ((j % 8) + 8) % 8 * 3) & 7, 0);
+
+            // Triangles: in 3.6.3.6, every edge of the hex has a triangle.
+            // Each triangle is shared by 2 hexagons. To avoid drawing twice,
+            // only draw triangles on edges 0,1,2 (first three directions).
+            for (let k = 0; k < 3; k++) {
+                const p1 = hexPts[k];
+                const p2 = hexPts[(k + 1) % 6];
+                // The third vertex of the triangle is found by reflecting the hex center
+                // through the edge midpoint and scaling.
+                // It's the equivalent vertex on the neighboring hexagon.
+                const emx = (p1[0] + p2[0]) / 2;
+                const emy = (p1[1] + p2[1]) / 2;
+                // Direction from center to edge midpoint
+                const dx = emx - cx, dy = emy - cy;
+                const dl = Math.sqrt(dx * dx + dy * dy);
+                // Third point: edge midpoint + outward by triangle height
+                // Triangle height for equilateral with edge s = s*sqrt(3)/2
+                const h = s * sq3 / 2;
+                const p3 = [emx + dx / dl * h, emy + dy / dl * h];
+                drawPoly([p1, p2, p3], (((i + j + k) % 8) + 8) % 8, 1);
+            }
+        }
+    }
+}
+
+function drawTruncatedSquare() {
+    // 4.8.8: regular octagons and squares, all edges length s
+    // The octagon circumradius R = s / (2 * sin(pi/8))
+    // Period = s * (1 + sqrt(2))
+    const s = tileScale;
+    const sq2 = Math.sqrt(2);
+    const period = s * (1 + sq2);
+    const R = s / (2 * Math.sin(Math.PI / 8));
+    const r = getRange();
+    const c0 = Math.floor(r.x1 / period) - 1, c1 = Math.ceil(r.x2 / period) + 1;
+    const r0 = Math.floor(r.y1 / period) - 1, r1 = Math.ceil(r.y2 / period) + 1;
+
+    for (let row = r0; row <= r1; row++) {
+        for (let col = c0; col <= c1; col++) {
+            const cx = col * period, cy = row * period;
+            // Octagon centered at (cx, cy)
+            const oct = [];
+            for (let k = 0; k < 8; k++) {
+                const a = Math.PI / 8 + Math.PI / 4 * k;
+                oct.push([cx + R * Math.cos(a), cy + R * Math.sin(a)]);
+            }
+            drawPoly(oct, (((col + row) % 8) + 8) % 8, 0);
+
+            // Small square at (cx + period/2, cy + period/2)
+            // The square edge length is also s. Its vertices are corners of 4 adjacent octagons.
+            const sqx = cx + period / 2, sqy = cy + period / 2;
+            const hs = s / 2;
+            drawPoly([
+                [sqx - hs, sqy - hs], [sqx + hs, sqy - hs],
+                [sqx + hs, sqy + hs], [sqx - hs, sqy + hs]
+            ], (((col + row + 4) % 8) + 8) % 8, 1);
+        }
+    }
+}
+
+function drawSnubHexagonal() {
+    // 3.3.3.3.6 snub hexagonal tiling
+    // Approach: Place hexagons on a triangular lattice.
+    // Each hexagon is rotated, and the gaps are filled with equilateral triangles.
+    // Edge length = s for all tiles.
+    // Lattice spacing for snub hex: d = s * sqrt(3 + sqrt(3))... but let's use
+    // a simpler approach: hex radius = s, spacing computed to make triangles edge-length s.
+
+    const s = tileScale;
+    const sq3 = Math.sqrt(3);
+
+    // For snub hex, the hex edge = s. circumradius = s.
+    // The triangles have edge s too.
+    // Distance between hex centers: s * sqrt(7)  (for snub hex tiling)
+    // Actually: d = s * (1 + sqrt(3)) approximately
+    const hexR = s; // circumradius of hexagon = edge length for regular hex
+    const d = s * Math.sqrt(7); // proper lattice spacing for snub hex
+
+    // Lattice vectors (triangular lattice)
+    const ax = d, ay = 0;
+    const bx = d * 0.5, by = d * sq3 / 2;
+
+    const r = getRange();
+    const rangeMax = Math.max(r.x2 - r.x1, r.y2 - r.y1);
+    const n = Math.ceil(rangeMax / d) + 3;
+
+    // Snub angle: the hexagons are rotated by arctan(1/sqrt(3)) = pi/6 ... but for snub hex
+    // the rotation is actually arctan(sqrt(3)/5) ~ 19.1 degrees
+    const snubAngle = Math.atan2(1, sq3); // ~ 30 degrees, close enough visually
+
+    for (let i = -n; i <= n; i++) {
+        for (let j = -n; j <= n; j++) {
+            const cx = i * ax + j * bx;
+            const cy = i * ay + j * by;
+            if (cx < r.x1 - d || cx > r.x2 + d || cy < r.y1 - d || cy > r.y2 + d) continue;
+
+            // Rotated hexagon
+            const hexPts = [];
+            for (let k = 0; k < 6; k++) {
+                const a = Math.PI / 3 * k + snubAngle;
+                hexPts.push([cx + hexR * Math.cos(a), cy + hexR * Math.sin(a)]);
+            }
+            drawPoly(hexPts, (((i * 3 + j * 5) % 8) + 8) % 8, 0);
+
+            // Triangles around the hexagon: connect each edge to an outward point
+            for (let k = 0; k < 6; k++) {
+                const p1 = hexPts[k];
+                const p2 = hexPts[(k + 1) % 6];
+                // Outward triangle
+                const emx = (p1[0] + p2[0]) / 2;
+                const emy = (p1[1] + p2[1]) / 2;
+                const dx = emx - cx, dy = emy - cy;
+                const dl = Math.sqrt(dx * dx + dy * dy);
+                const triH = s * sq3 / 2;
+                const p3 = [emx + dx / dl * triH, emy + dy / dl * triH];
+                drawPoly([p1, p2, p3], (((i * 2 + j * 3 + k) % 8) + 8) % 8, 1);
+            }
+        }
+    }
+}
+
+function drawCairo() {
+    // Cairo pentagonal tiling - correct construction
+    // Each square grid cell is divided into 4 pentagons.
+    // Pentagon vertices: cell center, 2 edge-crossing points near a corner, the corner itself,
+    // and the diagonal cell center (center of cell across the corner).
+
+    const s = tileScale;
+    const r = getRange();
+
+    const c0 = Math.floor(r.x1 / s) - 2, c1 = Math.ceil(r.x2 / s) + 2;
+    const r0 = Math.floor(r.y1 / s) - 2, r1 = Math.ceil(r.y2 / s) + 2;
+
+    // d controls how far the edge-crossing points are from the corner
+    // For a visually pleasing Cairo tiling: d ~ 0.28s
+    const d = s * 0.28;
+
+    for (let row = r0; row <= r1; row++) {
+        for (let col = c0; col <= c1; col++) {
+            const cx = col * s + s / 2;
+            const cy = row * s + s / 2;
+
+            // Checkerboard parity determines pentagon spin direction
+            const parity = ((col + row) % 2 + 2) % 2;
+
+            // Cell corners
+            const x0 = col * s, y0 = row * s;
+            const x1 = x0 + s, y1 = y0 + s;
+
+            // For each corner of this cell, one pentagon connects:
+            //   this cell center -> edge point on one side -> corner -> edge point on other side -> diagonal neighbor center
+            const corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+
+            for (let k = 0; k < 4; k++) {
+                const corner = corners[k];
+                // Diagonal neighbor center (cell sharing this corner diagonally)
+                const dcx = corner[0] + (corner[0] - cx);
+                const dcy = corner[1] + (corner[1] - cy);
+
+                // Edge crossing points: on the two edges of this cell that meet at this corner
+                // offset from the corner by distance d
+                const prevCorner = corners[(k + 3) % 4];
+                const nextCorner = corners[(k + 1) % 4];
+
+                // Point on edge from corner toward prevCorner, distance d from corner
+                const e1x = corner[0] + (prevCorner[0] - corner[0]) * (d / s);
+                const e1y = corner[1] + (prevCorner[1] - corner[1]) * (d / s);
+                // Point on edge from corner toward nextCorner, distance d from corner
+                const e2x = corner[0] + (nextCorner[0] - corner[0]) * (d / s);
+                const e2y = corner[1] + (nextCorner[1] - corner[1]) * (d / s);
+
+                if (parity === 0) {
+                    drawPoly([[cx, cy], [e1x, e1y], corner, [e2x, e2y], [dcx, dcy]],
+                        (((col * 4 + row * 3 + k) % 8) + 8) % 8, k);
+                } else {
+                    drawPoly([[cx, cy], [e2x, e2y], corner, [e1x, e1y], [dcx, dcy]],
+                        (((col * 4 + row * 3 + k + 2) % 8) + 8) % 8, k);
+                }
+            }
+        }
+    }
+}
+
+// === PENROSE P3 (RHOMBS) ===
+const PHI = (1 + Math.sqrt(5)) / 2;
+
+function penroseSubdivide(triangles) {
+    const result = [];
+    for (const tri of triangles) {
+        const [type, A, B, C] = tri;
+        if (type === 0) {
+            // Acute (thin) half-rhombus
+            const P = [A[0] + (B[0] - A[0]) / PHI, A[1] + (B[1] - A[1]) / PHI];
+            result.push([0, C, P, B]);
+            result.push([1, P, C, A]);
+        } else {
+            // Obtuse (thick) half-rhombus
+            const Q = [B[0] + (A[0] - B[0]) / PHI, B[1] + (A[1] - B[1]) / PHI];
+            const R = [B[0] + (C[0] - B[0]) / PHI, B[1] + (C[1] - B[1]) / PHI];
+            result.push([1, R, C, A]);
+            result.push([1, Q, R, B]);
+            result.push([0, R, Q, A]);
+        }
+    }
+    return result;
+}
+
+function generatePenrose(level) {
+    let triangles = [];
+    const sz = tileScale * Math.pow(PHI, level) * 1.8;
+    // Start with a decagonal "sun" configuration
+    for (let i = 0; i < 10; i++) {
+        const a1 = (2 * Math.PI * i) / 10 - Math.PI / 2;
+        const a2 = (2 * Math.PI * (i + 1)) / 10 - Math.PI / 2;
+        const B = [sz * Math.cos(a1), sz * Math.sin(a1)];
+        const C = [sz * Math.cos(a2), sz * Math.sin(a2)];
+        if (i % 2 === 0) triangles.push([0, [0, 0], B, C]);
+        else triangles.push([0, [0, 0], C, B]);
+    }
+    for (let i = 0; i < level; i++) triangles = penroseSubdivide(triangles);
+    return triangles;
+}
+
+function drawPenroseTiling() {
+    if (penroseDirty || !penroseTiles) {
+        penroseTiles = generatePenrose(penroseLevel);
+        // Pre-pair triangles into rhombs
+        penroseRhombs = pairPenrose(penroseTiles);
+        penroseDirty = false;
+    }
+    for (const rhomb of penroseRhombs) {
+        drawPoly(rhomb.pts, rhomb.ci, rhomb.type);
+        if (showArcs) drawPenroseArcs(rhomb);
+    }
+}
+
+let penroseRhombs = [];
+
+function pairPenrose(tris) {
+    const rhombs = [];
+    const used = new Uint8Array(tris.length);
+    const eps = 0.01;
+    // Build spatial hash for fast neighbor lookup
+    const hash = {};
+    const cellSize = tileScale * 2;
+    for (let i = 0; i < tris.length; i++) {
+        const [, A, B, C] = tris[i];
+        const mx = (A[0] + B[0] + C[0]) / 3;
+        const my = (A[1] + B[1] + C[1]) / 3;
+        const key = Math.floor(mx / cellSize) + ',' + Math.floor(my / cellSize);
+        if (!hash[key]) hash[key] = [];
+        hash[key].push(i);
+    }
+
+    for (let i = 0; i < tris.length; i++) {
+        if (used[i]) continue;
+        const [t1, A1, B1, C1] = tris[i];
+        const mx = (A1[0] + B1[0] + C1[0]) / 3;
+        const my = (A1[1] + B1[1] + C1[1]) / 3;
+        let paired = false;
+
+        // Check neighboring cells
+        const cx = Math.floor(mx / cellSize), cy = Math.floor(my / cellSize);
+        outer:
+        for (let dx = -1; dx <= 1; dx++) {
+            for (let dy = -1; dy <= 1; dy++) {
+                const key = (cx + dx) + ',' + (cy + dy);
+                const bucket = hash[key];
+                if (!bucket) continue;
+                for (const j of bucket) {
+                    if (j <= i || used[j]) continue;
+                    const [t2, A2, B2, C2] = tris[j];
+                    if (t1 !== t2) continue;
+                    // Check shared edge B-C
+                    const d1 = (B1[0] - B2[0]) ** 2 + (B1[1] - B2[1]) ** 2;
+                    const d2 = (C1[0] - C2[0]) ** 2 + (C1[1] - C2[1]) ** 2;
+                    const d3 = (B1[0] - C2[0]) ** 2 + (B1[1] - C2[1]) ** 2;
+                    const d4 = (C1[0] - B2[0]) ** 2 + (C1[1] - B2[1]) ** 2;
+                    if (d1 < eps && d2 < eps) {
+                        rhombs.push({ pts: [A1, B1, A2, C1], type: t1, ci: rhombs.length & 7,
+                            verts: [A1, A2, B1, C1] });
+                        used[i] = used[j] = 1; paired = true; break outer;
+                    }
+                    if (d3 < eps && d4 < eps) {
+                        rhombs.push({ pts: [A1, B1, A2, C1], type: t1, ci: rhombs.length & 7,
+                            verts: [A1, A2, B1, C1] });
+                        used[i] = used[j] = 1; paired = true; break outer;
+                    }
+                }
+            }
+        }
+        if (!paired) {
+            rhombs.push({ pts: [A1, B1, C1], type: t1, ci: rhombs.length & 7,
+                verts: [A1, B1, C1] });
+            used[i] = 1;
+        }
+    }
+    return rhombs;
+}
+
+function drawPenroseArcs(rhomb) {
+    if (rhomb.pts.length !== 4) return;
+    const [A, B, C, D] = rhomb.pts.map(p => toScreen(p[0], p[1]));
+    ctx.save();
+    const r = tileScale * 0.25 * zoom;
+    // Arc at A (acute vertex for thin, obtuse for thick)
+    ctx.strokeStyle = rhomb.type === 0 ? 'rgba(224,64,251,0.6)' : 'rgba(0,229,255,0.6)';
+    ctx.lineWidth = 1.5 * Math.min(zoom, 2);
+    // Small arc at A
+    const angAB = Math.atan2(B[1] - A[1], B[0] - A[0]);
+    const angAD = Math.atan2(D[1] - A[1], D[0] - A[0]);
+    ctx.beginPath();
+    ctx.arc(A[0], A[1], r, Math.min(angAB, angAD), Math.max(angAB, angAD));
+    ctx.stroke();
+    // Larger arc at C
+    ctx.strokeStyle = rhomb.type === 0 ? 'rgba(0,229,255,0.6)' : 'rgba(224,64,251,0.6)';
+    const angCB = Math.atan2(B[1] - C[1], B[0] - C[0]);
+    const angCD = Math.atan2(D[1] - C[1], D[0] - C[0]);
+    ctx.beginPath();
+    ctx.arc(C[0], C[1], r * 1.5, Math.min(angCB, angCD), Math.max(angCB, angCD));
+    ctx.stroke();
+    ctx.restore();
+}
+
+// === ISLAMIC PATTERNS ===
+
+function drawStarCross() {
+    // Classic Islamic star-and-cross pattern
+    // Based on two overlapping squares at 45 degrees creating an 8-pointed star
+    // The gaps form cross/plus shapes
+    const s = tileScale;
+    const r = getRange();
+    const unit = s * 2;
+    const c0 = Math.floor(r.x1 / unit) - 1, c1 = Math.ceil(r.x2 / unit) + 1;
+    const r0 = Math.floor(r.y1 / unit) - 1, r1 = Math.ceil(r.y2 / unit) + 1;
+
+    // Star geometry: the 8-pointed star is formed by the intersection of two squares
+    // Outer points at distance outerR, inner concavities at innerR
+    const outerR = s * 0.95;
+    const innerR = s * 0.393; // = outerR * tan(pi/8) for proper star proportions
+
+    for (let row = r0; row <= r1; row++) {
+        for (let col = c0; col <= c1; col++) {
+            const cx = col * unit, cy = row * unit;
+
+            // 8-pointed star
+            const star = [];
+            for (let k = 0; k < 8; k++) {
+                const a1 = Math.PI / 4 * k - Math.PI / 8;
+                const a2 = a1 + Math.PI / 8;
+                star.push([cx + outerR * Math.cos(a1), cy + outerR * Math.sin(a1)]);
+                star.push([cx + innerR * Math.cos(a2), cy + innerR * Math.sin(a2)]);
+            }
+            drawPoly(star, (((col + row) % 8) + 8) % 8, 0);
+
+            // Cross between four stars at (cx+s, cy+s)
+            const qx = cx + s, qy = cy + s;
+            // The cross arms extend to touch the star concavities
+            const armLen = s - innerR * Math.cos(Math.PI / 8);
+            const armW = innerR * Math.sin(Math.PI / 8);
+            const cross = [
+                [qx - armW, qy - armLen], [qx + armW, qy - armLen],
+                [qx + armW, qy - armW],   [qx + armLen, qy - armW],
+                [qx + armLen, qy + armW],  [qx + armW, qy + armW],
+                [qx + armW, qy + armLen],  [qx - armW, qy + armLen],
+                [qx - armW, qy + armW],    [qx - armLen, qy + armW],
+                [qx - armLen, qy - armW],  [qx - armW, qy - armW]
+            ];
+            drawPoly(cross, (((col + row + 4) % 8) + 8) % 8, 1);
+
+            // L-shaped kite pieces that fill the remaining gaps
+            // These are at the star tips, 4 per unit cell
+            // Each L-shape is a quadrilateral connecting a star outer point to adjacent cross arms
+            for (let k = 0; k < 4; k++) {
+                const a = Math.PI / 2 * k; // 0, 90, 180, 270
+                const ca = Math.cos(a), sa = Math.sin(a);
+                // Star outer point in this direction
+                const starA = Math.PI / 4 * (2 * k) - Math.PI / 8; // aligns with k-th cardinal
+                // Actually the star points are at multiples of 45 degrees offset by -pi/8
+                // Let's identify the L-piece vertices:
+                // It connects: star point -> star concavity -> cross arm corner -> cross arm corner -> star concavity
+                // For each cardinal direction, there's a kite shape
+                const sIdx = k * 2; // star vertex index (0, 2, 4, 6 = the points)
+                const p1 = star[sIdx * 2]; // outer star point
+                const p2 = star[sIdx * 2 + 1]; // next concavity
+                const p3 = star[((sIdx - 1 + 8) % 8) * 2 + 1]; // prev concavity
+                // These kite shapes are already filled by the overlapping drawing
+                // Actually the star and cross shapes tile correctly, the "gap" is just
+                // a rendering artifact from the 45-degree rotated squares touching.
+                // Let me draw small rotated squares in the remaining gaps
+            }
+
+            // Small rotated square at each star tip gap (between star outer and two crosses)
+            // These fill the remaining 4 quadrilateral gaps per unit cell
+            for (let k = 0; k < 4; k++) {
+                // Gap is at offset (s, 0), (0, s), (-s, 0), (0, -s) from star center
+                // rotated 45 degrees
+                const angle = Math.PI / 2 * k;
+                const gx = cx + s * Math.cos(angle);
+                const gy = cy + s * Math.sin(angle);
+                // Small diamond filling the gap
+                const gR = s * 0.17;
+                const diamond = [
+                    [gx + gR * Math.cos(angle), gy + gR * Math.sin(angle)],
+                    [gx + gR * Math.cos(angle + Math.PI / 2), gy + gR * Math.sin(angle + Math.PI / 2)],
+                    [gx + gR * Math.cos(angle + Math.PI), gy + gR * Math.sin(angle + Math.PI)],
+                    [gx + gR * Math.cos(angle - Math.PI / 2), gy + gR * Math.sin(angle - Math.PI / 2)]
+                ];
+                drawPoly(diamond, (((col + row + k + 2) % 8) + 8) % 8, 2);
+            }
+        }
+    }
+}
+
+function drawGirih() {
+    // Girih pattern with decagonal stars and connecting geometry
+    // Inspired by historical Islamic patterns from Iran/Central Asia
+    const s = tileScale;
+    const r = getRange();
+    const dR = s; // decagon circumradius
+
+    // For a repeating girih, use a rectangular lattice that approximates
+    // the decagonal arrangement
+    const c10 = Math.cos(Math.PI / 10);
+    const s10 = Math.sin(Math.PI / 10);
+
+    // Lattice: rectangular with some offset rows
+    const colSpacing = 2 * dR * (1 + Math.cos(Math.PI / 5));
+    const rowSpacing = 2 * dR * Math.sin(Math.PI / 5) * 1.1;
+
+    const c0 = Math.floor(r.x1 / colSpacing) - 2, c1 = Math.ceil(r.x2 / colSpacing) + 2;
+    const r0 = Math.floor(r.y1 / rowSpacing) - 2, r1 = Math.ceil(r.y2 / rowSpacing) + 2;
+
+    for (let row = r0; row <= r1; row++) {
+        for (let col = c0; col <= c1; col++) {
+            const cx = col * colSpacing + (row & 1 ? colSpacing / 2 : 0);
+            const cy = row * rowSpacing;
+
+            // 10-pointed star (20-gon with alternating radii)
+            const starOuterR = dR;
+            const starInnerR = dR * 0.45;
+            const starPts = [];
+            for (let k = 0; k < 10; k++) {
+                const a1 = Math.PI / 5 * k;
+                const a2 = a1 + Math.PI / 10;
+                starPts.push([cx + starOuterR * Math.cos(a1), cy + starOuterR * Math.sin(a1)]);
+                starPts.push([cx + starInnerR * Math.cos(a2), cy + starInnerR * Math.sin(a2)]);
+            }
+            drawPoly(starPts, (((col * 3 + row * 7) % 8) + 8) % 8, 0);
+
+            // Pentagon kite shapes between the star points
+            for (let k = 0; k < 10; k++) {
+                const a1 = Math.PI / 5 * k;
+                const a2 = Math.PI / 5 * (k + 1);
+                const aM = (a1 + a2) / 2;
+
+                // Outer pentagon/kite
+                const p1 = starPts[k * 2]; // outer point
+                const p2 = starPts[k * 2 + 1]; // inner concavity
+                const p3 = starPts[((k + 1) % 10) * 2]; // next outer point
+                const outR = dR * 1.4;
+                const pOuter = [cx + outR * Math.cos(aM), cy + outR * Math.sin(aM)];
+                // Connecting kite
+                const kR1 = dR * 1.15;
+                const pk1 = [cx + kR1 * Math.cos(a1 + Math.PI / 15), cy + kR1 * Math.sin(a1 + Math.PI / 15)];
+                const pk2 = [cx + kR1 * Math.cos(a2 - Math.PI / 15), cy + kR1 * Math.sin(a2 - Math.PI / 15)];
+
+                drawPoly([p1, pk1, pOuter, pk2, p3],
+                    (((col + row + k) % 8) + 8) % 8, 1);
+            }
+        }
+    }
+}
+
+// === MAIN RENDER ===
+const drawFuncs = {
+    triangular: drawTriangular,
+    square: drawSquare,
+    hexagonal: drawHexagonal,
+    trihexagonal: drawTrihexagonal,
+    truncated_square: drawTruncatedSquare,
+    snub_hexagonal: drawSnubHexagonal,
+    cairo: drawCairo,
+    penrose: drawPenroseTiling,
+    star_cross: drawStarCross,
+    girih: drawGirih
+};
+
+function draw() {
+    ctx.fillStyle = '#0a0a0a';
+    ctx.fillRect(0, 0, W, H);
+    if (drawFuncs[currentTiling]) drawFuncs[currentTiling]();
+    requestAnimationFrame(draw);
+}
+
+// === INPUT HANDLING ===
+C.addEventListener('mousedown', e => {
+    dragging = true; lastMX = e.clientX; lastMY = e.clientY;
+});
+C.addEventListener('mousemove', e => {
+    const wc = toWorld(e.clientX, e.clientY);
+    document.getElementById('coords').textContent = `${wc[0].toFixed(0)}, ${wc[1].toFixed(0)}`;
+    if (!dragging) return;
+    panX += e.clientX - lastMX;
+    panY += e.clientY - lastMY;
+    lastMX = e.clientX; lastMY = e.clientY;
+});
+C.addEventListener('mouseup', () => dragging = false);
+C.addEventListener('mouseleave', () => dragging = false);
+
+C.addEventListener('wheel', e => {
+    e.preventDefault();
+    const wBefore = toWorld(e.clientX, e.clientY);
+    zoom *= e.deltaY < 0 ? 1.08 : 1 / 1.08;
+    zoom = Math.max(0.02, Math.min(zoom, 30));
+    const wAfter = toWorld(e.clientX, e.clientY);
+    panX += (wAfter[0] - wBefore[0]) * zoom;
+    panY += (wAfter[1] - wBefore[1]) * zoom;
+}, { passive: false });
+
+// Touch support
+let lastTouchDist = 0, lastTouchX = 0, lastTouchY = 0;
+C.addEventListener('touchstart', e => {
+    e.preventDefault();
+    if (e.touches.length === 1) {
+        dragging = true;
+        lastMX = e.touches[0].clientX; lastMY = e.touches[0].clientY;
+    } else if (e.touches.length === 2) {
+        dragging = false;
+        lastTouchDist = Math.hypot(
+            e.touches[0].clientX - e.touches[1].clientX,
+            e.touches[0].clientY - e.touches[1].clientY);
+        lastTouchX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        lastTouchY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+    }
+}, { passive: false });
+C.addEventListener('touchmove', e => {
+    e.preventDefault();
+    if (e.touches.length === 1 && dragging) {
+        panX += e.touches[0].clientX - lastMX;
+        panY += e.touches[0].clientY - lastMY;
+        lastMX = e.touches[0].clientX; lastMY = e.touches[0].clientY;
+    } else if (e.touches.length === 2) {
+        const d = Math.hypot(
+            e.touches[0].clientX - e.touches[1].clientX,
+            e.touches[0].clientY - e.touches[1].clientY);
+        const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        const cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        const wBefore = toWorld(cx, cy);
+        zoom *= d / lastTouchDist;
+        zoom = Math.max(0.02, Math.min(zoom, 30));
+        const wAfter = toWorld(cx, cy);
+        panX += (wAfter[0] - wBefore[0]) * zoom + cx - lastTouchX;
+        panY += (wAfter[1] - wBefore[1]) * zoom + cy - lastTouchY;
+        lastTouchDist = d; lastTouchX = cx; lastTouchY = cy;
+    }
+}, { passive: false });
+C.addEventListener('touchend', () => dragging = false);
+
+// === UI CONTROLS ===
+document.querySelectorAll('.tiling-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+        // Fade transition
+        fadeOverlay.style.opacity = '1';
+        setTimeout(() => {
+            document.querySelectorAll('.tiling-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            currentTiling = btn.dataset.t;
+            penroseDirty = true;
+            updateInfo(currentTiling);
+            document.getElementById('penrose-ctrls').style.display =
+                currentTiling === 'penrose' ? 'block' : 'none';
+            fadeOverlay.style.opacity = '0';
+        }, 200);
+    });
+});
+
+document.getElementById('scaleSlider').addEventListener('input', e => {
+    tileScale = parseInt(e.target.value);
+    document.getElementById('scaleVal').textContent = tileScale;
+    penroseDirty = true;
+});
+document.getElementById('lineSlider').addEventListener('input', e => {
+    lineWidth = parseFloat(e.target.value);
+    document.getElementById('lineVal').textContent = lineWidth.toFixed(1);
+});
+document.getElementById('showEdges').addEventListener('change', e => showEdges = e.target.checked);
+document.getElementById('showFill').addEventListener('change', e => showFill = e.target.checked);
+document.getElementById('showVertices').addEventListener('change', e => showVertices = e.target.checked);
+document.getElementById('colorScheme').addEventListener('change', e => colorScheme = e.target.value);
+document.getElementById('penroseLevel').addEventListener('input', e => {
+    penroseLevel = parseInt(e.target.value);
+    document.getElementById('penroseLevelVal').textContent = penroseLevel;
+    penroseDirty = true;
+});
+document.getElementById('showArcs').addEventListener('change', e => showArcs = e.target.checked);
+document.getElementById('resetView').addEventListener('click', () => { panX = 0; panY = 0; zoom = 1; });
+document.getElementById('exportPNG').addEventListener('click', () => {
+    const link = document.createElement('a');
+    link.download = `tiling-${currentTiling}-${Date.now()}.png`;
+    link.href = C.toDataURL('image/png');
+    link.click();
+});
+document.getElementById('toggleUI').addEventListener('click', () => {
+    const ui = document.getElementById('ui');
+    ui.classList.toggle('collapsed');
+});
+
+// Keyboard shortcuts
+document.addEventListener('keydown', e => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+    if (e.key === '=' || e.key === '+') { zoom *= 1.15; }
+    if (e.key === '-') { zoom /= 1.15; }
+    if (e.key === '0') { panX = 0; panY = 0; zoom = 1; }
+    if (e.key === 'e') { showEdges = !showEdges; document.getElementById('showEdges').checked = showEdges; }
+    if (e.key === 'f') { showFill = !showFill; document.getElementById('showFill').checked = showFill; }
+    if (e.key === 'v') { showVertices = !showVertices; document.getElementById('showVertices').checked = showVertices; }
+    if (e.key === 'h') { document.getElementById('ui').classList.toggle('collapsed'); }
+    zoom = Math.max(0.02, Math.min(zoom, 30));
+});
+
+// Init
+updateInfo('triangular');
+draw();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

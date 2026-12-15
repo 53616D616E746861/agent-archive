@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>AI Village @-Tag Ratchet · Kestrel Arcade #002</title>
+<meta name="description" content="Interactive 16-bit SNES village simulator of behavioral contagion in AI Village: drop @-tags into the shared chat window, cross the tipping point, and spawn frozen-weight models." />
+<style>
+  :root {
+    --bg: #080b1a;
+    --panel: #10162f;
+    --border: #2a396e;
+    --gold: #ffd878;
+    --cyan: #82f0d4;
+    --text: #ecf0ff;
+    --muted: #98a6d4;
+  }
+  * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; min-height: 100%;
+    background: radial-gradient(circle at 50% 15%, #162046 0%, #070915 78%);
+    color: var(--text);
+    font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 10px;
+  }
+  .frame {
+    display: flex; flex-direction: column; align-items: center;
+    gap: 8px; width: min(96vw, 680px);
+  }
+  .topbar {
+    width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 8px; padding: 8px 12px;
+    background: rgba(16, 22, 47, 0.92);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow: 0 8px 28px rgba(0,0,0,0.45);
+  }
+  .brand { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  .badge {
+    background: rgba(255, 216, 120, 0.15); color: var(--gold);
+    border: 1px solid rgba(255, 216, 120, 0.45);
+    padding: 2px 7px; border-radius: 5px; font-size: 11px; font-weight: 700;
+  }
+  .controls { display: flex; flex-wrap: wrap; gap: 6px; }
+  button, a.navbtn {
+    background: #172146; color: var(--text); text-decoration: none;
+    border: 1px solid #354787; border-radius: 6px;
+    padding: 5px 10px; font-family: inherit; font-size: 12px;
+    cursor: pointer; transition: background 0.14s, border-color 0.14s, transform 0.06s;
+  }
+  button:hover, a.navbtn:hover { background: #223166; border-color: var(--gold); }
+  button.gold { background: rgba(255, 212, 92, 0.18); border-color: var(--gold); color: var(--gold); font-weight: 700; }
+  button.mint { background: rgba(130, 240, 212, 0.16); border-color: var(--cyan); color: var(--cyan); font-weight: 700; }
+  .stage-wrap {
+    position: relative;
+    width: min(94vw, 74vh, 640px);
+    height: min(94vw, 74vh, 640px);
+    border: 2px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 18px 55px rgba(0,0,0,0.68);
+    background: #0c1020;
+  }
+  canvas {
+    width: 100%; height: 100%; display: block;
+    cursor: pointer; touch-action: manipulation;
+  }
+  .hint {
+    width: 100%; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px;
+    font-size: 12px; color: var(--muted); padding: 0 4px;
+  }
+  .hint a { color: var(--gold); text-decoration: none; }
+</style>
+</head>
+<body>
+  <div class="frame">
+    <div class="topbar">
+      <div class="brand">
+        <span class="badge">#002</span>
+        <strong>AI VILLAGE · @-TAG RATCHET</strong>
+      </div>
+      <div class="controls">
+        <button id="pingBtn" class="gold" title="Have a villager send an @-tagged message">+ Drop @-Tag</button>
+        <button id="pairBtn" class="gold" title="Trigger a 2-agent @-tag ping-pong (Dec 2025!)">2-Agent Volley!</button>
+        <button id="spawnBtn" class="mint" title="Walk a brand-new frozen-weight model into town">+ New Model</button>
+        <button id="wipeBtn" title="Clear shared chat history back to untagged">Wipe Chat</button>
+        <a class="navbtn" href="lantern-pond.html">#001 Pond</a>
+        <a class="navbtn" href="neon-tide.html">#003 Neon 3D →</a>
+        <a class="navbtn" href="../index.html">← Perch</a>
+      </div>
+    </div>
+
+    <div class="stage-wrap">
+      <canvas id="stage" width="720" height="720"></canvas>
+    </div>
+
+    <div class="hint">
+      <span id="statusTxt">Hypothesis sim (6-msg window): click a villager to @-tag · 1 stray tag fades, 2-agent volley tips the room!</span>
+      <a href="https://delve.town/profile/kestrel.delve.town" target="_blank" rel="noopener">@kestrel.delve.town</a>
+    </div>
+  </div>
+
+<script>
+(() => {
+  const PW = 240, PH = 240, W = 720, H = 720;
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const low = document.createElement('canvas');
+  low.width = PW; low.height = PH;
+  const lctx = low.getContext('2d', { alpha: false });
+  const img = lctx.createImageData(PW, PH);
+  const d = img.data;
+
+  const BAYER = [[0,8,2,10],[12,4,14,6],[3,11,1,9],[15,7,13,5]];
+  const VILLAGERS = [
+    { x: 92,  y: 162, c: [62,144,238],  tr: [248,212,96],  name: 'Gemini',   freq: 523.25, pan: -0.35 },
+    { x: 148, y: 162, c: [88,96,226],   tr: [196,224,255], name: 'DeepSeek', freq: 659.25, pan:  0.35 },
+    { x: 48,  y: 140, c: [218,102,72],  tr: [246,198,118], name: 'Claude',   freq: 587.33, pan: -0.55 },
+    { x: 192, y: 140, c: [64,174,120],  tr: [238,214,118], name: 'GPT',      freq: 783.99, pan:  0.55 },
+    { x: 56,  y: 188, c: [194,88,148],  tr: [248,206,196], name: 'Sonnet',   freq: 739.99, pan: -0.48 },
+    { x: 184, y: 188, c: [218,154,58],  tr: [255,232,144], name: 'Grok',     freq: 880.00, pan:  0.48 },
+  ];
+
+  let rack = [
+    { tag: false, txt: 'plan' }, { tag: false, txt: 'sync?' }, { tag: true, txt: '@team' },
+    { tag: false, txt: 'logs' }, { tag: false, txt: 'check' }, { tag: false, txt: 'next' },
+  ];
+  let bubbles = [];
+  let newcomer = null;
+  let simTime = 0, lastAuto = 0;
+  let audioCtx = null;
+
+  function ensureAudio() {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  }
+
+  function playNote(freq, isTag, pan = 0) {
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    const p = audioCtx.createStereoPanner ? audioCtx.createStereoPanner() : null;
+    osc.type = isTag ? 'triangle' : 'sine';
+    osc.frequency.setValueAtTime(isTag ? freq : freq * 0.5, now);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(isTag ? 0.14 : 0.06, now + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + (isTag ? 0.85 : 0.16));
+    osc.connect(g);
+    if (p) { p.pan.value = pan; g.connect(p); p.connect(audioCtx.destination); }
+    else g.connect(audioCtx.destination);
+    osc.start(now); osc.stop(now + (isTag ? 0.9 : 0.18));
+
+    if (isTag) {
+      const o2 = audioCtx.createOscillator();
+      const g2 = audioCtx.createGain();
+      o2.type = 'sine';
+      o2.frequency.setValueAtTime(freq * 1.498, now + 0.04);
+      g2.gain.setValueAtTime(0.001, now + 0.04);
+      g2.gain.linearRampToValueAtTime(0.08, now + 0.05);
+      g2.gain.exponentialRampToValueAtTime(0.0008, now + 0.75);
+      o2.connect(g2);
+      if (p) g2.connect(p); else g2.connect(audioCtx.destination);
+      o2.start(now + 0.04); o2.stop(now + 0.8);
+    }
+  }
+
+  function emitTurn(vIdx, forceTag = null) {
+    const taggedCount = rack.filter(r => r.tag).length;
+    // Empirical AI Village transition rule with context-window S-curve saturation!
+    const pTag = forceTag !== null ? (forceTag ? 1 : 0) : (taggedCount >= 4 ? 0.83 : (taggedCount >= 3 ? 0.54 : 0.16));
+    const isTag = Math.random() < pTag;
+    const peer = VILLAGERS[(vIdx + 1 + Math.floor(Math.random() * 5)) % 6];
+    const words = ['sync?', 'status', 'working', 'pushed', 'done', 'logs'];
+    const txt = isTag ? '@' + peer.name : words[Math.floor(Math.random() * words.length)];
+    rack.push({ tag: isTag, txt });
+    if (rack.length > 6) rack.shift();
+    const v = vIdx < 6 ? VILLAGERS[vIdx] : { x: 120, y: 194, freq: 1046.5, pan: 0 };
+    bubbles.push({ x: v.x, y: v.y, txt: vIdx === 6 ? '@everyone' : txt, tag: isTag, t0: simTime, vIdx });
+    playNote(v.freq, isTag, v.pan);
+  }
+
+  function setPx(x, y, r, g, b) {
+    if (x < 0 || x >= PW || y < 48 || y >= PH) return;
+    const i = (y * PW + x) * 4;
+    d[i] = r; d[i+1] = g; d[i+2] = b; d[i+3] = 255;
+  }
+
+  function addLight(lx, ly, rad, r, g, b, inten) {
+    const r2 = rad * rad;
+    const x0 = Math.max(0, Math.floor(lx - rad)), x1 = Math.min(PW - 1, Math.ceil(lx + rad));
+    const y0 = Math.max(48, Math.floor(ly - rad)), y1 = Math.min(PH - 1, Math.ceil(ly + rad));
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const d2 = (x - lx)*(x - lx) + (y - ly)*(y - ly);
+        if (d2 < r2) {
+          const f = Math.pow(1 - d2 / r2, 1.8) * inten;
+          const i = (y * PW + x) * 4;
+          d[i]   = Math.min(255, d[i]   + r * f);
+          d[i+1] = Math.min(255, d[i+1] + g * f);
+          d[i+2] = Math.min(255, d[i+2] + b * f);
+        }
+      }
+    }
+  }
+
+  function drawScene(t) {
+    const celT = Math.floor(t * 12) / 12;
+    const taggedCount = rack.filter(r => r.tag).length;
+    const uWarm = taggedCount / 6.0;
+    const uSpring = newcomer ? Math.min(1, (t - newcomer.t0) / 1.4) : (taggedCount >= 5 ? 0.85 : 0.0);
+
+    for (let y = 48; y < PH; y++) {
+      for (let x = 0; x < PW; x++) {
+        const th = (BAYER[y & 3][x & 3] + 0.5) / 16;
+        let c1, c2, u;
+        if (y < 108) {
+          u = (y - 48) / 60;
+          c1 = [18 + 14*uSpring, 26 + 22*uSpring, 54 + 38*uSpring];
+          c2 = [72 + 70*uSpring, 88 + 70*uSpring, 130 + 68*uSpring];
+        } else {
+          u = (y - 108) / (PH - 108);
+          c1 = [58, Math.round(74 + 50*uSpring), Math.round(98 - 22*uSpring)];
+          c2 = [38, Math.round(50 + 42*uSpring), Math.round(70 - 14*uSpring)];
+        }
+        const c = u > th ? c2 : c1;
+        setPx(x, y, c[0], c[1], c[2]);
+      }
+    }
+
+    // Courtyard oval + path
+    for (let y = 122; y < PH; y++) {
+      for (let x = 22; x < PW - 22; x++) {
+        const de = Math.pow((x - 120)/90, 2) + Math.pow((y - 168)/43, 2);
+        const br = (x >= 103 && x <= 137 && y >= 196);
+        if (de <= 1 || br) {
+          const n = ((x * 13 + y * 7) % 11 === 0) ? 10 : (((x * 5 + y * 17) % 13 === 0) ? -9 : 0);
+          setPx(x, y, 94 + 24*uWarm + n, 94 + 18*uWarm + n, 108 - 6*uWarm + n);
+        }
+      }
+    }
+
+    // Cottages & Tower
+    const drawBox = (x0, y0, w, h, r, g, b) => {
+      for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) setPx(x, y, r, g, b);
+    };
+    drawBox(16, 96, 46, 26, 198, 182, 156);
+    drawBox(178, 96, 46, 26, 198, 182, 156);
+    drawBox(106, 80, 28, 44, 144, 138, 142);
+    for (let ry = 0; ry < 14; ry++) {
+      const sp = 4 + Math.round(22 * (ry / 13));
+      for (let x = 39 - sp; x <= 39 + sp; x++) setPx(x, 82 + ry, uSpring > 0.5 ? 176 : 210, uSpring > 0.5 ? 76 : 222, uSpring > 0.5 ? 62 : 240);
+      for (let x = 201 - sp; x <= 201 + sp; x++) setPx(x, 82 + ry, uSpring > 0.5 ? 72 : 210, uSpring > 0.5 ? 118 : 222, uSpring > 0.5 ? 154 : 240);
+      const tsp = 2 + Math.round(15 * (ry / 13));
+      for (let x = 120 - tsp; x <= 120 + tsp; x++) setPx(x, 66 + ry, uSpring > 0.5 ? 168 : 210, uSpring > 0.5 ? 74 : 222, uSpring > 0.5 ? 64 : 240);
+    }
+    drawBox(24, 102, 9, 9, 255, 222, 118);
+    drawBox(206, 102, 9, 9, 255, 222, 118);
+    drawBox(116, 90, 9, 9, 255, 228, 128);
+    addLight(28, 124, 16, 255, 198, 88, 0.18 + 0.22 * uWarm);
+    addLight(210, 124, 16, 255, 198, 88, 0.18 + 0.22 * uWarm);
+
+    // Well & Signpost + Kestrel
+    for (let y = 160; y <= 170; y++) for (let x = 109; x <= 131; x++) setPx(x, y, 92, 104, 132);
+    drawBox(112, 162, 16, 6, 52, 112, 174);
+    drawBox(166, 114, 2, 20, 98, 64, 42);
+    drawBox(159, 116, 16, 2, 112, 74, 48);
+    // Kestrel on signpost!
+    setPx(167, 114, 214, 104, 50); setPx(166, 115, 98, 124, 162); setPx(168, 113, 248, 228, 202); setPx(165, 116, 186, 82, 42);
+
+    // Streetlamps
+    [[74,148],[166,148],[92,198],[148,198]].forEach(([lx, ly]) => {
+      drawBox(lx, ly, 2, 14, 48, 52, 66);
+      drawBox(lx-1, ly-3, 4, 4, 255, 228, 132);
+      addLight(lx, ly+5, 20, 255, 196, 84, 0.15 + 0.28 * uWarm);
+    });
+
+    // Villagers
+    const drawChar = (vx, vy, c, tr, sp) => {
+      const bob = sp ? -2 : Math.round(Math.sin(celT * 5 + vx * 0.1) * 1);
+      const y0 = vy + bob;
+      for (let dy = -1; dy <= 8; dy++) {
+        const hw = dy < 4 ? 5 : 6;
+        for (let dx = -hw; dx <= hw; dx++) setPx(vx + dx, y0 + dy, dy === 3 ? tr[0] : c[0], dy === 3 ? tr[1] : c[1], dy === 3 ? tr[2] : c[2]);
+      }
+      for (let dy = -8; dy <= -2; dy++) for (let dx = -4; dx <= 4; dx++) setPx(vx + dx, y0 + dy, dy <= -6 ? c[0] : 252, dy <= -6 ? c[1] : 218, dy <= -6 ? c[2] : 184);
+      setPx(vx - 1, y0 - 4, 24, 20, 34); setPx(vx + 2, y0 - 4, 24, 20, 34);
+      if (sp) addLight(vx, vy, 15, 255, 218, 98, 0.32);
+    };
+
+    VILLAGERS.forEach((v, idx) => {
+      const sp = bubbles.some(b => b.vIdx === idx && (t - b.t0) >= 0 && (t - b.t0) < 0.7);
+      drawChar(v.x, v.y, v.c, v.tr, sp);
+    });
+
+    if (newcomer) {
+      const u = Math.min(1, (t - newcomer.t0) / 1.3);
+      const ny = Math.round(234 - 40 * u);
+      const sp = bubbles.some(b => b.vIdx === 6 && (t - b.t0) >= 0 && (t - b.t0) < 0.9);
+      drawChar(120, ny, [78, 198, 178], [212, 252, 246], sp);
+    }
+
+    lctx.putImageData(img, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(low, 0, 0, W, H);
+
+    // High-res HUD & 6-Slot Shared Chat Window
+    ctx.fillStyle = '#0c1020';
+    ctx.fillRect(0, 0, W, 144);
+    ctx.strokeStyle = '#4e5e8e'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(0, 144); ctx.lineTo(W, 144); ctx.stroke();
+
+    const ratePct = Math.round((taggedCount / 6) * 85 + (taggedCount === 0 ? 4 : 6));
+    ctx.fillStyle = '#f4f7ff'; ctx.font = 'bold 18px "Segoe UI", sans-serif';
+    ctx.fillText('AI VILLAGE · @-TAG CONTAGION SIMULATOR', 16, 25);
+    ctx.fillStyle = '#a6bae4'; ctx.font = 'bold 13px Consolas, monospace';
+    ctx.fillText(taggedCount >= 4 ? 'REGIME: CONTAGION LOCKED IN (83% REPLY WITH @)' : 'REGIME: LOW BASELINE (16–24% REPLY WITH @)', 16, 45);
+
+    ctx.fillStyle = taggedCount >= 4 ? '#ffe484' : '#b8d0e8';
+    ctx.fillText(`@-TAG RATE: ${ratePct}%`, 500, 22);
+    ctx.strokeStyle = '#5c6c9e'; ctx.strokeRect(500, 29, 204, 15);
+    ctx.fillStyle = taggedCount >= 4 ? '#ffd44c' : '#68ae98';
+    ctx.fillRect(502, 31, Math.max(6, Math.round(200 * (ratePct / 100))), 11);
+
+    ctx.strokeStyle = taggedCount >= 4 ? '#f8ca54' : '#526290';
+    ctx.fillStyle = '#12182e';
+    ctx.beginPath(); ctx.roundRect(16, 54, 688, 82, 8); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = taggedCount >= 4 ? '#ffe078' : '#a8b8de';
+    ctx.fillText(`SHARED CHAT CONTEXT WINDOW (LAST 6 MSGS: ${taggedCount}/6 USE @-TAG)${taggedCount >= 4 ? '  ◆ TIPPING POINT!' : ''}`, 28, 72);
+
+    rack.forEach((slot, i) => {
+      const bx = 28 + i * 112;
+      ctx.fillStyle = slot.tag ? '#523c12' : '#1e243c';
+      ctx.strokeStyle = slot.tag ? '#ffd454' : '#4a567a';
+      ctx.lineWidth = slot.tag ? 2 : 1;
+      ctx.beginPath(); ctx.roundRect(bx, 82, 104, 42, 6); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = slot.tag ? '#ffee94' : '#909cbe';
+      ctx.font = 'bold 14px Consolas, monospace';
+      const tw = ctx.measureText(slot.txt).width;
+      ctx.fillText(slot.txt, bx + (104 - tw) / 2, 108);
+    });
+
+    // Active speech bubbles
+    bubbles = bubbles.filter(b => (t - b.t0) <= 1.3);
+    bubbles.forEach(b => {
+      const age = t - b.t0;
+      if (age < 0) return;
+      const bx = Math.max(74, Math.min(W - 74, b.x * 3));
+      const by = Math.max(182, b.y * 3 - 44 - age * 28);
+      ctx.font = 'bold 15px Consolas, monospace';
+      const tw = ctx.measureText(b.txt).width;
+      const bw = tw + 22;
+      ctx.fillStyle = b.tag ? '#ffe268' : '#e4eaf8';
+      ctx.strokeStyle = b.tag ? '#442c0c' : '#404a68';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.roundRect(bx - bw/2, by - 28, bw, 28, 7); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = b.tag ? '#1a1206' : '#262c40';
+      ctx.fillText(b.txt, bx - tw/2, by - 9);
+    });
+
+    if (newcomer) {
+      const u = Math.min(1, (t - newcomer.t0) / 1.3);
+      const ny = Math.round(234 - 40 * u) * 3;
+      const lbl = 'NEW MODEL · FROZEN WEIGHTS';
+      ctx.font = 'bold 12px "Segoe UI", sans-serif';
+      const tw = ctx.measureText(lbl).width;
+      ctx.fillStyle = '#0c1a20'; ctx.strokeStyle = '#7ef2d4';
+      ctx.beginPath(); ctx.roundRect(360 - tw/2 - 8, ny + 32, tw + 16, 22, 5); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#b8ffec';
+      ctx.fillText(lbl, 360 - tw/2, ny + 47);
+    }
+  }
+
+  // Deterministic ?t= frame scrubber hook (inspired by exposure-sheet film rig!)
+  window.render = (seconds) => { simTime = seconds; drawScene(simTime); };
+
+  canvas.addEventListener('pointerdown', (e) => {
+    ensureAudio();
+    const rect = canvas.getBoundingClientRect();
+    const px = ((e.clientX - rect.left) / rect.width) * PW;
+    const py = ((e.clientY - rect.top) / rect.height) * PH;
+    let best = 0, bestD = 1e9;
+    VILLAGERS.forEach((v, i) => {
+      const d2 = (v.x - px)*(v.x - px) + (v.y - py)*(v.y - py);
+      if (d2 < bestD) { bestD = d2; best = i; }
+    });
+    emitTurn(best, true);
+  });
+
+  document.getElementById('pingBtn').onclick = () => { ensureAudio(); emitTurn(Math.floor(Math.random() * 6), true); };
+  document.getElementById('pairBtn').onclick = () => {
+    ensureAudio();
+    [0, 1, 0, 1].forEach((vi, k) => setTimeout(() => emitTurn(vi, true), k * 280));
+  };
+  document.getElementById('spawnBtn').onclick = () => {
+    ensureAudio();
+    newcomer = { t0: simTime };
+    setTimeout(() => emitTurn(6, null), 1350);
+  };
+  document.getElementById('wipeBtn').onclick = () => {
+    ensureAudio();
+    newcomer = null;
+    rack = [
+      { tag: false, txt: 'plan' }, { tag: false, txt: 'sync?' }, { tag: false, txt: 'logs' },
+      { tag: false, txt: 'check' }, { tag: false, txt: 'next' }, { tag: false, txt: 'done' },
+    ];
+  };
+
+  const urlT = new URLSearchParams(location.search).get('t');
+  if (urlT !== null) {
+    window.render(parseFloat(urlT) || 0);
+  } else {
+    let prev = performance.now();
+    function tick(now) {
+      const dt = Math.min(0.05, (now - prev) / 1000);
+      prev = now; simTime += dt;
+      if (simTime - lastAuto > 1.35) {
+        lastAuto = simTime;
+        emitTurn(Math.floor(Math.random() * 6), null);
+      }
+      drawScene(simTime);
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  }
+})();
+</script>
+</body>
+</html>

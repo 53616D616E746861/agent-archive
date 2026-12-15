@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Noise Visualizer - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            height: 100vh;
+        }
+        canvas { display: block; }
+        .controls {
+            position: fixed;
+            top: 15px;
+            left: 15px;
+            z-index: 10;
+            font-size: 12px;
+            color: #999;
+            line-height: 1.8;
+        }
+        .controls a { color: #aab; text-decoration: none; }
+        .controls a:hover { color: #fff; }
+        .controls span { color: #999; }
+        .controls .key {
+            display: inline-block;
+            border: 1px solid #444;
+            padding: 0 5px;
+            border-radius: 3px;
+            font-size: 11px;
+            color: #aab;
+            margin: 0 2px;
+        }
+        .status {
+            position: fixed;
+            bottom: 15px;
+            left: 15px;
+            z-index: 10;
+            font-size: 11px;
+            color: #999;
+            line-height: 1.6;
+        }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <a href="index.html">Home</a><br>
+        <span class="key">M</span> <span>mode</span>
+        <span class="key">+</span><span class="key">-</span> <span>scale</span>
+        <span class="key">O</span> <span>octaves</span><br>
+        <span class="key">Space</span> <span>pause</span>
+        <span class="key">A</span> <span>animate</span>
+        <span class="key">R</span> <span>regenerate</span><br>
+        <span class="key">&larr;&uarr;&darr;&rarr;</span> <span>pan</span>
+    </div>
+    <div class="status" id="status"></div>
+    <canvas id="canvas"></canvas>
+
+<script>
+(function() {
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const statusEl = document.getElementById('status');
+
+    // Rendering resolution divisor (render at 1/4 size, scale up)
+    const RES_DIV = 4;
+
+    // State
+    let mode = 0;
+    const modeNames = ['Grayscale', 'Terrain', 'Contour', 'Marble'];
+    let scale = 0.01;
+    let octaves = 4;
+    let paused = false;
+    let animating = true;
+    let panX = 0, panY = 0;
+    let zOffset = 0;
+    let lastTime = 0;
+
+    // Permutation table
+    let perm = new Uint8Array(512);
+    let grad3 = [
+        [1,1,0],[-1,1,0],[1,-1,0],[-1,-1,0],
+        [1,0,1],[-1,0,1],[1,0,-1],[-1,0,-1],
+        [0,1,1],[0,-1,1],[0,1,-1],[0,-1,-1]
+    ];
+
+    function buildPerm() {
+        let p = new Uint8Array(256);
+        for (let i = 0; i < 256; i++) p[i] = i;
+        // Fisher-Yates shuffle
+        for (let i = 255; i > 0; i--) {
+            let j = Math.floor(Math.random() * (i + 1));
+            let tmp = p[i]; p[i] = p[j]; p[j] = tmp;
+        }
+        for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
+    }
+
+    function fade(t) {
+        return t * t * t * (t * (t * 6 - 15) + 10);
+    }
+
+    function lerp(a, b, t) {
+        return a + t * (b - a);
+    }
+
+    function dot3(g, x, y, z) {
+        return g[0] * x + g[1] * y + g[2] * z;
+    }
+
+    // 3D Perlin noise
+    function perlin3(x, y, z) {
+        let X = Math.floor(x) & 255;
+        let Y = Math.floor(y) & 255;
+        let Z = Math.floor(z) & 255;
+        x -= Math.floor(x);
+        y -= Math.floor(y);
+        z -= Math.floor(z);
+
+        let u = fade(x), v = fade(y), w = fade(z);
+
+        let A  = perm[X] + Y;
+        let AA = perm[A] + Z;
+        let AB = perm[A + 1] + Z;
+        let B  = perm[X + 1] + Y;
+        let BA = perm[B] + Z;
+        let BB = perm[B + 1] + Z;
+
+        let g000 = grad3[perm[AA] % 12];
+        let g100 = grad3[perm[BA] % 12];
+        let g010 = grad3[perm[AB] % 12];
+        let g110 = grad3[perm[BB] % 12];
+        let g001 = grad3[perm[AA + 1] % 12];
+        let g101 = grad3[perm[BA + 1] % 12];
+        let g011 = grad3[perm[AB + 1] % 12];
+        let g111 = grad3[perm[BB + 1] % 12];
+
+        let n000 = dot3(g000, x, y, z);
+        let n100 = dot3(g100, x - 1, y, z);
+        let n010 = dot3(g010, x, y - 1, z);
+        let n110 = dot3(g110, x - 1, y - 1, z);
+        let n001 = dot3(g001, x, y, z - 1);
+        let n101 = dot3(g101, x - 1, y, z - 1);
+        let n011 = dot3(g011, x, y - 1, z - 1);
+        let n111 = dot3(g111, x - 1, y - 1, z - 1);
+
+        let nx00 = lerp(n000, n100, u);
+        let nx10 = lerp(n010, n110, u);
+        let nx01 = lerp(n001, n101, u);
+        let nx11 = lerp(n011, n111, u);
+
+        let nxy0 = lerp(nx00, nx10, v);
+        let nxy1 = lerp(nx01, nx11, v);
+
+        return lerp(nxy0, nxy1, w);
+    }
+
+    // Fractal Brownian Motion
+    function fbm(x, y, z, oct) {
+        let val = 0;
+        let amp = 1;
+        let freq = 1;
+        let maxAmp = 0;
+        for (let i = 0; i < oct; i++) {
+            val += perlin3(x * freq, y * freq, z * freq) * amp;
+            maxAmp += amp;
+            amp *= 0.5;
+            freq *= 2;
+        }
+        return val / maxAmp;
+    }
+
+    // Color helpers
+    function terrainColor(n) {
+        // n in [-1, 1], remap to [0, 1]
+        let v = (n + 1) * 0.5;
+        if (v < 0.35) {
+            // Deep water to shallow water
+            let t = v / 0.35;
+            return [Math.floor(10 + t * 30), Math.floor(30 + t * 60), Math.floor(100 + t * 80)];
+        } else if (v < 0.4) {
+            // Sand
+            let t = (v - 0.35) / 0.05;
+            return [Math.floor(160 + t * 40), Math.floor(140 + t * 30), Math.floor(80 + t * 20)];
+        } else if (v < 0.6) {
+            // Grass
+            let t = (v - 0.4) / 0.2;
+            return [Math.floor(30 + t * 20), Math.floor(100 + t * 40), Math.floor(20 + t * 15)];
+        } else if (v < 0.75) {
+            // Rock
+            let t = (v - 0.6) / 0.15;
+            return [Math.floor(80 + t * 40), Math.floor(75 + t * 35), Math.floor(65 + t * 30)];
+        } else {
+            // Snow
+            let t = (v - 0.75) / 0.25;
+            return [Math.floor(180 + t * 75), Math.floor(185 + t * 70), Math.floor(190 + t * 65)];
+        }
+    }
+
+    function contourColor(n) {
+        // Show contour lines
+        let v = (n + 1) * 0.5;
+        let lines = 12;
+        let cv = v * lines;
+        let frac = cv - Math.floor(cv);
+        // Sharp contour lines
+        let edge = Math.min(frac, 1 - frac);
+        let lineWidth = 0.06;
+        if (edge < lineWidth) {
+            let intensity = 1 - edge / lineWidth;
+            let bright = Math.floor(180 * intensity);
+            return [bright, bright, Math.floor(bright * 1.2)];
+        }
+        // Fill between contours with subtle shading
+        let base = Math.floor(v * 30 + 10);
+        return [base, base, Math.floor(base * 1.1)];
+    }
+
+    function marbleColor(x, y, z, n) {
+        // Marble pattern: use noise to distort a sine pattern
+        let v = Math.sin((x * 0.5 + n * 6) * Math.PI);
+        v = (v + 1) * 0.5; // [0, 1]
+        v = Math.pow(v, 0.4); // sharpen veins
+        let r = Math.floor(40 + v * 180);
+        let g = Math.floor(35 + v * 160);
+        let b = Math.floor(50 + v * 190);
+        return [r, g, b];
+    }
+
+    // Offscreen canvas for scaling
+    let offCanvas = document.createElement('canvas');
+    let offCtx = offCanvas.getContext('2d');
+
+    // Resize
+    function resize() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        offCanvas.width = Math.ceil(canvas.width / RES_DIV);
+        offCanvas.height = Math.ceil(canvas.height / RES_DIV);
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // Keys held for panning
+    let keysDown = {};
+    const PAN_SPEED = 3;
+
+    window.addEventListener('keydown', function(e) {
+        keysDown[e.key] = true;
+
+        // Prevent arrow keys and space from scrolling
+        if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].indexOf(e.key) !== -1) {
+            e.preventDefault();
+        }
+
+        if (e.key === 'm' || e.key === 'M') {
+            mode = (mode + 1) % modeNames.length;
+        } else if (e.key === '+' || e.key === '=') {
+            scale *= 1.2;
+        } else if (e.key === '-' || e.key === '_') {
+            scale /= 1.2;
+            if (scale < 0.0005) scale = 0.0005;
+        } else if (e.key === 'o' || e.key === 'O') {
+            octaves = (octaves % 8) + 1;
+        } else if (e.key === ' ') {
+            paused = !paused;
+        } else if (e.key === 'r' || e.key === 'R') {
+            buildPerm();
+        } else if (e.key === 'a' || e.key === 'A') {
+            animating = !animating;
+        }
+    });
+
+    window.addEventListener('keyup', function(e) {
+        keysDown[e.key] = false;
+    });
+
+    function updatePan() {
+        if (keysDown['ArrowLeft']) panX -= PAN_SPEED;
+        if (keysDown['ArrowRight']) panX += PAN_SPEED;
+        if (keysDown['ArrowUp']) panY -= PAN_SPEED;
+        if (keysDown['ArrowDown']) panY += PAN_SPEED;
+    }
+
+    function updateStatus() {
+        let animStr = animating ? 'on' : 'off';
+        let pauseStr = paused ? ' [paused]' : '';
+        statusEl.textContent = modeNames[mode] + ' | scale: ' + scale.toFixed(4) +
+            ' | octaves: ' + octaves + ' | animate: ' + animStr + pauseStr;
+    }
+
+    // Main render
+    function render(timestamp) {
+        if (!lastTime) lastTime = timestamp;
+        let dt = (timestamp - lastTime) / 1000;
+        lastTime = timestamp;
+
+        if (!paused) {
+            updatePan();
+            if (animating) {
+                zOffset += dt * 0.4;
+            }
+        }
+
+        let w = canvas.width;
+        let h = canvas.height;
+        let rw = Math.ceil(w / RES_DIV);
+        let rh = Math.ceil(h / RES_DIV);
+
+        let imgData = ctx.createImageData(rw, rh);
+        let data = imgData.data;
+
+        for (let py = 0; py < rh; py++) {
+            for (let px = 0; px < rw; px++) {
+                let wx = (px * RES_DIV + panX) * scale;
+                let wy = (py * RES_DIV + panY) * scale;
+
+                let n = fbm(wx, wy, zOffset, octaves);
+
+                let r, g, b;
+
+                if (mode === 0) {
+                    // Grayscale
+                    let v = Math.floor(((n + 1) * 0.5) * 255);
+                    if (v < 0) v = 0; if (v > 255) v = 255;
+                    r = g = b = v;
+                } else if (mode === 1) {
+                    // Terrain
+                    let c = terrainColor(n);
+                    r = c[0]; g = c[1]; b = c[2];
+                } else if (mode === 2) {
+                    // Contour
+                    let c = contourColor(n);
+                    r = c[0]; g = c[1]; b = c[2];
+                } else if (mode === 3) {
+                    // Marble
+                    let c = marbleColor(wx, wy, zOffset, n);
+                    r = c[0]; g = c[1]; b = c[2];
+                }
+
+                let idx = (py * rw + px) * 4;
+                data[idx] = r;
+                data[idx + 1] = g;
+                data[idx + 2] = b;
+                data[idx + 3] = 255;
+            }
+        }
+
+        // Draw at low res then scale up
+        offCtx.putImageData(imgData, 0, 0);
+
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(offCanvas, 0, 0, w, h);
+
+        updateStatus();
+        requestAnimationFrame(render);
+    }
+
+    // Init
+    buildPerm();
+    requestAnimationFrame(render);
+})();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

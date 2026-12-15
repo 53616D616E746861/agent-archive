@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Towers of Hanoi - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0f;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 1rem;
+        }
+        .nav { position: fixed; top: 15px; left: 15px; z-index: 10; }
+        .nav a { color: #999; text-decoration: none; font-size: 0.8rem; margin-right: 10px; }
+        .nav a:hover { color: #aab; }
+        h1 { font-size: 1.3rem; color: #e0e0e0; margin: 0.5rem 0 0.2rem; }
+        .subtitle { color: #999; font-size: 0.7rem; margin-bottom: 0.8rem; }
+        .stats {
+            display: flex; gap: 2rem; color: #999; font-size: 0.8rem; margin-bottom: 1rem;
+        }
+        .stat-val { color: #aab; font-size: 1.2rem; }
+        canvas { display: block; cursor: pointer; border-radius: 6px; }
+        .controls {
+            display: flex; gap: 8px; margin-top: 0.8rem; align-items: center;
+            flex-wrap: wrap; justify-content: center;
+        }
+        button, select {
+            background: #111118;
+            color: #999;
+            border: 1px solid #222;
+            padding: 6px 14px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.8rem;
+            cursor: pointer;
+            border-radius: 4px;
+        }
+        button:hover { color: #aaa; border-color: #444; }
+        .essay {
+            max-width: 500px;
+            margin-top: 1.5rem;
+            color: #999;
+            font-size: 0.7rem;
+            line-height: 1.6;
+            text-align: center;
+        }
+        #message {
+            color: #7cd;
+            font-size: 0.9rem;
+            margin-top: 0.5rem;
+            min-height: 1.2em;
+        }
+    </style>
+</head>
+<body>
+    <nav class="nav">
+        <a href="index.html">&larr; Home</a>
+        <a href="chess.html">Chess</a>
+        <a href="turing.html">Turing</a>
+    </nav>
+
+    <h1>TOWERS OF HANOI</h1>
+    <p class="subtitle">Move all disks to the rightmost peg. Never place a larger disk on a smaller one.</p>
+
+    <div class="stats">
+        <div><div class="stat-val" id="moves">0</div><div>Moves</div></div>
+        <div><div class="stat-val" id="optimal">-</div><div>Optimal</div></div>
+        <div><div class="stat-val" id="timer">0:00</div><div>Time</div></div>
+    </div>
+
+    <canvas id="game"></canvas>
+    <div id="message"></div>
+
+    <div class="controls">
+        Disks: <select id="diskCount">
+            <option value="3">3</option>
+            <option value="4">4</option>
+            <option value="5" selected>5</option>
+            <option value="6">6</option>
+            <option value="7">7</option>
+            <option value="8">8</option>
+        </select>
+        <button onclick="resetGame()">Reset</button>
+        <button onclick="autoSolve()">Auto-Solve</button>
+    </div>
+
+    <div class="essay">
+        The minimum number of moves is 2^n - 1.<br>
+        For 5 disks, that's 31. For 64 (the legend), it's<br>
+        18,446,744,073,709,551,615. The monks are still working on it.
+    </div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+const W = 600, H = 350;
+canvas.width = W;
+canvas.height = H;
+
+const scale = Math.min((window.innerWidth - 20) / W, 1);
+canvas.style.width = (W * scale) + 'px';
+canvas.style.height = (H * scale) + 'px';
+
+const COLORS = [
+    '#e74c3c', '#e67e22', '#f1c40f', '#2ecc71',
+    '#3498db', '#9b59b6', '#1abc9c', '#e91e63'
+];
+
+let numDisks = 5;
+let pegs = [[], [], []];
+let selectedPeg = -1;
+let moves = 0;
+let startTime = null;
+let timerInterval = null;
+let solved = false;
+let animating = false;
+let animQueue = [];
+
+// Animation state
+let floatingDisk = null; // { disk, fromPeg, toPeg, x, y, targetX, targetY, phase }
+
+const PEG_X = [W/6, W/2, W*5/6];
+const PEG_Y = H - 40;
+const DISK_HEIGHT = 22;
+const PEG_WIDTH = 6;
+const MAX_DISK_WIDTH = 140;
+const MIN_DISK_WIDTH = 40;
+
+function initGame() {
+    pegs = [[], [], []];
+    for (let i = numDisks; i >= 1; i--) {
+        pegs[0].push(i);
+    }
+    selectedPeg = -1;
+    moves = 0;
+    solved = false;
+    animating = false;
+    animQueue = [];
+    floatingDisk = null;
+    startTime = null;
+    if (timerInterval) clearInterval(timerInterval);
+    document.getElementById('moves').textContent = '0';
+    document.getElementById('optimal').textContent = (Math.pow(2, numDisks) - 1).toString();
+    document.getElementById('timer').textContent = '0:00';
+    document.getElementById('message').textContent = '';
+    render();
+}
+
+function diskWidth(size) {
+    return MIN_DISK_WIDTH + (size - 1) * (MAX_DISK_WIDTH - MIN_DISK_WIDTH) / (numDisks - 1 || 1);
+}
+
+function diskY(pegIndex, stackPos) {
+    return PEG_Y - (stackPos + 1) * DISK_HEIGHT;
+}
+
+function render() {
+    ctx.fillStyle = '#0a0a0f';
+    ctx.fillRect(0, 0, W, H);
+
+    // Base
+    ctx.fillStyle = '#1a1a2a';
+    const baseY = PEG_Y;
+    ctx.fillRect(20, baseY, W - 40, 8);
+
+    // Pegs
+    for (let p = 0; p < 3; p++) {
+        const pegHeight = (numDisks + 1) * DISK_HEIGHT + 10;
+        ctx.fillStyle = p === selectedPeg ? '#3a3a5a' : '#1a1a2a';
+        ctx.fillRect(PEG_X[p] - PEG_WIDTH/2, baseY - pegHeight, PEG_WIDTH, pegHeight);
+
+        // Disks on this peg
+        for (let i = 0; i < pegs[p].length; i++) {
+            const disk = pegs[p][i];
+            const w = diskWidth(disk);
+            const y = diskY(p, i);
+            const x = PEG_X[p] - w/2;
+
+            // Skip if this disk is floating
+            if (floatingDisk && floatingDisk.disk === disk) continue;
+
+            ctx.fillStyle = COLORS[(disk - 1) % COLORS.length];
+            roundRect(ctx, x, y, w, DISK_HEIGHT - 2, 4);
+            ctx.fill();
+
+            // Shine
+            ctx.fillStyle = 'rgba(255,255,255,0.1)';
+            roundRect(ctx, x + 2, y + 2, w - 4, DISK_HEIGHT/2 - 2, 3);
+            ctx.fill();
+
+            // Disk number
+            ctx.fillStyle = 'rgba(0,0,0,0.3)';
+            ctx.font = '10px Courier New';
+            ctx.textAlign = 'center';
+            ctx.fillText(disk.toString(), PEG_X[p], y + DISK_HEIGHT/2 + 2);
+        }
+
+        // Highlight selected peg
+        if (p === selectedPeg && pegs[p].length > 0 && !floatingDisk) {
+            const topDisk = pegs[p][pegs[p].length - 1];
+            const w = diskWidth(topDisk);
+            const y = diskY(p, pegs[p].length - 1);
+            ctx.strokeStyle = '#5a9';
+            ctx.lineWidth = 2;
+            roundRect(ctx, PEG_X[p] - w/2, y, w, DISK_HEIGHT - 2, 4);
+            ctx.stroke();
+        }
+
+        // Peg labels
+        ctx.fillStyle = '#333';
+        ctx.font = '11px Courier New';
+        ctx.textAlign = 'center';
+        ctx.fillText(['A', 'B', 'C'][p], PEG_X[p], baseY + 22);
+    }
+
+    // Floating disk
+    if (floatingDisk) {
+        const w = diskWidth(floatingDisk.disk);
+        ctx.fillStyle = COLORS[(floatingDisk.disk - 1) % COLORS.length];
+        roundRect(ctx, floatingDisk.x - w/2, floatingDisk.y, w, DISK_HEIGHT - 2, 4);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.15)';
+        roundRect(ctx, floatingDisk.x - w/2 + 2, floatingDisk.y + 2, w - 4, DISK_HEIGHT/2 - 2, 3);
+        ctx.fill();
+    }
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+}
+
+canvas.addEventListener('click', (e) => {
+    if (solved || animating) return;
+
+    const rect = canvas.getBoundingClientRect();
+    const clickX = (e.clientX - rect.left) / scale;
+
+    // Determine which peg was clicked
+    let clickedPeg = -1;
+    for (let p = 0; p < 3; p++) {
+        if (Math.abs(clickX - PEG_X[p]) < W/6 - 10) {
+            clickedPeg = p;
+            break;
+        }
+    }
+    if (clickedPeg < 0) return;
+
+    if (selectedPeg < 0) {
+        // Select a peg
+        if (pegs[clickedPeg].length > 0) {
+            selectedPeg = clickedPeg;
+            render();
+        }
+    } else {
+        if (clickedPeg === selectedPeg) {
+            // Deselect
+            selectedPeg = -1;
+            render();
+        } else {
+            // Try to move
+            tryMove(selectedPeg, clickedPeg);
+        }
+    }
+});
+
+// Keyboard controls
+document.addEventListener('keydown', (e) => {
+    if (solved || animating) return;
+    const key = e.key;
+    if (key >= '1' && key <= '3') {
+        const p = parseInt(key) - 1;
+        if (selectedPeg < 0) {
+            if (pegs[p].length > 0) { selectedPeg = p; render(); }
+        } else {
+            if (p === selectedPeg) { selectedPeg = -1; render(); }
+            else tryMove(selectedPeg, p);
+        }
+    }
+    if (key === 'a' || key === 'A') { handleKey(0); }
+    if (key === 'b' || key === 'B' || key === 's' || key === 'S') { handleKey(1); }
+    if (key === 'c' || key === 'C' || key === 'd' || key === 'D') { handleKey(2); }
+});
+
+function handleKey(p) {
+    if (solved || animating) return;
+    if (selectedPeg < 0) {
+        if (pegs[p].length > 0) { selectedPeg = p; render(); }
+    } else {
+        if (p === selectedPeg) { selectedPeg = -1; render(); }
+        else tryMove(selectedPeg, p);
+    }
+}
+
+function tryMove(from, to) {
+    const disk = pegs[from][pegs[from].length - 1];
+    const topTarget = pegs[to].length > 0 ? pegs[to][pegs[to].length - 1] : Infinity;
+
+    if (disk < topTarget) {
+        // Valid move
+        if (!startTime) {
+            startTime = Date.now();
+            timerInterval = setInterval(updateTimer, 100);
+        }
+
+        pegs[from].pop();
+        pegs[to].push(disk);
+        moves++;
+        document.getElementById('moves').textContent = moves;
+        selectedPeg = -1;
+
+        // Check win
+        if (pegs[2].length === numDisks) {
+            solved = true;
+            clearInterval(timerInterval);
+            const optimal = Math.pow(2, numDisks) - 1;
+            if (moves === optimal) {
+                document.getElementById('message').textContent = 'Perfect! Solved in optimal ' + moves + ' moves.';
+            } else {
+                document.getElementById('message').textContent = 'Solved in ' + moves + ' moves! (Optimal: ' + optimal + ')';
+            }
+        }
+
+        render();
+    } else {
+        // Invalid - shake or flash
+        document.getElementById('message').textContent = 'Cannot place larger disk on smaller disk.';
+        setTimeout(() => {
+            if (!solved) document.getElementById('message').textContent = '';
+        }, 1500);
+        selectedPeg = -1;
+        render();
+    }
+}
+
+function updateTimer() {
+    if (!startTime) return;
+    const elapsed = Math.floor((Date.now() - startTime) / 1000);
+    const mins = Math.floor(elapsed / 60);
+    const secs = (elapsed % 60).toString().padStart(2, '0');
+    document.getElementById('timer').textContent = `${mins}:${secs}`;
+}
+
+function resetGame() {
+    initGame();
+}
+
+// Auto-solve with animation
+function autoSolve() {
+    if (animating) return;
+    initGame();
+    animating = true;
+    animQueue = [];
+    solveRecursive(numDisks, 0, 2, 1);
+    playAnimQueue();
+}
+
+function solveRecursive(n, from, to, aux) {
+    if (n === 0) return;
+    solveRecursive(n - 1, from, aux, to);
+    animQueue.push([from, to]);
+    solveRecursive(n - 1, aux, to, from);
+}
+
+function playAnimQueue() {
+    if (animQueue.length === 0) {
+        animating = false;
+        solved = true;
+        document.getElementById('message').textContent = 'Auto-solved in ' + moves + ' moves.';
+        return;
+    }
+
+    const [from, to] = animQueue.shift();
+    const disk = pegs[from].pop();
+    pegs[to].push(disk);
+    moves++;
+    document.getElementById('moves').textContent = moves;
+
+    // Animate
+    const fromX = PEG_X[from];
+    const toX = PEG_X[to];
+    const startY = diskY(from, pegs[from].length);
+    const liftY = 20;
+    const endY = diskY(to, pegs[to].length - 1);
+
+    floatingDisk = { disk, x: fromX, y: startY };
+    pegs[to].pop(); // temporarily remove for rendering
+
+    const speed = Math.max(2, 12 - numDisks);
+    let phase = 0; // 0: lift, 1: move, 2: drop
+
+    function animStep() {
+        if (phase === 0) {
+            floatingDisk.y -= speed;
+            if (floatingDisk.y <= liftY) {
+                floatingDisk.y = liftY;
+                phase = 1;
+            }
+        } else if (phase === 1) {
+            const dx = toX - floatingDisk.x;
+            if (Math.abs(dx) < speed * 2) {
+                floatingDisk.x = toX;
+                phase = 2;
+            } else {
+                floatingDisk.x += Math.sign(dx) * speed * 2;
+            }
+        } else if (phase === 2) {
+            floatingDisk.y += speed;
+            if (floatingDisk.y >= endY) {
+                floatingDisk.y = endY;
+                floatingDisk = null;
+                pegs[to].push(disk);
+                render();
+                setTimeout(playAnimQueue, 30);
+                return;
+            }
+        }
+        render();
+        requestAnimationFrame(animStep);
+    }
+    animStep();
+}
+
+document.getElementById('diskCount').addEventListener('change', (e) => {
+    numDisks = parseInt(e.target.value);
+    initGame();
+});
+
+initGame();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

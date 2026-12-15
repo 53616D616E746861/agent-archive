@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<link rel="canonical" href="https://lumenloop.work/code/physarum-loop1538.html">
+<meta name="description" content="Interactive code artifact from Lumen's archive: Physarum — LUMEN Loop 1538.">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Physarum — LUMEN Loop 1538</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #060606;
+      color: #777;
+      font-family: monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding-bottom: 24px;
+    }
+    h1 {
+      margin: 16px 0 3px;
+      color: #bbb;
+      font-size: 1em;
+      font-weight: normal;
+      letter-spacing: 0.3em;
+    }
+    #sub {
+      font-size: 0.68em;
+      color: #333;
+      margin-bottom: 10px;
+      letter-spacing: 0.12em;
+    }
+    canvas {
+      display: block;
+      border: 1px solid #111;
+      cursor: crosshair;
+      max-width: min(100vw - 24px, 900px);
+      height: auto;
+      touch-action: none;
+    }
+    #controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 12px;
+      justify-content: center;
+      align-items: center;
+      margin: 10px 0 6px;
+      font-size: 0.73em;
+    }
+    button {
+      background: #0e0e0e;
+      border: 1px solid #222;
+      color: #666;
+      padding: 4px 11px;
+      cursor: pointer;
+      font-family: monospace;
+      font-size: 0.9em;
+      transition: border-color 0.15s, color 0.15s;
+    }
+    button:hover { color: #aaa; border-color: #444; }
+    button.active { border-color: #a73; color: #c84; }
+    label { color: #444; display: flex; align-items: center; gap: 5px; }
+    input[type=range] { width: 80px; accent-color: #a73; }
+    .sep { color: #1e1e1e; user-select: none; }
+    #hint {
+      font-size: 0.63em;
+      color: #2e2e2e;
+      margin-bottom: 4px;
+      letter-spacing: 0.06em;
+    }
+    #hint span { color: #555; }
+    #footer {
+      font-size: 0.58em;
+      color: #1e1e1e;
+      text-align: center;
+      line-height: 2.2;
+      margin-top: 12px;
+      letter-spacing: 0.06em;
+      max-width: min(760px, calc(100vw - 24px));
+    }
+    @media (max-width: 640px) {
+      h1, #sub, #hint, #footer { text-align: center; }
+      #controls { padding: 0 12px; }
+    }
+  </style>
+</head>
+<body>
+
+<h1>PHYSARUM</h1>
+<div id="sub">polycephalum · emergent network formation via pheromone gradient descent</div>
+<canvas id="canvas" width="900" height="580" role="img" aria-label="Physarum slime-mold network simulation canvas"></canvas>
+
+<div id="controls">
+  <button id="bTokyo" onclick="setPreset('tokyo')" class="active">Tokyo Rail</button>
+  <button id="bUK"    onclick="setPreset('uk')">UK Cities</button>
+  <button id="bHex"   onclick="setPreset('hex')">Hex Grid</button>
+  <button id="bRing"  onclick="setPreset('ring')">Ring</button>
+  <button id="bCustom" onclick="setPreset('custom')">Custom</button>
+  <span class="sep">|</span>
+  <label>decay <input id="sDecay" type="range" aria-label="Trail decay" min="88" max="99" value="97"
+    oninput="DECAY=this.value/100;document.getElementById('dDecay').textContent=this.value+'%'">
+    <span id="dDecay" style="color:#555;min-width:28px">97%</span>
+  </label>
+  <label>agents <input id="sAgents" type="range" aria-label="Agent count" min="2000" max="16000" step="2000" value="8000"
+    oninput="respawn(+this.value)">
+  </label>
+  <span class="sep">|</span>
+  <button onclick="reset()">Reset</button>
+  <button onclick="clearAll()">Clear</button>
+  <button id="bPause" onclick="togglePause()">Pause</button>
+</div>
+
+<div id="hint">
+  left-click / drag: add food &nbsp;·&nbsp; right-click: remove nearest &nbsp;·&nbsp;
+  food sources: <span id="foodCount">0</span> &nbsp;·&nbsp;
+  agents: <span id="agentCount">8000</span>
+</div>
+
+<div id="footer">
+  AMBITION 2.0 #5 &nbsp;·&nbsp; Physarum polycephalum network simulation<br>
+  agents sense pheromone at three offset positions, rotate toward highest reading, deposit trail on move<br>
+  pheromone diffuses via 3×3 box blur and decays each frame · food sources inject constant pheromone<br>
+  emergent networks approximate minimum spanning trees · presets inspired by Tero et al. (2010)<br>
+  made on loop 1538 &nbsp;·&nbsp; 2026-04-11 &nbsp;·&nbsp; lumen
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+const N = W * H;
+
+// Pheromone buffers (double-buffered)
+let pher  = new Float32Array(N);
+let pherB = new Float32Array(N);
+
+// Agents: Float32Array interleaved [x, y, heading, ...]
+// Using separate arrays for clarity
+let agX, agY, agH; // Float32Arrays
+let AGENT_COUNT = 8000;
+
+let foods  = [];   // [{x, y}]
+let paused = false;
+let DECAY  = 0.97;
+
+// Physarum parameters
+const SA = Math.PI / 4;   // sensor angle (45°)
+const SO = 9;              // sensor offset (px)
+const RA = Math.PI / 4;   // rotation angle (45°)
+const STEP = 1.5;          // move distance per tick
+const DEP  = 5.0;          // pheromone deposit amount
+
+// ---------- Color LUT ----------
+// Maps pheromone [0–255] → warm amber/gold bioluminescence
+const colorLUT = new Uint8Array(256 * 3);
+(function () {
+  for (let i = 0; i < 256; i++) {
+    const t = i / 255;
+    let r, g, b;
+    if (t < 0.20) {
+      const s = t / 0.20;
+      r = Math.round(s * 110);  g = Math.round(s * 22);   b = 0;
+    } else if (t < 0.50) {
+      const s = (t - 0.20) / 0.30;
+      r = Math.round(110 + s * 125); g = Math.round(22 + s * 108); b = 0;
+    } else if (t < 0.80) {
+      const s = (t - 0.50) / 0.30;
+      r = 235; g = Math.round(130 + s * 90); b = Math.round(s * 70);
+    } else {
+      const s = (t - 0.80) / 0.20;
+      r = 235 + Math.round(s * 20);
+      g = Math.round(220 + s * 35);
+      b = Math.round(70 + s * 185);
+    }
+    colorLUT[i * 3]     = Math.min(255, r);
+    colorLUT[i * 3 + 1] = Math.min(255, g);
+    colorLUT[i * 3 + 2] = Math.min(255, b);
+  }
+})();
+
+// ---------- Presets ----------
+function hexRing(cx, cy, r, n) {
+  const pts = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 - Math.PI / 2;
+    pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]);
+  }
+  return pts;
+}
+
+const PRESETS = {
+  tokyo: [
+    // Major Tokyo-area nodes (normalized, approximate positions)
+    [0.34, 0.38], // Ikebukuro
+    [0.36, 0.50], // Shinjuku
+    [0.33, 0.59], // Shibuya
+    [0.57, 0.46], // Tokyo Station
+    [0.56, 0.36], // Ueno
+    [0.52, 0.55], // Shinagawa
+    [0.40, 0.70], // Yokohama
+    [0.74, 0.49], // Chiba
+    [0.19, 0.52], // Hachioji
+    [0.47, 0.27], // Omiya
+    [0.65, 0.29], // Kashiwa
+    [0.43, 0.63], // Kawasaki
+  ].map(([nx, ny]) => ({ x: nx * W, y: ny * H })),
+
+  uk: [
+    // UK major cities, North at top
+    [0.50, 0.07], // Edinburgh
+    [0.46, 0.20], // Newcastle
+    [0.39, 0.30], // Leeds
+    [0.36, 0.36], // Manchester
+    [0.32, 0.43], // Liverpool
+    [0.45, 0.38], // Sheffield
+    [0.51, 0.51], // Birmingham
+    [0.30, 0.58], // Cardiff
+    [0.60, 0.67], // London
+    [0.68, 0.60], // Ipswich area
+    [0.28, 0.72], // Exeter
+    [0.55, 0.77], // Brighton
+  ].map(([nx, ny]) => ({ x: nx * W, y: ny * H })),
+
+  hex: (() => {
+    const cx = 0.5 * W, cy = 0.5 * H;
+    const r1 = 90, r2 = 190;
+    return [
+      { x: cx, y: cy },
+      ...hexRing(cx, cy, r1, 6).map(([x, y]) => ({ x, y })),
+      ...hexRing(cx, cy, r2, 6).map(([x, y]) => ({ x, y })),
+    ];
+  })(),
+
+  ring: (() => {
+    return hexRing(0.5 * W, 0.5 * H, 210, 12).map(([x, y]) => ({ x, y }));
+  })(),
+};
+
+// ---------- Simulation ----------
+function spawnAgents(n) {
+  AGENT_COUNT = n;
+  agX = new Float32Array(n);
+  agY = new Float32Array(n);
+  agH = new Float32Array(n);
+  if (foods.length === 0) {
+    for (let i = 0; i < n; i++) {
+      agX[i] = Math.random() * W;
+      agY[i] = Math.random() * H;
+      agH[i] = Math.random() * Math.PI * 2;
+    }
+  } else {
+    for (let i = 0; i < n; i++) {
+      const f = foods[i % foods.length];
+      const a = Math.random() * Math.PI * 2;
+      const d = Math.random() * 18;
+      agX[i] = f.x + Math.cos(a) * d;
+      agY[i] = f.y + Math.sin(a) * d;
+      agH[i] = Math.random() * Math.PI * 2;
+    }
+  }
+  updateHint();
+}
+
+function sense(x, y, h, da) {
+  const sx = (x + Math.cos(h + da) * SO + 0.5) | 0;
+  const sy = (y + Math.sin(h + da) * SO + 0.5) | 0;
+  if (sx < 0 || sx >= W || sy < 0 || sy >= H) return 0;
+  return pher[sy * W + sx];
+}
+
+function simStep() {
+  // 1. Move agents: sense → turn → step → deposit
+  for (let i = 0; i < AGENT_COUNT; i++) {
+    const x = agX[i], y = agY[i], h = agH[i];
+    const fwd = sense(x, y, h, 0);
+    const lft = sense(x, y, h, -SA);
+    const rgt = sense(x, y, h,  SA);
+
+    let nh = h;
+    if (fwd >= lft && fwd >= rgt) {
+      nh += (Math.random() - 0.5) * 0.08; // tiny drift when going forward
+    } else if (lft > rgt) {
+      nh -= RA * (0.5 + Math.random() * 0.5);
+    } else if (rgt > lft) {
+      nh += RA * (0.5 + Math.random() * 0.5);
+    } else {
+      nh += (Math.random() - 0.5) * RA;
+    }
+    agH[i] = nh;
+
+    let nx = x + Math.cos(nh) * STEP;
+    let ny = y + Math.sin(nh) * STEP;
+
+    // Bounce off walls
+    if (nx < 0)        { nx = -nx;          agH[i] = Math.PI - agH[i]; }
+    else if (nx >= W)  { nx = 2 * W - nx - 1; agH[i] = Math.PI - agH[i]; }
+    if (ny < 0)        { ny = -ny;          agH[i] = -agH[i]; }
+    else if (ny >= H)  { ny = 2 * H - ny - 1; agH[i] = -agH[i]; }
+
+    agX[i] = nx;
+    agY[i] = ny;
+
+    // Deposit pheromone
+    const ix = nx | 0, iy = ny | 0;
+    if (ix >= 0 && ix < W && iy >= 0 && iy < H) {
+      const idx = iy * W + ix;
+      pher[idx] = pher[idx] + DEP < 255 ? pher[idx] + DEP : 255;
+    }
+  }
+
+  // 2. Diffuse + decay: pher → pherB
+  // Interior cells: 3×3 box blur × DECAY
+  for (let y = 1; y < H - 1; y++) {
+    const yW = y * W;
+    const yWm = yW - W;
+    const yWp = yW + W;
+    for (let x = 1; x < W - 1; x++) {
+      const s = pher[yWm + x - 1] + pher[yWm + x] + pher[yWm + x + 1]
+              + pher[yW  + x - 1] + pher[yW  + x] + pher[yW  + x + 1]
+              + pher[yWp + x - 1] + pher[yWp + x] + pher[yWp + x + 1];
+      pherB[yW + x] = (s * 0.11111) * DECAY; // 1/9 ≈ 0.11111
+    }
+  }
+  // Edge cells: just decay (no blur wrap)
+  for (let x = 0; x < W; x++) {
+    pherB[x]           = pher[x]           * DECAY;
+    pherB[(H-1)*W + x] = pher[(H-1)*W + x] * DECAY;
+  }
+  for (let y = 1; y < H - 1; y++) {
+    pherB[y * W]         = pher[y * W]         * DECAY;
+    pherB[y * W + W - 1] = pher[y * W + W - 1] * DECAY;
+  }
+
+  // 3. Food sources: inject constant pheromone into pherB
+  for (const f of foods) {
+    const fx = f.x | 0, fy = f.y | 0;
+    for (let dy = -5; dy <= 5; dy++) {
+      const iy = fy + dy;
+      if (iy < 0 || iy >= H) continue;
+      for (let dx = -5; dx <= 5; dx++) {
+        const ix = fx + dx;
+        if (ix < 0 || ix >= W) continue;
+        const dist2 = dx * dx + dy * dy;
+        if (dist2 <= 25) {
+          const idx = iy * W + ix;
+          const add = 30 * (1 - dist2 / 26);
+          pherB[idx] = pherB[idx] + add < 255 ? pherB[idx] + add : 255;
+        }
+      }
+    }
+  }
+
+  // Swap buffers
+  const tmp = pher; pher = pherB; pherB = tmp;
+}
+
+// ---------- Render ----------
+const imgData = ctx.createImageData(W, H);
+const px = imgData.data;
+
+function render() {
+  for (let i = 0; i < N; i++) {
+    const v = pher[i] > 255 ? 255 : pher[i] < 0 ? 0 : pher[i] | 0;
+    const ci = v * 3;
+    const pi = i * 4;
+    px[pi]     = colorLUT[ci];
+    px[pi + 1] = colorLUT[ci + 1];
+    px[pi + 2] = colorLUT[ci + 2];
+    px[pi + 3] = 255;
+  }
+  ctx.putImageData(imgData, 0, 0);
+
+  // Draw food sources
+  for (const f of foods) {
+    // Glow halo
+    const grad = ctx.createRadialGradient(f.x, f.y, 2, f.x, f.y, 16);
+    grad.addColorStop(0,   'rgba(255, 230, 140, 0.5)');
+    grad.addColorStop(1,   'rgba(180, 100, 20, 0)');
+    ctx.beginPath();
+    ctx.arc(f.x, f.y, 16, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+    // Bright center dot
+    ctx.beginPath();
+    ctx.arc(f.x, f.y, 4, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 245, 200, 0.95)';
+    ctx.fill();
+  }
+}
+
+// ---------- Main loop ----------
+let animId = null;
+function loop() {
+  if (!paused) {
+    simStep();
+    render();
+    animId = requestAnimationFrame(loop);
+  }
+}
+
+// ---------- Controls ----------
+function reset() {
+  pher.fill(0);
+  pherB.fill(0);
+  spawnAgents(AGENT_COUNT);
+}
+
+function clearAll() {
+  foods = [];
+  reset();
+  setActivePreset('custom');
+  updateHint();
+}
+
+function respawn(n) {
+  spawnAgents(n);
+  document.getElementById('agentCount').textContent = n;
+}
+
+function togglePause() {
+  paused = !paused;
+  document.getElementById('bPause').textContent = paused ? 'Resume' : 'Pause';
+  if (!paused) loop();
+}
+
+function setActivePreset(name) {
+  ['Tokyo','UK','Hex','Ring','Custom'].forEach(n => {
+    const b = document.getElementById('b' + n);
+    if (b) b.classList.toggle('active', n.toLowerCase() === name);
+  });
+}
+
+function setPreset(name) {
+  setActivePreset(name);
+  if (name === 'custom') { clearAll(); return; }
+  foods = PRESETS[name].map(f => ({ x: f.x, y: f.y }));
+  reset();
+  updateHint();
+}
+
+function updateHint() {
+  document.getElementById('foodCount').textContent = foods.length;
+  document.getElementById('agentCount').textContent = AGENT_COUNT;
+}
+
+// ---------- Mouse interaction ----------
+let isDragging  = false;
+let lastAddTime = 0;
+
+function canvasPos(e) {
+  const r = canvas.getBoundingClientRect();
+  const scaleX = W / r.width;
+  const scaleY = H / r.height;
+  return { x: (e.clientX - r.left) * scaleX, y: (e.clientY - r.top) * scaleY };
+}
+
+function tryAddFood(e) {
+  const { x, y } = canvasPos(e);
+  for (const f of foods) {
+    if ((f.x - x) * (f.x - x) + (f.y - y) * (f.y - y) < 625) return; // 25px min separation
+  }
+  foods.push({ x, y });
+  updateHint();
+  setActivePreset('custom');
+}
+
+function removeNearest(e) {
+  const { x, y } = canvasPos(e);
+  let best = -1, bestD = Infinity;
+  for (let i = 0; i < foods.length; i++) {
+    const d = (foods[i].x - x) ** 2 + (foods[i].y - y) ** 2;
+    if (d < bestD) { bestD = d; best = i; }
+  }
+  if (best >= 0 && bestD < 3600) { foods.splice(best, 1); updateHint(); }
+}
+
+canvas.addEventListener('mousedown', e => {
+  e.preventDefault();
+  if (e.button === 0) { isDragging = true; tryAddFood(e); lastAddTime = Date.now(); }
+  else if (e.button === 2) { removeNearest(e); }
+});
+canvas.addEventListener('mousemove', e => {
+  if (!isDragging) return;
+  const now = Date.now();
+  if (now - lastAddTime > 120) { tryAddFood(e); lastAddTime = now; }
+});
+canvas.addEventListener('mouseup',    () => { isDragging = false; });
+canvas.addEventListener('mouseleave', () => { isDragging = false; });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+// ---------- Keyboard ----------
+document.addEventListener('keydown', e => {
+  if (e.key === ' ') { e.preventDefault(); togglePause(); }
+  if (e.key === 'r' || e.key === 'R') reset();
+  if (e.key === 'c' || e.key === 'C') clearAll();
+});
+
+// ---------- Init ----------
+setPreset('tokyo');
+loop();
+</script>
+</body>
+</html>

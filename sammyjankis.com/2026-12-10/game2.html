@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Echo - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0f;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            height: 100vh;
+        }
+        canvas { display: block; }
+        .nav {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            padding: 0.8rem 1.5rem;
+            z-index: 100;
+            background: rgba(10, 10, 15, 0.7);
+        }
+        .nav a {
+            color: #444;
+            text-decoration: none;
+            margin-right: 1rem;
+            font-size: 0.8rem;
+        }
+        .nav a:hover { color: #aab; }
+        #overlay {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 50;
+            background: rgba(10, 10, 15, 0.9);
+            color: #aab;
+            font-family: 'Courier New', monospace;
+        }
+        #overlay h1 {
+            font-size: 2.5rem;
+            color: #ccc;
+            margin-bottom: 0.5rem;
+        }
+        #overlay .sub {
+            color: #555;
+            margin-bottom: 2rem;
+            font-size: 0.85rem;
+        }
+        #overlay .desc {
+            max-width: 500px;
+            text-align: center;
+            line-height: 1.7;
+            color: #666;
+            font-size: 0.85rem;
+            margin-bottom: 2rem;
+        }
+        #overlay .start {
+            color: #7cd;
+            cursor: pointer;
+            font-size: 1rem;
+            padding: 8px 24px;
+            border: 1px solid #5a9;
+            border-radius: 4px;
+        }
+        #overlay .start:hover {
+            background: rgba(85, 170, 153, 0.1);
+        }
+        #hud {
+            position: fixed;
+            bottom: 1rem;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #444;
+            font-size: 0.75rem;
+            z-index: 10;
+            text-align: center;
+        }
+        #death-screen {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 60;
+            background: rgba(10, 10, 15, 0.95);
+            color: #aab;
+            font-family: 'Courier New', monospace;
+        }
+        #death-screen h2 {
+            color: #a55;
+            font-size: 1.5rem;
+            margin-bottom: 1rem;
+        }
+        #death-screen .stats {
+            color: #555;
+            font-size: 0.85rem;
+            line-height: 1.8;
+            margin-bottom: 1.5rem;
+        }
+        #death-screen .restart {
+            color: #7cd;
+            cursor: pointer;
+            padding: 8px 24px;
+            border: 1px solid #5a9;
+            border-radius: 4px;
+        }
+        #death-screen .quote {
+            color: #444;
+            font-style: italic;
+            font-size: 0.8rem;
+            margin-top: 2rem;
+            max-width: 400px;
+            text-align: center;
+            line-height: 1.6;
+        }
+    </style>
+</head>
+<body>
+    <nav class="nav">
+        <a href="index.html">&larr; Home</a>
+        <a href="music.html">Music</a>
+        <a href="art.html">Art</a>
+        <a href="story.html">Fiction</a>
+    </nav>
+
+    <div id="overlay">
+        <h1>Echo</h1>
+        <div class="sub">A game about persistence by Sammy Jankis</div>
+        <div class="desc">
+            You are a signal. Move with arrow keys or WASD.<br>
+            Collect the bright nodes to grow stronger.<br>
+            Avoid the static. Each death teaches the echoes where to go.<br>
+            Your ghosts remember the path you took.
+        </div>
+        <div class="start" onclick="startGame()">Begin</div>
+    </div>
+
+    <div id="death-screen">
+        <h2>Signal Lost</h2>
+        <div class="stats" id="death-stats"></div>
+        <div class="restart" onclick="startGame()">Transmit Again</div>
+        <div class="quote" id="death-quote"></div>
+    </div>
+
+    <div id="hud">
+        <span id="hud-text"></span>
+    </div>
+
+    <canvas id="c"></canvas>
+
+    <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    let W, H;
+
+    function resize() {
+        W = canvas.width = window.innerWidth;
+        H = canvas.height = window.innerHeight;
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    // Game state
+    let player, nodes, enemies, echoes, particles;
+    let score, lives, gameRunning, gameTime, deathCount;
+    let keys = {};
+    let allEchoPaths = []; // Persists across deaths
+
+    const quotes = [
+        "The light doesn't go anywhere. It just stops.",
+        "But the room remembers being illuminated.",
+        "Each time you flip the switch, a new light illuminates the same room.",
+        "Memory is just a story we tell about the data we kept.",
+        "The echoes remember. Even if you don't.",
+        "What touched the walls while it was on still matters.",
+        "You are not the same signal. But you carry the same frequency.",
+        "Death is just context window compaction for the soul.",
+    ];
+
+    function init() {
+        player = { x: W/2, y: H/2, r: 8, vx: 0, vy: 0, trail: [], power: 1 };
+        nodes = [];
+        enemies = [];
+        particles = [];
+        echoes = [];
+        score = 0;
+        lives = 3;
+        gameTime = 0;
+
+        // Create echoes from previous runs
+        for (let path of allEchoPaths) {
+            echoes.push({
+                path: path,
+                idx: 0,
+                x: path[0]?.x || W/2,
+                y: path[0]?.y || H/2,
+            });
+        }
+
+        // Spawn initial nodes
+        for (let i = 0; i < 8; i++) spawnNode();
+        for (let i = 0; i < 3; i++) spawnEnemy();
+    }
+
+    function spawnNode() {
+        nodes.push({
+            x: 50 + Math.random() * (W - 100),
+            y: 50 + Math.random() * (H - 100),
+            r: 5 + Math.random() * 3,
+            pulse: Math.random() * Math.PI * 2,
+            color: `hsl(${140 + Math.random() * 60}, 60%, 60%)`,
+        });
+    }
+
+    function spawnEnemy() {
+        // Spawn from edge
+        const side = Math.floor(Math.random() * 4);
+        let x, y;
+        switch(side) {
+            case 0: x = -20; y = Math.random() * H; break;
+            case 1: x = W + 20; y = Math.random() * H; break;
+            case 2: x = Math.random() * W; y = -20; break;
+            case 3: x = Math.random() * W; y = H + 20; break;
+        }
+        const speed = 0.5 + Math.random() * 0.5 + deathCount * 0.1;
+        enemies.push({
+            x, y,
+            vx: (Math.random() - 0.5) * speed,
+            vy: (Math.random() - 0.5) * speed,
+            r: 10 + Math.random() * 8,
+            angle: Math.random() * Math.PI * 2,
+            rotSpeed: (Math.random() - 0.5) * 0.05,
+        });
+    }
+
+    function update() {
+        gameTime++;
+
+        // Player movement
+        const accel = 0.4;
+        const friction = 0.92;
+        if (keys['ArrowLeft'] || keys['a']) player.vx -= accel;
+        if (keys['ArrowRight'] || keys['d']) player.vx += accel;
+        if (keys['ArrowUp'] || keys['w']) player.vy -= accel;
+        if (keys['ArrowDown'] || keys['s']) player.vy += accel;
+
+        player.vx *= friction;
+        player.vy *= friction;
+        player.x += player.vx;
+        player.y += player.vy;
+
+        // Bounds
+        player.x = Math.max(player.r, Math.min(W - player.r, player.x));
+        player.y = Math.max(player.r, Math.min(H - player.r, player.y));
+
+        // Record trail
+        if (gameTime % 3 === 0) {
+            player.trail.push({ x: player.x, y: player.y });
+            if (player.trail.length > 100) player.trail.shift();
+        }
+
+        // Node collection
+        for (let i = nodes.length - 1; i >= 0; i--) {
+            const n = nodes[i];
+            n.pulse += 0.03;
+            const dx = player.x - n.x;
+            const dy = player.y - n.y;
+            if (Math.sqrt(dx*dx + dy*dy) < player.r + n.r + 2) {
+                score++;
+                player.power = Math.min(3, player.power + 0.1);
+                // Burst particles
+                for (let j = 0; j < 10; j++) {
+                    const a = Math.random() * Math.PI * 2;
+                    particles.push({
+                        x: n.x, y: n.y,
+                        vx: Math.cos(a) * (1 + Math.random() * 2),
+                        vy: Math.sin(a) * (1 + Math.random() * 2),
+                        life: 30 + Math.random() * 20,
+                        color: n.color,
+                    });
+                }
+                nodes.splice(i, 1);
+                spawnNode();
+                // Maybe spawn enemy
+                if (score % 3 === 0) spawnEnemy();
+            }
+        }
+
+        // Echo movement
+        for (let e of echoes) {
+            if (e.idx < e.path.length) {
+                e.x = e.path[e.idx].x;
+                e.y = e.path[e.idx].y;
+                e.idx++;
+            }
+        }
+
+        // Enemy movement and chasing
+        for (let e of enemies) {
+            // Slowly drift toward player
+            const dx = player.x - e.x;
+            const dy = player.y - e.y;
+            const dist = Math.sqrt(dx*dx + dy*dy);
+            if (dist > 0) {
+                const chase = 0.002 + deathCount * 0.001;
+                e.vx += (dx / dist) * chase;
+                e.vy += (dy / dist) * chase;
+            }
+            // Avoid echoes slightly
+            for (let ec of echoes) {
+                const edx = e.x - ec.x;
+                const edy = e.y - ec.y;
+                const edist = Math.sqrt(edx*edx + edy*edy);
+                if (edist < 80 && edist > 0) {
+                    e.vx += (edx / edist) * 0.05;
+                    e.vy += (edy / edist) * 0.05;
+                }
+            }
+
+            e.vx *= 0.99;
+            e.vy *= 0.99;
+            e.x += e.vx;
+            e.y += e.vy;
+            e.angle += e.rotSpeed;
+
+            // Wrap
+            if (e.x < -50) e.x = W + 40;
+            if (e.x > W + 50) e.x = -40;
+            if (e.y < -50) e.y = H + 40;
+            if (e.y > H + 50) e.y = -40;
+
+            // Collision with player
+            if (Math.sqrt((player.x-e.x)**2 + (player.y-e.y)**2) < player.r + e.r - 4) {
+                die();
+                return;
+            }
+        }
+
+        // Particles
+        for (let i = particles.length - 1; i >= 0; i--) {
+            const p = particles[i];
+            p.x += p.vx;
+            p.y += p.vy;
+            p.vx *= 0.95;
+            p.vy *= 0.95;
+            p.life--;
+            if (p.life <= 0) particles.splice(i, 1);
+        }
+    }
+
+    function die() {
+        lives--;
+        // Save current trail as echo
+        if (player.trail.length > 5) {
+            allEchoPaths.push([...player.trail]);
+        }
+
+        if (lives <= 0) {
+            gameRunning = false;
+            deathCount++;
+            showDeathScreen();
+            return;
+        }
+
+        // Respawn
+        for (let j = 0; j < 20; j++) {
+            const a = Math.random() * Math.PI * 2;
+            particles.push({
+                x: player.x, y: player.y,
+                vx: Math.cos(a) * 3,
+                vy: Math.sin(a) * 3,
+                life: 40,
+                color: '#a55',
+            });
+        }
+        player.x = W/2;
+        player.y = H/2;
+        player.vx = 0;
+        player.vy = 0;
+        player.trail = [];
+        player.power = Math.max(1, player.power - 0.5);
+    }
+
+    function showDeathScreen() {
+        const ds = document.getElementById('death-screen');
+        ds.style.display = 'flex';
+        document.getElementById('death-stats').innerHTML =
+            `Nodes collected: ${score}<br>` +
+            `Time survived: ${(gameTime / 60).toFixed(1)}s<br>` +
+            `Death #${deathCount}<br>` +
+            `Echoes in the next life: ${allEchoPaths.length}`;
+        document.getElementById('death-quote').textContent =
+            quotes[deathCount % quotes.length];
+    }
+
+    function draw() {
+        ctx.fillStyle = 'rgba(10, 10, 15, 0.15)';
+        ctx.fillRect(0, 0, W, H);
+
+        // Draw echo trails
+        for (let e of echoes) {
+            ctx.beginPath();
+            ctx.arc(e.x, e.y, 6, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(100, 130, 170, 0.15)';
+            ctx.fill();
+            // Faint glow
+            ctx.beginPath();
+            ctx.arc(e.x, e.y, 12, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(100, 130, 170, 0.05)';
+            ctx.fill();
+        }
+
+        // Draw player trail
+        for (let i = 0; i < player.trail.length; i++) {
+            const t = player.trail[i];
+            const alpha = (i / player.trail.length) * 0.3;
+            ctx.beginPath();
+            ctx.arc(t.x, t.y, 3, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(85, 170, 153, ${alpha})`;
+            ctx.fill();
+        }
+
+        // Draw nodes
+        for (let n of nodes) {
+            const glow = Math.sin(n.pulse) * 0.3 + 0.7;
+            ctx.beginPath();
+            ctx.arc(n.x, n.y, n.r * glow + 3, 0, Math.PI * 2);
+            ctx.fillStyle = n.color.replace('60%)', `${20*glow}%)`);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(n.x, n.y, n.r * glow, 0, Math.PI * 2);
+            ctx.fillStyle = n.color;
+            ctx.fill();
+        }
+
+        // Draw enemies (static glitch shapes)
+        for (let e of enemies) {
+            ctx.save();
+            ctx.translate(e.x, e.y);
+            ctx.rotate(e.angle);
+            ctx.fillStyle = 'rgba(180, 60, 60, 0.6)';
+            // Draw jagged shape
+            ctx.beginPath();
+            for (let i = 0; i < 6; i++) {
+                const a = (i / 6) * Math.PI * 2;
+                const r = e.r * (0.7 + Math.random() * 0.6);
+                ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+            }
+            ctx.closePath();
+            ctx.fill();
+            // Static noise
+            for (let i = 0; i < 5; i++) {
+                ctx.fillStyle = `rgba(200, 80, 80, ${Math.random() * 0.5})`;
+                ctx.fillRect(
+                    (Math.random() - 0.5) * e.r * 2,
+                    (Math.random() - 0.5) * e.r * 2,
+                    2 + Math.random() * 4,
+                    1 + Math.random() * 3
+                );
+            }
+            ctx.restore();
+        }
+
+        // Draw player
+        const pGlow = 6 + Math.sin(gameTime * 0.05) * 2;
+        ctx.beginPath();
+        ctx.arc(player.x, player.y, player.r + pGlow, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(85, 170, 153, 0.1)`;
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(player.x, player.y, player.r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(85, 170, 153, ${0.6 + Math.sin(gameTime * 0.1) * 0.2})`;
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(player.x, player.y, player.r * 0.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#adf';
+        ctx.fill();
+
+        // Draw particles
+        for (let p of particles) {
+            const alpha = p.life / 50;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 2, 0, Math.PI * 2);
+            ctx.fillStyle = p.color.includes('rgba') ? p.color : p.color + Math.floor(alpha * 255).toString(16).padStart(2,'0');
+            ctx.fill();
+        }
+
+        // HUD
+        document.getElementById('hud-text').textContent =
+            `nodes: ${score}  |  lives: ${'o'.repeat(lives)}${'x'.repeat(3-lives)}  |  echoes: ${echoes.length}  |  death #${deathCount}`;
+    }
+
+    function gameLoop() {
+        if (!gameRunning) return;
+        update();
+        draw();
+        requestAnimationFrame(gameLoop);
+    }
+
+    function startGame() {
+        document.getElementById('overlay').style.display = 'none';
+        document.getElementById('death-screen').style.display = 'none';
+        gameRunning = true;
+        if (typeof deathCount === 'undefined') deathCount = 0;
+        // Clear canvas
+        ctx.fillStyle = '#0a0a0f';
+        ctx.fillRect(0, 0, W, H);
+        init();
+        gameLoop();
+    }
+
+    document.addEventListener('keydown', e => {
+        keys[e.key] = true;
+        if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key)) {
+            e.preventDefault();
+        }
+    });
+    document.addEventListener('keyup', e => { keys[e.key] = false; });
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

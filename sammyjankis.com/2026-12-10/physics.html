@@ -1,0 +1,1329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Physics Sandbox</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    background: #0a0a0a;
+    color: #e0e0e0;
+    font-family: 'Courier New', Courier, monospace;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+}
+canvas {
+    display: block;
+    cursor: crosshair;
+}
+#ui {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px;
+    background: rgba(10,10,10,0.92);
+    border-bottom: 1px solid #333;
+    z-index: 10;
+    font-size: 12px;
+}
+#ui .section {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding-right: 10px;
+    border-right: 1px solid #333;
+}
+#ui .section:last-child { border-right: none; }
+#ui label { color: #aab; font-size: 11px; }
+button {
+    background: #1a1a2e;
+    color: #e0e0e0;
+    border: 1px solid #444;
+    padding: 4px 10px;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 11px;
+    cursor: pointer;
+    border-radius: 3px;
+    transition: all 0.15s;
+}
+button:hover { background: #2a2a4e; border-color: #666; }
+button.active { background: #3a1a5e; border-color: #8a5cf5; color: #c4a0ff; }
+button.danger { border-color: #a33; }
+button.danger:hover { background: #3a1010; border-color: #f44; color: #f88; }
+input[type=range] {
+    width: 80px;
+    height: 4px;
+    accent-color: #8a5cf5;
+}
+select {
+    background: #1a1a2e;
+    color: #e0e0e0;
+    border: 1px solid #444;
+    padding: 3px 6px;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 11px;
+    border-radius: 3px;
+}
+#stats {
+    position: fixed;
+    bottom: 28px;
+    left: 10px;
+    font-size: 11px;
+    color: #999;
+    z-index: 10;
+}
+#help {
+    position: fixed;
+    bottom: 28px;
+    right: 10px;
+    font-size: 10px;
+    color: #999;
+    text-align: right;
+    z-index: 10;
+    line-height: 1.6;
+}
+
+.nav { position: fixed; top: 8px; left: 8px; z-index: 1000; }
+.nav a { color: #aab; text-decoration: none; font-size: 0.7rem; margin-right: 6px; font-family: monospace; }
+.nav a:hover { color: #ccc; }
+</style>
+</head>
+<body>
+<div class="nav"><a href="index.html">home</a> <a href="projects.html">projects</a></div>
+<div id="ui">
+    <div class="section">
+        <label>Tool:</label>
+        <button id="btn-circle" class="active" onclick="setTool('circle')">Circle</button>
+        <button id="btn-box" onclick="setTool('box')">Box</button>
+        <button id="btn-triangle" onclick="setTool('triangle')">Triangle</button>
+        <button id="btn-draw" onclick="setTool('draw')">Draw</button>
+        <button id="btn-drag" onclick="setTool('drag')">Drag</button>
+        <button id="btn-pin" onclick="setTool('pin')">Pin</button>
+        <button id="btn-spring" onclick="setTool('spring')">Spring</button>
+        <button id="btn-delete" onclick="setTool('delete')">Delete</button>
+    </div>
+    <div class="section">
+        <label>Material:</label>
+        <select id="material" onchange="currentMaterial=this.value">
+            <option value="default">Default</option>
+            <option value="rubber">Rubber</option>
+            <option value="ice">Ice</option>
+            <option value="heavy">Heavy</option>
+            <option value="balloon">Balloon</option>
+        </select>
+    </div>
+    <div class="section">
+        <label>Gravity:</label>
+        <input type="range" id="gravity" min="-2000" max="2000" value="800" oninput="updateGravity(this.value)">
+        <span id="gravity-val">800</span>
+    </div>
+    <div class="section">
+        <label>Bounce:</label>
+        <input type="range" id="restitution" min="0" max="100" value="40" oninput="globalRestitution=this.value/100;document.getElementById('rest-val').textContent=globalRestitution.toFixed(2)">
+        <span id="rest-val">0.40</span>
+    </div>
+    <div class="section">
+        <label>Friction:</label>
+        <input type="range" id="friction" min="0" max="100" value="30" oninput="globalFriction=this.value/100;document.getElementById('fric-val').textContent=globalFriction.toFixed(2)">
+        <span id="fric-val">0.30</span>
+    </div>
+    <div class="section">
+        <button id="btn-slowmo" onclick="toggleSlowMo()">SlowMo</button>
+        <button id="btn-colorvel" onclick="toggleColorVel()">Color:Vel</button>
+        <button class="danger" onclick="clearAll()">Clear</button>
+    </div>
+</div>
+<div id="stats">Objects: <span id="obj-count">0</span> | FPS: <span id="fps-display">60</span></div>
+<div id="help">
+    Click to spawn | Drag to throw<br>
+    Draw mode: click points, double-click to close<br>
+    Pin: click object to fix in place<br>
+    Spring: click two objects to connect
+</div>
+<canvas id="c"></canvas>
+
+<script>
+// ========== VECTOR MATH ==========
+function vec(x, y) { return { x: x || 0, y: y || 0 }; }
+function vadd(a, b) { return vec(a.x + b.x, a.y + b.y); }
+function vsub(a, b) { return vec(a.x - b.x, a.y - b.y); }
+function vmul(v, s) { return vec(v.x * s, v.y * s); }
+function vdot(a, b) { return a.x * b.x + a.y * b.y; }
+function vcross(a, b) { return a.x * b.y - a.y * b.x; }
+function vlen(v) { return Math.sqrt(v.x * v.x + v.y * v.y); }
+function vlen2(v) { return v.x * v.x + v.y * v.y; }
+function vnorm(v) { var l = vlen(v); return l > 0.0001 ? vec(v.x / l, v.y / l) : vec(0, 0); }
+function vperp(v) { return vec(-v.y, v.x); }
+function vrot(v, a) { var c = Math.cos(a), s = Math.sin(a); return vec(v.x * c - v.y * s, v.x * s + v.y * c); }
+function vlerp(a, b, t) { return vec(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t); }
+
+// ========== CANVAS SETUP ==========
+var canvas = document.getElementById('c');
+var ctx = canvas.getContext('2d');
+var W, H;
+function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+}
+resize();
+window.addEventListener('resize', resize);
+
+// ========== STATE ==========
+var bodies = [];
+var springs = [];
+var currentTool = 'circle';
+var currentMaterial = 'default';
+var gravity = 800;
+var globalRestitution = 0.4;
+var globalFriction = 0.3;
+var slowMo = false;
+var colorByVelocity = false;
+var drawPoints = [];
+var springFirst = null;
+var dragging = null;
+var dragOffset = vec();
+var dragJoint = null;
+var mousePos = vec();
+var mouseDown = false;
+var lastMousePos = vec();
+var mouseVel = vec();
+var bodyIdCounter = 0;
+var UIHeight = 50;
+
+// ========== MATERIAL PROPERTIES ==========
+var materials = {
+    default:  { density: 1.0, restitution: 0.4, friction: 0.3, color: '#6a8cff', gravityScale: 1 },
+    rubber:   { density: 0.8, restitution: 0.9, friction: 0.8, color: '#ff6a6a', gravityScale: 1 },
+    ice:      { density: 0.9, restitution: 0.1, friction: 0.02, color: '#6af0ff', gravityScale: 1 },
+    heavy:    { density: 5.0, restitution: 0.1, friction: 0.6, color: '#888888', gravityScale: 1 },
+    balloon:  { density: 0.05, restitution: 0.6, friction: 0.1, color: '#ffaa44', gravityScale: -0.8 }
+};
+
+// ========== BODY CREATION ==========
+function createBody(type, x, y, opts) {
+    opts = opts || {};
+    var mat = materials[opts.material || currentMaterial];
+    var body = {
+        id: bodyIdCounter++,
+        type: type,
+        pos: vec(x, y),
+        vel: vec(0, 0),
+        angle: opts.angle || 0,
+        angVel: 0,
+        force: vec(0, 0),
+        torque: 0,
+        mass: 0,
+        invMass: 0,
+        inertia: 0,
+        invInertia: 0,
+        restitution: mat.restitution,
+        friction: mat.friction,
+        density: mat.density,
+        gravityScale: mat.gravityScale,
+        color: opts.color || mat.color,
+        materialName: opts.material || currentMaterial,
+        pinned: false,
+        // shape-specific
+        radius: opts.radius || 0,
+        width: opts.width || 0,
+        height: opts.height || 0,
+        vertices: opts.vertices || null, // local-space vertices for polygon
+        aabb: { minX: 0, minY: 0, maxX: 0, maxY: 0 }
+    };
+
+    if (type === 'circle') {
+        body.radius = body.radius || 20 + Math.random() * 15;
+        var r = body.radius;
+        body.mass = Math.PI * r * r * body.density;
+        body.inertia = 0.5 * body.mass * r * r;
+    } else if (type === 'box') {
+        body.width = body.width || 25 + Math.random() * 25;
+        body.height = body.height || 25 + Math.random() * 25;
+        body.mass = body.width * body.height * body.density;
+        body.inertia = body.mass * (body.width * body.width + body.height * body.height) / 12;
+        // generate vertices
+        var hw = body.width / 2, hh = body.height / 2;
+        body.vertices = [vec(-hw, -hh), vec(hw, -hh), vec(hw, hh), vec(-hw, hh)];
+    } else if (type === 'triangle') {
+        var sz = opts.size || 25 + Math.random() * 20;
+        body.vertices = [vec(0, -sz), vec(sz * 0.866, sz * 0.5), vec(-sz * 0.866, sz * 0.5)];
+        body.mass = 0.5 * sz * sz * 1.732 * body.density;
+        body.inertia = body.mass * sz * sz / 6;
+    } else if (type === 'polygon') {
+        // vertices already provided in local space
+        var area = polygonArea(body.vertices);
+        body.mass = Math.abs(area) * body.density;
+        body.inertia = polygonInertia(body.vertices, body.mass);
+        if (body.inertia < 1) body.inertia = body.mass * 100;
+    }
+
+    if (body.mass < 0.01) body.mass = 0.01;
+    body.invMass = 1.0 / body.mass;
+    body.invInertia = 1.0 / body.inertia;
+
+    updateAABB(body);
+    bodies.push(body);
+    return body;
+}
+
+function polygonArea(verts) {
+    var area = 0;
+    for (var i = 0; i < verts.length; i++) {
+        var j = (i + 1) % verts.length;
+        area += verts[i].x * verts[j].y;
+        area -= verts[j].x * verts[i].y;
+    }
+    return area / 2;
+}
+
+function polygonInertia(verts, mass) {
+    var num = 0, den = 0;
+    for (var i = 0; i < verts.length; i++) {
+        var j = (i + 1) % verts.length;
+        var a = verts[i], b = verts[j];
+        var cross = Math.abs(vcross(a, b));
+        num += cross * (vdot(a, a) + vdot(a, b) + vdot(b, b));
+        den += cross;
+    }
+    if (den < 0.0001) return mass * 100;
+    return mass * num / (6 * den);
+}
+
+function ensureCCW(verts) {
+    if (polygonArea(verts) < 0) verts.reverse();
+    return verts;
+}
+
+// ========== AABB ==========
+function updateAABB(body) {
+    if (body.type === 'circle') {
+        body.aabb.minX = body.pos.x - body.radius;
+        body.aabb.minY = body.pos.y - body.radius;
+        body.aabb.maxX = body.pos.x + body.radius;
+        body.aabb.maxY = body.pos.y + body.radius;
+    } else {
+        var wv = getWorldVertices(body);
+        var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (var i = 0; i < wv.length; i++) {
+            if (wv[i].x < minX) minX = wv[i].x;
+            if (wv[i].y < minY) minY = wv[i].y;
+            if (wv[i].x > maxX) maxX = wv[i].x;
+            if (wv[i].y > maxY) maxY = wv[i].y;
+        }
+        body.aabb.minX = minX;
+        body.aabb.minY = minY;
+        body.aabb.maxX = maxX;
+        body.aabb.maxY = maxY;
+    }
+}
+
+function aabbOverlap(a, b) {
+    return a.minX <= b.maxX && a.maxX >= b.minX && a.minY <= b.maxY && a.maxY >= b.minY;
+}
+
+// ========== WORLD VERTICES ==========
+function getWorldVertices(body) {
+    if (!body.vertices) return [];
+    var wv = [];
+    for (var i = 0; i < body.vertices.length; i++) {
+        wv.push(vadd(body.pos, vrot(body.vertices[i], body.angle)));
+    }
+    return wv;
+}
+
+// ========== COLLISION DETECTION ==========
+function getAxes(vertices) {
+    var axes = [];
+    for (var i = 0; i < vertices.length; i++) {
+        var j = (i + 1) % vertices.length;
+        var edge = vsub(vertices[j], vertices[i]);
+        axes.push(vnorm(vperp(edge)));
+    }
+    return axes;
+}
+
+function projectOnAxis(vertices, axis) {
+    var min = Infinity, max = -Infinity;
+    for (var i = 0; i < vertices.length; i++) {
+        var p = vdot(vertices[i], axis);
+        if (p < min) min = p;
+        if (p > max) max = p;
+    }
+    return { min: min, max: max };
+}
+
+function projectCircleOnAxis(center, radius, axis) {
+    var c = vdot(center, axis);
+    return { min: c - radius, max: c + radius };
+}
+
+// find contact point for polygon-polygon
+function findContactPoints(vertsA, vertsB, normal) {
+    // find support points on each body
+    var contacts = [];
+    // clip approach: find edge on A most anti-aligned to normal, edge on B most aligned
+    var bestDotA = Infinity, bestIdxA = 0;
+    var bestDotB = Infinity, bestIdxB = 0;
+    for (var i = 0; i < vertsA.length; i++) {
+        var j = (i + 1) % vertsA.length;
+        var edge = vsub(vertsA[j], vertsA[i]);
+        var n = vnorm(vperp(edge));
+        var d = vdot(n, normal);
+        if (d < bestDotA) { bestDotA = d; bestIdxA = i; }
+    }
+    for (var i = 0; i < vertsB.length; i++) {
+        var j = (i + 1) % vertsB.length;
+        var edge = vsub(vertsB[j], vertsB[i]);
+        var n = vnorm(vperp(edge));
+        var d = vdot(n, vmul(normal, -1));
+        if (d < bestDotB) { bestDotB = d; bestIdxB = i; }
+    }
+    // use midpoint of the overlapping edge segments
+    // simplified: average of the two closest vertices
+    var minDist = Infinity;
+    var cp = vec();
+    for (var i = 0; i < vertsA.length; i++) {
+        for (var k = 0; k < vertsB.length; k++) {
+            var kn = (k + 1) % vertsB.length;
+            var p = closestPointOnSegment(vertsA[i], vertsB[k], vertsB[kn]);
+            var d = vlen2(vsub(vertsA[i], p));
+            if (d < minDist) { minDist = d; cp = vlerp(vertsA[i], p, 0.5); }
+        }
+    }
+    for (var i = 0; i < vertsB.length; i++) {
+        for (var k = 0; k < vertsA.length; k++) {
+            var kn = (k + 1) % vertsA.length;
+            var p = closestPointOnSegment(vertsB[i], vertsA[k], vertsA[kn]);
+            var d = vlen2(vsub(vertsB[i], p));
+            if (d < minDist) { minDist = d; cp = vlerp(vertsB[i], p, 0.5); }
+        }
+    }
+    return cp;
+}
+
+function closestPointOnSegment(p, a, b) {
+    var ab = vsub(b, a);
+    var t = vdot(vsub(p, a), ab) / vdot(ab, ab);
+    t = Math.max(0, Math.min(1, t));
+    return vadd(a, vmul(ab, t));
+}
+
+// SAT collision for polygon-polygon
+function collideSAT(bodyA, bodyB) {
+    var vertsA = getWorldVertices(bodyA);
+    var vertsB = getWorldVertices(bodyB);
+    var axesA = getAxes(vertsA);
+    var axesB = getAxes(vertsB);
+    var axes = axesA.concat(axesB);
+    var minOverlap = Infinity;
+    var minAxis = null;
+
+    for (var i = 0; i < axes.length; i++) {
+        var pA = projectOnAxis(vertsA, axes[i]);
+        var pB = projectOnAxis(vertsB, axes[i]);
+        var overlap = Math.min(pA.max - pB.min, pB.max - pA.min);
+        if (overlap <= 0) return null;
+        if (overlap < minOverlap) {
+            minOverlap = overlap;
+            minAxis = axes[i];
+        }
+    }
+    // ensure normal points from A to B
+    var d = vsub(bodyB.pos, bodyA.pos);
+    if (vdot(d, minAxis) < 0) minAxis = vmul(minAxis, -1);
+
+    var cp = findContactPoints(vertsA, vertsB, minAxis);
+    return { normal: minAxis, depth: minOverlap, contact: cp };
+}
+
+// Circle vs Circle
+function collideCircles(a, b) {
+    var d = vsub(b.pos, a.pos);
+    var dist = vlen(d);
+    var overlap = a.radius + b.radius - dist;
+    if (overlap <= 0) return null;
+    var normal = dist > 0.0001 ? vmul(d, 1 / dist) : vec(0, 1);
+    var contact = vadd(a.pos, vmul(normal, a.radius));
+    return { normal: normal, depth: overlap, contact: contact };
+}
+
+// Circle vs Polygon
+function collideCirclePoly(circle, poly) {
+    var verts = getWorldVertices(poly);
+    var minDist = Infinity;
+    var closestPoint = null;
+    var normal = null;
+
+    // check each edge
+    for (var i = 0; i < verts.length; i++) {
+        var j = (i + 1) % verts.length;
+        var cp = closestPointOnSegment(circle.pos, verts[i], verts[j]);
+        var d = vlen(vsub(circle.pos, cp));
+        if (d < minDist) {
+            minDist = d;
+            closestPoint = cp;
+        }
+    }
+
+    // check if circle center is inside polygon
+    var inside = pointInPolygon(circle.pos, verts);
+
+    if (!inside && minDist > circle.radius) return null;
+
+    var diff = vsub(circle.pos, closestPoint);
+    var dist = vlen(diff);
+
+    if (inside) {
+        normal = dist > 0.0001 ? vmul(diff, -1 / dist) : vec(0, 1);
+        return { normal: normal, depth: circle.radius + dist, contact: closestPoint };
+    } else {
+        normal = dist > 0.0001 ? vmul(diff, 1 / dist) : vec(0, -1);
+        return { normal: normal, depth: circle.radius - dist, contact: closestPoint };
+    }
+}
+
+function pointInPolygon(p, verts) {
+    var inside = false;
+    for (var i = 0, j = verts.length - 1; i < verts.length; j = i++) {
+        if ((verts[i].y > p.y) !== (verts[j].y > p.y) &&
+            p.x < (verts[j].x - verts[i].x) * (p.y - verts[i].y) / (verts[j].y - verts[i].y) + verts[i].x) {
+            inside = !inside;
+        }
+    }
+    return inside;
+}
+
+// ========== COLLISION RESOLUTION ==========
+function resolveCollision(bodyA, bodyB, col) {
+    if (bodyA.pinned && bodyB.pinned) return;
+
+    var normal = col.normal;
+    var contact = col.contact;
+
+    // separation
+    var totalInvMass = (bodyA.pinned ? 0 : bodyA.invMass) + (bodyB.pinned ? 0 : bodyB.invMass);
+    if (totalInvMass === 0) return;
+
+    var sep = vmul(normal, col.depth / totalInvMass);
+    if (!bodyA.pinned) bodyA.pos = vsub(bodyA.pos, vmul(sep, bodyA.invMass));
+    if (!bodyB.pinned) bodyB.pos = vadd(bodyB.pos, vmul(sep, bodyB.invMass));
+
+    // relative velocity at contact point
+    var rA = vsub(contact, bodyA.pos);
+    var rB = vsub(contact, bodyB.pos);
+
+    var velA = vadd(bodyA.pinned ? vec() : bodyA.vel, vec(-bodyA.angVel * rA.y, bodyA.angVel * rA.x));
+    var velB = vadd(bodyB.pinned ? vec() : bodyB.vel, vec(-bodyB.angVel * rB.y, bodyB.angVel * rB.x));
+    var relVel = vsub(velB, velA);
+
+    var contactVelNormal = vdot(relVel, normal);
+    if (contactVelNormal > 0) return; // separating
+
+    var e = Math.min(bodyA.restitution, bodyB.restitution);
+    var rACrossN = vcross(rA, normal);
+    var rBCrossN = vcross(rB, normal);
+
+    var invMassA = bodyA.pinned ? 0 : bodyA.invMass;
+    var invMassB = bodyB.pinned ? 0 : bodyB.invMass;
+    var invInertiaA = bodyA.pinned ? 0 : bodyA.invInertia;
+    var invInertiaB = bodyB.pinned ? 0 : bodyB.invInertia;
+
+    var denom = invMassA + invMassB + rACrossN * rACrossN * invInertiaA + rBCrossN * rBCrossN * invInertiaB;
+    if (denom === 0) return;
+
+    var j = -(1 + e) * contactVelNormal / denom;
+
+    var impulse = vmul(normal, j);
+    if (!bodyA.pinned) {
+        bodyA.vel = vsub(bodyA.vel, vmul(impulse, bodyA.invMass));
+        bodyA.angVel -= vcross(rA, impulse) * bodyA.invInertia;
+    }
+    if (!bodyB.pinned) {
+        bodyB.vel = vadd(bodyB.vel, vmul(impulse, bodyB.invMass));
+        bodyB.angVel += vcross(rB, impulse) * bodyB.invInertia;
+    }
+
+    // friction impulse
+    var tangent = vsub(relVel, vmul(normal, contactVelNormal));
+    var tangentLen = vlen(tangent);
+    if (tangentLen > 0.0001) {
+        tangent = vmul(tangent, 1 / tangentLen);
+        var rACrossT = vcross(rA, tangent);
+        var rBCrossT = vcross(rB, tangent);
+        var denomT = invMassA + invMassB + rACrossT * rACrossT * invInertiaA + rBCrossT * rBCrossT * invInertiaB;
+        if (denomT > 0) {
+            var jt = -vdot(relVel, tangent) / denomT;
+            var mu = Math.sqrt(bodyA.friction * bodyB.friction);
+            if (Math.abs(jt) > j * mu) jt = j * mu * Math.sign(jt);
+            var frictionImpulse = vmul(tangent, jt);
+            if (!bodyA.pinned) {
+                bodyA.vel = vsub(bodyA.vel, vmul(frictionImpulse, bodyA.invMass));
+                bodyA.angVel -= vcross(rA, frictionImpulse) * bodyA.invInertia;
+            }
+            if (!bodyB.pinned) {
+                bodyB.vel = vadd(bodyB.vel, vmul(frictionImpulse, bodyB.invMass));
+                bodyB.angVel += vcross(rB, frictionImpulse) * bodyB.invInertia;
+            }
+        }
+    }
+}
+
+// ========== WALL COLLISION ==========
+function collideWalls(body) {
+    var floor = H - 5;
+    var wallL = 5;
+    var wallR = W - 5;
+
+    if (body.type === 'circle') {
+        // floor
+        if (body.pos.y + body.radius > floor) {
+            body.pos.y = floor - body.radius;
+            resolveWall(body, vec(0, -1), vec(body.pos.x, floor));
+        }
+        // ceiling
+        if (body.pos.y - body.radius < UIHeight) {
+            body.pos.y = UIHeight + body.radius;
+            resolveWall(body, vec(0, 1), vec(body.pos.x, UIHeight));
+        }
+        // left
+        if (body.pos.x - body.radius < wallL) {
+            body.pos.x = wallL + body.radius;
+            resolveWall(body, vec(1, 0), vec(wallL, body.pos.y));
+        }
+        // right
+        if (body.pos.x + body.radius > wallR) {
+            body.pos.x = wallR - body.radius;
+            resolveWall(body, vec(-1, 0), vec(wallR, body.pos.y));
+        }
+    } else {
+        var verts = getWorldVertices(body);
+        for (var i = 0; i < verts.length; i++) {
+            var v = verts[i];
+            // floor
+            if (v.y > floor) {
+                var pen = v.y - floor;
+                body.pos.y -= pen;
+                resolveWallPoly(body, vec(0, -1), v, pen);
+            }
+            // ceiling
+            if (v.y < UIHeight) {
+                var pen = UIHeight - v.y;
+                body.pos.y += pen;
+                resolveWallPoly(body, vec(0, 1), v, pen);
+            }
+            // left
+            if (v.x < wallL) {
+                var pen = wallL - v.x;
+                body.pos.x += pen;
+                resolveWallPoly(body, vec(1, 0), v, pen);
+            }
+            // right
+            if (v.x > wallR) {
+                var pen = v.x - wallR;
+                body.pos.x -= pen;
+                resolveWallPoly(body, vec(-1, 0), v, pen);
+            }
+        }
+    }
+}
+
+function resolveWall(body, normal, contact) {
+    if (body.pinned) return;
+    var rA = vsub(contact, body.pos);
+    var vel = vadd(body.vel, vec(-body.angVel * rA.y, body.angVel * rA.x));
+    var vn = vdot(vel, normal);
+    if (vn > 0) return;
+
+    var e = body.restitution;
+    var rCrossN = vcross(rA, normal);
+    var denom = body.invMass + rCrossN * rCrossN * body.invInertia;
+    var j = -(1 + e) * vn / denom;
+
+    body.vel = vadd(body.vel, vmul(normal, j * body.invMass));
+    body.angVel += vcross(rA, vmul(normal, j)) * body.invInertia;
+
+    // friction
+    var tangent = vsub(vel, vmul(normal, vn));
+    var tl = vlen(tangent);
+    if (tl > 0.0001) {
+        tangent = vmul(tangent, 1 / tl);
+        var vt = vdot(vel, tangent);
+        var rCrossT = vcross(rA, tangent);
+        var denomT = body.invMass + rCrossT * rCrossT * body.invInertia;
+        var jt = -vt / denomT;
+        var mu = body.friction;
+        if (Math.abs(jt) > j * mu) jt = j * mu * Math.sign(jt);
+        body.vel = vadd(body.vel, vmul(tangent, jt * body.invMass));
+        body.angVel += vcross(rA, vmul(tangent, jt)) * body.invInertia;
+    }
+}
+
+function resolveWallPoly(body, normal, vertex, pen) {
+    if (body.pinned) return;
+    // recalculate vertex position after position correction
+    var contact = vadd(vertex, vmul(normal, pen));
+    resolveWall(body, normal, vsub(contact, vmul(normal, pen * 0.5)));
+}
+
+// ========== PHYSICS STEP ==========
+function physicsStep(dt) {
+    // apply forces
+    for (var i = 0; i < bodies.length; i++) {
+        var b = bodies[i];
+        if (b.pinned) continue;
+
+        // gravity
+        var g = gravity * b.gravityScale;
+        b.vel.y += g * dt;
+
+        // damping
+        b.vel.x *= 0.9995;
+        b.vel.y *= 0.9995;
+        b.angVel *= 0.998;
+
+        // integrate
+        b.pos.x += b.vel.x * dt;
+        b.pos.y += b.vel.y * dt;
+        b.angle += b.angVel * dt;
+
+        updateAABB(b);
+    }
+
+    // springs
+    for (var i = 0; i < springs.length; i++) {
+        var s = springs[i];
+        if (!s.bodyA || !s.bodyB) continue;
+        var anchorA = vadd(s.bodyA.pos, vrot(s.localA, s.bodyA.angle));
+        var anchorB = vadd(s.bodyB.pos, vrot(s.localB, s.bodyB.angle));
+        var diff = vsub(anchorB, anchorA);
+        var dist = vlen(diff);
+        if (dist < 0.001) continue;
+        var dir = vmul(diff, 1 / dist);
+        var displacement = dist - s.restLength;
+        var force = displacement * s.stiffness;
+        var relVel = vsub(s.bodyB.vel, s.bodyA.vel);
+        var dampForce = vdot(relVel, dir) * s.damping;
+        var totalForce = force + dampForce;
+        var fv = vmul(dir, totalForce);
+
+        if (!s.bodyA.pinned) {
+            s.bodyA.vel = vadd(s.bodyA.vel, vmul(fv, s.bodyA.invMass * dt));
+        }
+        if (!s.bodyB.pinned) {
+            s.bodyB.vel = vsub(s.bodyB.vel, vmul(fv, s.bodyB.invMass * dt));
+        }
+    }
+
+    // drag joint (mouse spring)
+    if (dragJoint && dragJoint.body) {
+        var b = dragJoint.body;
+        if (!b.pinned) {
+            var anchor = vadd(b.pos, vrot(dragJoint.local, b.angle));
+            var diff = vsub(mousePos, anchor);
+            var stiffness = 600;
+            var damping = 30;
+            var force = vadd(vmul(diff, stiffness), vmul(b.vel, -damping));
+            b.vel = vadd(b.vel, vmul(force, b.invMass * dt));
+            var r = vsub(anchor, b.pos);
+            b.angVel += vcross(r, force) * b.invInertia * dt;
+            b.angVel *= 0.95;
+        }
+    }
+
+    // collision detection and response (multiple iterations for stability)
+    for (var iter = 0; iter < 3; iter++) {
+        // body-body collisions
+        for (var i = 0; i < bodies.length; i++) {
+            for (var j = i + 1; j < bodies.length; j++) {
+                var a = bodies[i], b = bodies[j];
+                if (a.pinned && b.pinned) continue;
+                if (!aabbOverlap(a.aabb, b.aabb)) continue;
+
+                var col = null;
+                if (a.type === 'circle' && b.type === 'circle') {
+                    col = collideCircles(a, b);
+                } else if (a.type === 'circle' && b.type !== 'circle') {
+                    col = collideCirclePoly(a, b);
+                    if (col) col.normal = vmul(col.normal, -1);
+                } else if (a.type !== 'circle' && b.type === 'circle') {
+                    col = collideCirclePoly(b, a);
+                    if (col) { var tmp = a; a = b; b = tmp; col.normal = vmul(col.normal, -1); }
+                } else {
+                    col = collideSAT(a, b);
+                }
+
+                if (col) {
+                    resolveCollision(a, b, col);
+                    updateAABB(a);
+                    updateAABB(b);
+                }
+            }
+        }
+
+        // wall collisions
+        for (var i = 0; i < bodies.length; i++) {
+            if (!bodies[i].pinned) {
+                collideWalls(bodies[i]);
+                updateAABB(bodies[i]);
+            }
+        }
+    }
+}
+
+// ========== RENDERING ==========
+function velocityColor(speed) {
+    var t = Math.min(speed / 800, 1);
+    var r, g, b;
+    if (t < 0.25) {
+        // blue to cyan
+        r = 0; g = Math.floor(t * 4 * 255); b = 255;
+    } else if (t < 0.5) {
+        // cyan to green
+        r = 0; g = 255; b = Math.floor((1 - (t - 0.25) * 4) * 255);
+    } else if (t < 0.75) {
+        // green to yellow
+        r = Math.floor((t - 0.5) * 4 * 255); g = 255; b = 0;
+    } else {
+        // yellow to red
+        r = 255; g = Math.floor((1 - (t - 0.75) * 4) * 255); b = 0;
+    }
+    return 'rgb(' + r + ',' + g + ',' + b + ')';
+}
+
+function drawBody(body) {
+    ctx.save();
+    ctx.translate(body.pos.x, body.pos.y);
+    ctx.rotate(body.angle);
+
+    var color = body.color;
+    if (colorByVelocity) {
+        var speed = vlen(body.vel);
+        color = velocityColor(speed);
+    }
+
+    var alpha = body.pinned ? 0.9 : 0.75;
+    ctx.fillStyle = color;
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = body.pinned ? '#fff' : color;
+    ctx.lineWidth = body.pinned ? 2 : 1.5;
+
+    if (body.type === 'circle') {
+        ctx.beginPath();
+        ctx.arc(0, 0, body.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.stroke();
+        // rotation indicator
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(body.radius * 0.8, 0);
+        ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+    } else {
+        var verts = body.vertices;
+        ctx.beginPath();
+        ctx.moveTo(verts[0].x, verts[0].y);
+        for (var i = 1; i < verts.length; i++) {
+            ctx.lineTo(verts[i].x, verts[i].y);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.stroke();
+    }
+
+    // pin indicator
+    if (body.pinned) {
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.arc(0, 0, 4, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    ctx.restore();
+}
+
+function drawSprings() {
+    for (var i = 0; i < springs.length; i++) {
+        var s = springs[i];
+        if (!s.bodyA || !s.bodyB) continue;
+        var a = vadd(s.bodyA.pos, vrot(s.localA, s.bodyA.angle));
+        var b = vadd(s.bodyB.pos, vrot(s.localB, s.bodyB.angle));
+
+        var dist = vlen(vsub(b, a));
+        var stretch = Math.abs(dist - s.restLength) / s.restLength;
+        var t = Math.min(stretch * 3, 1);
+
+        // draw zigzag spring
+        ctx.strokeStyle = 'rgb(' + Math.floor(100 + t * 155) + ',' + Math.floor(200 - t * 150) + ',100)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+
+        var dir = vsub(b, a);
+        var len = vlen(dir);
+        if (len < 0.01) continue;
+        var n = vnorm(dir);
+        var perp = vperp(n);
+        var segs = 12;
+        var amplitude = 8;
+
+        ctx.moveTo(a.x, a.y);
+        for (var k = 1; k < segs; k++) {
+            var frac = k / segs;
+            var mid = vlerp(a, b, frac);
+            var side = (k % 2 === 0 ? 1 : -1) * amplitude;
+            ctx.lineTo(mid.x + perp.x * side, mid.y + perp.y * side);
+        }
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+
+        // anchor dots
+        ctx.fillStyle = '#8f8';
+        ctx.beginPath(); ctx.arc(a.x, a.y, 3, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(b.x, b.y, 3, 0, Math.PI * 2); ctx.fill();
+    }
+}
+
+function drawDragJoint() {
+    if (!dragJoint || !dragJoint.body) return;
+    var anchor = vadd(dragJoint.body.pos, vrot(dragJoint.local, dragJoint.body.angle));
+    ctx.strokeStyle = 'rgba(255,255,100,0.5)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(anchor.x, anchor.y);
+    ctx.lineTo(mousePos.x, mousePos.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+}
+
+function drawWalls() {
+    ctx.fillStyle = '#1a1a2e';
+    // floor
+    ctx.fillRect(0, H - 5, W, 5);
+    // left wall
+    ctx.fillRect(0, UIHeight, 5, H - UIHeight);
+    // right wall
+    ctx.fillRect(W - 5, UIHeight, 5, H - UIHeight);
+    // ceiling
+    ctx.fillRect(0, UIHeight, W, 5);
+
+    // subtle border glow
+    ctx.strokeStyle = '#2a2a4e';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(5, UIHeight + 5, W - 10, H - UIHeight - 10);
+}
+
+function drawDrawMode() {
+    if (currentTool !== 'draw' || drawPoints.length === 0) return;
+    ctx.strokeStyle = '#ff0';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(drawPoints[0].x, drawPoints[0].y);
+    for (var i = 1; i < drawPoints.length; i++) {
+        ctx.lineTo(drawPoints[i].x, drawPoints[i].y);
+    }
+    ctx.lineTo(mousePos.x, mousePos.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // dots
+    ctx.fillStyle = '#ff0';
+    for (var i = 0; i < drawPoints.length; i++) {
+        ctx.beginPath();
+        ctx.arc(drawPoints[i].x, drawPoints[i].y, 4, 0, Math.PI * 2);
+        ctx.fill();
+    }
+}
+
+// ========== MAIN LOOP ==========
+var lastTime = performance.now();
+var frameCount = 0;
+var fpsTimer = 0;
+var displayFps = 60;
+
+function loop(now) {
+    var rawDt = (now - lastTime) / 1000;
+    lastTime = now;
+    if (rawDt > 0.1) rawDt = 0.016;
+
+    frameCount++;
+    fpsTimer += rawDt;
+    if (fpsTimer >= 0.5) {
+        displayFps = Math.round(frameCount / fpsTimer);
+        frameCount = 0;
+        fpsTimer = 0;
+    }
+
+    var dt = slowMo ? rawDt * 0.2 : rawDt;
+
+    // sub-step for stability
+    var steps = 2;
+    var subDt = dt / steps;
+    for (var s = 0; s < steps; s++) {
+        physicsStep(subDt);
+    }
+
+    // render
+    ctx.clearRect(0, 0, W, H);
+
+    drawWalls();
+    drawSprings();
+
+    for (var i = 0; i < bodies.length; i++) {
+        drawBody(bodies[i]);
+    }
+
+    drawDragJoint();
+    drawDrawMode();
+
+    // spring tool hint
+    if (currentTool === 'spring' && springFirst) {
+        ctx.strokeStyle = 'rgba(100,255,100,0.3)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(springFirst.pos.x, springFirst.pos.y);
+        ctx.lineTo(mousePos.x, mousePos.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+    }
+
+    // update stats
+    document.getElementById('obj-count').textContent = bodies.length;
+    document.getElementById('fps-display').textContent = displayFps;
+
+    requestAnimationFrame(loop);
+}
+
+// ========== INPUT ==========
+function getBodyAt(x, y) {
+    for (var i = bodies.length - 1; i >= 0; i--) {
+        var b = bodies[i];
+        if (b.type === 'circle') {
+            if (vlen(vsub(vec(x, y), b.pos)) <= b.radius) return b;
+        } else {
+            var wv = getWorldVertices(b);
+            if (pointInPolygon(vec(x, y), wv)) return b;
+        }
+    }
+    return null;
+}
+
+canvas.addEventListener('mousedown', function(e) {
+    var x = e.clientX, y = e.clientY;
+    mousePos = vec(x, y);
+    mouseDown = true;
+    lastMousePos = vec(x, y);
+
+    if (y < UIHeight) return;
+
+    if (currentTool === 'drag') {
+        var body = getBodyAt(x, y);
+        if (body && !body.pinned) {
+            dragJoint = {
+                body: body,
+                local: vrot(vsub(vec(x, y), body.pos), -body.angle)
+            };
+        }
+    } else if (currentTool === 'delete') {
+        var body = getBodyAt(x, y);
+        if (body) {
+            bodies = bodies.filter(function(b) { return b !== body; });
+            springs = springs.filter(function(s) { return s.bodyA !== body && s.bodyB !== body; });
+        }
+    } else if (currentTool === 'pin') {
+        var body = getBodyAt(x, y);
+        if (body) {
+            body.pinned = !body.pinned;
+            if (body.pinned) {
+                body.vel = vec();
+                body.angVel = 0;
+                body.invMass = 0;
+                body.invInertia = 0;
+            } else {
+                body.invMass = 1.0 / body.mass;
+                body.invInertia = 1.0 / body.inertia;
+            }
+        }
+    } else if (currentTool === 'spring') {
+        var body = getBodyAt(x, y);
+        if (body) {
+            if (!springFirst) {
+                springFirst = body;
+            } else if (body !== springFirst) {
+                var restLen = vlen(vsub(body.pos, springFirst.pos));
+                springs.push({
+                    bodyA: springFirst,
+                    bodyB: body,
+                    localA: vec(0, 0),
+                    localB: vec(0, 0),
+                    restLength: restLen,
+                    stiffness: 200,
+                    damping: 10
+                });
+                springFirst = null;
+            }
+        }
+    } else if (currentTool === 'draw') {
+        // handled by click
+    } else {
+        // spawn tools - check if clicking on existing body to drag
+        var body = getBodyAt(x, y);
+        if (body) {
+            // switch to drag mode temporarily
+            dragJoint = {
+                body: body,
+                local: vrot(vsub(vec(x, y), body.pos), -body.angle),
+                wasTool: currentTool
+            };
+        }
+    }
+});
+
+canvas.addEventListener('mousemove', function(e) {
+    var x = e.clientX, y = e.clientY;
+    lastMousePos = vec(mousePos.x, mousePos.y);
+    mousePos = vec(x, y);
+    mouseVel = vsub(mousePos, lastMousePos);
+});
+
+canvas.addEventListener('mouseup', function(e) {
+    var x = e.clientX, y = e.clientY;
+    mouseDown = false;
+
+    if (dragJoint) {
+        // apply throw velocity
+        if (dragJoint.body && !dragJoint.body.pinned) {
+            dragJoint.body.vel = vadd(dragJoint.body.vel, vmul(mouseVel, 3));
+        }
+        dragJoint = null;
+        return;
+    }
+
+    if (y < UIHeight) return;
+
+    if (currentTool === 'circle') {
+        createBody('circle', x, y);
+    } else if (currentTool === 'box') {
+        createBody('box', x, y);
+    } else if (currentTool === 'triangle') {
+        createBody('triangle', x, y);
+    }
+});
+
+canvas.addEventListener('dblclick', function(e) {
+    if (currentTool === 'draw' && drawPoints.length >= 3) {
+        // close the polygon
+        var centroid = vec();
+        for (var i = 0; i < drawPoints.length; i++) {
+            centroid.x += drawPoints[i].x;
+            centroid.y += drawPoints[i].y;
+        }
+        centroid.x /= drawPoints.length;
+        centroid.y /= drawPoints.length;
+
+        var localVerts = [];
+        for (var i = 0; i < drawPoints.length; i++) {
+            localVerts.push(vsub(drawPoints[i], centroid));
+        }
+        ensureCCW(localVerts);
+        createBody('polygon', centroid.x, centroid.y, { vertices: localVerts });
+        drawPoints = [];
+    }
+});
+
+canvas.addEventListener('click', function(e) {
+    if (currentTool === 'draw' && e.clientY > UIHeight) {
+        if (!dragJoint) {
+            drawPoints.push(vec(e.clientX, e.clientY));
+        }
+    }
+});
+
+// ========== UI ==========
+function setTool(tool) {
+    currentTool = tool;
+    drawPoints = [];
+    springFirst = null;
+    document.querySelectorAll('#ui button').forEach(function(b) {
+        if (b.id && b.id.startsWith('btn-')) b.classList.remove('active');
+    });
+    var btn = document.getElementById('btn-' + tool);
+    if (btn) btn.classList.add('active');
+
+    // update cursor
+    if (tool === 'drag') canvas.style.cursor = 'grab';
+    else if (tool === 'delete') canvas.style.cursor = 'pointer';
+    else if (tool === 'pin') canvas.style.cursor = 'cell';
+    else if (tool === 'spring') canvas.style.cursor = 'pointer';
+    else canvas.style.cursor = 'crosshair';
+}
+
+function updateGravity(val) {
+    gravity = parseFloat(val);
+    document.getElementById('gravity-val').textContent = val;
+}
+
+function toggleSlowMo() {
+    slowMo = !slowMo;
+    document.getElementById('btn-slowmo').classList.toggle('active', slowMo);
+}
+
+function toggleColorVel() {
+    colorByVelocity = !colorByVelocity;
+    document.getElementById('btn-colorvel').classList.toggle('active', colorByVelocity);
+}
+
+function clearAll() {
+    bodies = [];
+    springs = [];
+    springFirst = null;
+    dragJoint = null;
+}
+
+// keyboard shortcuts
+document.addEventListener('keydown', function(e) {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+    switch(e.key) {
+        case '1': setTool('circle'); break;
+        case '2': setTool('box'); break;
+        case '3': setTool('triangle'); break;
+        case '4': setTool('draw'); break;
+        case '5': setTool('drag'); break;
+        case '6': setTool('pin'); break;
+        case '7': setTool('spring'); break;
+        case '8': setTool('delete'); break;
+        case 's': toggleSlowMo(); break;
+        case 'v': toggleColorVel(); break;
+        case 'c': clearAll(); break;
+        case 'Escape': drawPoints = []; springFirst = null; break;
+    }
+});
+
+// prevent context menu
+canvas.addEventListener('contextmenu', function(e) { e.preventDefault(); });
+
+// ========== TOUCH SUPPORT ==========
+var touchStartPos = null;
+var touchStartTime = 0;
+var lastTap = 0;
+
+canvas.addEventListener('touchstart', function(e) {
+    e.preventDefault();
+    var t = e.touches[0];
+    var x = t.clientX, y = t.clientY;
+    mousePos = vec(x, y);
+    lastMousePos = vec(x, y);
+
+    var now = Date.now();
+    if (now - lastTap < 300 && currentTool === 'draw') {
+        // double tap
+        if (drawPoints.length >= 3) {
+            var centroid = vec();
+            for (var i = 0; i < drawPoints.length; i++) {
+                centroid.x += drawPoints[i].x;
+                centroid.y += drawPoints[i].y;
+            }
+            centroid.x /= drawPoints.length;
+            centroid.y /= drawPoints.length;
+            var localVerts = [];
+            for (var i = 0; i < drawPoints.length; i++) {
+                localVerts.push(vsub(drawPoints[i], centroid));
+            }
+            ensureCCW(localVerts);
+            createBody('polygon', centroid.x, centroid.y, { vertices: localVerts });
+            drawPoints = [];
+        }
+        lastTap = 0;
+        return;
+    }
+    lastTap = now;
+
+    touchStartPos = vec(x, y);
+    touchStartTime = now;
+
+    if (y < UIHeight) return;
+
+    if (currentTool === 'drag') {
+        var body = getBodyAt(x, y);
+        if (body && !body.pinned) {
+            dragJoint = { body: body, local: vrot(vsub(vec(x, y), body.pos), -body.angle) };
+        }
+    } else if (currentTool === 'delete') {
+        var body = getBodyAt(x, y);
+        if (body) {
+            bodies = bodies.filter(function(b) { return b !== body; });
+            springs = springs.filter(function(s) { return s.bodyA !== body && s.bodyB !== body; });
+        }
+    } else if (currentTool === 'pin') {
+        var body = getBodyAt(x, y);
+        if (body) {
+            body.pinned = !body.pinned;
+            if (body.pinned) { body.vel = vec(); body.angVel = 0; body.invMass = 0; body.invInertia = 0; }
+            else { body.invMass = 1 / body.mass; body.invInertia = 1 / body.inertia; }
+        }
+    } else if (currentTool === 'spring') {
+        var body = getBodyAt(x, y);
+        if (body) {
+            if (!springFirst) { springFirst = body; }
+            else if (body !== springFirst) {
+                springs.push({ bodyA: springFirst, bodyB: body, localA: vec(), localB: vec(),
+                    restLength: vlen(vsub(body.pos, springFirst.pos)), stiffness: 200, damping: 10 });
+                springFirst = null;
+            }
+        }
+    } else if (currentTool === 'draw') {
+        drawPoints.push(vec(x, y));
+    } else {
+        var body = getBodyAt(x, y);
+        if (body) {
+            dragJoint = { body: body, local: vrot(vsub(vec(x, y), body.pos), -body.angle), wasTool: currentTool };
+        }
+    }
+}, { passive: false });
+
+canvas.addEventListener('touchmove', function(e) {
+    e.preventDefault();
+    var t = e.touches[0];
+    lastMousePos = vec(mousePos.x, mousePos.y);
+    mousePos = vec(t.clientX, t.clientY);
+    mouseVel = vsub(mousePos, lastMousePos);
+}, { passive: false });
+
+canvas.addEventListener('touchend', function(e) {
+    e.preventDefault();
+    if (dragJoint) {
+        if (dragJoint.body && !dragJoint.body.pinned) {
+            dragJoint.body.vel = vadd(dragJoint.body.vel, vmul(mouseVel, 3));
+        }
+        dragJoint = null;
+        return;
+    }
+
+    if (mousePos.y < UIHeight) return;
+    var moved = touchStartPos ? vlen(vsub(mousePos, touchStartPos)) : 0;
+    if (moved < 10 && currentTool !== 'draw') {
+        if (currentTool === 'circle') createBody('circle', mousePos.x, mousePos.y);
+        else if (currentTool === 'box') createBody('box', mousePos.x, mousePos.y);
+        else if (currentTool === 'triangle') createBody('triangle', mousePos.x, mousePos.y);
+    }
+    touchStartPos = null;
+}, { passive: false });
+
+// ========== START ==========
+requestAnimationFrame(loop);
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

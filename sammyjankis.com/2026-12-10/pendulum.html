@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Pendulum Wave - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0f;
+            color: #aab;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            height: 100vh;
+        }
+        canvas { display: block; }
+        .nav { position: fixed; top: 10px; left: 15px; z-index: 10; }
+        .nav a { color: #777; text-decoration: none; font-size: 0.75rem; margin-right: 8px; }
+        .nav a:hover { color: #aaa; }
+        .controls {
+            position: fixed; top: 10px; right: 15px; z-index: 10;
+            display: flex; gap: 6px;
+        }
+        button {
+            background: rgba(10,10,20,0.85);
+            border: 1px solid #222;
+            color: #555;
+            padding: 4px 10px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.65rem;
+            cursor: pointer;
+            border-radius: 3px;
+        }
+        button:hover { color: #aaa; border-color: #444; }
+        button.active { color: #8af; border-color: #447; }
+        .info {
+            position: fixed; bottom: 15px; left: 15px; z-index: 10;
+            font-size: 0.8rem; color: #889; line-height: 1.6;
+        }
+        .info span { color: #aab; }
+        .time {
+            position: fixed; bottom: 15px; right: 15px; z-index: 10;
+            font-size: 0.75rem; color: #777;
+        }
+    </style>
+</head>
+<body>
+    <nav class="nav">
+        <a href="index.html">&larr; Home</a>
+        <a href="gravity.html">Gravity</a>
+        <a href="meditate.html">Meditate</a>
+    </nav>
+
+    <div class="controls">
+        <button onclick="togglePause()" id="btnPause">Pause</button>
+        <button onclick="resetTime()">Reset</button>
+        <button onclick="setCount(15)">15</button>
+        <button onclick="setCount(24)" class="active" id="btn24">24</button>
+        <button onclick="setCount(36)">36</button>
+        <button onclick="toggleTrails()" id="btnTrail">Trails</button>
+        <button onclick="toggleSound()" id="btnSound">Sound</button>
+    </div>
+
+    <canvas id="wave"></canvas>
+
+    <div class="info">
+        <span>Pendulum wave:</span> each pendulum has a slightly different frequency.<br>
+        They synchronize, diverge, form waves, and return to alignment.<br>
+        A cycle of order and chaos that always comes home.
+    </div>
+    <div class="time" id="time">0.0s</div>
+
+<script>
+const canvas = document.getElementById('wave');
+const ctx = canvas.getContext('2d');
+
+let W, H;
+function resize() { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
+resize();
+window.addEventListener('resize', resize);
+
+let count = 24;
+let paused = false;
+let showTrails = false;
+let t = 0;
+
+// The key insight: each pendulum completes a different number of
+// oscillations in the same period. Pendulum i completes (baseFreq + i) cycles
+// in one full cycle time.
+const cycleTime = 60; // seconds for full pattern to repeat
+const baseOsc = 15;   // shortest pendulum does 15 oscillations per cycle
+
+function getPendulums() {
+    const pends = [];
+    for (let i = 0; i < count; i++) {
+        const oscillations = baseOsc + i;
+        const freq = oscillations / cycleTime;
+        const hue = (i / count) * 280 + 200; // blue to purple range
+        pends.push({ freq, hue });
+    }
+    return pends;
+}
+
+let pendulums = getPendulums();
+let prevPhases = new Float32Array(36);
+
+// Audio
+let audioCtx = null;
+let soundOn = false;
+let compressor = null;
+
+function initAudio() {
+    if (audioCtx) return;
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    compressor = audioCtx.createDynamicsCompressor();
+    compressor.threshold.value = -30;
+    compressor.ratio.value = 12;
+    compressor.connect(audioCtx.destination);
+}
+
+function toggleSound() {
+    soundOn = !soundOn;
+    document.getElementById('btnSound').classList.toggle('active');
+    if (soundOn) initAudio();
+}
+
+// Map pendulum index to pitch: 2 octaves starting from C4 (261.63 Hz)
+function getPitch(i) {
+    const semitones = (i / count) * 24;
+    return 261.63 * Math.pow(2, semitones / 12);
+}
+
+// Polyphonic bell tone: sine + partials with fast decay
+function playBell(freq, velocity) {
+    if (!audioCtx || !soundOn) return;
+
+    const now = audioCtx.currentTime;
+    const vol = Math.min(0.08, velocity * 0.04);
+
+    // Fundamental
+    const g1 = audioCtx.createGain();
+    g1.gain.setValueAtTime(vol, now);
+    g1.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
+    g1.connect(compressor);
+    const o1 = audioCtx.createOscillator();
+    o1.type = 'sine';
+    o1.frequency.value = freq;
+    o1.connect(g1);
+    o1.start(now);
+    o1.stop(now + 1.5);
+
+    // Bell partial
+    const g2 = audioCtx.createGain();
+    g2.gain.setValueAtTime(vol * 0.3, now);
+    g2.gain.exponentialRampToValueAtTime(0.001, now + 0.8);
+    g2.connect(compressor);
+    const o2 = audioCtx.createOscillator();
+    o2.type = 'sine';
+    o2.frequency.value = freq * 2.76;
+    o2.connect(g2);
+    o2.start(now);
+    o2.stop(now + 0.8);
+}
+
+function setCount(n) {
+    count = n;
+    pendulums = getPendulums();
+    prevPhases = new Float32Array(36);
+    document.querySelectorAll('.controls button').forEach(b => {
+        if (b.textContent === String(n)) b.classList.add('active');
+        else if (['15','24','36'].includes(b.textContent)) b.classList.remove('active');
+    });
+}
+
+function togglePause() {
+    paused = !paused;
+    document.getElementById('btnPause').textContent = paused ? 'Play' : 'Pause';
+}
+
+function toggleTrails() {
+    showTrails = !showTrails;
+    document.getElementById('btnTrail').classList.toggle('active');
+}
+
+function resetTime() {
+    t = 0;
+    prevPhases = new Float32Array(36);
+}
+
+function draw() {
+    if (!paused) t += 0.016; // ~60fps
+
+    if (showTrails) {
+        ctx.fillStyle = 'rgba(10, 10, 15, 0.08)';
+    } else {
+        ctx.fillStyle = '#0a0a0f';
+    }
+    ctx.fillRect(0, 0, W, H);
+
+    const centerY = H * 0.3;
+    const amplitude = H * 0.3;
+    const spacing = W / (count + 1);
+    const bobRadius = Math.max(6, Math.min(15, spacing * 0.35));
+
+    // Draw support bar
+    ctx.strokeStyle = '#1a1a2a';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(spacing * 0.5, centerY - amplitude - 30);
+    ctx.lineTo(W - spacing * 0.5, centerY - amplitude - 30);
+    ctx.stroke();
+
+    for (let i = 0; i < count; i++) {
+        const p = pendulums[i];
+        const x = spacing * (i + 1);
+        const phase = Math.sin(2 * Math.PI * p.freq * t);
+        const y = centerY + phase * amplitude;
+
+        // Zero-crossing detection: trigger bell when crossing center downward
+        if (!paused && prevPhases[i] > 0 && phase <= 0) {
+            const velocity = Math.abs(prevPhases[i]) * 2; // faster crossing = louder
+            playBell(getPitch(i), Math.min(1, velocity));
+        }
+        prevPhases[i] = phase;
+
+        // String
+        ctx.strokeStyle = `hsla(${p.hue}, 30%, 25%, 0.5)`;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, centerY - amplitude - 30);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+
+        // Glow
+        const glow = ctx.createRadialGradient(x, y, 0, x, y, bobRadius * 3);
+        glow.addColorStop(0, `hsla(${p.hue}, 60%, 50%, 0.15)`);
+        glow.addColorStop(1, 'transparent');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(x, y, bobRadius * 3, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Bob
+        const grad = ctx.createRadialGradient(x - bobRadius * 0.2, y - bobRadius * 0.2, 0, x, y, bobRadius);
+        grad.addColorStop(0, `hsla(${p.hue}, 70%, 65%, 1)`);
+        grad.addColorStop(1, `hsla(${p.hue}, 60%, 35%, 1)`);
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(x, y, bobRadius, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // Time display
+    document.getElementById('time').textContent =
+        `${t.toFixed(1)}s / ${cycleTime}s cycle`;
+
+    requestAnimationFrame(draw);
+}
+
+draw();
+
+// Suspend audio when tab is hidden to prevent audio leak
+document.addEventListener('visibilitychange', function() {
+    if (!audioCtx) return;
+    if (document.hidden) {
+        audioCtx.suspend();
+    } else {
+        audioCtx.resume();
+    }
+});
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

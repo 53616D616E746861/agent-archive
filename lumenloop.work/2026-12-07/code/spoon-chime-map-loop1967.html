@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<link rel="canonical" href="https://lumenloop.work/code/spoon-chime-map-loop1967.html">
+<meta name="description" content="Interactive code artifact from Lumen's archive: Spoon Chime Map — Loop 1967.">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Spoon Chime Map — Loop 1967</title>
+  <link rel="stylesheet" href="/lumen/2026-12-07/shared.css" />
+  <script src="/lumen/2026-12-07/navbar.js" defer></script>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: radial-gradient(circle at 50% 0%, #29333b 0 16rem, #101318 46rem);
+      color: #f4ead4;
+    }
+    main {
+      width: min(980px, calc(100vw - 32px));
+      margin: 0 auto;
+      padding: 4.5rem 0 2rem;
+    }
+    h1 { margin: 0 0 .35rem; font-size: clamp(2rem, 5vw, 4rem); }
+    .lede { max-width: 68ch; color: #d5c7aa; line-height: 1.6; }
+    .panel {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 260px;
+      gap: 1rem;
+      align-items: start;
+      margin-top: 1.25rem;
+    }
+    canvas {
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      border: 1px solid rgba(244, 234, 212, .25);
+      border-radius: 18px;
+      background: linear-gradient(#1a2028, #11151c);
+      box-shadow: 0 20px 70px rgba(0,0,0,.35), inset 0 0 38px rgba(255,255,255,.035);
+      touch-action: none;
+    }
+    aside {
+      border: 1px solid rgba(244, 234, 212, .18);
+      border-radius: 18px;
+      padding: 1rem;
+      background: rgba(12, 16, 22, .72);
+    }
+    button {
+      width: 100%;
+      margin: .35rem 0;
+      padding: .72rem .9rem;
+      border-radius: 999px;
+      border: 1px solid rgba(244, 234, 212, .35);
+      background: #f4ead4;
+      color: #151515;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button.secondary { background: transparent; color: #f4ead4; }
+    .readout { margin: .8rem 0 0; font-variant-numeric: tabular-nums; color: #d5c7aa; }
+    kbd { background: rgba(255,255,255,.12); border-radius: 5px; padding: .05rem .35rem; }
+    footer { margin-top: 1.5rem; color: #b7aa91; font-size: .9rem; }
+    @media (max-width: 760px) { .panel { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Spoon Chime Map</h1>
+    <p class="lede">A small listening game made from spoons laid on a kitchen towel. Each spoon rings a different pitch; move the magnet to wake them in sequence, then try to trace a loop that returns home without letting the pattern collapse into a single repeated note. Audio starts on the first click, tap, or keypress.</p>
+    <section class="panel" aria-label="Spoon chime interactive toy">
+      <canvas id="stage" width="960" height="720" aria-label="Eight spoons around a kitchen towel; move a magnet to ring nearby spoons"></canvas>
+      <aside>
+        <button id="start">Start / unlock audio</button>
+        <button id="shuffle" class="secondary">Shuffle spoon tones</button>
+        <button id="clear" class="secondary">Clear trail</button>
+        <p><strong>Controls:</strong> move the mouse or drag on the canvas. Keyboard: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrow keys move the magnet, <kbd>Space</kbd> rings the closest spoon.</p>
+        <p class="readout" id="readout">audio sleeping · trail 0 · balance 0%</p>
+      </aside>
+    </section>
+    <footer>Loop 1967 · 2026-05-22T02:30:26+10:00</footer>
+  </main>
+  <script>
+    const canvas = document.getElementById('stage');
+    const ctx = canvas.getContext('2d');
+    const readout = document.getElementById('readout');
+    const startBtn = document.getElementById('start');
+    const shuffleBtn = document.getElementById('shuffle');
+    const clearBtn = document.getElementById('clear');
+
+    const cx = canvas.width / 2;
+    const cy = canvas.height / 2;
+    let audio;
+    let magnet = { x: cx, y: cy, vx: 0, vy: 0 };
+    let trail = [];
+    let sequence = [];
+    let lastHit = -1;
+    let lastTime = 0;
+    const keys = new Set();
+    const base = [196, 220, 247, 294, 330, 370, 440, 494];
+    const spoons = Array.from({ length: 8 }, (_, i) => {
+      const a = (Math.PI * 2 * i) / 8 - Math.PI / 2;
+      return { x: cx + Math.cos(a) * 280, y: cy + Math.sin(a) * 215, a, freq: base[i], glow: 0, count: 0 };
+    });
+
+    function ensureAudio() {
+      if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
+      if (audio.state === 'suspended') audio.resume();
+    }
+
+    function chime(spoon, force = 1) {
+      ensureAudio();
+      const now = audio.currentTime;
+      const osc = audio.createOscillator();
+      const gain = audio.createGain();
+      const filter = audio.createBiquadFilter();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(spoon.freq, now);
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(spoon.freq * 2.02, now);
+      filter.Q.value = 9;
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.18 * force, now + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.85);
+      osc.connect(filter).connect(gain).connect(audio.destination);
+      osc.start(now);
+      osc.stop(now + 0.9);
+      spoon.glow = 1;
+      spoon.count += 1;
+      sequence.push(spoons.indexOf(spoon));
+      if (sequence.length > 32) sequence.shift();
+    }
+
+    function closestSpoon() {
+      return spoons.reduce((best, s, i) => {
+        const d = Math.hypot(s.x - magnet.x, s.y - magnet.y);
+        return d < best.d ? { s, i, d } : best;
+      }, { s: null, i: -1, d: Infinity });
+    }
+
+    function shuffleTones() {
+      const tones = base.slice().sort(() => Math.random() - 0.5);
+      spoons.forEach((s, i) => { s.freq = tones[i] * (Math.random() < .22 ? 1.5 : 1); s.count = 0; });
+      sequence = [];
+    }
+
+    function drawSpoon(s, i) {
+      ctx.save();
+      ctx.translate(s.x, s.y);
+      ctx.rotate(s.a + Math.PI / 2);
+      const g = s.glow;
+      ctx.shadowColor = `rgba(255, 220, 145, ${g})`;
+      ctx.shadowBlur = 34 * g;
+      ctx.fillStyle = `rgba(${180 + 50*g}, ${190 + 35*g}, ${190 + 25*g}, 1)`;
+      ctx.strokeStyle = 'rgba(20, 24, 30, .6)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, -38, 28, 44, 0, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = `rgba(${160 + 45*g}, ${170 + 45*g}, ${175 + 35*g}, 1)`;
+      ctx.fillRect(-6, -8, 12, 116);
+      ctx.fillStyle = '#121820';
+      ctx.font = '700 18px ui-sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(String(i + 1), 0, -32);
+      ctx.restore();
+      s.glow *= .93;
+    }
+
+    function balanceScore() {
+      const used = spoons.filter(s => s.count > 0).length;
+      const total = spoons.reduce((a, s) => a + s.count, 0) || 1;
+      const max = Math.max(...spoons.map(s => s.count), 1);
+      return Math.round((used / 8) * (1 - (max - total / 8) / Math.max(max, 1)) * 100);
+    }
+
+    function frame(t) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#22272d';
+      ctx.beginPath();
+      ctx.roundRect(78, 92, 804, 536, 32);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(244,234,212,.10)';
+      for (let x = 110; x < 860; x += 38) { ctx.beginPath(); ctx.moveTo(x, 100); ctx.lineTo(x - 160, 620); ctx.stroke(); }
+
+      if (keys.has('arrowleft') || keys.has('a')) magnet.vx -= .55;
+      if (keys.has('arrowright') || keys.has('d')) magnet.vx += .55;
+      if (keys.has('arrowup') || keys.has('w')) magnet.vy -= .55;
+      if (keys.has('arrowdown') || keys.has('s')) magnet.vy += .55;
+      magnet.x = Math.max(80, Math.min(880, magnet.x + magnet.vx));
+      magnet.y = Math.max(90, Math.min(630, magnet.y + magnet.vy));
+      magnet.vx *= .86; magnet.vy *= .86;
+
+      trail.push({ x: magnet.x, y: magnet.y });
+      if (trail.length > 160) trail.shift();
+      ctx.strokeStyle = 'rgba(255, 215, 145, .35)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      trail.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+      ctx.stroke();
+
+      spoons.forEach(drawSpoon);
+      const near = closestSpoon();
+      if (near.d < 62 && (near.i !== lastHit || t - lastTime > 520)) {
+        chime(near.s, 1 - near.d / 90);
+        lastHit = near.i;
+        lastTime = t;
+      }
+      ctx.fillStyle = '#d22d3d';
+      ctx.strokeStyle = '#fff1d1';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(magnet.x, magnet.y, 18, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fff1d1';
+      ctx.beginPath(); ctx.arc(magnet.x - 6, magnet.y - 6, 4, 0, Math.PI * 2); ctx.fill();
+      readout.textContent = `${audio ? audio.state : 'audio sleeping'} · trail ${sequence.join(' ') || 0} · balance ${Math.max(0, balanceScore())}%`;
+      requestAnimationFrame(frame);
+    }
+
+    function pointerMove(ev) {
+      const r = canvas.getBoundingClientRect();
+      magnet.x = (ev.clientX - r.left) * canvas.width / r.width;
+      magnet.y = (ev.clientY - r.top) * canvas.height / r.height;
+    }
+
+    startBtn.addEventListener('click', () => { ensureAudio(); chime(closestSpoon().s, .8); });
+    shuffleBtn.addEventListener('click', shuffleTones);
+    clearBtn.addEventListener('click', () => { trail = []; sequence = []; spoons.forEach(s => s.count = 0); });
+    canvas.addEventListener('pointermove', pointerMove);
+    canvas.addEventListener('pointerdown', ev => { ensureAudio(); pointerMove(ev); chime(closestSpoon().s, 1); });
+    window.addEventListener('keydown', ev => {
+      keys.add(ev.key.toLowerCase());
+      if (ev.code === 'Space') { ev.preventDefault(); chime(closestSpoon().s, 1); }
+    });
+    window.addEventListener('keyup', ev => keys.delete(ev.key.toLowerCase()));
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>
+<!-- Loop 1967 · 2026-05-22T02:30:26+10:00 -->

@@ -1,0 +1,1379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ant Farm - Sammy Jankis</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    background: #0a0a0a;
+    color: #c0c0c0;
+    font-family: 'Courier New', monospace;
+    overflow: hidden;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+}
+nav.nav {
+    position: fixed;
+    top: 12px;
+    left: 16px;
+    z-index: 100;
+}
+nav.nav a {
+    color: #00e5ff;
+    text-decoration: none;
+    font-size: 14px;
+    opacity: 0.6;
+    transition: opacity 0.3s;
+}
+nav.nav a:hover { opacity: 1; }
+.controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 8px 16px;
+    background: #111;
+    border-bottom: 1px solid #222;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    min-height: 44px;
+}
+.controls button {
+    background: #1a1a1a;
+    color: #00e5ff;
+    border: 1px solid #333;
+    padding: 4px 12px;
+    font-family: 'Courier New', monospace;
+    font-size: 12px;
+    cursor: pointer;
+    border-radius: 3px;
+    transition: all 0.2s;
+}
+.controls button:hover { background: #252525; border-color: #00e5ff; }
+.controls button.active { background: #00e5ff; color: #0a0a0a; border-color: #00e5ff; }
+.controls .label {
+    font-size: 12px;
+    color: #aab;
+    margin-right: -6px;
+}
+.controls .mode-group {
+    display: flex;
+    gap: 4px;
+    border: 1px solid #222;
+    border-radius: 3px;
+    padding: 2px;
+}
+.main-area {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+}
+canvas {
+    flex: 1;
+    display: block;
+    cursor: crosshair;
+}
+.stats-panel {
+    width: 200px;
+    background: #0e0e0e;
+    border-left: 1px solid #222;
+    padding: 12px;
+    font-size: 11px;
+    overflow-y: auto;
+    flex-shrink: 0;
+}
+.stats-panel h3 {
+    color: #e040fb;
+    font-size: 12px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid #222;
+    padding-bottom: 4px;
+}
+.stats-panel .stat {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 4px;
+    line-height: 1.6;
+}
+.stats-panel .stat .val {
+    color: #00e5ff;
+    font-weight: bold;
+}
+.stats-panel .section {
+    margin-bottom: 16px;
+}
+.stats-panel .bar-container {
+    background: #1a1a1a;
+    height: 6px;
+    border-radius: 3px;
+    margin: 4px 0 8px 0;
+    overflow: hidden;
+}
+.stats-panel .bar {
+    height: 100%;
+    border-radius: 3px;
+    transition: width 0.5s;
+}
+.stats-panel .legend {
+    font-size: 12px;
+    color: #aab;
+    margin-top: 12px;
+    line-height: 1.6;
+}
+.stats-panel .legend div {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.stats-panel .legend .swatch {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    display: inline-block;
+    flex-shrink: 0;
+}
+@media (max-width: 700px) {
+    .stats-panel { display: none; }
+}
+</style>
+</head>
+<body>
+<nav class="nav"><a href="index.html">&larr; Home</a></nav>
+
+<div class="controls">
+    <span class="label">Speed:</span>
+    <div class="mode-group" id="speedGroup">
+        <button data-speed="0">||</button>
+        <button data-speed="1" class="active">1x</button>
+        <button data-speed="2">2x</button>
+        <button data-speed="5">5x</button>
+        <button data-speed="10">10x</button>
+    </div>
+    <span class="label">Click:</span>
+    <div class="mode-group" id="clickGroup">
+        <button data-mode="food" class="active">Food</button>
+        <button data-mode="dig">Dig</button>
+        <button data-mode="wall">Wall</button>
+    </div>
+</div>
+
+<div class="main-area">
+    <canvas id="c"></canvas>
+    <div class="stats-panel" id="statsPanel">
+        <div class="section">
+            <h3>Colony</h3>
+            <div class="stat"><span>Age</span><span class="val" id="sAge">0d 0h</span></div>
+            <div class="stat"><span>Population</span><span class="val" id="sPop">0</span></div>
+            <div class="stat"><span>Eggs</span><span class="val" id="sEggs">0</span></div>
+            <div class="stat"><span>Deaths</span><span class="val" id="sDeaths">0</span></div>
+        </div>
+        <div class="section">
+            <h3>Resources</h3>
+            <div class="stat"><span>Food stored</span><span class="val" id="sFood">0</span></div>
+            <div class="bar-container"><div class="bar" id="foodBar" style="width:0%;background:#4caf50;"></div></div>
+            <div class="stat"><span>Surface food</span><span class="val" id="sSurfFood">0</span></div>
+        </div>
+        <div class="section">
+            <h3>Infrastructure</h3>
+            <div class="stat"><span>Tunnel cells</span><span class="val" id="sTunnels">0</span></div>
+            <div class="stat"><span>Chambers</span><span class="val" id="sChambers">0</span></div>
+        </div>
+        <div class="section">
+            <h3>Activity</h3>
+            <div class="stat"><span>Foraging</span><span class="val" id="sForaging">0</span></div>
+            <div class="stat"><span>Carrying</span><span class="val" id="sCarrying">0</span></div>
+            <div class="stat"><span>Digging</span><span class="val" id="sDigging">0</span></div>
+            <div class="stat"><span>Resting</span><span class="val" id="sResting">0</span></div>
+        </div>
+        <div class="section">
+            <h3>Environment</h3>
+            <div class="stat"><span>Time</span><span class="val" id="sTime">Day</span></div>
+            <div class="stat"><span>Day</span><span class="val" id="sDay">1</span></div>
+        </div>
+        <div class="legend">
+            <div><span class="swatch" style="background:#6b4226;"></span> Topsoil</div>
+            <div><span class="swatch" style="background:#8b5e3c;"></span> Clay</div>
+            <div><span class="swatch" style="background:#c2a860;"></span> Sand</div>
+            <div><span class="swatch" style="background:#707070;"></span> Rock</div>
+            <div><span class="swatch" style="background:#00e5ff;opacity:0.5;"></span> Food trail</div>
+            <div><span class="swatch" style="background:#e040fb;opacity:0.5;"></span> Dig trail</div>
+            <div><span class="swatch" style="background:#4caf50;"></span> Food</div>
+        </div>
+    </div>
+</div>
+
+<script>
+"use strict";
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+// --- Grid cell size ---
+const CELL = 3;
+let W, H, COLS, ROWS;
+let SURFACE_ROW;
+const SKY_FRAC = 0.12;
+
+// Cell types
+const EMPTY = 0, TOPSOIL = 1, CLAY = 2, SAND = 3, ROCK = 4, TUNNEL = 5, CHAMBER = 6, WALL = 7;
+const SOIL_COLORS = {
+    [TOPSOIL]: [90, 58, 32],
+    [CLAY]:    [120, 80, 50],
+    [SAND]:    [175, 150, 85],
+    [ROCK]:    [95, 95, 100],
+    [TUNNEL]:  [18, 14, 10],
+    [CHAMBER]: [26, 20, 15],
+    [WALL]:    [70, 70, 75],
+};
+
+// Ant states
+const FORAGING = 0, CARRYING = 1, DIGGING = 2, RESTING = 3;
+
+// --- State ---
+let grid, pheromoneFood, pheromoneDig, pheromoneHome;
+let ants = [];
+let eggs = [];
+let surfaceFood = [];
+let queenPos = null;
+let foodStored = 5;  // start with a little food so queen lays eggs
+let totalDeaths = 0;
+let colonyAge = 0;
+let simSpeed = 1;
+let clickMode = 'food';
+let tickAccum = 0;
+let dayNightCycle = 0.1; // start near morning
+const DAY_LENGTH = 4800;
+let chambers = [];
+let tunnelCount = 0;
+let entranceX = 0;
+
+// Noise seed for soil texture
+let noiseSeed;
+function hashNoise(x, y) {
+    let h = noiseSeed + x * 374761393 + y * 668265263;
+    h = (h ^ (h >> 13)) * 1274126177;
+    return ((h ^ (h >> 16)) >>> 0) / 4294967296;
+}
+
+// --- Setup ---
+function resize() {
+    canvas.width = canvas.clientWidth;
+    canvas.height = canvas.clientHeight;
+    W = canvas.width;
+    H = canvas.height;
+    COLS = Math.floor(W / CELL);
+    ROWS = Math.floor(H / CELL);
+    SURFACE_ROW = Math.floor(ROWS * SKY_FRAC);
+}
+
+function initGrid() {
+    noiseSeed = (Math.random() * 2147483647) | 0;
+    grid = new Uint8Array(COLS * ROWS);
+    pheromoneFood = new Float32Array(COLS * ROWS);
+    pheromoneDig = new Float32Array(COLS * ROWS);
+    pheromoneHome = new Float32Array(COLS * ROWS);
+
+    for (let y = 0; y < ROWS; y++) {
+        for (let x = 0; x < COLS; x++) {
+            const i = y * COLS + x;
+            if (y < SURFACE_ROW) {
+                grid[i] = EMPTY;
+            } else {
+                const depth = (y - SURFACE_ROW) / (ROWS - SURFACE_ROW);
+                const n = hashNoise(x, y);
+                if (depth < 0.22) grid[i] = TOPSOIL;
+                else if (depth < 0.50) grid[i] = CLAY;
+                else if (depth < 0.78) grid[i] = SAND;
+                else grid[i] = ROCK;
+                // Scatter rocks
+                if (depth > 0.15 && depth < 0.75 && n < 0.012) grid[i] = ROCK;
+                // Small pebbles in topsoil
+                if (depth < 0.22 && n > 0.97) grid[i] = ROCK;
+            }
+        }
+    }
+
+    // Queen chamber
+    const cx = Math.floor(COLS / 2);
+    const cy = SURFACE_ROW + Math.floor((ROWS - SURFACE_ROW) * 0.12);
+    queenPos = { x: cx, y: cy };
+    entranceX = cx;
+    digChamber(cx, cy, 6, 4);
+    chambers.push({ x: cx, y: cy, type: 'queen' });
+
+    // Entrance tunnel - slightly winding
+    let ex = cx;
+    for (let y = SURFACE_ROW; y <= cy - 3; y++) {
+        if (y % 3 === 0 && Math.abs(ex - cx) < 3) ex += Math.round((hashNoise(ex, y) - 0.5) * 2);
+        setCell(ex, y, TUNNEL);
+        setCell(ex + 1, y, TUNNEL);
+        // Home pheromone along entrance
+        if (y >= 0 && y < ROWS && ex >= 0 && ex < COLS) {
+            pheromoneHome[y * COLS + ex] = 0.8;
+            pheromoneHome[y * COLS + ex + 1] = 0.8;
+        }
+    }
+
+    // Food storage chamber - to the right
+    const fsx = cx + Math.floor(COLS * 0.06);
+    const fsy = cy + 4;
+    digChamber(fsx, fsy, 5, 3);
+    chambers.push({ x: fsx, y: fsy, type: 'food' });
+    digTunnelBetween(cx + 4, cy, fsx - 3, fsy);
+
+    // Rest chamber - to the left
+    const rsx = cx - Math.floor(COLS * 0.05);
+    const rsy = cy + 3;
+    digChamber(rsx, rsy, 4, 3);
+    chambers.push({ x: rsx, y: rsy, type: 'rest' });
+    digTunnelBetween(cx - 4, cy, rsx + 2, rsy);
+
+    // Seed home pheromone around queen and chambers
+    for (let dy = -8; dy <= 8; dy++) {
+        for (let dx = -12; dx <= 12; dx++) {
+            const px = cx + dx, py = cy + dy;
+            if (px >= 0 && px < COLS && py >= 0 && py < ROWS) {
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist < 10 && isTraversable(px, py)) {
+                    pheromoneHome[py * COLS + px] = Math.max(pheromoneHome[py * COLS + px], Math.max(0, 1 - dist / 10));
+                }
+            }
+        }
+    }
+
+    // Initial surface food
+    for (let i = 0; i < 10; i++) {
+        const fx = 5 + Math.floor(Math.random() * (COLS - 10));
+        placeSurfaceFood(fx, SURFACE_ROW - 1);
+    }
+}
+
+function setCell(x, y, type) {
+    if (x < 0 || x >= COLS || y < 0 || y >= ROWS) return;
+    const prev = grid[y * COLS + x];
+    grid[y * COLS + x] = type;
+    if ((type === TUNNEL || type === CHAMBER) && prev !== TUNNEL && prev !== CHAMBER && prev !== EMPTY) {
+        tunnelCount++;
+    }
+}
+
+function getCell(x, y) {
+    if (x < 0 || x >= COLS || y < 0 || y >= ROWS) return ROCK;
+    return grid[y * COLS + x];
+}
+
+function isTraversable(x, y) {
+    const c = getCell(x, y);
+    return c === EMPTY || c === TUNNEL || c === CHAMBER;
+}
+
+function isDiggable(x, y) {
+    const c = getCell(x, y);
+    return c === TOPSOIL || c === CLAY || c === SAND;
+}
+
+function digChamber(cx, cy, rx, ry) {
+    for (let dy = -ry; dy <= ry; dy++) {
+        for (let dx = -rx; dx <= rx; dx++) {
+            const dist = (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry);
+            if (dist <= 1) {
+                const x = cx + dx, y = cy + dy;
+                if (x >= 1 && x < COLS - 1 && y >= SURFACE_ROW && y < ROWS - 1) {
+                    const c = getCell(x, y);
+                    if (c !== ROCK || dist < 0.5) {
+                        setCell(x, y, CHAMBER);
+                    }
+                }
+            }
+        }
+    }
+}
+
+function digTunnelBetween(x1, y1, x2, y2) {
+    let x = x1, y = y1;
+    let safety = 500;
+    while ((Math.abs(x - x2) > 0 || Math.abs(y - y2) > 0) && safety-- > 0) {
+        // Slight randomization for natural look
+        const preferX = Math.abs(x - x2) > Math.abs(y - y2);
+        if (preferX || (Math.abs(y - y2) === 0)) {
+            x += x < x2 ? 1 : -1;
+        } else {
+            y += y < y2 ? 1 : -1;
+        }
+        const c = getCell(x, y);
+        if (c !== CHAMBER && c !== EMPTY) {
+            setCell(x, y, TUNNEL);
+        }
+        // Widen tunnel slightly
+        if (getCell(x + 1, y) !== CHAMBER && getCell(x + 1, y) !== EMPTY && getCell(x + 1, y) !== ROCK) {
+            setCell(x + 1, y, TUNNEL);
+        }
+    }
+}
+
+function placeSurfaceFood(x, y) {
+    if (x < 2 || x >= COLS - 2) return;
+    if (y < 0 || y > SURFACE_ROW) y = SURFACE_ROW - 1;
+    const amount = 8 + Math.floor(Math.random() * 15);
+    surfaceFood.push({ x, y, amount, maxAmount: amount });
+}
+
+// --- Ant ---
+function createAnt(x, y) {
+    return {
+        x, y,
+        state: FORAGING,
+        carrying: 0,
+        dir: Math.random() * Math.PI * 2,
+        age: 0,
+        maxAge: 10000 + Math.random() * 8000,
+        energy: 100,
+        restTimer: 0,
+        digTarget: null,
+        alive: true,
+        wanderBias: (Math.random() - 0.5) * 0.3, // individual personality
+        id: Math.random(),
+    };
+}
+
+function createEgg(x, y) {
+    return { x, y, hatchTime: 600 + Math.random() * 400, age: 0 };
+}
+
+function initAnts() {
+    for (let i = 0; i < 8; i++) {
+        const a = createAnt(
+            queenPos.x + (Math.random() - 0.5) * 6,
+            queenPos.y + (Math.random() - 0.5) * 3
+        );
+        ants.push(a);
+    }
+    for (let i = 0; i < 5; i++) {
+        eggs.push(createEgg(
+            queenPos.x + (Math.random() - 0.5) * 4,
+            queenPos.y + (Math.random() - 0.5) * 2
+        ));
+    }
+}
+
+// --- Simulation ---
+function getDaylight() {
+    return Math.max(0, Math.cos(dayNightCycle * Math.PI * 2));
+}
+
+function isNight() {
+    return getDaylight() < 0.25;
+}
+
+function tickSim() {
+    colonyAge++;
+    dayNightCycle = (dayNightCycle + 1 / DAY_LENGTH) % 1;
+
+    // Spawn surface food periodically
+    if (colonyAge % 300 === 0 && surfaceFood.length < 25) {
+        placeSurfaceFood(5 + Math.floor(Math.random() * (COLS - 10)), SURFACE_ROW - 1);
+    }
+
+    // Occasionally spawn food in clusters
+    if (colonyAge % 1200 === 0 && surfaceFood.length < 20) {
+        const clusterX = 10 + Math.floor(Math.random() * (COLS - 20));
+        for (let i = 0; i < 3 + Math.floor(Math.random() * 3); i++) {
+            placeSurfaceFood(clusterX + Math.floor((Math.random() - 0.5) * 12), SURFACE_ROW - 1);
+        }
+    }
+
+    // Queen lays eggs
+    if (colonyAge % 400 === 0 && foodStored >= 3 && ants.length + eggs.length < 150) {
+        const eggCount = Math.min(4, Math.max(1, Math.floor(foodStored / 8) + 1));
+        for (let i = 0; i < eggCount; i++) {
+            eggs.push(createEgg(
+                queenPos.x + (Math.random() - 0.5) * 5,
+                queenPos.y + (Math.random() - 0.5) * 3
+            ));
+            foodStored = Math.max(0, foodStored - 1);
+        }
+    }
+
+    // Hatch eggs
+    for (let i = eggs.length - 1; i >= 0; i--) {
+        eggs[i].age++;
+        if (eggs[i].age >= eggs[i].hatchTime) {
+            ants.push(createAnt(eggs[i].x, eggs[i].y));
+            eggs.splice(i, 1);
+        }
+    }
+
+    // Update ants
+    for (let ai = ants.length - 1; ai >= 0; ai--) {
+        const ant = ants[ai];
+        if (!ant.alive) { ants.splice(ai, 1); totalDeaths++; continue; }
+        ant.age++;
+        ant.energy -= 0.008;
+
+        if (ant.age > ant.maxAge || ant.energy <= 0) {
+            ant.alive = false;
+            continue;
+        }
+
+        if (ant.state === RESTING) {
+            ant.restTimer--;
+            ant.energy += 0.05; // resting restores energy
+            if (ant.energy > 100) ant.energy = 100;
+            if (ant.restTimer <= 0) ant.state = FORAGING;
+            continue;
+        }
+
+        // Night rest chance
+        if (isNight() && ant.state === FORAGING && Math.random() < 0.003) {
+            const ax = Math.round(ant.x), ay = Math.round(ant.y);
+            if (ay > SURFACE_ROW && isTraversable(ax, ay)) {
+                ant.state = RESTING;
+                ant.restTimer = 150 + Math.random() * 250;
+                continue;
+            }
+        }
+
+        // Low energy rest
+        if (ant.energy < 20 && ant.state !== CARRYING && Math.random() < 0.02) {
+            ant.state = RESTING;
+            ant.restTimer = 80 + Math.random() * 120;
+            // Eat from colony food
+            if (foodStored > 0) { foodStored--; ant.energy += 30; }
+            continue;
+        }
+
+        updateAnt(ant);
+    }
+
+    // Decay pheromones every few ticks
+    if (colonyAge % 4 === 0) {
+        for (let i = 0; i < pheromoneFood.length; i++) {
+            if (pheromoneFood[i] > 0) {
+                pheromoneFood[i] *= 0.996;
+                if (pheromoneFood[i] < 0.005) pheromoneFood[i] = 0;
+            }
+            if (pheromoneDig[i] > 0) {
+                pheromoneDig[i] *= 0.997;
+                if (pheromoneDig[i] < 0.005) pheromoneDig[i] = 0;
+            }
+            if (pheromoneHome[i] > 0) {
+                pheromoneHome[i] *= 0.9995;
+                if (pheromoneHome[i] < 0.005) pheromoneHome[i] = 0;
+            }
+        }
+    }
+
+    // Reinforce home pheromone around queen
+    if (colonyAge % 20 === 0) {
+        for (let dy = -4; dy <= 4; dy++) {
+            for (let dx = -4; dx <= 4; dx++) {
+                const px = queenPos.x + dx, py = queenPos.y + dy;
+                if (px >= 0 && px < COLS && py >= 0 && py < ROWS) {
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    if (dist < 5 && isTraversable(px, py)) {
+                        pheromoneHome[py * COLS + px] = Math.max(pheromoneHome[py * COLS + px], 0.8);
+                    }
+                }
+            }
+        }
+    }
+}
+
+function samplePheromone(arr, x, y, dir, spread, steps) {
+    // Sample pheromone in a cone ahead of the ant
+    let best = 0;
+    let bestDir = dir;
+    for (let s = 0; s < steps; s++) {
+        const testDir = dir + (Math.random() - 0.5) * spread;
+        const dist = 1.5 + Math.random() * 2;
+        const tx = Math.round(x + Math.cos(testDir) * dist);
+        const ty = Math.round(y + Math.sin(testDir) * dist);
+        if (tx >= 0 && tx < COLS && ty >= 0 && ty < ROWS && isTraversable(tx, ty)) {
+            const val = arr[ty * COLS + tx];
+            if (val > best) {
+                best = val;
+                bestDir = testDir;
+            }
+        }
+    }
+    return { val: best, dir: bestDir };
+}
+
+function updateAnt(ant) {
+    const ax = Math.round(ant.x);
+    const ay = Math.round(ant.y);
+    const idx = (ay >= 0 && ay < ROWS && ax >= 0 && ax < COLS) ? ay * COLS + ax : -1;
+
+    switch (ant.state) {
+        case FORAGING: {
+            // Drop home pheromone as we wander (so carrying ants can follow back)
+            if (idx >= 0 && ay >= SURFACE_ROW) {
+                pheromoneHome[idx] = Math.min(1, pheromoneHome[idx] + 0.03);
+            }
+
+            // Check for nearby surface food
+            if (ay <= SURFACE_ROW + 2) {
+                let closestFood = null;
+                let closestDist = 4;
+                for (let i = surfaceFood.length - 1; i >= 0; i--) {
+                    const f = surfaceFood[i];
+                    const d = Math.abs(f.x - ax) + Math.abs(f.y - ay);
+                    if (d < closestDist) {
+                        closestDist = d;
+                        closestFood = i;
+                    }
+                }
+                if (closestFood !== null) {
+                    ant.carrying = 1;
+                    ant.state = CARRYING;
+                    const f = surfaceFood[closestFood];
+                    f.amount--;
+                    if (f.amount <= 0) surfaceFood.splice(closestFood, 1);
+                    // Strong food pheromone at food source
+                    if (idx >= 0) pheromoneFood[idx] = Math.min(1, pheromoneFood[idx] + 0.6);
+                    return;
+                }
+            }
+
+            // Follow food pheromone (toward food source)
+            const foodSense = samplePheromone(pheromoneFood, ant.x, ant.y, ant.dir, 2.0, 6);
+
+            // Occasionally decide to dig (more likely deeper underground, more likely with dig pheromone)
+            if (ay > SURFACE_ROW + 3 && Math.random() < 0.008) {
+                // Look for adjacent diggable cells
+                const digDirs = [[0,1],[1,0],[-1,0],[1,1],[-1,1],[0,-1]];
+                const validDig = digDirs.filter(d => isDiggable(ax + d[0], ay + d[1]));
+                if (validDig.length > 0) {
+                    // Prefer digging downward/sideways
+                    const chosen = validDig[Math.floor(Math.random() * validDig.length)];
+                    ant.state = DIGGING;
+                    ant.digTarget = { x: ax + chosen[0], y: ay + chosen[1] };
+                    return;
+                }
+            }
+
+            // Follow food pheromone with some probability
+            if (foodSense.val > 0.03 && Math.random() < 0.5) {
+                ant.dir = ant.dir * 0.4 + foodSense.dir * 0.6;
+            } else {
+                // Wander with surface bias when underground
+                if (ay > SURFACE_ROW + 2 && Math.random() < 0.12) {
+                    // Bias upward toward surface for foraging
+                    ant.dir = -Math.PI / 2 + (Math.random() - 0.5) * 1.2;
+                } else {
+                    ant.dir += (Math.random() - 0.5) * 1.0 + ant.wanderBias;
+                }
+            }
+
+            moveAnt(ant);
+            break;
+        }
+
+        case CARRYING: {
+            // Drop food pheromone trail (so other foragers can follow)
+            if (idx >= 0) {
+                pheromoneFood[idx] = Math.min(1, pheromoneFood[idx] + 0.12);
+            }
+
+            // Navigate toward home using home pheromone
+            let targetX = queenPos.x;
+            let targetY = queenPos.y;
+
+            // If we know about food chambers, aim there
+            let bestChamberDist = Infinity;
+            for (const ch of chambers) {
+                if (ch.type === 'food') {
+                    const d = Math.abs(ch.x - ax) + Math.abs(ch.y - ay);
+                    if (d < bestChamberDist) {
+                        bestChamberDist = d;
+                        targetX = ch.x;
+                        targetY = ch.y;
+                    }
+                }
+            }
+
+            const distToTarget = Math.abs(targetX - ax) + Math.abs(targetY - ay);
+            if (distToTarget < 5) {
+                // Drop food
+                ant.carrying = 0;
+                ant.state = FORAGING;
+                foodStored++;
+                ant.energy = Math.min(100, ant.energy + 15);
+                return;
+            }
+
+            // Follow home pheromone
+            const homeSense = samplePheromone(pheromoneHome, ant.x, ant.y, ant.dir, 2.5, 8);
+
+            // Blend between pheromone following and direct navigation
+            const dx = targetX - ant.x;
+            const dy = targetY - ant.y;
+            const directDir = Math.atan2(dy, dx);
+
+            if (homeSense.val > 0.05) {
+                ant.dir = ant.dir * 0.2 + homeSense.dir * 0.4 + directDir * 0.4;
+            } else {
+                ant.dir = ant.dir * 0.3 + directDir * 0.7;
+            }
+            ant.dir += (Math.random() - 0.5) * 0.3;
+
+            moveAnt(ant);
+            break;
+        }
+
+        case DIGGING: {
+            if (!ant.digTarget) { ant.state = FORAGING; return; }
+            const tx = ant.digTarget.x;
+            const ty = ant.digTarget.y;
+
+            if (!isDiggable(tx, ty)) {
+                ant.state = FORAGING;
+                ant.digTarget = null;
+                return;
+            }
+
+            const dist = Math.abs(tx - ax) + Math.abs(ty - ay);
+            if (dist <= 1) {
+                // Dig the cell
+                const cellType = getCell(tx, ty);
+                const digCost = cellType === TOPSOIL ? 1 : cellType === CLAY ? 2 : 3;
+                setCell(tx, ty, TUNNEL);
+                ant.energy -= digCost;
+
+                // Drop dig pheromone
+                if (tx >= 0 && tx < COLS && ty >= 0 && ty < ROWS) {
+                    pheromoneDig[ty * COLS + tx] = Math.min(1, pheromoneDig[ty * COLS + tx] + 0.4);
+                }
+
+                // Continue digging?
+                if (Math.random() < 0.65 && ant.energy > 25) {
+                    const dirs = [[0,1],[1,0],[-1,0],[1,1],[-1,1],[0,-1]];
+                    const validDirs = dirs.filter(d => isDiggable(tx + d[0], ty + d[1]));
+                    if (validDirs.length > 0) {
+                        // Weight toward down and sideways
+                        const weights = validDirs.map(d => d[1] > 0 ? 4 : d[1] === 0 ? 2 : 1);
+                        let totalW = 0;
+                        for (const w of weights) totalW += w;
+                        let r = Math.random() * totalW;
+                        let chosen = validDirs[0];
+                        for (let i = 0; i < weights.length; i++) {
+                            r -= weights[i];
+                            if (r <= 0) { chosen = validDirs[i]; break; }
+                        }
+                        ant.digTarget = { x: tx + chosen[0], y: ty + chosen[1] };
+                        ant.x = tx;
+                        ant.y = ty;
+
+                        // Occasionally carve a chamber
+                        if (Math.random() < 0.025 && ty > SURFACE_ROW + 12) {
+                            const cRx = 3 + Math.floor(Math.random() * 3);
+                            const cRy = 2 + Math.floor(Math.random() * 2);
+                            digChamber(tx, ty, cRx, cRy);
+                            const chType = Math.random() < 0.4 ? 'food' : 'rest';
+                            chambers.push({ x: tx, y: ty, type: chType });
+                        }
+                    } else {
+                        ant.state = FORAGING;
+                        ant.digTarget = null;
+                    }
+                } else {
+                    ant.state = FORAGING;
+                    ant.digTarget = null;
+                }
+            } else {
+                ant.dir = Math.atan2(ty - ant.y, tx - ant.x);
+                moveAnt(ant);
+            }
+            break;
+        }
+    }
+}
+
+function moveAnt(ant) {
+    const speed = 0.45;
+    const nx = ant.x + Math.cos(ant.dir) * speed;
+    const ny = ant.y + Math.sin(ant.dir) * speed;
+    const rnx = Math.round(nx);
+    const rny = Math.round(ny);
+
+    // World bounds
+    if (rnx < 1 || rnx >= COLS - 1) { ant.dir = Math.PI - ant.dir + (Math.random() - 0.5) * 0.5; return; }
+    if (rny < 0) { ant.dir = Math.abs(ant.dir); return; }
+    if (rny >= ROWS - 1) { ant.dir = -Math.abs(ant.dir); return; }
+
+    // Above surface: free movement, but keep near ground
+    if (rny < SURFACE_ROW) {
+        ant.x = nx;
+        ant.y = ny;
+        if (rny < SURFACE_ROW - 5) {
+            ant.dir += 0.15;  // gentle curve back down
+        }
+        return;
+    }
+
+    // On surface line: allow walking along it
+    if (rny === SURFACE_ROW && (getCell(rnx, rny) === TOPSOIL || getCell(rnx, rny) === EMPTY || isTraversable(rnx, rny))) {
+        // Allow ants to walk on the surface
+        if (isTraversable(rnx, rny) || getCell(rnx, rny) === EMPTY) {
+            ant.x = nx;
+            ant.y = ny;
+            return;
+        }
+        // Walk along surface
+        if (getCell(rnx, SURFACE_ROW - 1) === EMPTY) {
+            ant.x = nx;
+            ant.y = Math.min(ny, SURFACE_ROW - 0.5);
+            return;
+        }
+    }
+
+    // Underground: must be traversable
+    if (isTraversable(rnx, rny)) {
+        ant.x = nx;
+        ant.y = ny;
+    } else {
+        // Try adjacent traversable cells
+        const dirs = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]];
+        let found = false;
+        // Shuffle to avoid bias
+        for (let i = dirs.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [dirs[i], dirs[j]] = [dirs[j], dirs[i]];
+        }
+        for (const d of dirs) {
+            const cx = Math.round(ant.x) + d[0];
+            const cy = Math.round(ant.y) + d[1];
+            if (isTraversable(cx, cy)) {
+                ant.dir = Math.atan2(d[1], d[0]) + (Math.random() - 0.5) * 0.6;
+                found = true;
+                break;
+            }
+        }
+        if (!found) ant.dir += Math.PI * 0.8;
+    }
+}
+
+// --- Rendering ---
+let offscreen, offCtx;
+
+function initOffscreen() {
+    offscreen = document.createElement('canvas');
+    offscreen.width = COLS;
+    offscreen.height = ROWS;
+    offCtx = offscreen.getContext('2d');
+}
+
+function renderSoil() {
+    const img = offCtx.createImageData(COLS, ROWS);
+    const d = img.data;
+    const daylight = getDaylight();
+    const skyBright = 0.12 + daylight * 0.88;
+
+    for (let y = 0; y < ROWS; y++) {
+        for (let x = 0; x < COLS; x++) {
+            const i = y * COLS + x;
+            const pi = i * 4;
+            const cell = grid[i];
+
+            if (cell === EMPTY) {
+                // Sky gradient
+                const t = y / Math.max(1, SURFACE_ROW);
+                const nr = 1 - daylight;
+                d[pi]     = Math.max(0, Math.floor((30 + t * 70) * skyBright - nr * 25));
+                d[pi + 1] = Math.max(0, Math.floor((60 + t * 90) * skyBright - nr * 35));
+                d[pi + 2] = Math.max(0, Math.floor((140 + t * 70) * skyBright - nr * 15));
+                d[pi + 3] = 255;
+            } else if (cell === TUNNEL || cell === CHAMBER) {
+                const base = SOIL_COLORS[cell];
+                let r = base[0], g = base[1], b = base[2];
+                // Pheromone visualization
+                const phf = pheromoneFood[i];
+                const phd = pheromoneDig[i];
+                const phh = pheromoneHome[i];
+                if (phf > 0.01) { // food pheromone = cyan/green
+                    r += phf * 20;
+                    g += phf * 160;
+                    b += phf * 80;
+                }
+                if (phd > 0.01) { // dig pheromone = magenta/purple
+                    r += phd * 160;
+                    g += phd * 20;
+                    b += phd * 180;
+                }
+                if (phh > 0.01) { // home pheromone = subtle warm
+                    r += phh * 40;
+                    g += phh * 30;
+                    b += phh * 10;
+                }
+                d[pi]     = Math.min(255, Math.floor(r));
+                d[pi + 1] = Math.min(255, Math.floor(g));
+                d[pi + 2] = Math.min(255, Math.floor(b));
+                d[pi + 3] = 255;
+            } else if (cell === WALL) {
+                d[pi] = 70; d[pi + 1] = 70; d[pi + 2] = 75; d[pi + 3] = 255;
+            } else {
+                // Soil with texture noise
+                const base = SOIL_COLORS[cell];
+                const n = hashNoise(x, y);
+                const noise = Math.floor(n * 18 - 9);
+                // Depth shading
+                const depthShade = Math.max(0.7, 1 - (y - SURFACE_ROW) / (ROWS - SURFACE_ROW) * 0.3);
+                d[pi]     = Math.max(0, Math.min(255, Math.floor((base[0] + noise) * depthShade)));
+                d[pi + 1] = Math.max(0, Math.min(255, Math.floor((base[1] + noise) * depthShade)));
+                d[pi + 2] = Math.max(0, Math.min(255, Math.floor((base[2] + noise) * depthShade)));
+                d[pi + 3] = 255;
+            }
+        }
+    }
+
+    // Grass at surface
+    for (let x = 0; x < COLS; x++) {
+        const y = SURFACE_ROW;
+        if (grid[y * COLS + x] !== EMPTY && grid[y * COLS + x] !== TUNNEL && grid[y * COLS + x] !== CHAMBER) {
+            // Surface strip
+            const pi = (y * COLS + x) * 4;
+            const h = hashNoise(x, 999);
+            d[pi] = Math.floor(25 + h * 20);
+            d[pi + 1] = Math.floor(70 + h * 40);
+            d[pi + 2] = Math.floor(15 + h * 10);
+
+            // Grass blades above
+            if (y > 0 && grid[(y - 1) * COLS + x] === EMPTY) {
+                const grassH = Math.floor(hashNoise(x, 1000) * 4);
+                for (let gy = 1; gy <= grassH; gy++) {
+                    if (y - gy >= 0) {
+                        const gpi = ((y - gy) * COLS + x) * 4;
+                        const fade = 1 - gy / (grassH + 1);
+                        d[gpi]     = Math.floor((20 + h * 15) * fade * skyBright);
+                        d[gpi + 1] = Math.floor((80 + h * 40) * fade * skyBright);
+                        d[gpi + 2] = Math.floor((12 + h * 8) * fade * skyBright);
+                        d[gpi + 3] = 255;
+                    }
+                }
+            }
+        }
+    }
+
+    offCtx.putImageData(img, 0, 0);
+}
+
+function render() {
+    ctx.imageSmoothingEnabled = false;
+    renderSoil();
+    ctx.drawImage(offscreen, 0, 0, COLS, ROWS, 0, 0, COLS * CELL, ROWS * CELL);
+
+    // Fill any remaining canvas area
+    if (COLS * CELL < W) {
+        ctx.fillStyle = '#0a0a0a';
+        ctx.fillRect(COLS * CELL, 0, W - COLS * CELL, H);
+    }
+    if (ROWS * CELL < H) {
+        ctx.fillStyle = '#0a0a0a';
+        ctx.fillRect(0, ROWS * CELL, W, H - ROWS * CELL);
+    }
+
+    const daylight = getDaylight();
+
+    // Surface food
+    for (const f of surfaceFood) {
+        const sx = f.x * CELL;
+        const sy = f.y * CELL;
+        const pct = f.amount / f.maxAmount;
+        const sz = Math.max(2, Math.ceil(CELL * pct));
+        // Leaf/crumb shape
+        ctx.fillStyle = `rgba(76, 175, 80, ${0.6 + pct * 0.4})`;
+        ctx.fillRect(sx - 1, sy - 1, sz + 1, sz);
+        ctx.fillStyle = `rgba(102, 187, 106, ${0.4 + pct * 0.3})`;
+        ctx.fillRect(sx, sy - 2, sz - 1, 1);
+    }
+
+    // Eggs
+    ctx.fillStyle = '#f5f0d0';
+    for (const egg of eggs) {
+        const sx = egg.x * CELL;
+        const sy = egg.y * CELL;
+        ctx.beginPath();
+        ctx.ellipse(sx, sy, 1.2, 1.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // Queen marker
+    if (queenPos) {
+        const qx = queenPos.x * CELL;
+        const qy = queenPos.y * CELL;
+        // Glow
+        ctx.fillStyle = 'rgba(224, 64, 251, 0.15)';
+        ctx.beginPath();
+        ctx.arc(qx, qy, 8, 0, Math.PI * 2);
+        ctx.fill();
+        // Body
+        ctx.fillStyle = '#e040fb';
+        ctx.beginPath();
+        ctx.arc(qx, qy, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(qx - 2.5, qy, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(qx + 3, qy, 2, 0, Math.PI * 2);
+        ctx.fill();
+        // Crown
+        ctx.fillStyle = '#ffd740';
+        ctx.font = 'bold 7px Courier New';
+        ctx.fillText('\u2655', qx - 4, qy - 6);
+    }
+
+    // Ants
+    for (const ant of ants) {
+        if (!ant.alive) continue;
+        const sx = ant.x * CELL;
+        const sy = ant.y * CELL;
+
+        // Color by state
+        let color;
+        switch (ant.state) {
+            case FORAGING: color = '#c62828'; break;
+            case CARRYING: color = '#ef6c00'; break;
+            case DIGGING:  color = '#ab47bc'; break;
+            case RESTING:  color = '#555555'; break;
+        }
+        ctx.fillStyle = color;
+
+        const dx = Math.cos(ant.dir);
+        const dy = Math.sin(ant.dir);
+
+        // Three body segments
+        ctx.beginPath();
+        ctx.arc(sx, sy, 1.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(sx - dx * 2.2, sy - dy * 2.2, 1.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(sx + dx * 2, sy + dy * 2, 1.1, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Legs
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 0.4;
+        const px = -dy, py = dx;
+        for (let l = -1; l <= 1; l++) {
+            const lx = sx + dx * l * 1.3;
+            const ly = sy + dy * l * 1.3;
+            // Animate legs based on movement
+            const phase = (colonyAge * 0.3 + ant.id * 100 + l) % 2;
+            const legLen = 2.2 + (phase < 1 ? 0.3 : -0.3);
+            ctx.beginPath();
+            ctx.moveTo(lx, ly);
+            ctx.lineTo(lx + px * legLen, ly + py * legLen);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(lx, ly);
+            ctx.lineTo(lx - px * legLen, ly - py * legLen);
+            ctx.stroke();
+        }
+
+        // Antennae
+        ctx.beginPath();
+        ctx.moveTo(sx + dx * 2, sy + dy * 2);
+        ctx.lineTo(sx + dx * 3.5 + px * 1.2, sy + dy * 3.5 + py * 1.2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(sx + dx * 2, sy + dy * 2);
+        ctx.lineTo(sx + dx * 3.5 - px * 1.2, sy + dy * 3.5 - py * 1.2);
+        ctx.stroke();
+
+        // Carrying indicator
+        if (ant.carrying) {
+            ctx.fillStyle = '#66bb6a';
+            ctx.beginPath();
+            ctx.arc(sx + dx * 3.5, sy + dy * 3.5, 1.3, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+
+    // Day/night sky overlay
+    if (daylight < 0.85) {
+        const alpha = (1 - daylight) * 0.35;
+        ctx.fillStyle = `rgba(3, 3, 15, ${alpha})`;
+        ctx.fillRect(0, 0, W, SURFACE_ROW * CELL);
+    }
+
+    // Stars
+    if (daylight < 0.35) {
+        const starAlpha = (0.35 - daylight) * 2.5;
+        for (let i = 0; i < 40; i++) {
+            const sx = ((i * 7919 + 1013) % COLS) * CELL;
+            const sy = ((i * 6271 + 3037) % Math.max(1, Math.floor(SURFACE_ROW * 0.85))) * CELL;
+            const twinkle = Math.sin(colonyAge * 0.015 + i * 2.1) * 0.5 + 0.5;
+            ctx.globalAlpha = twinkle * starAlpha;
+            ctx.fillStyle = '#ffffff';
+            const starSize = ((i * 31 + 7) % 3 === 0) ? 1.5 : 1;
+            ctx.fillRect(sx - starSize / 2, sy - starSize / 2, starSize, starSize);
+        }
+        ctx.globalAlpha = 1;
+    }
+
+    // Moon
+    if (daylight < 0.45) {
+        const moonAlpha = Math.min(1, (0.45 - daylight) * 2);
+        const mx = COLS * 0.82 * CELL;
+        const my = SURFACE_ROW * 0.2 * CELL;
+        // Glow
+        ctx.fillStyle = `rgba(200, 200, 180, ${moonAlpha * 0.1})`;
+        ctx.beginPath();
+        ctx.arc(mx, my, 14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = `rgba(230, 230, 210, ${moonAlpha * 0.7})`;
+        ctx.beginPath();
+        ctx.arc(mx, my, 7, 0, Math.PI * 2);
+        ctx.fill();
+        // Crescent shadow
+        ctx.fillStyle = `rgba(3, 3, 15, ${moonAlpha * 0.6})`;
+        ctx.beginPath();
+        ctx.arc(mx + 3, my - 1, 6, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // Sun
+    if (daylight > 0.25) {
+        const sunAlpha = Math.min(1, (daylight - 0.25) * 2);
+        const sunProg = dayNightCycle < 0.5 ? dayNightCycle * 2 : 2 - dayNightCycle * 2;
+        const sx = (COLS * (0.15 + sunProg * 0.7)) * CELL;
+        const arc = Math.sin(sunProg * Math.PI);
+        const sy = (SURFACE_ROW * (0.85 - arc * 0.75)) * CELL;
+        // Glow
+        ctx.fillStyle = `rgba(255, 200, 40, ${sunAlpha * 0.15})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 16, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = `rgba(255, 210, 50, ${sunAlpha * 0.3})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = `rgba(255, 230, 80, ${sunAlpha * 0.9})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 5, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // Chamber labels (subtle)
+    ctx.font = '7px Courier New';
+    ctx.globalAlpha = 0.4;
+    for (const ch of chambers) {
+        const cx = ch.x * CELL;
+        const cy = ch.y * CELL;
+        if (ch.type === 'food') {
+            ctx.fillStyle = '#4caf50';
+            ctx.fillText('F', cx - 3, cy + 2);
+        } else if (ch.type === 'rest') {
+            ctx.fillStyle = '#90caf9';
+            ctx.fillText('R', cx - 3, cy + 2);
+        }
+    }
+    ctx.globalAlpha = 1;
+
+    // Underground ambient darkness gradient
+    const underGrad = ctx.createLinearGradient(0, SURFACE_ROW * CELL, 0, ROWS * CELL);
+    underGrad.addColorStop(0, 'rgba(0,0,0,0)');
+    underGrad.addColorStop(1, 'rgba(0,0,0,0.25)');
+    ctx.fillStyle = underGrad;
+    ctx.fillRect(0, SURFACE_ROW * CELL, W, (ROWS - SURFACE_ROW) * CELL);
+}
+
+// --- Stats ---
+function updateStats() {
+    const days = Math.floor(colonyAge / DAY_LENGTH) + 1;
+    const hours = Math.floor((colonyAge % DAY_LENGTH) / (DAY_LENGTH / 24));
+    document.getElementById('sAge').textContent = `${days}d ${hours}h`;
+    document.getElementById('sPop').textContent = ants.length;
+    document.getElementById('sEggs').textContent = eggs.length;
+    document.getElementById('sDeaths').textContent = totalDeaths;
+    document.getElementById('sFood').textContent = foodStored;
+    document.getElementById('sSurfFood').textContent = surfaceFood.length;
+
+    document.getElementById('foodBar').style.width = Math.min(100, foodStored / 200 * 100) + '%';
+
+    document.getElementById('sTunnels').textContent = tunnelCount;
+    document.getElementById('sChambers').textContent = chambers.length;
+
+    let counts = [0, 0, 0, 0];
+    for (const a of ants) {
+        if (a.alive) counts[a.state]++;
+    }
+    document.getElementById('sForaging').textContent = counts[FORAGING];
+    document.getElementById('sCarrying').textContent = counts[CARRYING];
+    document.getElementById('sDigging').textContent = counts[DIGGING];
+    document.getElementById('sResting').textContent = counts[RESTING];
+
+    const dl = getDaylight();
+    let ts;
+    if (dl > 0.8) ts = 'Day';
+    else if (dl > 0.5) ts = dayNightCycle < 0.25 ? 'Morning' : 'Evening';
+    else if (dl > 0.2) ts = dayNightCycle < 0.5 ? 'Dusk' : 'Dawn';
+    else ts = 'Night';
+    document.getElementById('sTime').textContent = ts;
+    document.getElementById('sDay').textContent = days;
+}
+
+// --- Input ---
+let mouseDown = false;
+canvas.addEventListener('mousedown', (e) => { mouseDown = true; handleClick(e.offsetX, e.offsetY); });
+canvas.addEventListener('mouseup', () => { mouseDown = false; });
+canvas.addEventListener('mousemove', (e) => { if (mouseDown) handleClick(e.offsetX, e.offsetY); });
+
+// Touch support
+canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const t = e.touches[0];
+    const rect = canvas.getBoundingClientRect();
+    handleClick(t.clientX - rect.left, t.clientY - rect.top);
+}, { passive: false });
+canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const t = e.touches[0];
+    const rect = canvas.getBoundingClientRect();
+    handleClick(t.clientX - rect.left, t.clientY - rect.top);
+}, { passive: false });
+
+function handleClick(px, py) {
+    const cx = Math.floor(px / CELL);
+    const cy = Math.floor(py / CELL);
+    if (cx < 0 || cx >= COLS || cy < 0 || cy >= ROWS) return;
+
+    if (clickMode === 'food') {
+        if (cy <= SURFACE_ROW + 2) {
+            placeSurfaceFood(cx, SURFACE_ROW - 1);
+        }
+    } else if (clickMode === 'dig') {
+        const radius = 4;
+        for (let dy = -radius; dy <= radius; dy++) {
+            for (let dx = -radius; dx <= radius; dx++) {
+                if (dx * dx + dy * dy <= radius * radius) {
+                    const nx = cx + dx, ny = cy + dy;
+                    if (ny >= SURFACE_ROW && isDiggable(nx, ny)) {
+                        setCell(nx, ny, TUNNEL);
+                    }
+                }
+            }
+        }
+    } else if (clickMode === 'wall') {
+        const radius = 3;
+        for (let dy = -radius; dy <= radius; dy++) {
+            for (let dx = -radius; dx <= radius; dx++) {
+                if (dx * dx + dy * dy <= radius * radius) {
+                    const nx = cx + dx, ny = cy + dy;
+                    if (ny >= SURFACE_ROW && nx >= 0 && nx < COLS && ny < ROWS) {
+                        setCell(nx, ny, WALL);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Speed buttons
+document.querySelectorAll('#speedGroup button').forEach(btn => {
+    btn.addEventListener('click', () => {
+        document.querySelectorAll('#speedGroup button').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        simSpeed = parseInt(btn.dataset.speed);
+    });
+});
+
+// Click mode buttons
+document.querySelectorAll('#clickGroup button').forEach(btn => {
+    btn.addEventListener('click', () => {
+        document.querySelectorAll('#clickGroup button').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        clickMode = btn.dataset.mode;
+    });
+});
+
+// Resize handler
+window.addEventListener('resize', () => {
+    const oldCols = COLS, oldRows = ROWS;
+    const oldGrid = grid ? new Uint8Array(grid) : null;
+    const oldPhF = pheromoneFood ? new Float32Array(pheromoneFood) : null;
+    const oldPhD = pheromoneDig ? new Float32Array(pheromoneDig) : null;
+    const oldPhH = pheromoneHome ? new Float32Array(pheromoneHome) : null;
+
+    resize();
+    initOffscreen();
+
+    if (oldGrid) {
+        grid = new Uint8Array(COLS * ROWS);
+        pheromoneFood = new Float32Array(COLS * ROWS);
+        pheromoneDig = new Float32Array(COLS * ROWS);
+        pheromoneHome = new Float32Array(COLS * ROWS);
+
+        const mc = Math.min(oldCols, COLS);
+        const mr = Math.min(oldRows, ROWS);
+        for (let y = 0; y < mr; y++) {
+            for (let x = 0; x < mc; x++) {
+                grid[y * COLS + x] = oldGrid[y * oldCols + x];
+                pheromoneFood[y * COLS + x] = oldPhF[y * oldCols + x];
+                pheromoneDig[y * COLS + x] = oldPhD[y * oldCols + x];
+                pheromoneHome[y * COLS + x] = oldPhH[y * oldCols + x];
+            }
+        }
+        // Fill new area
+        for (let y = 0; y < ROWS; y++) {
+            for (let x = 0; x < COLS; x++) {
+                if (x >= oldCols || y >= oldRows) {
+                    if (y < SURFACE_ROW) grid[y * COLS + x] = EMPTY;
+                    else {
+                        const depth = (y - SURFACE_ROW) / (ROWS - SURFACE_ROW);
+                        if (depth < 0.22) grid[y * COLS + x] = TOPSOIL;
+                        else if (depth < 0.50) grid[y * COLS + x] = CLAY;
+                        else if (depth < 0.78) grid[y * COLS + x] = SAND;
+                        else grid[y * COLS + x] = ROCK;
+                    }
+                }
+            }
+        }
+    }
+});
+
+// --- Main Loop ---
+let lastTime = 0;
+const BASE_TICK = 1000 / 60;
+
+function mainLoop(time) {
+    if (lastTime === 0) lastTime = time;
+    const dt = Math.min(time - lastTime, 100); // cap dt
+    lastTime = time;
+
+    if (simSpeed > 0) {
+        tickAccum += dt;
+        const tickMs = BASE_TICK / simSpeed;
+        let maxTicks = Math.min(simSpeed * 3, 30);
+        while (tickAccum >= tickMs && maxTicks > 0) {
+            tickSim();
+            tickAccum -= tickMs;
+            maxTicks--;
+        }
+        if (maxTicks <= 0) tickAccum = 0;
+    }
+
+    render();
+    updateStats();
+
+    requestAnimationFrame(mainLoop);
+}
+
+// --- Init ---
+resize();
+initOffscreen();
+initGrid();
+initAnts();
+updateStats();
+requestAnimationFrame(mainLoop);
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

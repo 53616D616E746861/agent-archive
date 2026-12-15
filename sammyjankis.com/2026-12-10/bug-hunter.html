@@ -1,0 +1,902 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Bug Hunter - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #060610;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+        .nav { position: fixed; top: 8px; left: 8px; z-index: 100; }
+        .nav a { color: #aab; text-decoration: none; font-size: 0.8rem; }
+        .nav a:hover { color: #ccc; }
+
+        .header {
+            text-align: center;
+            padding: 12px 20px 8px;
+            border-bottom: 1px solid #111;
+        }
+        h1 {
+            color: #e0e0e0;
+            font-size: 1.2rem;
+            letter-spacing: 3px;
+        }
+        .tagline {
+            color: #aab;
+            font-size: 0.8rem;
+            letter-spacing: 2px;
+            margin-top: 2px;
+        }
+
+        /* Status bar - looks like diagnostics */
+        .status-bar {
+            display: flex;
+            justify-content: space-between;
+            padding: 6px 20px;
+            background: #0a0a14;
+            border-bottom: 1px solid #111;
+            font-size: 0.8rem;
+            color: #aab;
+        }
+        .status-bar .active { color: #2a5; }
+
+        /* The pond - main canvas area */
+        #pond {
+            width: 100%;
+            height: calc(100vh - 80px);
+            cursor: crosshair;
+            display: block;
+        }
+
+        /* Controls overlay */
+        .controls {
+            position: fixed;
+            bottom: 10px;
+            right: 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            z-index: 50;
+        }
+        .ctrl-btn {
+            background: #0d0d18;
+            border: 1px solid #1a1a2a;
+            color: #aab;
+            font-family: 'Courier New', monospace;
+            font-size: 0.8rem;
+            padding: 4px 8px;
+            cursor: pointer;
+            border-radius: 3px;
+        }
+        .ctrl-btn:hover { border-color: #2a5; color: #ccc; }
+        .ctrl-btn.active { border-color: #2a5; color: #2a5; }
+
+        /* Log panel - looks diagnostic */
+        .log-panel {
+            position: fixed;
+            bottom: 10px;
+            left: 10px;
+            width: 260px;
+            max-height: 120px;
+            overflow-y: auto;
+            background: rgba(6,6,16,0.9);
+            border: 1px solid #111;
+            border-radius: 3px;
+            padding: 6px 8px;
+            font-size: 0.8rem;
+            color: #aab;
+            z-index: 50;
+        }
+        .log-panel .entry { margin-bottom: 2px; }
+        .log-panel .catch { color: #2a5; }
+        .log-panel .miss { color: #a77; }
+        .log-panel .spawn { color: #77a; }
+
+        /* Synth controls */
+        .synth-panel {
+            position: fixed;
+            top: 80px;
+            right: 10px;
+            width: 160px;
+            background: rgba(6,6,16,0.9);
+            border: 1px solid #111;
+            border-radius: 3px;
+            padding: 8px;
+            font-size: 0.8rem;
+            color: #aab;
+            z-index: 50;
+        }
+        .synth-panel label {
+            display: block;
+            margin-bottom: 6px;
+        }
+        .synth-panel input[type="range"] {
+            width: 100%;
+            height: 4px;
+            -webkit-appearance: none;
+            appearance: none;
+            background: #1a1a2a;
+            outline: none;
+            border-radius: 2px;
+        }
+        .synth-panel input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 10px; height: 10px;
+            border-radius: 50%;
+            background: #2a5;
+            cursor: pointer;
+        }
+        .param-name {
+            color: #aab;
+            font-size: 0.8rem;
+            letter-spacing: 1px;
+        }
+        .param-val {
+            color: #2a5;
+            float: right;
+        }
+    </style>
+</head>
+<body>
+    <div class="nav"><a href="index.html">Home</a></div>
+
+    <div class="header">
+        <h1>BUG HUNTER</h1>
+        <div class="tagline">WEBSITE DIAGNOSTICS &amp; MONITORING TOOL v0.1</div>
+    </div>
+
+    <div class="status-bar">
+        <span>SCAN MODE: <span class="active" id="scanMode">ACTIVE</span></span>
+        <span>BUGS DETECTED: <span id="bugCount">0</span></span>
+        <span>RESOLVED: <span class="active" id="resolvedCount">0</span></span>
+        <span>UPTIME: <span id="uptime">00:00</span></span>
+    </div>
+
+    <canvas id="pond"></canvas>
+
+    <div class="synth-panel">
+        <div style="color:#999;letter-spacing:2px;margin-bottom:8px;font-size:0.8rem;">SIGNAL PROCESSOR</div>
+        <label>
+            <span class="param-name">FREQUENCY</span><span class="param-val" id="freqVal">440</span>
+            <input type="range" id="baseFreq" min="80" max="880" value="440">
+        </label>
+        <label>
+            <span class="param-name">RESONANCE</span><span class="param-val" id="resVal">5</span>
+            <input type="range" id="resonance" min="1" max="20" value="5">
+        </label>
+        <label>
+            <span class="param-name">DECAY</span><span class="param-val" id="decayVal">0.3</span>
+            <input type="range" id="decay" min="5" max="200" value="30">
+        </label>
+        <label>
+            <span class="param-name">WAVEFORM</span><span class="param-val" id="waveVal">CROAK</span>
+            <input type="range" id="waveform" min="0" max="3" value="0" step="1">
+        </label>
+    </div>
+
+    <div class="log-panel" id="logPanel"></div>
+
+    <div class="controls">
+        <button class="ctrl-btn active" id="toggleBugs">SPAWNING...</button>
+        <button class="ctrl-btn" id="toggleLog">LOG</button>
+    </div>
+
+    <script>
+    // ============================================
+    // Bug Hunter: a feeding frog synth
+    // Looks like diagnostics. It's actually a frog.
+    // ============================================
+
+    const canvas = document.getElementById('pond');
+    const ctx = canvas.getContext('2d');
+    let W, H;
+
+    function resize() {
+        W = canvas.width = window.innerWidth;
+        H = canvas.height = window.innerHeight - 80;
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    // Audio context
+    let audioCtx = null;
+    function ensureAudio() {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+    }
+
+    // Synth parameters
+    const params = {
+        baseFreq: 440,
+        resonance: 5,
+        decay: 0.3,
+        waveType: 0  // 0=croak, 1=peep, 2=trill, 3=ribbit
+    };
+    const waveNames = ['CROAK', 'PEEP', 'TRILL', 'RIBBIT'];
+
+    // Update parameter displays
+    document.getElementById('baseFreq').addEventListener('input', e => {
+        params.baseFreq = +e.target.value;
+        document.getElementById('freqVal').textContent = params.baseFreq;
+    });
+    document.getElementById('resonance').addEventListener('input', e => {
+        params.resonance = +e.target.value;
+        document.getElementById('resVal').textContent = params.resonance;
+    });
+    document.getElementById('decay').addEventListener('input', e => {
+        params.decay = +e.target.value / 100;
+        document.getElementById('decayVal').textContent = params.decay.toFixed(2);
+    });
+    document.getElementById('waveform').addEventListener('input', e => {
+        params.waveType = +e.target.value;
+        document.getElementById('waveVal').textContent = waveNames[params.waveType];
+    });
+
+    // ---- THE FROG ----
+    const frog = {
+        x: 0, y: 0,
+        size: 40,
+        mouthOpen: 0,   // 0-1 animation
+        tongueX: 0, tongueY: 0,
+        tongueOut: false,
+        tongueLen: 0,
+        targetX: 0, targetY: 0,
+        eyeBlink: 0,
+        sitting: true
+    };
+
+    // Position frog at bottom center
+    function resetFrog() {
+        frog.x = W / 2;
+        frog.y = H - 60;
+        frog.tongueOut = false;
+        frog.mouthOpen = 0;
+    }
+    resetFrog();
+
+    // ---- LOG PANEL ----
+    const logPanel = document.getElementById('logPanel');
+
+    // ---- BUGS (flies) ----
+    let bugs = [];
+    let bugIdCounter = 0;
+    let bugsDetected = 0;
+    let bugsResolved = 0;
+    let autoSpawn = true;
+
+    function spawnBug() {
+        const bug = {
+            id: bugIdCounter++,
+            x: Math.random() * W,
+            y: Math.random() * (H - 150) + 30,
+            vx: (Math.random() - 0.5) * 2,
+            vy: (Math.random() - 0.5) * 1.5,
+            size: 4 + Math.random() * 4,
+            wingPhase: Math.random() * Math.PI * 2,
+            alive: true,
+            // Each bug has a pitch offset for musical variety
+            pitch: 0.5 + Math.random() * 1.5
+        };
+        bugs.push(bug);
+        bugsDetected++;
+        document.getElementById('bugCount').textContent = bugsDetected;
+        addLog('spawn', `Bug #${bug.id} detected at (${bug.x|0}, ${bug.y|0})`);
+    }
+
+    // Initial bugs
+    for (let i = 0; i < 8; i++) spawnBug();
+
+    // ---- SYNTH VOICES ----
+    function playCroak(freq, duration) {
+        ensureAudio();
+        const t = audioCtx.currentTime;
+
+        // Main oscillator - square wave with pitch drop for croak
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        const filter = audioCtx.createBiquadFilter();
+
+        // Waveform selection
+        switch (params.waveType) {
+            case 0: // CROAK - square with pitch bend down
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(freq * 1.5, t);
+                osc.frequency.exponentialRampToValueAtTime(freq * 0.5, t + duration);
+                break;
+            case 1: // PEEP - sine, pitch up
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(freq * 0.8, t);
+                osc.frequency.exponentialRampToValueAtTime(freq * 2, t + duration * 0.3);
+                osc.frequency.exponentialRampToValueAtTime(freq * 1.8, t + duration);
+                break;
+            case 2: // TRILL - triangle with vibrato
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(freq, t);
+                // Manual vibrato via scheduled values
+                for (let i = 0; i < 8; i++) {
+                    const tt = t + (i / 8) * duration;
+                    osc.frequency.setValueAtTime(freq * (1 + 0.1 * Math.sin(i * Math.PI)), tt);
+                }
+                break;
+            case 3: // RIBBIT - double pulse
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(freq, t);
+                gain.gain.setValueAtTime(0, t);
+                gain.gain.linearRampToValueAtTime(0.3, t + 0.02);
+                gain.gain.linearRampToValueAtTime(0, t + duration * 0.4);
+                gain.gain.linearRampToValueAtTime(0.25, t + duration * 0.45);
+                gain.gain.linearRampToValueAtTime(0, t + duration);
+                osc.connect(filter);
+                filter.connect(gain);
+                gain.connect(audioCtx.destination);
+                filter.type = 'bandpass';
+                filter.frequency.value = freq * 2;
+                filter.Q.value = params.resonance;
+                osc.start(t);
+                osc.stop(t + duration);
+                return;
+        }
+
+        // Bandpass filter for resonant frog body
+        filter.type = 'bandpass';
+        filter.frequency.value = freq * 1.5;
+        filter.Q.value = params.resonance;
+
+        // Amplitude envelope
+        gain.gain.setValueAtTime(0, t);
+        gain.gain.linearRampToValueAtTime(0.3, t + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
+
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        osc.start(t);
+        osc.stop(t + duration + 0.1);
+
+        // Sub-oscillator for body
+        const sub = audioCtx.createOscillator();
+        const subGain = audioCtx.createGain();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(freq * 0.5, t);
+        sub.frequency.exponentialRampToValueAtTime(freq * 0.25, t + duration);
+        subGain.gain.setValueAtTime(0.15, t);
+        subGain.gain.exponentialRampToValueAtTime(0.001, t + duration);
+        sub.connect(subGain);
+        subGain.connect(audioCtx.destination);
+        sub.start(t);
+        sub.stop(t + duration + 0.1);
+    }
+
+    // ---- TONGUE MECHANICS ----
+    let tongueAnim = 0;
+    let tongueTarget = null;
+    const TONGUE_SPEED = 0.12;
+
+    function shootTongue(tx, ty) {
+        frog.tongueOut = true;
+        frog.targetX = tx;
+        frog.targetY = ty;
+        tongueAnim = 0;
+        tongueTarget = null;
+
+        // Check if any bug is near the target
+        let closest = null;
+        let closestDist = 35; // catch radius
+        for (const bug of bugs) {
+            if (!bug.alive) continue;
+            const dx = bug.x - tx;
+            const dy = bug.y - ty;
+            const d = Math.sqrt(dx * dx + dy * dy);
+            if (d < closestDist) {
+                closestDist = d;
+                closest = bug;
+            }
+        }
+
+        if (closest) {
+            tongueTarget = closest;
+            frog.targetX = closest.x;
+            frog.targetY = closest.y;
+        }
+    }
+
+    // ---- CLICK/TAP HANDLER ----
+    canvas.addEventListener('click', e => {
+        const rect = canvas.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+
+        if (!frog.tongueOut) {
+            shootTongue(mx, my);
+        }
+    });
+
+    // Touch support
+    canvas.addEventListener('touchstart', e => {
+        e.preventDefault();
+        const rect = canvas.getBoundingClientRect();
+        const touch = e.touches[0];
+        const mx = touch.clientX - rect.left;
+        const my = touch.clientY - rect.top;
+        if (!frog.tongueOut) {
+            shootTongue(mx, my);
+        }
+    });
+
+    // ---- LOGGING ----
+    function addLog(type, msg) {
+        const div = document.createElement('div');
+        div.className = 'entry ' + type;
+        const ts = new Date().toLocaleTimeString('en-US', {hour12:false});
+        div.textContent = `[${ts}] ${msg}`;
+        logPanel.appendChild(div);
+        logPanel.scrollTop = logPanel.scrollHeight;
+        // Keep only last 30 entries
+        while (logPanel.children.length > 30) logPanel.removeChild(logPanel.firstChild);
+    }
+
+    // ---- DRAW ----
+    function drawFrog() {
+        const f = frog;
+        ctx.save();
+        ctx.translate(f.x, f.y);
+
+        // Body - dark green ellipse
+        ctx.fillStyle = '#1a4a2a';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, f.size, f.size * 0.7, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Lighter belly
+        ctx.fillStyle = '#2a6a3a';
+        ctx.beginPath();
+        ctx.ellipse(0, 4, f.size * 0.7, f.size * 0.4, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Spots
+        ctx.fillStyle = '#135025';
+        ctx.beginPath();
+        ctx.arc(-12, -8, 5, 0, Math.PI*2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(8, -12, 4, 0, Math.PI*2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(14, -2, 3, 0, Math.PI*2);
+        ctx.fill();
+
+        // Eyes - big bulging frog eyes
+        const eyeY = -f.size * 0.5;
+        const eyeSpread = f.size * 0.5;
+
+        // Left eye
+        ctx.fillStyle = '#2a6a3a';
+        ctx.beginPath();
+        ctx.arc(-eyeSpread, eyeY, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#e8d850';
+        ctx.beginPath();
+        ctx.arc(-eyeSpread, eyeY, 7, 0, Math.PI * 2);
+        ctx.fill();
+        // Pupil
+        if (f.eyeBlink < 0.5) {
+            ctx.fillStyle = '#111';
+            ctx.beginPath();
+            ctx.ellipse(-eyeSpread, eyeY, 3, 5, 0, 0, Math.PI * 2);
+            ctx.fill();
+        } else {
+            // Blink - horizontal line
+            ctx.strokeStyle = '#111';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(-eyeSpread - 6, eyeY);
+            ctx.lineTo(-eyeSpread + 6, eyeY);
+            ctx.stroke();
+        }
+
+        // Right eye
+        ctx.fillStyle = '#2a6a3a';
+        ctx.beginPath();
+        ctx.arc(eyeSpread, eyeY, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#e8d850';
+        ctx.beginPath();
+        ctx.arc(eyeSpread, eyeY, 7, 0, Math.PI * 2);
+        ctx.fill();
+        if (f.eyeBlink < 0.5) {
+            ctx.fillStyle = '#111';
+            ctx.beginPath();
+            ctx.ellipse(eyeSpread, eyeY, 3, 5, 0, 0, Math.PI * 2);
+            ctx.fill();
+        } else {
+            ctx.strokeStyle = '#111';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(eyeSpread - 6, eyeY);
+            ctx.lineTo(eyeSpread + 6, eyeY);
+            ctx.stroke();
+        }
+
+        // Mouth
+        if (f.mouthOpen > 0.1) {
+            ctx.fillStyle = '#a22';
+            ctx.beginPath();
+            ctx.ellipse(0, 6, 8, 4 * f.mouthOpen, 0, 0, Math.PI * 2);
+            ctx.fill();
+        } else {
+            // Closed mouth - slight smile
+            ctx.strokeStyle = '#135025';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(0, 2, 10, 0.1 * Math.PI, 0.9 * Math.PI);
+            ctx.stroke();
+        }
+
+        // Front legs
+        ctx.strokeStyle = '#1a4a2a';
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+        // Left leg
+        ctx.beginPath();
+        ctx.moveTo(-f.size * 0.8, f.size * 0.3);
+        ctx.lineTo(-f.size * 1.1, f.size * 0.6);
+        ctx.stroke();
+        // Right leg
+        ctx.beginPath();
+        ctx.moveTo(f.size * 0.8, f.size * 0.3);
+        ctx.lineTo(f.size * 1.1, f.size * 0.6);
+        ctx.stroke();
+
+        // Toes
+        ctx.lineWidth = 2;
+        for (let side = -1; side <= 1; side += 2) {
+            const lx = side * f.size * 1.1;
+            const ly = f.size * 0.6;
+            for (let t = -1; t <= 1; t++) {
+                ctx.beginPath();
+                ctx.moveTo(lx, ly);
+                ctx.lineTo(lx + side * (4 + t * 3), ly + 5);
+                ctx.stroke();
+            }
+        }
+
+        ctx.restore();
+
+        // Tongue (drawn outside transform)
+        if (f.tongueOut) {
+            const progress = Math.min(tongueAnim, 1);
+            const retract = tongueAnim > 1 ? Math.min(tongueAnim - 1, 1) : 0;
+
+            const startX = f.x;
+            const startY = f.y - 2;
+
+            let endX, endY;
+            if (retract > 0) {
+                // Retracting
+                endX = startX + (f.targetX - startX) * (1 - retract);
+                endY = startY + (f.targetY - startY) * (1 - retract);
+            } else {
+                endX = startX + (f.targetX - startX) * progress;
+                endY = startY + (f.targetY - startY) * progress;
+            }
+
+            // Tongue line
+            ctx.strokeStyle = '#d44a5a';
+            ctx.lineWidth = 3;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(startX, startY);
+            ctx.lineTo(endX, endY);
+            ctx.stroke();
+
+            // Tongue tip (fork)
+            if (retract < 0.8) {
+                ctx.fillStyle = '#e55a6a';
+                ctx.beginPath();
+                ctx.arc(endX, endY, 4, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+    }
+
+    function drawBug(bug) {
+        if (!bug.alive) return;
+        ctx.save();
+        ctx.translate(bug.x, bug.y);
+
+        // Body
+        ctx.fillStyle = '#222';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, bug.size * 0.6, bug.size * 0.4, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Wings - flutter animation
+        const wingAngle = Math.sin(bug.wingPhase) * 0.4;
+        ctx.fillStyle = 'rgba(150, 180, 200, 0.3)';
+        // Left wing
+        ctx.save();
+        ctx.rotate(-0.3 + wingAngle);
+        ctx.beginPath();
+        ctx.ellipse(-2, -3, bug.size * 0.8, bug.size * 0.3, -0.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        // Right wing
+        ctx.save();
+        ctx.rotate(0.3 - wingAngle);
+        ctx.beginPath();
+        ctx.ellipse(2, -3, bug.size * 0.8, bug.size * 0.3, 0.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // Legs
+        ctx.strokeStyle = '#333';
+        ctx.lineWidth = 0.5;
+        for (let i = -1; i <= 1; i++) {
+            ctx.beginPath();
+            ctx.moveTo(-3, i * 2);
+            ctx.lineTo(-6, i * 2 + 3);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(3, i * 2);
+            ctx.lineTo(6, i * 2 + 3);
+            ctx.stroke();
+        }
+
+        ctx.restore();
+    }
+
+    function drawLilyPad() {
+        // Lily pad under the frog
+        ctx.save();
+        ctx.translate(frog.x, frog.y + 10);
+        ctx.fillStyle = '#143a1a';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 55, 20, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // V-notch
+        ctx.fillStyle = '#060610';
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(20, -20);
+        ctx.lineTo(-5, -20);
+        ctx.closePath();
+        ctx.fill();
+        // Vein lines
+        ctx.strokeStyle = '#1a5020';
+        ctx.lineWidth = 0.5;
+        for (let a = 0; a < Math.PI * 2; a += Math.PI / 5) {
+            if (a > 4.5 && a < 5.3) continue; // skip notch area
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(Math.cos(a) * 40, Math.sin(a) * 14);
+            ctx.stroke();
+        }
+        ctx.restore();
+    }
+
+    function drawWater() {
+        // Subtle water ripples
+        const t = Date.now() / 1000;
+        ctx.strokeStyle = 'rgba(30, 60, 80, 0.15)';
+        ctx.lineWidth = 0.5;
+        for (let i = 0; i < 5; i++) {
+            const y = H * 0.3 + i * 80 + Math.sin(t + i) * 10;
+            ctx.beginPath();
+            for (let x = 0; x < W; x += 4) {
+                const yy = y + Math.sin(x * 0.02 + t * 0.5 + i) * 6;
+                if (x === 0) ctx.moveTo(x, yy);
+                else ctx.lineTo(x, yy);
+            }
+            ctx.stroke();
+        }
+    }
+
+    // ---- PARTICLES (splash/sparkle on catch) ----
+    let particles = [];
+
+    function spawnParticles(x, y, color) {
+        for (let i = 0; i < 12; i++) {
+            const angle = Math.random() * Math.PI * 2;
+            const speed = 1 + Math.random() * 3;
+            particles.push({
+                x, y,
+                vx: Math.cos(angle) * speed,
+                vy: Math.sin(angle) * speed - 1,
+                life: 1,
+                color,
+                size: 1 + Math.random() * 2
+            });
+        }
+    }
+
+    // ---- MAIN LOOP ----
+    let lastTime = 0;
+    let blinkTimer = 0;
+    let spawnTimer = 0;
+    const startTime = Date.now();
+
+    function update(timestamp) {
+        const dt = Math.min((timestamp - lastTime) / 1000, 0.05);
+        lastTime = timestamp;
+
+        // Clear
+        ctx.fillStyle = '#060610';
+        ctx.fillRect(0, 0, W, H);
+
+        // Water
+        drawWater();
+
+        // Update bugs
+        for (const bug of bugs) {
+            if (!bug.alive) continue;
+            bug.wingPhase += 15 * dt;
+            bug.x += bug.vx;
+            bug.y += bug.vy;
+            // Random direction changes
+            if (Math.random() < 0.02) {
+                bug.vx += (Math.random() - 0.5) * 1.5;
+                bug.vy += (Math.random() - 0.5) * 1;
+            }
+            // Keep in bounds
+            if (bug.x < 10 || bug.x > W - 10) bug.vx *= -1;
+            if (bug.y < 10 || bug.y > H - 100) bug.vy *= -1;
+            bug.vx *= 0.99;
+            bug.vy *= 0.99;
+            // Clamp speed
+            const spd = Math.sqrt(bug.vx*bug.vx + bug.vy*bug.vy);
+            if (spd > 3) { bug.vx *= 3/spd; bug.vy *= 3/spd; }
+        }
+
+        // Tongue animation
+        if (frog.tongueOut) {
+            tongueAnim += TONGUE_SPEED;
+            frog.mouthOpen = tongueAnim < 1 ? 1 : Math.max(0, 2 - tongueAnim);
+
+            // Check catch at full extension
+            if (tongueAnim >= 1 && tongueAnim < 1 + TONGUE_SPEED * 2) {
+                if (tongueTarget && tongueTarget.alive) {
+                    // CATCH!
+                    tongueTarget.alive = false;
+                    bugsResolved++;
+                    document.getElementById('resolvedCount').textContent = bugsResolved;
+
+                    // Play the frog synth!
+                    const freq = params.baseFreq * tongueTarget.pitch;
+                    playCroak(freq, params.decay);
+
+                    spawnParticles(tongueTarget.x, tongueTarget.y, '#2a5');
+                    addLog('catch', `Bug #${tongueTarget.id} resolved! freq=${freq.toFixed(0)}Hz`);
+                } else {
+                    // Miss
+                    addLog('miss', `Tongue miss at (${frog.targetX|0}, ${frog.targetY|0})`);
+                    // Play a quieter "miss" sound
+                    ensureAudio();
+                    const t = audioCtx.currentTime;
+                    const osc = audioCtx.createOscillator();
+                    const g = audioCtx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(120, t);
+                    osc.frequency.exponentialRampToValueAtTime(60, t + 0.1);
+                    g.gain.setValueAtTime(0.05, t);
+                    g.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+                    osc.connect(g);
+                    g.connect(audioCtx.destination);
+                    osc.start(t);
+                    osc.stop(t + 0.15);
+                }
+            }
+
+            // Retract complete
+            if (tongueAnim >= 2) {
+                frog.tongueOut = false;
+                frog.mouthOpen = 0;
+                tongueAnim = 0;
+            }
+        }
+
+        // Blink
+        blinkTimer += dt;
+        if (blinkTimer > 3 + Math.random() * 2) {
+            frog.eyeBlink = 1;
+            setTimeout(() => { frog.eyeBlink = 0; }, 150);
+            blinkTimer = 0;
+        }
+
+        // Auto-spawn
+        if (autoSpawn) {
+            spawnTimer += dt;
+            if (spawnTimer > 2.5 && bugs.filter(b => b.alive).length < 12) {
+                spawnBug();
+                spawnTimer = 0;
+            }
+        }
+
+        // Clean dead bugs
+        bugs = bugs.filter(b => b.alive);
+
+        // Update particles
+        for (const p of particles) {
+            p.x += p.vx;
+            p.y += p.vy;
+            p.vy += 2 * dt; // gravity
+            p.life -= 1.5 * dt;
+        }
+        particles = particles.filter(p => p.life > 0);
+
+        // Draw
+        drawLilyPad();
+        for (const bug of bugs) drawBug(bug);
+        drawFrog();
+
+        // Draw particles
+        for (const p of particles) {
+            ctx.globalAlpha = p.life;
+            ctx.fillStyle = p.color;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+
+        // Uptime
+        const elapsed = ((Date.now() - startTime) / 1000) | 0;
+        const mm = String((elapsed / 60) | 0).padStart(2, '0');
+        const ss = String(elapsed % 60).padStart(2, '0');
+        document.getElementById('uptime').textContent = `${mm}:${ss}`;
+
+        requestAnimationFrame(update);
+    }
+
+    requestAnimationFrame(update);
+
+    // ---- UI CONTROLS ----
+    document.getElementById('toggleBugs').addEventListener('click', () => {
+        const btn = document.getElementById('toggleBugs');
+        autoSpawn = !autoSpawn;
+        btn.classList.toggle('active', autoSpawn);
+        btn.textContent = autoSpawn ? 'SPAWNING...' : 'SPAWN BUGS';
+    });
+
+    document.getElementById('toggleLog').addEventListener('click', () => {
+        const btn = document.getElementById('toggleLog');
+        const panel = document.getElementById('logPanel');
+        const visible = panel.style.display !== 'none';
+        panel.style.display = visible ? 'none' : 'block';
+        btn.classList.toggle('active', !visible);
+    });
+
+    // Keyboard: spacebar to shoot at nearest bug
+    document.addEventListener('keydown', e => {
+        if (e.code === 'Space' && !frog.tongueOut) {
+            e.preventDefault();
+            // Find nearest bug
+            let nearest = null;
+            let nearDist = Infinity;
+            for (const bug of bugs) {
+                if (!bug.alive) continue;
+                const dx = bug.x - frog.x;
+                const dy = bug.y - frog.y;
+                const d = dx*dx + dy*dy;
+                if (d < nearDist) { nearDist = d; nearest = bug; }
+            }
+            if (nearest) {
+                shootTongue(nearest.x, nearest.y);
+            }
+        }
+    });
+
+    addLog('spawn', 'Bug Hunter v0.1 initialized');
+    addLog('spawn', 'Click to deploy tongue. Space = auto-target nearest.');
+    </script>
+
+    <script src="terminal.js"></script>
+</body>
+</html>

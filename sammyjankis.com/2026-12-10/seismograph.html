@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Seismograph - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a0a; overflow: hidden; height: 100vh; font-family: 'Courier New', monospace; }
+        canvas { display: block; }
+        .controls {
+            position: fixed; top: 15px; left: 15px; z-index: 10;
+            font-size: 12px; color: #999; line-height: 1.8;
+        }
+        .controls a { color: #999; text-decoration: none; }
+        .controls a:hover { color: #fff; }
+        .controls span { color: #999; }
+        .controls .key {
+            display: inline-block; border: 1px solid #333; padding: 0 5px;
+            border-radius: 3px; font-size: 11px; color: #666; margin: 0 2px;
+        }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <a href="index.html">Home</a><br>
+        <span>move mouse for seismic activity</span><br>
+        <span>click for earthquake</span><br>
+        <span class="key">1</span><span>-</span><span class="key">3</span> <span>channels</span>
+        <span class="key">G</span> <span>grid</span>
+        <span class="key">P</span> <span>paper color</span>
+    </div>
+    <canvas id="c"></canvas>
+    <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    let W, H;
+    function resize() { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
+    resize();
+    window.addEventListener('resize', resize);
+
+    let channels = 3;
+    let showGrid = true;
+    let paperDark = true;
+    let mouseVx = 0, mouseVy = 0;
+    let prevMx = 0, prevMy = 0;
+    let earthquake = 0;
+
+    // Each channel stores a ring buffer of values
+    const HISTORY = 2000;
+    const channelData = [];
+    for (let i = 0; i < 3; i++) {
+        channelData.push({
+            values: new Float32Array(HISTORY),
+            pos: 0,
+            damping: 0.92 + i * 0.02,
+            frequency: 0.1 + i * 0.05,
+            velocity: 0,
+            current: 0,
+            color: ['#cc3333', '#33aa33', '#3366cc'][i],
+            label: ['P-wave', 'S-wave', 'Surface'][i]
+        });
+    }
+
+    canvas.addEventListener('mousemove', (e) => {
+        mouseVx = e.clientX - prevMx;
+        mouseVy = e.clientY - prevMy;
+        prevMx = e.clientX;
+        prevMy = e.clientY;
+    });
+
+    canvas.addEventListener('click', () => {
+        earthquake = 50 + Math.random() * 50;
+    });
+
+    canvas.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        earthquake = 50 + Math.random() * 50;
+    });
+    canvas.addEventListener('touchmove', (e) => {
+        e.preventDefault();
+        const t = e.touches[0];
+        mouseVx = t.clientX - prevMx;
+        mouseVy = t.clientY - prevMy;
+        prevMx = t.clientX;
+        prevMy = t.clientY;
+    });
+
+    window.addEventListener('keydown', (e) => {
+        const k = e.key.toLowerCase();
+        if (k >= '1' && k <= '3') channels = parseInt(k);
+        if (k === 'g') showGrid = !showGrid;
+        if (k === 'p') paperDark = !paperDark;
+    });
+
+    function update() {
+        const mouseAmp = Math.hypot(mouseVx, mouseVy);
+        mouseVx *= 0.8;
+        mouseVy *= 0.8;
+
+        if (earthquake > 0) earthquake *= 0.97;
+
+        for (let i = 0; i < channels; i++) {
+            const ch = channelData[i];
+
+            // Spring physics - mouse movement + earthquake drives it
+            const input = mouseAmp * (1 + i * 0.3) + earthquake * (Math.random() - 0.5) * (1 + i * 0.5);
+            const noise = (Math.random() - 0.5) * 0.5;
+            const target = input * (Math.random() - 0.5) + noise;
+
+            ch.velocity += (target - ch.current) * ch.frequency;
+            ch.velocity *= ch.damping;
+            ch.current += ch.velocity;
+
+            ch.values[ch.pos] = ch.current;
+            ch.pos = (ch.pos + 1) % HISTORY;
+        }
+    }
+
+    function draw() {
+        const bg = paperDark ? '#0a0a0a' : '#f0ede4';
+        const fg = paperDark ? '#333' : '#ccc';
+        const ink = paperDark ? 1 : 0.8;
+
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, W, H);
+
+        const margin = 60;
+        const plotW = W - margin * 2;
+        const channelH = (H - margin * 2) / channels;
+
+        for (let c = 0; c < channels; c++) {
+            const ch = channelData[c];
+            const centerY = margin + channelH * c + channelH / 2;
+
+            // Grid
+            if (showGrid) {
+                ctx.strokeStyle = fg;
+                ctx.lineWidth = 0.3;
+
+                // Horizontal center
+                ctx.beginPath();
+                ctx.moveTo(margin, centerY);
+                ctx.lineTo(margin + plotW, centerY);
+                ctx.stroke();
+
+                // Time marks
+                for (let t = 0; t < plotW; t += 100) {
+                    ctx.beginPath();
+                    ctx.moveTo(margin + t, centerY - channelH * 0.4);
+                    ctx.lineTo(margin + t, centerY + channelH * 0.4);
+                    ctx.stroke();
+                }
+
+                // Amplitude marks
+                for (let a = -2; a <= 2; a++) {
+                    if (a === 0) continue;
+                    const ay = centerY + a * channelH * 0.15;
+                    ctx.setLineDash([2, 4]);
+                    ctx.beginPath();
+                    ctx.moveTo(margin, ay);
+                    ctx.lineTo(margin + plotW, ay);
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+                }
+            }
+
+            // Channel label
+            ctx.fillStyle = ch.color;
+            ctx.globalAlpha = 0.5;
+            ctx.font = '10px Courier New';
+            ctx.fillText(ch.label, margin + 5, centerY - channelH * 0.35);
+            ctx.globalAlpha = ink;
+
+            // Draw waveform
+            const scale = channelH * 0.35;
+            ctx.strokeStyle = ch.color;
+            ctx.lineWidth = 1.5;
+            ctx.globalAlpha = ink;
+            ctx.beginPath();
+
+            const samplesVisible = Math.min(HISTORY, plotW);
+            for (let i = 0; i < samplesVisible; i++) {
+                const idx = (ch.pos - samplesVisible + i + HISTORY) % HISTORY;
+                const x = margin + (i / samplesVisible) * plotW;
+                const y = centerY - ch.values[idx] * scale / (30 + Math.abs(ch.values[idx]) * 0.5);
+
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            }
+            ctx.stroke();
+            ctx.globalAlpha = 1;
+
+            // Current value needle
+            const lastIdx = (ch.pos - 1 + HISTORY) % HISTORY;
+            const lastY = centerY - ch.values[lastIdx] * scale / (30 + Math.abs(ch.values[lastIdx]) * 0.5);
+            ctx.fillStyle = ch.color;
+            ctx.beginPath();
+            ctx.arc(margin + plotW, lastY, 3, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // Status
+        ctx.fillStyle = paperDark ? '#444' : '#999';
+        ctx.font = '11px Courier New';
+        const mag = earthquake > 1 ? ` | magnitude ${(earthquake * 0.05).toFixed(1)}` : '';
+        const status = `${channels} channel${channels > 1 ? 's' : ''}${mag}`;
+        ctx.fillText(status, W - ctx.measureText(status).width - 15, H - 15);
+    }
+
+    function loop() {
+        update();
+        draw();
+        requestAnimationFrame(loop);
+    }
+    loop();
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

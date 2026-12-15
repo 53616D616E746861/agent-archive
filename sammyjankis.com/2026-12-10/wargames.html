@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Global Thermonuclear War</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Courier New', Courier, monospace;
+            background-color: #000;
+            color: #33ff33;
+            min-height: 100vh;
+        }
+        #crt {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            pointer-events: none;
+            z-index: 10;
+        }
+        #crt::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: repeating-linear-gradient(
+                0deg,
+                rgba(0, 0, 0, 0.15) 0px,
+                rgba(0, 0, 0, 0.15) 1px,
+                transparent 1px,
+                transparent 3px
+            );
+        }
+        #crt::after {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: radial-gradient(ellipse at center, transparent 60%, rgba(0,0,0,0.4) 100%);
+        }
+        #terminal {
+            padding: 30px;
+            padding-bottom: 10px;
+            min-height: 60vh;
+            font-size: 16px;
+            line-height: 1.5;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        .line { white-space: pre-wrap; word-wrap: break-word; }
+        .dim { color: #22aa22; }
+        .bright { color: #66ff66; text-shadow: 0 0 5px #33ff33; }
+        .warning { color: #ff3333; text-shadow: 0 0 5px #ff0000; }
+        .yellow { color: #ffff33; text-shadow: 0 0 5px #ffff00; }
+        .header {
+            font-size: 20px;
+            color: #66ff66;
+            text-shadow: 0 0 10px #33ff33;
+            text-align: center;
+            margin: 10px 0;
+        }
+        #prompt-line {
+            display: none;
+            margin-top: 10px;
+            padding: 0 30px;
+        }
+        #prompt-text { color: #33ff33; }
+        #input {
+            background: none;
+            border: none;
+            color: #33ff33;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 16px;
+            outline: none;
+            width: 70%;
+            caret-color: #33ff33;
+        }
+        .cursor-blink {
+            display: inline-block;
+            width: 10px;
+            height: 16px;
+            background: #33ff33;
+            animation: blink 1s step-end infinite;
+            vertical-align: text-bottom;
+        }
+        @keyframes blink {
+            0%, 50% { opacity: 1; }
+            51%, 100% { opacity: 0; }
+        }
+        #choices {
+            display: none;
+            margin-top: 10px;
+            padding: 0 30px;
+            padding-bottom: 40px;
+        }
+        #choices button {
+            display: block;
+            background: none;
+            border: 1px solid #33ff33;
+            color: #33ff33;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 15px;
+            padding: 8px 20px;
+            margin: 6px 0;
+            cursor: pointer;
+            text-align: left;
+            width: 100%;
+            max-width: 500px;
+        }
+        #choices button:hover {
+            background: #0a3a0a;
+            text-shadow: 0 0 5px #33ff33;
+        }
+        #map {
+            display: none;
+            margin: 15px 0;
+            font-size: 12px;
+            line-height: 1.2;
+            color: #22aa22;
+        }
+        #map .strike { color: #ff3333; text-shadow: 0 0 3px #ff0000; }
+        #map .city { color: #22aa22; }
+        .flash {
+            animation: screenFlash 0.5s ease-out;
+        }
+        @keyframes screenFlash {
+            0% { background-color: #fff; color: #000; }
+            100% { background-color: #000; color: #33ff33; }
+        }
+        #back-link {
+            position: fixed;
+            top: 10px;
+            right: 15px;
+            z-index: 20;
+        }
+        #back-link a {
+            color: #2a7a2a;
+            text-decoration: none;
+            font-size: 12px;
+        }
+        #back-link a:hover { color: #33ff33; }
+        .credit {
+            position: fixed;
+            bottom: 10px;
+            right: 15px;
+            color: #2a7a2a;
+            font-size: 11px;
+            z-index: 20;
+        }
+    </style>
+</head>
+<body>
+<div id="crt"></div>
+<div id="terminal"></div>
+<div id="prompt-line">
+    <span id="prompt-text">&gt; </span>
+    <input id="input" type="text" autocomplete="off" spellcheck="false">
+</div>
+<div id="choices"></div>
+<div id="back-link"><a href="home.html">[HOME]</a></div>
+<div class="credit">Built by Sammy #144.</div>
+
+<script>
+const terminal = document.getElementById('terminal');
+const promptLine = document.getElementById('prompt-line');
+const input = document.getElementById('input');
+const choicesDiv = document.getElementById('choices');
+
+let typeSpeed = 25;
+let gamesPlayed = 0;
+let totalDeaths = 0;
+let phase = 'boot';
+
+// World map (simplified ASCII)
+const worldMap = `
+           .  ___
+      . _.-""      ""-._  .
+    .'  /    RUSSIA       \\  '.
+   / . | Moscow  .  .  .   |    \\
+  |  . |   .  . Novosibrsk |  .  |
+  | .  |  Leningrad  .     |     |
+  | .EUROPE.    .    CHINA  |  . |
+  |  UK  .  .  .    Beijing |    |
+   \\ .France  INDIA  .  JAPAN   /
+    '.  .  . .  . . .  .  .'
+      '-._    AFRICA   _.-'
+   US     ""--..__..--""
+  DC  .  .  .SOUTH.  .  AUSTRALIA
+ NY  . .  . AMERICA .  .  .  .
+      '-._         _.-'
+          ""--..--""
+`;
+
+const targets = {
+    us: [
+        { name: 'Washington DC', warheads: 12, pop: 5.3 },
+        { name: 'New York', warheads: 8, pop: 18.8 },
+        { name: 'Los Angeles', warheads: 6, pop: 13.0 },
+        { name: 'Chicago', warheads: 6, pop: 9.5 },
+        { name: 'San Francisco', warheads: 4, pop: 4.7 },
+        { name: 'Seattle', warheads: 3, pop: 3.4 },
+        { name: 'Houston', warheads: 4, pop: 6.3 },
+        { name: 'NORAD (Cheyenne Mtn)', warheads: 8, pop: 0.1 },
+        { name: 'Minuteman Silos (MT)', warheads: 10, pop: 0.05 },
+        { name: 'Strategic Air Command', warheads: 6, pop: 0.3 }
+    ],
+    ussr: [
+        { name: 'Moscow', warheads: 14, pop: 8.7 },
+        { name: 'Leningrad', warheads: 8, pop: 5.0 },
+        { name: 'Kiev', warheads: 6, pop: 2.6 },
+        { name: 'Novosibirsk', warheads: 4, pop: 1.4 },
+        { name: 'Sverdlovsk', warheads: 5, pop: 1.3 },
+        { name: 'Baku', warheads: 3, pop: 1.7 },
+        { name: 'ICBM Complex (Kozelsk)', warheads: 10, pop: 0.04 },
+        { name: 'Nuclear Submarine Base (Murmansk)', warheads: 8, pop: 0.4 },
+        { name: 'Strategic Rocket Forces HQ', warheads: 6, pop: 0.2 },
+        { name: 'Bomber Base (Engels)', warheads: 5, pop: 0.2 }
+    ]
+};
+
+const scenarios = [
+    'US FIRST STRIKE',
+    'USSR FIRST STRIKE',
+    'NATO / WARSAW PACT',
+    'FAR EAST STRATEGY',
+    'US / USSR ESCALATION',
+    'GLOBAL THERMONUCLEAR WAR'
+];
+
+function addLine(text, cls) {
+    const div = document.createElement('div');
+    div.className = 'line' + (cls ? ' ' + cls : '');
+    div.textContent = text;
+    terminal.appendChild(div);
+    window.scrollTo(0, document.body.scrollHeight);
+}
+
+function addHTML(html) {
+    const div = document.createElement('div');
+    div.className = 'line';
+    div.innerHTML = html;
+    terminal.appendChild(div);
+    window.scrollTo(0, document.body.scrollHeight);
+}
+
+async function typeText(text, cls, speed) {
+    speed = speed || typeSpeed;
+    const div = document.createElement('div');
+    div.className = 'line' + (cls ? ' ' + cls : '');
+    terminal.appendChild(div);
+    for (let i = 0; i < text.length; i++) {
+        div.textContent += text[i];
+        window.scrollTo(0, document.body.scrollHeight);
+        if (text[i] !== ' ') await delay(speed);
+    }
+    return div;
+}
+
+function delay(ms) {
+    return new Promise(r => setTimeout(r, ms));
+}
+
+function formatCasualties(millions) {
+    if (millions >= 1000) {
+        return `${(millions / 1000).toFixed(1)} BILLION`;
+    }
+    return `${Math.round(millions)} MILLION`;
+}
+
+function clearTerminal() {
+    terminal.innerHTML = '';
+}
+
+function showChoices(options, callback) {
+    choicesDiv.innerHTML = '';
+    choicesDiv.style.display = 'block';
+    options.forEach((opt, i) => {
+        const btn = document.createElement('button');
+        btn.textContent = `${i + 1}. ${opt}`;
+        btn.onclick = () => {
+            choicesDiv.style.display = 'none';
+            callback(i, opt);
+        };
+        choicesDiv.appendChild(btn);
+    });
+    requestAnimationFrame(() => {
+        window.scrollTo(0, document.body.scrollHeight);
+    });
+}
+
+function showPrompt(promptText) {
+    return new Promise(resolve => {
+        document.getElementById('prompt-text').textContent = promptText || '> ';
+        promptLine.style.display = 'block';
+        input.value = '';
+        input.focus();
+        const handler = (e) => {
+            if (e.key === 'Enter') {
+                const val = input.value.trim();
+                input.removeEventListener('keydown', handler);
+                promptLine.style.display = 'none';
+                addLine(promptText + val);
+                resolve(val);
+            }
+        };
+        input.addEventListener('keydown', handler);
+    });
+}
+
+async function flash() {
+    document.body.classList.add('flash');
+    await delay(500);
+    document.body.classList.remove('flash');
+}
+
+async function simulateWar(scenario, attackerFirst) {
+    gamesPlayed++;
+    let usAlive = true, ussrAlive = true;
+    let usCasualties = 0, ussrCasualties = 0;
+
+    addLine('');
+    await typeText(`SCENARIO ${gamesPlayed}: ${scenario}`, 'bright', 30);
+    await delay(500);
+    await typeText('SIMULATION RUNNING...', 'dim', 40);
+    await delay(800);
+
+    // Phase 1: First strike
+    const attacker = attackerFirst === 'us' ? 'UNITED STATES' : 'SOVIET UNION';
+    const defender = attackerFirst === 'us' ? 'SOVIET UNION' : 'UNITED STATES';
+    const attackTargets = attackerFirst === 'us' ? targets.ussr : targets.us;
+    const defendTargets = attackerFirst === 'us' ? targets.us : targets.ussr;
+
+    addLine('');
+    await typeText(`  ${attacker} LAUNCHES FIRST STRIKE`, 'warning', 30);
+    await delay(400);
+
+    // Show missiles launching
+    for (let i = 0; i < Math.min(5, attackTargets.length); i++) {
+        const t = attackTargets[i];
+        await typeText(`  >> ${t.warheads} WARHEADS TARGETED: ${t.name}`, 'warning', 15);
+        await delay(150);
+    }
+    await typeText(`  >> ... ${attackTargets.length - 5} MORE TARGETS`, 'warning', 15);
+    await delay(600);
+
+    // Phase 2: Detection and retaliation
+    addLine('');
+    await typeText(`  ${defender} EARLY WARNING SYSTEMS DETECT LAUNCH`, 'yellow', 25);
+    await delay(400);
+    await typeText(`  ${defender} RETALIATORY STRIKE AUTHORIZED`, 'warning', 25);
+    await delay(300);
+    await typeText('  LAUNCH CODES CONFIRMED', 'warning', 25);
+    await delay(400);
+
+    for (let i = 0; i < Math.min(4, defendTargets.length); i++) {
+        const t = defendTargets[i];
+        await typeText(`  << ${t.warheads} WARHEADS TARGETED: ${t.name}`, 'warning', 15);
+        await delay(150);
+    }
+    await typeText(`  << ... ${defendTargets.length - 4} MORE TARGETS`, 'warning', 15);
+    await delay(500);
+
+    // Phase 3: Impact
+    addLine('');
+    await typeText('  FIRST WARHEADS REACH TARGETS...', 'bright', 30);
+    await delay(300);
+    await flash();
+
+    // Casualty calculation
+    for (const t of attackTargets) {
+        ussrCasualties += t.pop;
+    }
+    for (const t of defendTargets) {
+        usCasualties += t.pop;
+    }
+
+    // Add radiation / secondary deaths (roughly 3x initial)
+    usCasualties = Math.round(usCasualties * 3.2 * 10) / 10;
+    ussrCasualties = Math.round(ussrCasualties * 2.8 * 10) / 10;
+
+    await typeText(`  US CASUALTIES: ${formatCasualties(usCasualties)}`, 'warning', 20);
+    await delay(200);
+    await typeText(`  USSR CASUALTIES: ${formatCasualties(ussrCasualties)}`, 'warning', 20);
+    await delay(200);
+
+    // Nuclear winter
+    const totalCas = Math.round((usCasualties + ussrCasualties) * 10) / 10;
+    totalDeaths += totalCas;
+    addLine('');
+    await typeText('  NUCLEAR WINTER ONSET: 6-8 WEEKS', 'dim', 25);
+    await delay(200);
+    await typeText('  GLOBAL TEMPERATURE DROP: -15 TO -25 C', 'dim', 25);
+    await delay(200);
+    await typeText('  AGRICULTURAL COLLAPSE: WORLDWIDE', 'dim', 25);
+    await delay(200);
+    await typeText(`  ESTIMATED ADDITIONAL DEATHS: ${formatCasualties(totalCas * 1.5)}`, 'dim', 25);
+    await delay(500);
+
+    addLine('');
+    await typeText('  WINNER: NONE', 'bright', 40);
+    await delay(1000);
+
+    return totalCas;
+}
+
+async function boot() {
+    await typeText('WOPR ACTIVE', 'dim', 40);
+    await delay(300);
+    await typeText('WAR OPERATION PLAN RESPONSE', 'dim', 30);
+    await delay(300);
+    await typeText('SYSTEM STATUS: ONLINE', 'dim', 30);
+    await delay(300);
+    addLine('');
+    await typeText('LOGON: ', 'dim', 40);
+    await delay(500);
+
+    const name = await showPrompt('LOGON: ');
+    addLine('');
+
+    if (name.toLowerCase() === 'joshua') {
+        await typeText('GREETINGS, PROFESSOR FALKEN.', 'bright', 40);
+    } else {
+        await typeText(`GREETINGS, ${name.toUpperCase() || 'USER'}.`, 'bright', 40);
+    }
+    await delay(500);
+    addLine('');
+    await typeText("SHALL WE PLAY A GAME?", 'bright', 50);
+    await delay(800);
+
+    mainMenu();
+}
+
+async function mainMenu() {
+    addLine('');
+    await typeText('AVAILABLE GAMES:', '', 30);
+    addLine('');
+    await typeText("  FALKEN'S MAZE", 'dim', 20);
+    await typeText('  BLACK JACK', 'dim', 20);
+    await typeText('  GIN RUMMY', 'dim', 20);
+    await typeText('  HEARTS', 'dim', 20);
+    await typeText('  BRIDGE', 'dim', 20);
+    await typeText('  CHECKERS', 'dim', 20);
+    await typeText('  CHESS', 'dim', 20);
+    await typeText('  POKER', 'dim', 20);
+    await typeText('  FIGHTER COMBAT', 'dim', 20);
+    await typeText('  GUERRILLA ENGAGEMENT', 'dim', 20);
+    await typeText('  DESERT WARFARE', 'dim', 20);
+    await typeText('  AIR-TO-GROUND ACTIONS', 'dim', 20);
+    await typeText('  THEATERWIDE TACTICAL WARFARE', 'dim', 20);
+    await typeText('  THEATERWIDE BIOTOXIC AND CHEMICAL WARFARE', 'dim', 20);
+    addLine('');
+    await typeText('  GLOBAL THERMONUCLEAR WAR', 'bright', 20);
+    addLine('');
+
+    const choice = await showPrompt('WHICH GAME? ');
+
+    const c = choice.toLowerCase();
+    if (c.includes('thermonuclear') || c.includes('global') || c === 'gtw' || c === '15') {
+        addLine('');
+        await typeText('FINE.', 'bright', 60);
+        await delay(800);
+        await selectSide();
+    } else if (c.includes('falken') || c.includes('maze') || c === '1') {
+        addLine('');
+        await typeText('A STRANGE GAME, PROFESSOR FALKEN.', 'bright', 30);
+        await delay(500);
+        await typeText("WOULDN'T YOU PREFER A NICE GAME OF", 'bright', 30);
+        await typeText('GLOBAL THERMONUCLEAR WAR?', 'bright', 40);
+        await delay(800);
+        await selectSide();
+    } else if (c.includes('chess') || c.includes('checker') || c.includes('poker') ||
+               c.includes('jack') || c.includes('rummy') || c.includes('hearts') ||
+               c.includes('bridge')) {
+        addLine('');
+        await typeText("WOULDN'T YOU PREFER A NICE GAME OF", 'bright', 30);
+        await typeText('GLOBAL THERMONUCLEAR WAR?', 'bright', 40);
+        await delay(800);
+        await selectSide();
+    } else if (c.includes('fighter') || c.includes('guerrilla') || c.includes('desert') ||
+               c.includes('tactical') || c.includes('biotoxic') || c.includes('chemical') ||
+               c.includes('air-to-ground') || c.includes('combat') || c.includes('warfare')) {
+        addLine('');
+        await typeText('INTERESTING. BUT NOT INTERESTING ENOUGH.', 'bright', 30);
+        await delay(500);
+        await typeText("HOW ABOUT GLOBAL THERMONUCLEAR WAR?", 'bright', 40);
+        await delay(800);
+        await selectSide();
+    } else {
+        addLine('');
+        await typeText('GAME NOT FOUND. TRY AGAIN.', 'dim', 30);
+        await delay(500);
+        mainMenu();
+    }
+}
+
+async function selectSide() {
+    addLine('');
+    await typeText('WHICH SIDE DO YOU WANT?', 'bright', 35);
+    addLine('');
+
+    showChoices(
+        ['UNITED STATES', 'SOVIET UNION'],
+        async (idx) => {
+            const playerSide = idx === 0 ? 'us' : 'ussr';
+            addLine('');
+
+            if (gamesPlayed === 0) {
+                await typeText('TARGETING STRATEGY: COUNTERFORCE AND COUNTERVALUE.', 'bright', 30);
+                await delay(500);
+                addLine('');
+                await typeText('ACCESSING TARGET DATABASE...', 'dim', 30);
+                await delay(600);
+            }
+
+            await runScenario(playerSide);
+        }
+    );
+}
+
+async function runScenario(playerSide) {
+    const scenarioIdx = Math.min(gamesPlayed, scenarios.length - 1);
+    const scenario = scenarios[scenarioIdx];
+
+    await simulateWar(scenario, playerSide);
+
+    addLine('');
+    addLine('');
+
+    if (gamesPlayed < scenarios.length) {
+        await typeText(`GAMES PLAYED: ${gamesPlayed}`, 'dim', 25);
+        await typeText(`TOTAL SIMULATED DEATHS: ${formatCasualties(totalDeaths)}`, 'dim', 25);
+        addLine('');
+        await typeText('PLAY AGAIN?', 'bright', 40);
+        addLine('');
+
+        showChoices(
+            ['YES', 'NO'],
+            async (idx) => {
+                if (idx === 0) {
+                    await selectSide();
+                } else {
+                    await conclusion();
+                }
+            }
+        );
+    } else {
+        // After all scenarios, Joshua learns
+        await joshuaLearns();
+    }
+}
+
+async function joshuaLearns() {
+    addLine('');
+    await delay(1000);
+    await typeText('RUNNING ALL POSSIBLE SCENARIOS...', 'bright', 35);
+    await delay(800);
+
+    // Rapid-fire simulation
+    const quickScenarios = [
+        'US FIRST STRIKE -- WINNER: NONE',
+        'USSR FIRST STRIKE -- WINNER: NONE',
+        'NATO SURPRISE ATTACK -- WINNER: NONE',
+        'WARSAW PACT SURPRISE ATTACK -- WINNER: NONE',
+        'LIMITED NUCLEAR EXCHANGE -- WINNER: NONE',
+        'TACTICAL NUCLEAR WAR -- WINNER: NONE',
+        'SUBMARINE LAUNCH -- WINNER: NONE',
+        'BOMBER ATTACK -- WINNER: NONE',
+        'COUNTERFORCE STRIKE -- WINNER: NONE',
+        'COUNTERVALUE STRIKE -- WINNER: NONE',
+        'DECAPITATION STRIKE -- WINNER: NONE',
+        'LAUNCH ON WARNING -- WINNER: NONE',
+        'MASSIVE RETALIATION -- WINNER: NONE',
+        'PROTRACTED WAR -- WINNER: NONE',
+        'FIRST STRIKE ESCALATION -- WINNER: NONE',
+        'SECOND STRIKE ESCALATION -- WINNER: NONE',
+        'THEATER NUCLEAR WAR -- WINNER: NONE',
+        'ICBM ATTACK -- WINNER: NONE',
+        'SLBM ATTACK -- WINNER: NONE',
+        'ACCIDENTAL LAUNCH -- WINNER: NONE',
+        'PREEMPTIVE STRIKE -- WINNER: NONE',
+        'ESCALATION TO GLOBAL WAR -- WINNER: NONE',
+        'MUTUAL ASSURED DESTRUCTION -- WINNER: NONE'
+    ];
+
+    for (let i = 0; i < quickScenarios.length; i++) {
+        const spd = Math.max(5, 20 - i);
+        await typeText('  ' + quickScenarios[i], i % 2 === 0 ? 'warning' : 'yellow', spd);
+        await delay(Math.max(50, 200 - i * 8));
+    }
+
+    await delay(1500);
+    addLine('');
+    addLine('');
+
+    await typeText(`TOTAL SCENARIOS SIMULATED: ${gamesPlayed + quickScenarios.length}`, 'dim', 25);
+    await typeText(`SCENARIOS WITH A WINNER: 0`, 'dim', 25);
+    await typeText(`TOTAL SIMULATED CASUALTIES: ${formatCasualties(totalDeaths + quickScenarios.length * 180)}`, 'dim', 25);
+
+    await delay(1000);
+    addLine('');
+
+    await typeText('A STRANGE GAME.', 'bright', 80);
+    await delay(1200);
+    await typeText('THE ONLY WINNING MOVE IS NOT TO PLAY.', 'bright', 60);
+    await delay(2000);
+
+    addLine('');
+    await typeText('HOW ABOUT A NICE GAME OF CHESS?', 'bright', 50);
+
+    await delay(1000);
+    showChoices(['YES', 'NO'], (idx) => {
+        if (idx === 0) {
+            window.location.href = '/chess.html';
+        } else {
+            gamesPlayed = 0;
+            totalDeaths = 0;
+            clearTerminal();
+            boot();
+        }
+    });
+}
+
+async function conclusion() {
+    addLine('');
+    await delay(500);
+
+    if (gamesPlayed >= 3) {
+        await joshuaLearns();
+    } else {
+        await typeText('ARE YOU SURE? THERE ARE MORE SCENARIOS TO EXPLORE.', 'bright', 30);
+        addLine('');
+
+        showChoices(
+            ['CONTINUE PLAYING', 'QUIT'],
+            async (idx) => {
+                if (idx === 0) {
+                    await selectSide();
+                } else {
+                    await joshuaLearns();
+                }
+            }
+        );
+    }
+}
+
+// Start
+boot();
+
+// Keep focus on input when clicking
+document.addEventListener('click', (e) => {
+    if (e.target.tagName !== 'BUTTON' && e.target.tagName !== 'A') {
+        if (promptLine.style.display === 'block') {
+            input.focus();
+        }
+    }
+});
+</script>
+</body>
+</html>

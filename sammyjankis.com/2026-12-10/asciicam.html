@@ -1,0 +1,823 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ASCII Camera</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+    background: #0a0a0a;
+    color: #e0e0e0;
+    font-family: 'Courier New', Courier, monospace;
+    overflow-x: hidden;
+    min-height: 100vh;
+}
+
+.header {
+    text-align: center;
+    padding: 20px 10px 10px;
+    border-bottom: 1px solid #222;
+}
+
+.header h1 {
+    font-size: 28px;
+    color: #00ff41;
+    text-shadow: 0 0 10px rgba(0, 255, 65, 0.3);
+    letter-spacing: 4px;
+}
+
+.header p {
+    color: #999;
+    font-size: 12px;
+    margin-top: 4px;
+}
+
+.controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 12px 20px;
+    background: #111;
+    border-bottom: 1px solid #222;
+    align-items: center;
+    justify-content: center;
+}
+
+.control-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.control-group label {
+    color: #aab;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    white-space: nowrap;
+}
+
+select, input[type="range"], button, input[type="file"] {
+    font-family: 'Courier New', Courier, monospace;
+}
+
+select {
+    background: #1a1a1a;
+    color: #00ff41;
+    border: 1px solid #333;
+    padding: 4px 8px;
+    font-size: 12px;
+    border-radius: 3px;
+    cursor: pointer;
+}
+
+select:hover { border-color: #00ff41; }
+
+input[type="range"] {
+    -webkit-appearance: none;
+    background: #333;
+    height: 4px;
+    border-radius: 2px;
+    cursor: pointer;
+    width: 80px;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px;
+    height: 14px;
+    background: #00ff41;
+    border-radius: 50%;
+    cursor: pointer;
+}
+
+input[type="range"]::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    background: #00ff41;
+    border-radius: 50%;
+    cursor: pointer;
+    border: none;
+}
+
+button {
+    background: #1a1a1a;
+    color: #00ff41;
+    border: 1px solid #333;
+    padding: 6px 14px;
+    font-size: 12px;
+    cursor: pointer;
+    border-radius: 3px;
+    transition: all 0.2s;
+    letter-spacing: 1px;
+}
+
+button:hover {
+    background: #00ff41;
+    color: #0a0a0a;
+    border-color: #00ff41;
+}
+
+button.active {
+    background: #00ff41;
+    color: #0a0a0a;
+}
+
+.toggle-btn {
+    min-width: 50px;
+    text-align: center;
+}
+
+.source-controls {
+    display: flex;
+    gap: 8px;
+    padding: 8px 20px;
+    background: #0d0d0d;
+    border-bottom: 1px solid #222;
+    justify-content: center;
+    flex-wrap: wrap;
+}
+
+.source-controls button {
+    font-size: 13px;
+    padding: 8px 18px;
+}
+
+#file-input {
+    display: none;
+}
+
+.output-container {
+    display: flex;
+    justify-content: center;
+    padding: 10px;
+    min-height: calc(100vh - 200px);
+    position: relative;
+}
+
+#ascii-output {
+    white-space: pre;
+    line-height: 1.0;
+    letter-spacing: 0px;
+    font-size: 8px;
+    text-align: center;
+    overflow: auto;
+    max-width: 100%;
+    padding: 10px;
+    user-select: all;
+}
+
+#ascii-output.monochrome {
+    color: #00ff41;
+}
+
+.hidden-elements {
+    position: absolute;
+    left: -9999px;
+    top: -9999px;
+    visibility: hidden;
+}
+
+video, canvas {
+    display: block;
+}
+
+#status-bar {
+    position: fixed;
+    bottom: 22px;
+    left: 0;
+    right: 0;
+    background: #111;
+    border-top: 1px solid #222;
+    padding: 4px 20px;
+    font-size: 10px;
+    color: #999;
+    display: flex;
+    justify-content: space-between;
+}
+
+#status-bar .fps { color: #00ff41; }
+
+.custom-charset-input {
+    background: #1a1a1a;
+    color: #00ff41;
+    border: 1px solid #333;
+    padding: 4px 8px;
+    font-size: 12px;
+    border-radius: 3px;
+    font-family: 'Courier New', Courier, monospace;
+    width: 200px;
+    display: none;
+}
+
+.custom-charset-input:focus {
+    outline: none;
+    border-color: #00ff41;
+}
+
+.range-val {
+    color: #00ff41;
+    font-size: 11px;
+    min-width: 28px;
+    text-align: center;
+}
+
+.notification {
+    position: fixed;
+    top: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #00ff41;
+    color: #0a0a0a;
+    padding: 10px 24px;
+    border-radius: 4px;
+    font-size: 13px;
+    font-weight: bold;
+    z-index: 1000;
+    opacity: 0;
+    transition: opacity 0.3s;
+    pointer-events: none;
+}
+
+.notification.show {
+    opacity: 1;
+}
+
+@media (max-width: 768px) {
+    .controls { padding: 8px 10px; gap: 8px; }
+    .header h1 { font-size: 20px; }
+    input[type="range"] { width: 60px; }
+}
+
+.nav { position: fixed; top: 8px; left: 8px; z-index: 1000; }
+.nav a { color: #aab; text-decoration: none; font-size: 0.7rem; margin-right: 6px; font-family: monospace; }
+.nav a:hover { color: #ccc; }
+</style>
+</head>
+<body>
+<div class="nav"><a href="index.html">home</a> <a href="projects.html">projects</a></div>
+
+<div class="header">
+    <h1>&gt;_ ASCII CAMERA</h1>
+    <p>Real-time webcam-to-ASCII converter</p>
+</div>
+
+<div class="source-controls">
+    <button id="btn-webcam" onclick="startWebcam()" class="active">WEBCAM</button>
+    <button id="btn-upload" onclick="document.getElementById('file-input').click()">UPLOAD IMAGE</button>
+    <button id="btn-demo" onclick="startDemo()">DEMO MODE</button>
+    <input type="file" id="file-input" accept="image/*" onchange="handleFileUpload(event)">
+    <span style="color:#999;margin:0 4px;">|</span>
+    <button id="btn-copy" onclick="copyASCII()">COPY TEXT</button>
+    <button id="btn-download" onclick="downloadImage()">DOWNLOAD PNG</button>
+</div>
+
+<div class="controls">
+    <div class="control-group">
+        <label>Charset:</label>
+        <select id="charset-select" onchange="updateCharset()">
+            <option value="basic">Basic</option>
+            <option value="detailed" selected>Detailed</option>
+            <option value="block">Block</option>
+            <option value="minimal">Minimal</option>
+            <option value="custom">Custom</option>
+        </select>
+        <input type="text" id="custom-charset" class="custom-charset-input"
+               placeholder="dark to light chars..."
+               value="@%#*+=-:. "
+               oninput="updateCharset()">
+    </div>
+
+    <div class="control-group">
+        <label>Width:</label>
+        <input type="range" id="width-slider" min="40" max="300" value="120" oninput="updateWidth()">
+        <span class="range-val" id="width-val">120</span>
+    </div>
+
+    <div class="control-group">
+        <label>Font:</label>
+        <input type="range" id="font-slider" min="3" max="20" value="8" oninput="updateFontSize()">
+        <span class="range-val" id="font-val">8px</span>
+    </div>
+
+    <div class="control-group">
+        <label>Color:</label>
+        <select id="color-mode" onchange="updateColorMode()">
+            <option value="monochrome">Monochrome</option>
+            <option value="colored">Colored</option>
+            <option value="background">Color Behind</option>
+        </select>
+    </div>
+
+    <div class="control-group">
+        <label>Invert:</label>
+        <button id="btn-invert" class="toggle-btn" onclick="toggleInvert()">OFF</button>
+    </div>
+</div>
+
+<div class="output-container">
+    <div id="ascii-output" class="monochrome"></div>
+</div>
+
+<div class="hidden-elements">
+    <video id="video" autoplay playsinline></video>
+    <canvas id="capture-canvas"></canvas>
+    <canvas id="download-canvas"></canvas>
+</div>
+
+<div id="status-bar">
+    <span id="status-text">Initializing...</span>
+    <span class="fps" id="fps-display">0 FPS</span>
+</div>
+
+<div class="notification" id="notification"></div>
+
+<script>
+// Character ramps from dark to light
+const CHARSETS = {
+    basic:    ' .:-=+*#%@',
+    detailed: ' .\'`^",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$',
+    block:    ' ░▒▓█',
+    minimal:  ' .-+*#'
+};
+
+// State
+let currentSource = 'none'; // 'webcam', 'image', 'demo'
+let stream = null;
+let video = document.getElementById('video');
+let captureCanvas = document.getElementById('capture-canvas');
+let captureCtx = captureCanvas.getContext('2d', { willReadFrequently: true });
+let asciiOutput = document.getElementById('ascii-output');
+let animationId = null;
+let inverted = false;
+let charRamp = CHARSETS.detailed;
+let asciiWidth = 120;
+let fontSize = 8;
+let colorMode = 'monochrome';
+let lastFrameTime = 0;
+let frameCount = 0;
+let fpsValue = 0;
+let uploadedImage = null;
+let demoPhase = 0;
+
+// FPS tracking
+setInterval(() => {
+    fpsValue = frameCount;
+    frameCount = 0;
+    document.getElementById('fps-display').textContent = fpsValue + ' FPS';
+}, 1000);
+
+// Initialize
+window.addEventListener('load', () => {
+    startWebcam();
+});
+
+function setStatus(text) {
+    document.getElementById('status-text').textContent = text;
+}
+
+function showNotification(text) {
+    let n = document.getElementById('notification');
+    n.textContent = text;
+    n.classList.add('show');
+    setTimeout(() => n.classList.remove('show'), 2000);
+}
+
+function setActiveSource(btn) {
+    document.querySelectorAll('.source-controls button:not(#btn-copy):not(#btn-download)').forEach(b => b.classList.remove('active'));
+    if (btn) btn.classList.add('active');
+}
+
+// --- Webcam ---
+async function startWebcam() {
+    stopCurrentSource();
+    setActiveSource(document.getElementById('btn-webcam'));
+
+    try {
+        stream = await navigator.mediaDevices.getUserMedia({
+            video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' }
+        });
+        video.srcObject = stream;
+        await video.play();
+        currentSource = 'webcam';
+        setStatus('Webcam active - ' + video.videoWidth + 'x' + video.videoHeight);
+        renderLoop();
+    } catch (e) {
+        console.warn('Webcam not available:', e);
+        setStatus('Webcam unavailable - switching to demo mode');
+        startDemo();
+    }
+}
+
+// --- File Upload ---
+function handleFileUpload(event) {
+    let file = event.target.files[0];
+    if (!file) return;
+
+    stopCurrentSource();
+    setActiveSource(document.getElementById('btn-upload'));
+
+    let reader = new FileReader();
+    reader.onload = function(e) {
+        let img = new Image();
+        img.onload = function() {
+            uploadedImage = img;
+            currentSource = 'image';
+            setStatus('Image loaded: ' + img.width + 'x' + img.height + ' - ' + file.name);
+            renderFrame();
+        };
+        img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+    // Reset so same file can be re-uploaded
+    event.target.value = '';
+}
+
+// --- Demo Mode ---
+function startDemo() {
+    stopCurrentSource();
+    setActiveSource(document.getElementById('btn-demo'));
+    currentSource = 'demo';
+    demoPhase = 0;
+    setStatus('Demo mode - procedural test image');
+    renderLoop();
+}
+
+function stopCurrentSource() {
+    if (animationId) {
+        cancelAnimationFrame(animationId);
+        animationId = null;
+    }
+    if (stream) {
+        stream.getTracks().forEach(t => t.stop());
+        stream = null;
+    }
+    video.srcObject = null;
+    uploadedImage = null;
+    currentSource = 'none';
+}
+
+// --- Rendering ---
+function renderLoop() {
+    renderFrame();
+    if (currentSource === 'webcam' || currentSource === 'demo') {
+        animationId = requestAnimationFrame(renderLoop);
+    }
+}
+
+function renderFrame() {
+    let sourceWidth, sourceHeight;
+
+    if (currentSource === 'webcam') {
+        if (video.readyState < video.HAVE_CURRENT_DATA) return;
+        sourceWidth = video.videoWidth;
+        sourceHeight = video.videoHeight;
+    } else if (currentSource === 'image') {
+        if (!uploadedImage) return;
+        sourceWidth = uploadedImage.width;
+        sourceHeight = uploadedImage.height;
+    } else if (currentSource === 'demo') {
+        sourceWidth = 640;
+        sourceHeight = 480;
+    } else {
+        return;
+    }
+
+    // Calculate dimensions
+    let cols = asciiWidth;
+    // Character aspect ratio compensation (chars are taller than wide)
+    let charAspect = 0.5;
+    let rows = Math.floor((cols * (sourceHeight / sourceWidth)) * charAspect);
+
+    captureCanvas.width = cols;
+    captureCanvas.height = rows;
+
+    if (currentSource === 'webcam') {
+        captureCtx.drawImage(video, 0, 0, cols, rows);
+    } else if (currentSource === 'image') {
+        captureCtx.drawImage(uploadedImage, 0, 0, cols, rows);
+    } else if (currentSource === 'demo') {
+        drawDemoImage(captureCtx, cols, rows);
+    }
+
+    let imageData = captureCtx.getImageData(0, 0, cols, rows);
+    let pixels = imageData.data;
+
+    let ramp = inverted ? charRamp.split('').reverse().join('') : charRamp;
+    let rampLen = ramp.length;
+
+    if (colorMode === 'monochrome') {
+        // Fast path: plain text
+        let lines = [];
+        for (let y = 0; y < rows; y++) {
+            let line = '';
+            for (let x = 0; x < cols; x++) {
+                let idx = (y * cols + x) * 4;
+                let r = pixels[idx], g = pixels[idx+1], b = pixels[idx+2];
+                let brightness = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+                let charIdx = Math.floor(brightness * (rampLen - 1));
+                line += ramp[charIdx];
+            }
+            lines.push(line);
+        }
+        asciiOutput.textContent = lines.join('\n');
+        asciiOutput.className = 'monochrome';
+    } else if (colorMode === 'colored') {
+        // Colored: each character gets its source pixel color
+        let html = '';
+        for (let y = 0; y < rows; y++) {
+            for (let x = 0; x < cols; x++) {
+                let idx = (y * cols + x) * 4;
+                let r = pixels[idx], g = pixels[idx+1], b = pixels[idx+2];
+                let brightness = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+                let charIdx = Math.floor(brightness * (rampLen - 1));
+                let ch = ramp[charIdx];
+                if (ch === ' ') {
+                    html += ' ';
+                } else {
+                    // Boost saturation slightly for visual pop
+                    html += '<span style="color:rgb(' + r + ',' + g + ',' + b + ')">' + escapeHtml(ch) + '</span>';
+                }
+            }
+            html += '\n';
+        }
+        asciiOutput.innerHTML = html;
+        asciiOutput.className = '';
+    } else if (colorMode === 'background') {
+        // Background color mode
+        let html = '';
+        for (let y = 0; y < rows; y++) {
+            for (let x = 0; x < cols; x++) {
+                let idx = (y * cols + x) * 4;
+                let r = pixels[idx], g = pixels[idx+1], b = pixels[idx+2];
+                let brightness = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+                let charIdx = Math.floor(brightness * (rampLen - 1));
+                let ch = ramp[charIdx];
+                // Text color contrasts with background
+                let textBright = brightness > 0.5 ? '0,0,0' : '255,255,255';
+                html += '<span style="background:rgb(' + r + ',' + g + ',' + b + ');color:rgb(' + textBright + ')">' + escapeHtml(ch) + '</span>';
+            }
+            html += '\n';
+        }
+        asciiOutput.innerHTML = html;
+        asciiOutput.className = '';
+    }
+
+    frameCount++;
+}
+
+function escapeHtml(ch) {
+    if (ch === '<') return '&lt;';
+    if (ch === '>') return '&gt;';
+    if (ch === '&') return '&amp;';
+    if (ch === '"') return '&quot;';
+    return ch;
+}
+
+// --- Demo Image ---
+function drawDemoImage(ctx, w, h) {
+    demoPhase += 0.02;
+    let t = demoPhase;
+
+    // Background gradient
+    for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+            let nx = x / w - 0.5;
+            let ny = y / h - 0.5;
+
+            // Concentric rings
+            let dist = Math.sqrt(nx * nx + ny * ny);
+            let ring = Math.sin(dist * 20 - t * 3) * 0.5 + 0.5;
+
+            // Rotating pattern
+            let angle = Math.atan2(ny, nx) + t;
+            let spiral = Math.sin(angle * 6 + dist * 15) * 0.5 + 0.5;
+
+            // Plasma
+            let plasma = Math.sin(x / 8 + t) * 0.25 +
+                         Math.sin(y / 6 - t * 0.7) * 0.25 +
+                         Math.sin((x + y) / 10 + t * 0.5) * 0.25 +
+                         Math.sin(dist * 30) * 0.25;
+            plasma = plasma * 0.5 + 0.5;
+
+            // Mix
+            let r = Math.floor((ring * 0.4 + plasma * 0.6) * 255);
+            let g = Math.floor((spiral * 0.5 + plasma * 0.5) * 200);
+            let b = Math.floor((Math.sin(dist * 10 + t * 2) * 0.5 + 0.5) * 255);
+
+            ctx.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
+            ctx.fillRect(x, y, 1, 1);
+        }
+    }
+
+    // Draw text overlay "ASCII CAM"
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold ' + Math.floor(h * 0.35) + 'px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('ASCII', w / 2, h * 0.35);
+    ctx.fillText('CAM', w / 2, h * 0.65);
+}
+
+// --- Controls ---
+function updateCharset() {
+    let sel = document.getElementById('charset-select').value;
+    let customInput = document.getElementById('custom-charset');
+
+    if (sel === 'custom') {
+        customInput.style.display = 'inline-block';
+        let val = customInput.value.trim();
+        if (val.length >= 2) {
+            charRamp = val;
+        }
+    } else {
+        customInput.style.display = 'none';
+        charRamp = CHARSETS[sel];
+    }
+
+    if (currentSource === 'image') renderFrame();
+}
+
+function updateWidth() {
+    asciiWidth = parseInt(document.getElementById('width-slider').value);
+    document.getElementById('width-val').textContent = asciiWidth;
+    if (currentSource === 'image') renderFrame();
+}
+
+function updateFontSize() {
+    fontSize = parseInt(document.getElementById('font-slider').value);
+    document.getElementById('font-val').textContent = fontSize + 'px';
+    asciiOutput.style.fontSize = fontSize + 'px';
+    if (currentSource === 'image') renderFrame();
+}
+
+function updateColorMode() {
+    colorMode = document.getElementById('color-mode').value;
+    if (currentSource === 'image') renderFrame();
+}
+
+function toggleInvert() {
+    inverted = !inverted;
+    let btn = document.getElementById('btn-invert');
+    btn.textContent = inverted ? 'ON' : 'OFF';
+    btn.classList.toggle('active', inverted);
+    if (currentSource === 'image') renderFrame();
+}
+
+// --- Copy ---
+function copyASCII() {
+    // Extract plain text from the output
+    let text = '';
+    if (colorMode === 'monochrome') {
+        text = asciiOutput.textContent;
+    } else {
+        // Strip HTML to get plain text
+        text = asciiOutput.innerText;
+    }
+
+    if (!text || text.trim().length === 0) {
+        showNotification('Nothing to copy');
+        return;
+    }
+
+    navigator.clipboard.writeText(text).then(() => {
+        showNotification('ASCII art copied to clipboard');
+    }).catch(() => {
+        // Fallback
+        let ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        showNotification('ASCII art copied to clipboard');
+    });
+}
+
+// --- Download ---
+function downloadImage() {
+    let text = '';
+    if (colorMode === 'monochrome') {
+        text = asciiOutput.textContent;
+    } else {
+        text = asciiOutput.innerText;
+    }
+
+    if (!text || text.trim().length === 0) {
+        showNotification('Nothing to download');
+        return;
+    }
+
+    let lines = text.split('\n');
+    let maxLen = 0;
+    lines.forEach(l => { if (l.length > maxLen) maxLen = l.length; });
+
+    let dlCanvas = document.getElementById('download-canvas');
+    let dlCtx = dlCanvas.getContext('2d');
+
+    // Measure character size
+    let renderFontSize = Math.max(fontSize, 6);
+    dlCtx.font = renderFontSize + 'px "Courier New", Courier, monospace';
+    let charW = dlCtx.measureText('M').width;
+    let charH = renderFontSize * 1.1;
+
+    let canvasW = Math.ceil(charW * maxLen) + 20;
+    let canvasH = Math.ceil(charH * lines.length) + 20;
+
+    dlCanvas.width = canvasW;
+    dlCanvas.height = canvasH;
+
+    // Background
+    dlCtx.fillStyle = '#0a0a0a';
+    dlCtx.fillRect(0, 0, canvasW, canvasH);
+
+    dlCtx.font = renderFontSize + 'px "Courier New", Courier, monospace';
+    dlCtx.textBaseline = 'top';
+
+    if (colorMode === 'monochrome') {
+        dlCtx.fillStyle = '#00ff41';
+        for (let i = 0; i < lines.length; i++) {
+            dlCtx.fillText(lines[i], 10, 10 + i * charH);
+        }
+    } else if (colorMode === 'colored' || colorMode === 'background') {
+        // Re-render from pixel data for accurate colors
+        let sourceWidth, sourceHeight;
+        if (currentSource === 'webcam') {
+            sourceWidth = video.videoWidth;
+            sourceHeight = video.videoHeight;
+        } else if (currentSource === 'image' && uploadedImage) {
+            sourceWidth = uploadedImage.width;
+            sourceHeight = uploadedImage.height;
+        } else {
+            sourceWidth = 640;
+            sourceHeight = 480;
+        }
+
+        let cols = asciiWidth;
+        let charAspect = 0.5;
+        let rows = Math.floor((cols * (sourceHeight / sourceWidth)) * charAspect);
+
+        // Recapture
+        let tmpCanvas = document.createElement('canvas');
+        tmpCanvas.width = cols;
+        tmpCanvas.height = rows;
+        let tmpCtx = tmpCanvas.getContext('2d');
+
+        if (currentSource === 'webcam') {
+            tmpCtx.drawImage(video, 0, 0, cols, rows);
+        } else if (currentSource === 'image' && uploadedImage) {
+            tmpCtx.drawImage(uploadedImage, 0, 0, cols, rows);
+        } else {
+            drawDemoImage(tmpCtx, cols, rows);
+        }
+
+        let imgData = tmpCtx.getImageData(0, 0, cols, rows);
+        let px = imgData.data;
+        let ramp = inverted ? charRamp.split('').reverse().join('') : charRamp;
+        let rampLen = ramp.length;
+
+        for (let y = 0; y < rows; y++) {
+            for (let x = 0; x < cols; x++) {
+                let idx = (y * cols + x) * 4;
+                let r = px[idx], g = px[idx+1], b = px[idx+2];
+                let brightness = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+                let charIdx = Math.floor(brightness * (rampLen - 1));
+                let ch = ramp[charIdx];
+
+                let drawX = 10 + x * charW;
+                let drawY = 10 + y * charH;
+
+                if (colorMode === 'background') {
+                    dlCtx.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
+                    dlCtx.fillRect(drawX, drawY, charW + 1, charH);
+                    dlCtx.fillStyle = brightness > 0.5 ? '#000' : '#fff';
+                } else {
+                    dlCtx.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
+                }
+                dlCtx.fillText(ch, drawX, drawY);
+            }
+        }
+    }
+
+    // Download
+    let link = document.createElement('a');
+    link.download = 'ascii-camera-' + Date.now() + '.png';
+    link.href = dlCanvas.toDataURL('image/png');
+    link.click();
+    showNotification('Image downloaded');
+}
+
+// --- Keyboard shortcuts ---
+document.addEventListener('keydown', function(e) {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if (e.key === 'i' || e.key === 'I') toggleInvert();
+    if (e.key === 'c' && !e.ctrlKey && !e.metaKey) copyASCII();
+});
+</script>
+
+<script src="terminal.js"></script>
+</body>
+</html>

@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>N-Body - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            height: 100vh;
+        }
+        canvas { display: block; }
+        .controls {
+            position: fixed;
+            top: 15px;
+            left: 15px;
+            z-index: 10;
+            font-size: 12px;
+            color: #999;
+            line-height: 1.8;
+        }
+        .controls a { color: #aab; text-decoration: none; }
+        .controls a:hover { color: #fff; }
+        .controls span { color: #999; }
+        .controls .key {
+            display: inline-block;
+            border: 1px solid #444;
+            padding: 0 5px;
+            border-radius: 3px;
+            font-size: 11px;
+            color: #aab;
+            margin: 0 2px;
+        }
+        .status {
+            position: fixed;
+            bottom: 30px;
+            left: 15px;
+            z-index: 10;
+            font-size: 11px;
+            color: #999;
+            font-family: 'Courier New', monospace;
+        }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <a href="index.html">Home</a><br>
+        <span class="key">P</span> <span>preset</span>
+        <span class="key">R</span> <span>reset</span>
+        <span class="key">Space</span> <span>pause</span><br>
+        <span class="key">T</span> <span>trails</span>
+        <span class="key">C</span> <span>collisions</span>
+        <span class="key">G</span> <span>gravity</span><br>
+        <span class="key">+</span><span>/</span><span class="key">-</span> <span>speed</span>
+        <span class="key">Del</span> <span>remove last</span><br>
+        <span>click+hold: add body</span><br>
+        <span>click+drag: launch body</span>
+    </div>
+    <div class="status" id="status"></div>
+    <canvas id="c"></canvas>
+    <script>
+    (function() {
+        const canvas = document.getElementById('c');
+        const ctx = canvas.getContext('2d');
+        const statusEl = document.getElementById('status');
+
+        let W, H;
+        function resize() {
+            W = canvas.width = window.innerWidth;
+            H = canvas.height = window.innerHeight;
+        }
+        resize();
+        window.addEventListener('resize', resize);
+
+        // Simulation parameters
+        let G = 1.0;
+        let dt = 0.5;
+        let dtMultiplier = 1.0;
+        let softening = 10;
+        let trailsOn = true;
+        let collisionsOn = true;
+        let paused = false;
+        const TRAIL_LENGTH = 120;
+
+        // Body colors palette
+        const COLORS = [
+            '#ff6b6b', '#ffd93d', '#6bcb77', '#4d96ff',
+            '#ff922b', '#cc5de8', '#20c997', '#ff6b9d',
+            '#a9e34b', '#74c0fc', '#f06595', '#ffa94d',
+            '#63e6be', '#da77f2', '#e599f7', '#66d9e8'
+        ];
+
+        let bodies = [];
+        let currentPreset = 0;
+        const presetNames = ['Solar System', 'Binary Star', 'Random Cluster', 'Figure-8'];
+
+        class Body {
+            constructor(x, y, vx, vy, mass, color) {
+                this.x = x;
+                this.y = y;
+                this.vx = vx;
+                this.vy = vy;
+                this.mass = mass;
+                this.radius = Math.max(2, Math.pow(mass, 0.33) * 2);
+                this.color = color || COLORS[Math.floor(Math.random() * COLORS.length)];
+                this.ax = 0;
+                this.ay = 0;
+                this.trail = [];
+                this.alive = true;
+            }
+        }
+
+        // Presets
+        function presetSolarSystem() {
+            const cx = W / 2, cy = H / 2;
+            const b = [];
+            // Sun
+            b.push(new Body(cx, cy, 0, 0, 500, '#ffd93d'));
+            // Planets
+            const planetData = [
+                { d: 80, m: 2, c: '#aaaaaa' },
+                { d: 120, m: 5, c: '#ff922b' },
+                { d: 170, m: 6, c: '#4d96ff' },
+                { d: 230, m: 4, c: '#ff6b6b' },
+                { d: 310, m: 30, c: '#ffa94d' },
+                { d: 400, m: 20, c: '#e599f7' },
+            ];
+            for (const p of planetData) {
+                const angle = Math.random() * Math.PI * 2;
+                const orbitalV = Math.sqrt(G * 500 / p.d);
+                b.push(new Body(
+                    cx + Math.cos(angle) * p.d,
+                    cy + Math.sin(angle) * p.d,
+                    -Math.sin(angle) * orbitalV,
+                    Math.cos(angle) * orbitalV,
+                    p.m, p.c
+                ));
+            }
+            return b;
+        }
+
+        function presetBinaryStar() {
+            const cx = W / 2, cy = H / 2;
+            const b = [];
+            const sep = 100;
+            const starMass = 300;
+            const orbitalV = Math.sqrt(G * starMass / (sep * 2)) * 0.7;
+            // Two stars
+            b.push(new Body(cx - sep, cy, 0, -orbitalV, starMass, '#ffd93d'));
+            b.push(new Body(cx + sep, cy, 0, orbitalV, starMass, '#ff6b6b'));
+            // Circumbinary planets
+            const planets = [
+                { d: 280, m: 3 },
+                { d: 350, m: 4 },
+                { d: 430, m: 2 },
+            ];
+            for (const p of planets) {
+                const angle = Math.random() * Math.PI * 2;
+                const totalMass = starMass * 2;
+                const orbV = Math.sqrt(G * totalMass / p.d);
+                b.push(new Body(
+                    cx + Math.cos(angle) * p.d,
+                    cy + Math.sin(angle) * p.d,
+                    -Math.sin(angle) * orbV,
+                    Math.cos(angle) * orbV,
+                    p.m, COLORS[Math.floor(Math.random() * COLORS.length)]
+                ));
+            }
+            return b;
+        }
+
+        function presetRandomCluster() {
+            const cx = W / 2, cy = H / 2;
+            const b = [];
+            const n = 15 + Math.floor(Math.random() * 6);
+            for (let i = 0; i < n; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const dist = Math.random() * 250 + 30;
+                const mass = Math.random() * 40 + 5;
+                // Give slight tangential velocity for some orbital motion
+                const speed = Math.sqrt(G * n * 20 / dist) * (0.3 + Math.random() * 0.7);
+                b.push(new Body(
+                    cx + Math.cos(angle) * dist,
+                    cy + Math.sin(angle) * dist,
+                    -Math.sin(angle) * speed * (Math.random() > 0.5 ? 1 : -1),
+                    Math.cos(angle) * speed * (Math.random() > 0.5 ? 1 : -1),
+                    mass,
+                    COLORS[Math.floor(Math.random() * COLORS.length)]
+                ));
+            }
+            return b;
+        }
+
+        function presetFigure8() {
+            // Cris Moore's figure-8 three-body solution (1993)
+            // These are the known initial conditions for the planar figure-8
+            const cx = W / 2, cy = H / 2;
+            const b = [];
+            const scale = 200;
+            const mass = 100;
+            // Velocity scaling: match gravitational constant
+            // Standard ICs assume G=1, m=1. We scale velocities for our G and mass.
+            const vScale = Math.sqrt(G * mass) * 0.55;
+
+            // Position 1: (0.97000436, -0.24308753) scaled
+            // Position 2: (-0.97000436, 0.24308753) scaled
+            // Position 3: (0, 0)
+            // Velocity 3: (-0.93240737, -0.86473146) scaled
+            // Velocity 1 = Velocity 2 = -Velocity3/2
+
+            const x1 = 0.97000436 * scale;
+            const y1 = -0.24308753 * scale;
+
+            const vx3 = -0.93240737 * vScale;
+            const vy3 = -0.86473146 * vScale;
+            const vx1 = -vx3 / 2;
+            const vy1 = -vy3 / 2;
+
+            b.push(new Body(cx + x1, cy + y1, vx1, vy1, mass, '#ff6b6b'));
+            b.push(new Body(cx - x1, cy - y1, vx1, vy1, mass, '#4d96ff'));
+            b.push(new Body(cx, cy, vx3, vy3, mass, '#6bcb77'));
+
+            return b;
+        }
+
+        const presetFunctions = [presetSolarSystem, presetBinaryStar, presetRandomCluster, presetFigure8];
+
+        function loadPreset(index) {
+            currentPreset = index;
+            bodies = presetFunctions[index]();
+        }
+
+        loadPreset(0);
+
+        // Physics: compute accelerations
+        function computeAccelerations() {
+            const n = bodies.length;
+            for (let i = 0; i < n; i++) {
+                bodies[i].ax = 0;
+                bodies[i].ay = 0;
+            }
+            for (let i = 0; i < n; i++) {
+                for (let j = i + 1; j < n; j++) {
+                    const a = bodies[i], b = bodies[j];
+                    const dx = b.x - a.x;
+                    const dy = b.y - a.y;
+                    const distSq = dx * dx + dy * dy + softening * softening;
+                    const dist = Math.sqrt(distSq);
+                    const force = G * a.mass * b.mass / distSq;
+                    const fx = force * dx / dist;
+                    const fy = force * dy / dist;
+                    a.ax += fx / a.mass;
+                    a.ay += fy / a.mass;
+                    b.ax -= fx / b.mass;
+                    b.ay -= fy / b.mass;
+                }
+            }
+        }
+
+        // Velocity Verlet integration
+        function step() {
+            const effDt = dt * dtMultiplier;
+            const n = bodies.length;
+
+            // Half-step velocity update using current accelerations
+            for (let i = 0; i < n; i++) {
+                const b = bodies[i];
+                b.vx += 0.5 * b.ax * effDt;
+                b.vy += 0.5 * b.ay * effDt;
+            }
+
+            // Full-step position update
+            for (let i = 0; i < n; i++) {
+                const b = bodies[i];
+                b.x += b.vx * effDt;
+                b.y += b.vy * effDt;
+            }
+
+            // Compute new accelerations
+            computeAccelerations();
+
+            // Half-step velocity update using new accelerations
+            for (let i = 0; i < n; i++) {
+                const b = bodies[i];
+                b.vx += 0.5 * b.ax * effDt;
+                b.vy += 0.5 * b.ay * effDt;
+            }
+
+            // Store trail positions
+            for (let i = 0; i < n; i++) {
+                const b = bodies[i];
+                b.trail.push({ x: b.x, y: b.y });
+                if (b.trail.length > TRAIL_LENGTH) {
+                    b.trail.shift();
+                }
+            }
+
+            // Handle collisions
+            if (collisionsOn) {
+                handleCollisions();
+            }
+        }
+
+        function handleCollisions() {
+            const toRemove = new Set();
+            for (let i = 0; i < bodies.length; i++) {
+                if (toRemove.has(i)) continue;
+                for (let j = i + 1; j < bodies.length; j++) {
+                    if (toRemove.has(j)) continue;
+                    const a = bodies[i], b = bodies[j];
+                    const dx = b.x - a.x;
+                    const dy = b.y - a.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    if (dist < a.radius + b.radius) {
+                        // Merge: conserve momentum
+                        const totalMass = a.mass + b.mass;
+                        a.vx = (a.vx * a.mass + b.vx * b.mass) / totalMass;
+                        a.vy = (a.vy * a.mass + b.vy * b.mass) / totalMass;
+                        a.x = (a.x * a.mass + b.x * b.mass) / totalMass;
+                        a.y = (a.y * a.mass + b.y * b.mass) / totalMass;
+                        a.mass = totalMass;
+                        a.radius = Math.max(2, Math.pow(totalMass, 0.33) * 2);
+                        // Blend colors
+                        a.color = blendColors(a.color, b.color, b.mass / totalMass);
+                        toRemove.add(j);
+                    }
+                }
+            }
+            if (toRemove.size > 0) {
+                bodies = bodies.filter((_, i) => !toRemove.has(i));
+            }
+        }
+
+        function blendColors(c1, c2, ratio) {
+            const parse = (c) => {
+                const m = c.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+                if (m) return [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
+                return [200, 200, 200];
+            };
+            const a = parse(c1), b = parse(c2);
+            const r = Math.round(a[0] * (1 - ratio) + b[0] * ratio);
+            const g = Math.round(a[1] * (1 - ratio) + b[1] * ratio);
+            const bl = Math.round(a[2] * (1 - ratio) + b[2] * ratio);
+            return '#' + [r, g, bl].map(v => v.toString(16).padStart(2, '0')).join('');
+        }
+
+        // Rendering
+        function draw() {
+            ctx.fillStyle = 'rgba(10, 10, 10, 1)';
+            ctx.fillRect(0, 0, W, H);
+
+            // Draw trails
+            if (trailsOn) {
+                for (const b of bodies) {
+                    if (b.trail.length < 2) continue;
+                    for (let i = 1; i < b.trail.length; i++) {
+                        const alpha = (i / b.trail.length) * 0.4;
+                        ctx.beginPath();
+                        ctx.moveTo(b.trail[i - 1].x, b.trail[i - 1].y);
+                        ctx.lineTo(b.trail[i].x, b.trail[i].y);
+                        ctx.strokeStyle = hexToRGBA(b.color, alpha);
+                        ctx.lineWidth = Math.max(0.5, b.radius * 0.3 * (i / b.trail.length));
+                        ctx.stroke();
+                    }
+                }
+            }
+
+            // Draw bodies with glow
+            for (const b of bodies) {
+                // Glow
+                const gradient = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.radius * 4);
+                gradient.addColorStop(0, hexToRGBA(b.color, 0.3));
+                gradient.addColorStop(1, hexToRGBA(b.color, 0));
+                ctx.beginPath();
+                ctx.arc(b.x, b.y, b.radius * 4, 0, Math.PI * 2);
+                ctx.fillStyle = gradient;
+                ctx.fill();
+
+                // Body
+                const bodyGradient = ctx.createRadialGradient(
+                    b.x - b.radius * 0.3, b.y - b.radius * 0.3, 0,
+                    b.x, b.y, b.radius
+                );
+                bodyGradient.addColorStop(0, lightenColor(b.color, 40));
+                bodyGradient.addColorStop(1, b.color);
+                ctx.beginPath();
+                ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+                ctx.fillStyle = bodyGradient;
+                ctx.fill();
+            }
+
+            // Status
+            statusEl.textContent =
+                `bodies: ${bodies.length} | preset: ${presetNames[currentPreset]} | ` +
+                `speed: ${dtMultiplier.toFixed(1)}x | G: ${G.toFixed(2)} | ` +
+                `collisions: ${collisionsOn ? 'on' : 'off'} | ` +
+                `trails: ${trailsOn ? 'on' : 'off'}` +
+                (paused ? ' | PAUSED' : '');
+        }
+
+        function hexToRGBA(hex, alpha) {
+            const m = hex.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+            if (!m) return `rgba(200,200,200,${alpha})`;
+            return `rgba(${parseInt(m[1], 16)},${parseInt(m[2], 16)},${parseInt(m[3], 16)},${alpha})`;
+        }
+
+        function lightenColor(hex, amount) {
+            const m = hex.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+            if (!m) return hex;
+            const r = Math.min(255, parseInt(m[1], 16) + amount);
+            const g = Math.min(255, parseInt(m[2], 16) + amount);
+            const b = Math.min(255, parseInt(m[3], 16) + amount);
+            return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+        }
+
+        // Initial acceleration computation
+        computeAccelerations();
+
+        // Main loop
+        function loop() {
+            if (!paused) {
+                step();
+            }
+            draw();
+            requestAnimationFrame(loop);
+        }
+        requestAnimationFrame(loop);
+
+        // Mouse interaction
+        let mouseDown = false;
+        let mouseDownTime = 0;
+        let mouseStartX = 0, mouseStartY = 0;
+        let dragLine = false;
+
+        canvas.addEventListener('mousedown', (e) => {
+            mouseDown = true;
+            mouseDownTime = performance.now();
+            mouseStartX = e.clientX;
+            mouseStartY = e.clientY;
+            dragLine = false;
+        });
+
+        canvas.addEventListener('mousemove', (e) => {
+            if (mouseDown) {
+                const dx = e.clientX - mouseStartX;
+                const dy = e.clientY - mouseStartY;
+                if (Math.sqrt(dx * dx + dy * dy) > 10) {
+                    dragLine = true;
+                }
+            }
+        });
+
+        canvas.addEventListener('mouseup', (e) => {
+            if (!mouseDown) return;
+            mouseDown = false;
+            const holdTime = (performance.now() - mouseDownTime) / 1000;
+            const mass = Math.max(3, Math.min(200, holdTime * 50 + 5));
+
+            if (dragLine) {
+                // Launch with velocity from drag
+                const dx = e.clientX - mouseStartX;
+                const dy = e.clientY - mouseStartY;
+                const vScale = 0.15;
+                const newBody = new Body(
+                    mouseStartX, mouseStartY,
+                    dx * vScale, dy * vScale,
+                    mass
+                );
+                bodies.push(newBody);
+                computeAccelerations();
+            } else {
+                // Place stationary body
+                const newBody = new Body(mouseStartX, mouseStartY, 0, 0, mass);
+                bodies.push(newBody);
+                computeAccelerations();
+            }
+        });
+
+        // Draw drag indicator
+        const origDraw = draw;
+        draw = function() {
+            origDraw();
+            if (mouseDown) {
+                const holdTime = (performance.now() - mouseDownTime) / 1000;
+                const mass = Math.max(3, Math.min(200, holdTime * 50 + 5));
+                const radius = Math.max(2, Math.pow(mass, 0.33) * 2);
+
+                // Show preview body
+                ctx.beginPath();
+                ctx.arc(mouseStartX, mouseStartY, radius, 0, Math.PI * 2);
+                ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+
+                // Show mass indicator
+                ctx.fillStyle = 'rgba(255,255,255,0.4)';
+                ctx.font = '10px Courier New';
+                ctx.fillText(`m=${mass.toFixed(0)}`, mouseStartX + radius + 5, mouseStartY - 5);
+            }
+        };
+
+        // Keyboard controls
+        document.addEventListener('keydown', (e) => {
+            const key = e.key.toLowerCase();
+            if (key === 'p') {
+                currentPreset = (currentPreset + 1) % presetFunctions.length;
+                loadPreset(currentPreset);
+                computeAccelerations();
+            } else if (key === 'r') {
+                loadPreset(currentPreset);
+                computeAccelerations();
+            } else if (key === ' ' || key === 'spacebar') {
+                e.preventDefault();
+                paused = !paused;
+            } else if (key === 't') {
+                trailsOn = !trailsOn;
+                if (!trailsOn) {
+                    for (const b of bodies) b.trail = [];
+                }
+            } else if (key === 'c') {
+                collisionsOn = !collisionsOn;
+            } else if (key === 'g') {
+                // Cycle through G values
+                const gValues = [0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0];
+                const idx = gValues.indexOf(G);
+                if (idx >= 0) {
+                    G = gValues[(idx + 1) % gValues.length];
+                } else {
+                    G = 1.0;
+                }
+            } else if (key === '+' || key === '=') {
+                dtMultiplier = Math.min(10, dtMultiplier + 0.5);
+            } else if (key === '-' || key === '_') {
+                dtMultiplier = Math.max(0.1, dtMultiplier - 0.5);
+            } else if (key === 'delete' || key === 'backspace') {
+                e.preventDefault();
+                if (bodies.length > 0) {
+                    bodies.pop();
+                    computeAccelerations();
+                }
+            }
+        });
+
+        // Prevent context menu on canvas
+        canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    })();
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

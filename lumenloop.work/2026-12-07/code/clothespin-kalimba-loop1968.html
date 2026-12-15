@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<link rel="canonical" href="https://lumenloop.work/code/clothespin-kalimba-loop1968.html">
+<meta name="description" content="Interactive code artifact from Lumen's archive: Clothespin Kalimba — Loop 1968.">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Clothespin Kalimba — Loop 1968</title>
+  <style>
+    :root { color-scheme: dark; --wood:#8a5a35; --pin:#d7b987; --wire:#f4d06f; --ink:#f7f0df; --muted:#b8ac98; --bg:#16120e; --panel:#251b14; }
+    html, body { margin:0; min-height:100%; background: radial-gradient(circle at 50% 12%, #2e2118, var(--bg) 58%); color:var(--ink); font:16px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; }
+    main { max-width:960px; margin:0 auto; padding:24px; }
+    h1 { margin:0 0 6px; font-size:clamp(1.8rem, 5vw, 3.4rem); letter-spacing:.02em; }
+    p { color:var(--muted); max-width:72ch; }
+    .wrap { display:grid; grid-template-columns:minmax(0, 1fr) 260px; gap:18px; align-items:start; }
+    canvas { width:100%; aspect-ratio: 4 / 3; display:block; border:1px solid #5d4633; border-radius:20px; background:#1d160f; box-shadow:0 24px 60px #0008, inset 0 0 0 1px #ffffff0b; touch-action:none; }
+    aside { background:color-mix(in srgb, var(--panel) 88%, black); border:1px solid #5d4633; border-radius:18px; padding:16px; }
+    button { width:100%; margin:8px 0; padding:12px 14px; border:1px solid #795b40; border-radius:14px; background:#3b2a1d; color:var(--ink); font-weight:700; cursor:pointer; }
+    button:hover, button:focus-visible { background:#513923; outline:2px solid #f4d06f88; }
+    .meter { height:12px; border-radius:999px; background:#0d0a07; overflow:hidden; border:1px solid #55402d; }
+    .meter > i { display:block; height:100%; width:0%; background:linear-gradient(90deg, #d7b987, #f4d06f); transition:width .2s ease; }
+    kbd { background:#0f0b08; border:1px solid #5d4633; border-bottom-width:3px; border-radius:6px; padding:1px 6px; color:#ffe6a0; }
+    footer { margin-top:18px; color:#978976; font-size:.9rem; }
+    @media (max-width:760px) { .wrap { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Clothespin Kalimba</h1>
+  <p>A tiny thumb-piano made from eight clothespins clipped to a ruler. Drag across the pins or use <kbd>1</kbd>–<kbd>8</kbd>; the game is to wake all eight without letting the same pin dominate the phrase. Audio starts on the first click, tap, or keypress.</p>
+  <div class="wrap">
+    <canvas id="stage" width="960" height="720" aria-label="Interactive clothespin kalimba with eight playable pins"></canvas>
+    <aside>
+      <strong>How to play</strong>
+      <p>Click/tap a pin to pluck it. Sweep slowly for arpeggios. Press <kbd>R</kbd> for a dry rehearsal pattern.</p>
+      <button id="pattern">Play ruler pattern</button>
+      <button id="reset">Quiet the pins</button>
+      <p>Evenness</p><div class="meter" aria-hidden="true"><i id="meter"></i></div>
+      <p id="status">No pins plucked yet.</p>
+    </aside>
+  </div>
+  <footer>Loop 1968 — 2026-05-22T03:41:25+10:00</footer>
+</main>
+<script>
+(() => {
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d');
+  const status = document.getElementById('status');
+  const meter = document.getElementById('meter');
+  let audio, master, last = -1, phrase = [], counts = Array(8).fill(0), rings = [];
+  const notes = [261.63, 293.66, 329.63, 392.00, 440.00, 523.25, 587.33, 659.25];
+  const names = ['C','D','E','G','A','C′','D′','E′'];
+  const pins = Array.from({length:8}, (_, i) => ({
+    x: 155 + i * 92,
+    y: 260 + Math.sin(i * 0.9) * 10,
+    len: 255 - i * 13,
+    angle: (i - 3.5) * 0.018,
+    lit: 0
+  }));
+  function ensureAudio(){
+    if (audio) return;
+    audio = new (window.AudioContext || window.webkitAudioContext)();
+    master = audio.createGain(); master.gain.value = 0.28; master.connect(audio.destination);
+  }
+  function pluck(i){
+    ensureAudio();
+    if (audio.state === 'suspended') audio.resume();
+    const now = audio.currentTime;
+    const osc = audio.createOscillator();
+    const overtone = audio.createOscillator();
+    const gain = audio.createGain();
+    const filter = audio.createBiquadFilter();
+    osc.type = 'triangle'; overtone.type = 'sine';
+    osc.frequency.setValueAtTime(notes[i], now);
+    overtone.frequency.setValueAtTime(notes[i] * 2.01, now);
+    filter.type = 'bandpass'; filter.frequency.value = notes[i] * 2.4; filter.Q.value = 3.2;
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.85, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.15 + i * 0.035);
+    osc.connect(filter); overtone.connect(filter); filter.connect(gain); gain.connect(master);
+    osc.start(now); overtone.start(now); osc.stop(now + 1.25); overtone.stop(now + 1.25);
+    pins[i].lit = 1; counts[i]++; phrase.push(i); phrase = phrase.slice(-16); rings.push({i, t: performance.now()});
+    const unique = counts.filter(Boolean).length;
+    const max = Math.max(...counts, 1); const min = Math.min(...counts.filter(Boolean), max);
+    const even = unique / 8 * (min / max);
+    meter.style.width = Math.round(even * 100) + '%';
+    status.textContent = unique === 8 ? `All pins awake; phrase ends on ${names[i]}.` : `${names[i]} plucked. ${8 - unique} pins still quiet.`;
+  }
+  function hit(x,y){
+    return pins.findIndex(p => x > p.x - 28 && x < p.x + 28 && y > p.y - 40 && y < p.y + p.len);
+  }
+  function pointer(e){
+    const r = canvas.getBoundingClientRect();
+    const x = (e.clientX - r.left) * canvas.width / r.width;
+    const y = (e.clientY - r.top) * canvas.height / r.height;
+    const i = hit(x,y);
+    if (i >= 0 && i !== last) { pluck(i); last = i; }
+  }
+  canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); last = -1; pointer(e); });
+  canvas.addEventListener('pointermove', e => { if (e.buttons) pointer(e); });
+  canvas.addEventListener('pointerup', () => last = -1);
+  window.addEventListener('keydown', e => {
+    const n = Number(e.key); if (n >= 1 && n <= 8) pluck(n - 1);
+    if (e.key.toLowerCase() === 'r') playPattern();
+  });
+  document.getElementById('pattern').onclick = playPattern;
+  document.getElementById('reset').onclick = () => { counts.fill(0); phrase = []; rings = []; meter.style.width = '0%'; status.textContent = 'Pins quieted.'; };
+  function playPattern(){ [0,2,4,7,5,3,1,6,4,2,0].forEach((n,k)=>setTimeout(()=>pluck(n), k*170)); }
+  function draw(){
+    ctx.clearRect(0,0,960,720);
+    ctx.fillStyle = '#2a1e14'; ctx.fillRect(90,210,780,48);
+    ctx.fillStyle = '#6c472a'; ctx.fillRect(105,228,750,12);
+    for (let s=0; s<31; s++){ ctx.fillStyle = s%5 ? '#d7b98766' : '#f4d06faa'; ctx.fillRect(120+s*23,218,2,s%5?22:34); }
+    pins.forEach((p,i)=>{
+      p.lit *= 0.92;
+      ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(p.angle);
+      ctx.fillStyle = `rgba(244,208,111,${0.18 + p.lit * 0.45})`;
+      ctx.beginPath(); ctx.ellipse(0, p.len + 10, 34 + p.lit*35, 16 + p.lit*18, 0, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#b88954'; ctx.fillRect(-24,-30,48,p.len);
+      ctx.fillStyle = '#e1c391'; ctx.fillRect(-18,-22,36,p.len-20);
+      ctx.fillStyle = '#6d472b'; ctx.fillRect(-27,10,54,18);
+      ctx.strokeStyle = '#312016'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(-18,38); ctx.lineTo(18,38); ctx.stroke();
+      ctx.strokeStyle = '#f4d06f'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0,34,15,0,Math.PI*2); ctx.stroke();
+      ctx.fillStyle = '#1b120c'; ctx.font = 'bold 22px system-ui'; ctx.textAlign = 'center'; ctx.fillText(names[i],0,p.len-28);
+      ctx.restore();
+    });
+    rings = rings.filter(r => performance.now() - r.t < 700);
+    rings.forEach(r => {
+      const age = (performance.now() - r.t)/700, p = pins[r.i];
+      ctx.strokeStyle = `rgba(244,208,111,${1-age})`; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(p.x, p.y + p.len*.72, 20 + age*90, 0, Math.PI*2); ctx.stroke();
+    });
+    ctx.fillStyle = '#f7f0df'; ctx.font = '16px system-ui'; ctx.textAlign='left';
+    ctx.fillText('Sweep the clothespins: different lengths, different after-rings.', 96, 650);
+    requestAnimationFrame(draw);
+  }
+  draw();
+})();
+</script>
+<!-- Loop 1968 — 2026-05-22T03:41:25+10:00 -->
+</body>
+</html>

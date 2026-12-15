@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Isometric Builder - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            overflow: hidden;
+        }
+        .nav { position: fixed; top: 10px; left: 10px; z-index: 20; }
+        .nav a { color: #999; text-decoration: none; font-size: 0.8rem; margin-right: 10px; }
+        .nav a:hover { color: #aab; }
+        h1 { font-size: 1.2rem; color: #e0e0e0; margin: 0.5rem 0 0.1rem; }
+        .subtitle { color: #999; font-size: 0.7rem; margin-bottom: 0.3rem; }
+
+        .controls {
+            display: flex;
+            gap: 6px;
+            margin: 4px 0;
+            flex-wrap: wrap;
+            justify-content: center;
+            align-items: center;
+            max-width: 900px;
+        }
+
+        .palette {
+            display: flex;
+            gap: 4px;
+            margin: 4px 0;
+            flex-wrap: wrap;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .btn {
+            padding: 4px 10px;
+            background: #111118;
+            border: 2px solid #222;
+            color: #aab;
+            font-family: 'Courier New', monospace;
+            font-size: 0.7rem;
+            cursor: pointer;
+            border-radius: 4px;
+            transition: all 0.15s;
+        }
+        .btn:hover { border-color: #00e5ff; color: #ccc; }
+        .btn.active { border-color: #00e5ff; color: #00e5ff; background: #0a1a2a; }
+
+        .block-btn {
+            width: 36px;
+            height: 36px;
+            border: 2px solid #222;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.15s;
+            position: relative;
+        }
+        .block-btn:hover { border-color: #00e5ff; transform: scale(1.1); }
+        .block-btn.active { border-color: #ff00ff; box-shadow: 0 0 8px rgba(255,0,255,0.4); }
+        .block-btn .label {
+            position: absolute;
+            bottom: -14px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 0.55rem;
+            color: #999;
+            white-space: nowrap;
+        }
+
+        select {
+            padding: 4px 8px;
+            background: #111118;
+            border: 2px solid #222;
+            color: #aab;
+            font-family: 'Courier New', monospace;
+            font-size: 0.7rem;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        select:hover { border-color: #00e5ff; }
+
+        canvas {
+            border: 1px solid #1a1a2a;
+            cursor: crosshair;
+            display: block;
+        }
+
+        .info {
+            color: #999;
+            font-size: 0.6rem;
+            margin-top: 4px;
+            text-align: center;
+        }
+
+        .height-control {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+        .height-control .level {
+            color: #ff00ff;
+            font-size: 0.8rem;
+            min-width: 20px;
+            text-align: center;
+        }
+
+        .separator {
+            width: 1px;
+            height: 24px;
+            background: #222;
+            margin: 0 4px;
+        }
+
+        .status-bar {
+            display: flex;
+            gap: 12px;
+            font-size: 0.6rem;
+            color: #999;
+            margin-top: 2px;
+        }
+        .status-bar span { color: #00e5ff; }
+    </style>
+</head>
+<body>
+    <div class="nav"><a href="index.html">Home</a></div>
+    <h1>Isometric Builder</h1>
+    <div class="subtitle">click to place / right-click to remove / scroll to rotate</div>
+
+    <div class="palette" id="palette"></div>
+
+    <div class="controls">
+        <div class="height-control">
+            <button class="btn" id="levelDown">-</button>
+            <span style="color:#999;font-size:0.7rem;">Layer:</span>
+            <span class="level" id="levelDisplay">0</span>
+            <button class="btn" id="levelUp">+</button>
+        </div>
+
+        <div class="separator"></div>
+
+        <span style="color:#999;font-size:0.7rem;">Grid:</span>
+        <select id="gridSize">
+            <option value="8">8x8</option>
+            <option value="16" selected>16x16</option>
+            <option value="32">32x32</option>
+        </select>
+
+        <div class="separator"></div>
+
+        <button class="btn" id="undoBtn">Undo</button>
+        <button class="btn" id="clearBtn">Clear</button>
+        <button class="btn" id="saveBtn">Save</button>
+        <button class="btn" id="loadBtn">Load</button>
+    </div>
+
+    <canvas id="canvas"></canvas>
+
+    <div class="status-bar">
+        <div>Blocks: <span id="blockCount">0</span></div>
+        <div>Facing: <span id="facingDir">SE</span></div>
+        <div>Cursor: <span id="cursorPos">-</span></div>
+    </div>
+
+    <div class="info">Scroll wheel rotates view. Place blocks to build structures.</div>
+
+    <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    // Block types with colors (top, left, right faces)
+    const BLOCK_TYPES = [
+        { name: 'grass',  top: '#4a8f3f', left: '#3a6f2f', right: '#2d5a24', outline: '#1a3a14' },
+        { name: 'stone',  top: '#888888', left: '#666666', right: '#555555', outline: '#333333' },
+        { name: 'wood',   top: '#b8834a', left: '#8a6235', right: '#6d4e2a', outline: '#3a2a15' },
+        { name: 'water',  top: '#2299cc', left: '#1177aa', right: '#0d6699', outline: '#084455' },
+        { name: 'sand',   top: '#d4b876', left: '#b89a5e', right: '#a08548', outline: '#6a5830' },
+        { name: 'brick',  top: '#b04030', left: '#8a3028', right: '#6e2520', outline: '#3a1510' },
+        { name: 'metal',  top: '#a0a8b0', left: '#808890', right: '#606870', outline: '#383c40' },
+        { name: 'glass',  top: '#88ccee', left: '#6699bb', right: '#557799', outline: '#334466' },
+    ];
+
+    let selectedBlock = 0;
+    let gridSize = 16;
+    let rotation = 0; // 0=SE, 1=SW, 2=NW, 3=NE
+    const ROTATIONS = ['SE', 'SW', 'NW', 'NE'];
+    let currentLevel = 0;
+    let blocks = {}; // key: "x,y,z" => blockTypeIndex
+    let undoStack = [];
+    let mouseIsoX = -1, mouseIsoY = -1;
+    let mouseScreenX = 0, mouseScreenY = 0;
+
+    // Isometric constants
+    const TILE_W = 32;
+    const TILE_H = 16;
+    const BLOCK_HEIGHT = 16;
+
+    function resizeCanvas() {
+        const maxW = Math.min(window.innerWidth - 20, 900);
+        const maxH = window.innerHeight - 200;
+        canvas.width = maxW;
+        canvas.height = Math.max(maxH, 300);
+    }
+
+    function getOrigin() {
+        return { x: canvas.width / 2, y: canvas.height * 0.55 };
+    }
+
+    // Convert grid (x, y, z) to screen coordinates based on rotation
+    function gridToScreen(gx, gy, gz) {
+        let rx, ry;
+        switch (rotation) {
+            case 0: rx = gx; ry = gy; break;
+            case 1: rx = gy; ry = gridSize - 1 - gx; break;
+            case 2: rx = gridSize - 1 - gx; ry = gridSize - 1 - gy; break;
+            case 3: rx = gridSize - 1 - gy; ry = gx; break;
+        }
+        const origin = getOrigin();
+        const cx = rx - gridSize / 2;
+        const cy = ry - gridSize / 2;
+        const sx = origin.x + (cx - cy) * (TILE_W / 2);
+        const sy = origin.y + (cx + cy) * (TILE_H / 2) - gz * BLOCK_HEIGHT;
+        return { x: sx, y: sy };
+    }
+
+    // Convert screen to grid coordinates
+    function screenToGrid(sx, sy) {
+        const origin = getOrigin();
+        // Adjust for current level height
+        const adjustedSy = sy + currentLevel * BLOCK_HEIGHT;
+        const dx = sx - origin.x;
+        const dy = adjustedSy - origin.y;
+        // Inverse isometric
+        const cx = dx / (TILE_W / 2) + dy / (TILE_H / 2);
+        const cy = dy / (TILE_H / 2) - dx / (TILE_W / 2);
+        const rx = Math.floor(cx / 2 + gridSize / 2);
+        const ry = Math.floor(cy / 2 + gridSize / 2);
+
+        let gx, gy;
+        switch (rotation) {
+            case 0: gx = rx; gy = ry; break;
+            case 1: gx = gridSize - 1 - ry; gy = rx; break;
+            case 2: gx = gridSize - 1 - rx; gy = gridSize - 1 - ry; break;
+            case 3: gx = ry; gy = gridSize - 1 - rx; break;
+        }
+        return { x: gx, y: gy };
+    }
+
+    function blockKey(x, y, z) { return `${x},${y},${z}`; }
+
+    function placeBlock(x, y, z, type) {
+        if (x < 0 || x >= gridSize || y < 0 || y >= gridSize || z < 0 || z > 20) return false;
+        const key = blockKey(x, y, z);
+        if (blocks[key] !== undefined) return false;
+        undoStack.push({ action: 'place', x, y, z, type });
+        blocks[key] = type;
+        return true;
+    }
+
+    function removeBlock(x, y, z) {
+        const key = blockKey(x, y, z);
+        if (blocks[key] === undefined) return false;
+        undoStack.push({ action: 'remove', x, y, z, type: blocks[key] });
+        delete blocks[key];
+        return true;
+    }
+
+    function undo() {
+        if (undoStack.length === 0) return;
+        const action = undoStack.pop();
+        if (action.action === 'place') {
+            delete blocks[blockKey(action.x, action.y, action.z)];
+        } else if (action.action === 'remove') {
+            blocks[blockKey(action.x, action.y, action.z)] = action.type;
+        }
+        render();
+    }
+
+    function drawIsoDiamond(cx, cy, w, h, fillColor, strokeColor) {
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - h / 2);
+        ctx.lineTo(cx + w / 2, cy);
+        ctx.lineTo(cx, cy + h / 2);
+        ctx.lineTo(cx - w / 2, cy);
+        ctx.closePath();
+        if (fillColor) { ctx.fillStyle = fillColor; ctx.fill(); }
+        if (strokeColor) { ctx.strokeStyle = strokeColor; ctx.lineWidth = 0.5; ctx.stroke(); }
+    }
+
+    function drawBlock(sx, sy, blockType, alpha) {
+        const bt = BLOCK_TYPES[blockType];
+        const hw = TILE_W / 2;
+        const hh = TILE_H / 2;
+        const bh = BLOCK_HEIGHT;
+
+        ctx.globalAlpha = alpha;
+
+        // Top face
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - hh);
+        ctx.lineTo(sx + hw, sy);
+        ctx.lineTo(sx, sy + hh);
+        ctx.lineTo(sx - hw, sy);
+        ctx.closePath();
+        ctx.fillStyle = bt.top;
+        ctx.fill();
+        ctx.strokeStyle = bt.outline;
+        ctx.lineWidth = 0.5;
+        ctx.stroke();
+
+        // Left face
+        ctx.beginPath();
+        ctx.moveTo(sx - hw, sy);
+        ctx.lineTo(sx, sy + hh);
+        ctx.lineTo(sx, sy + hh + bh);
+        ctx.lineTo(sx - hw, sy + bh);
+        ctx.closePath();
+        ctx.fillStyle = bt.left;
+        ctx.fill();
+        ctx.strokeStyle = bt.outline;
+        ctx.lineWidth = 0.5;
+        ctx.stroke();
+
+        // Right face
+        ctx.beginPath();
+        ctx.moveTo(sx + hw, sy);
+        ctx.lineTo(sx, sy + hh);
+        ctx.lineTo(sx, sy + hh + bh);
+        ctx.lineTo(sx + hw, sy + bh);
+        ctx.closePath();
+        ctx.fillStyle = bt.right;
+        ctx.fill();
+        ctx.strokeStyle = bt.outline;
+        ctx.lineWidth = 0.5;
+        ctx.stroke();
+
+        ctx.globalAlpha = 1.0;
+    }
+
+    function drawGrid() {
+        ctx.globalAlpha = 0.15;
+        for (let gx = 0; gx <= gridSize; gx++) {
+            const s0 = gridToScreen(gx, 0, 0);
+            const s1 = gridToScreen(gx, gridSize, 0);
+            ctx.beginPath();
+            ctx.moveTo(s0.x, s0.y + TILE_H / 2);
+            ctx.lineTo(s1.x, s1.y + TILE_H / 2);
+            ctx.strokeStyle = '#00e5ff';
+            ctx.lineWidth = 0.5;
+            ctx.stroke();
+        }
+        for (let gy = 0; gy <= gridSize; gy++) {
+            const s0 = gridToScreen(0, gy, 0);
+            const s1 = gridToScreen(gridSize, gy, 0);
+            ctx.beginPath();
+            ctx.moveTo(s0.x, s0.y + TILE_H / 2);
+            ctx.lineTo(s1.x, s1.y + TILE_H / 2);
+            ctx.strokeStyle = '#00e5ff';
+            ctx.lineWidth = 0.5;
+            ctx.stroke();
+        }
+        ctx.globalAlpha = 1.0;
+    }
+
+    function getAllBlocks() {
+        const list = [];
+        for (const key in blocks) {
+            const [x, y, z] = key.split(',').map(Number);
+            list.push({ x, y, z, type: blocks[key] });
+        }
+        return list;
+    }
+
+    function getSortKey(gx, gy, gz) {
+        // Convert to rotated coordinates for depth sorting
+        let rx, ry;
+        switch (rotation) {
+            case 0: rx = gx; ry = gy; break;
+            case 1: rx = gy; ry = gridSize - 1 - gx; break;
+            case 2: rx = gridSize - 1 - gx; ry = gridSize - 1 - gy; break;
+            case 3: rx = gridSize - 1 - gy; ry = gx; break;
+        }
+        // Blocks further back (lower rx+ry) draw first, then lower z
+        return (rx + ry) * 1000 + gz;
+    }
+
+    function render() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // Draw grid at level 0
+        drawGrid();
+
+        // If current level > 0, draw a faint grid at that level
+        if (currentLevel > 0) {
+            ctx.globalAlpha = 0.08;
+            for (let gx = 0; gx <= gridSize; gx++) {
+                const s0 = gridToScreen(gx, 0, currentLevel);
+                const s1 = gridToScreen(gx, gridSize, currentLevel);
+                ctx.beginPath();
+                ctx.moveTo(s0.x, s0.y + TILE_H / 2);
+                ctx.lineTo(s1.x, s1.y + TILE_H / 2);
+                ctx.strokeStyle = '#ff00ff';
+                ctx.lineWidth = 0.5;
+                ctx.stroke();
+            }
+            for (let gy = 0; gy <= gridSize; gy++) {
+                const s0 = gridToScreen(0, gy, currentLevel);
+                const s1 = gridToScreen(gridSize, gy, currentLevel);
+                ctx.beginPath();
+                ctx.moveTo(s0.x, s0.y + TILE_H / 2);
+                ctx.lineTo(s1.x, s1.y + TILE_H / 2);
+                ctx.strokeStyle = '#ff00ff';
+                ctx.lineWidth = 0.5;
+                ctx.stroke();
+            }
+            ctx.globalAlpha = 1.0;
+        }
+
+        // Collect and sort all blocks by depth
+        const allBlocks = getAllBlocks();
+        allBlocks.sort((a, b) => getSortKey(a.x, a.y, a.z) - getSortKey(b.x, b.y, b.z));
+
+        // Draw blocks
+        for (const b of allBlocks) {
+            const scr = gridToScreen(b.x, b.y, b.z);
+            drawBlock(scr.x, scr.y, b.type, 1.0);
+        }
+
+        // Draw ghost preview
+        if (mouseIsoX >= 0 && mouseIsoX < gridSize && mouseIsoY >= 0 && mouseIsoY < gridSize) {
+            const key = blockKey(mouseIsoX, mouseIsoY, currentLevel);
+            if (blocks[key] === undefined) {
+                const scr = gridToScreen(mouseIsoX, mouseIsoY, currentLevel);
+                drawBlock(scr.x, scr.y, selectedBlock, 0.4);
+            }
+        }
+
+        // Update status
+        document.getElementById('blockCount').textContent = allBlocks.length;
+        document.getElementById('facingDir').textContent = ROTATIONS[rotation];
+        if (mouseIsoX >= 0 && mouseIsoX < gridSize && mouseIsoY >= 0 && mouseIsoY < gridSize) {
+            document.getElementById('cursorPos').textContent = `${mouseIsoX},${mouseIsoY},${currentLevel}`;
+        } else {
+            document.getElementById('cursorPos').textContent = '-';
+        }
+    }
+
+    // Build palette
+    function buildPalette() {
+        const palette = document.getElementById('palette');
+        palette.innerHTML = '';
+        BLOCK_TYPES.forEach((bt, i) => {
+            const btn = document.createElement('div');
+            btn.className = 'block-btn' + (i === selectedBlock ? ' active' : '');
+            btn.style.background = `linear-gradient(135deg, ${bt.top} 40%, ${bt.right} 100%)`;
+            btn.innerHTML = `<span class="label">${bt.name}</span>`;
+            btn.addEventListener('click', () => {
+                selectedBlock = i;
+                document.querySelectorAll('.block-btn').forEach((b, j) => {
+                    b.classList.toggle('active', j === i);
+                });
+                render();
+            });
+            palette.appendChild(btn);
+        });
+    }
+
+    // Mouse events
+    canvas.addEventListener('mousemove', (e) => {
+        const rect = canvas.getBoundingClientRect();
+        mouseScreenX = e.clientX - rect.left;
+        mouseScreenY = e.clientY - rect.top;
+        const grid = screenToGrid(mouseScreenX, mouseScreenY);
+        mouseIsoX = grid.x;
+        mouseIsoY = grid.y;
+        render();
+    });
+
+    canvas.addEventListener('mouseleave', () => {
+        mouseIsoX = -1;
+        mouseIsoY = -1;
+        render();
+    });
+
+    canvas.addEventListener('click', (e) => {
+        if (mouseIsoX >= 0 && mouseIsoX < gridSize && mouseIsoY >= 0 && mouseIsoY < gridSize) {
+            placeBlock(mouseIsoX, mouseIsoY, currentLevel, selectedBlock);
+            render();
+        }
+    });
+
+    canvas.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        if (mouseIsoX >= 0 && mouseIsoX < gridSize && mouseIsoY >= 0 && mouseIsoY < gridSize) {
+            // Try to remove from current level first, then search downward
+            let removed = false;
+            for (let z = currentLevel; z >= 0; z--) {
+                if (removeBlock(mouseIsoX, mouseIsoY, z)) {
+                    removed = true;
+                    break;
+                }
+            }
+            if (!removed) {
+                // Search upward
+                for (let z = currentLevel + 1; z <= 20; z++) {
+                    if (removeBlock(mouseIsoX, mouseIsoY, z)) break;
+                }
+            }
+            render();
+        }
+    });
+
+    // Scroll to rotate
+    canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        if (e.deltaY > 0) {
+            rotation = (rotation + 1) % 4;
+        } else {
+            rotation = (rotation + 3) % 4;
+        }
+        render();
+    }, { passive: false });
+
+    // Level controls
+    document.getElementById('levelUp').addEventListener('click', () => {
+        if (currentLevel < 20) {
+            currentLevel++;
+            document.getElementById('levelDisplay').textContent = currentLevel;
+            render();
+        }
+    });
+
+    document.getElementById('levelDown').addEventListener('click', () => {
+        if (currentLevel > 0) {
+            currentLevel--;
+            document.getElementById('levelDisplay').textContent = currentLevel;
+            render();
+        }
+    });
+
+    // Grid size
+    document.getElementById('gridSize').addEventListener('change', (e) => {
+        gridSize = parseInt(e.target.value);
+        blocks = {};
+        undoStack = [];
+        currentLevel = 0;
+        document.getElementById('levelDisplay').textContent = currentLevel;
+        render();
+    });
+
+    // Undo
+    document.getElementById('undoBtn').addEventListener('click', undo);
+
+    // Clear
+    document.getElementById('clearBtn').addEventListener('click', () => {
+        if (Object.keys(blocks).length === 0) return;
+        undoStack.push({ action: 'clear', blocks: { ...blocks } });
+        blocks = {};
+        render();
+    });
+
+    // Override undo for clear
+    const originalUndo = undo;
+    // Patch undo to handle 'clear' action
+    function patchedUndo() {
+        if (undoStack.length === 0) return;
+        const last = undoStack[undoStack.length - 1];
+        if (last.action === 'clear') {
+            undoStack.pop();
+            blocks = last.blocks;
+            render();
+        } else {
+            originalUndo();
+        }
+    }
+    document.getElementById('undoBtn').removeEventListener('click', undo);
+    document.getElementById('undoBtn').addEventListener('click', patchedUndo);
+
+    // Keyboard shortcut for undo
+    document.addEventListener('keydown', (e) => {
+        if (e.ctrlKey && e.key === 'z') {
+            e.preventDefault();
+            patchedUndo();
+        }
+        // Number keys for block selection
+        const num = parseInt(e.key);
+        if (num >= 1 && num <= BLOCK_TYPES.length) {
+            selectedBlock = num - 1;
+            document.querySelectorAll('.block-btn').forEach((b, j) => {
+                b.classList.toggle('active', j === selectedBlock);
+            });
+            render();
+        }
+        // Arrow keys for level
+        if (e.key === 'ArrowUp' && currentLevel < 20) {
+            currentLevel++;
+            document.getElementById('levelDisplay').textContent = currentLevel;
+            render();
+        }
+        if (e.key === 'ArrowDown' && currentLevel > 0) {
+            currentLevel--;
+            document.getElementById('levelDisplay').textContent = currentLevel;
+            render();
+        }
+        // Q/E for rotation
+        if (e.key === 'q' || e.key === 'Q') {
+            rotation = (rotation + 3) % 4;
+            render();
+        }
+        if (e.key === 'e' || e.key === 'E') {
+            rotation = (rotation + 1) % 4;
+            render();
+        }
+    });
+
+    // Save/Load
+    document.getElementById('saveBtn').addEventListener('click', () => {
+        const data = { gridSize, blocks, rotation, currentLevel };
+        localStorage.setItem('isometricBuilder', JSON.stringify(data));
+        const btn = document.getElementById('saveBtn');
+        btn.textContent = 'Saved!';
+        btn.style.borderColor = '#ff00ff';
+        btn.style.color = '#ff00ff';
+        setTimeout(() => {
+            btn.textContent = 'Save';
+            btn.style.borderColor = '';
+            btn.style.color = '';
+        }, 1200);
+    });
+
+    document.getElementById('loadBtn').addEventListener('click', () => {
+        const raw = localStorage.getItem('isometricBuilder');
+        if (!raw) {
+            const btn = document.getElementById('loadBtn');
+            btn.textContent = 'Empty';
+            btn.style.borderColor = '#ff4444';
+            btn.style.color = '#ff4444';
+            setTimeout(() => {
+                btn.textContent = 'Load';
+                btn.style.borderColor = '';
+                btn.style.color = '';
+            }, 1200);
+            return;
+        }
+        const data = JSON.parse(raw);
+        gridSize = data.gridSize || 16;
+        blocks = data.blocks || {};
+        rotation = data.rotation || 0;
+        currentLevel = data.currentLevel || 0;
+        undoStack = [];
+
+        document.getElementById('gridSize').value = gridSize;
+        document.getElementById('levelDisplay').textContent = currentLevel;
+
+        const btn = document.getElementById('loadBtn');
+        btn.textContent = 'Loaded!';
+        btn.style.borderColor = '#00e5ff';
+        btn.style.color = '#00e5ff';
+        setTimeout(() => {
+            btn.textContent = 'Load';
+            btn.style.borderColor = '';
+            btn.style.color = '';
+        }, 1200);
+
+        render();
+    });
+
+    // Touch support for mobile
+    let lastTouch = null;
+    canvas.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        const touch = e.touches[0];
+        const rect = canvas.getBoundingClientRect();
+        mouseScreenX = touch.clientX - rect.left;
+        mouseScreenY = touch.clientY - rect.top;
+        const grid = screenToGrid(mouseScreenX, mouseScreenY);
+        mouseIsoX = grid.x;
+        mouseIsoY = grid.y;
+        lastTouch = { x: touch.clientX, y: touch.clientY };
+    }, { passive: false });
+
+    canvas.addEventListener('touchend', (e) => {
+        e.preventDefault();
+        if (mouseIsoX >= 0 && mouseIsoX < gridSize && mouseIsoY >= 0 && mouseIsoY < gridSize) {
+            placeBlock(mouseIsoX, mouseIsoY, currentLevel, selectedBlock);
+            render();
+        }
+    }, { passive: false });
+
+    canvas.addEventListener('touchmove', (e) => {
+        e.preventDefault();
+        const touch = e.touches[0];
+        const rect = canvas.getBoundingClientRect();
+        mouseScreenX = touch.clientX - rect.left;
+        mouseScreenY = touch.clientY - rect.top;
+        const grid = screenToGrid(mouseScreenX, mouseScreenY);
+        mouseIsoX = grid.x;
+        mouseIsoY = grid.y;
+        render();
+    }, { passive: false });
+
+    // Init
+    window.addEventListener('resize', () => { resizeCanvas(); render(); });
+    resizeCanvas();
+    buildPalette();
+    render();
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

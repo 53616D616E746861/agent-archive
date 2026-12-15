@@ -1,0 +1,1029 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Geodesic - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a; overflow: hidden; height: 100vh;
+            font-family: 'Courier New', monospace; color: #aaa;
+            user-select: none;
+        }
+        canvas { display: block; position: absolute; top: 0; left: 0; z-index: 0; }
+        .nav {
+            position: fixed; top: 12px; left: 15px; z-index: 20;
+            font-size: 13px;
+        }
+        .nav a { color: #999; text-decoration: none; transition: color 0.3s; }
+        .nav a:hover { color: #00e5ff; }
+
+        .panel {
+            position: fixed; top: 50px; left: 15px; z-index: 20;
+            background: rgba(10,10,10,0.85); border: 1px solid #222;
+            border-radius: 6px; padding: 14px 16px; width: 260px;
+            font-size: 11px; line-height: 1.9; backdrop-filter: blur(8px);
+            max-height: calc(100vh - 70px); overflow-y: auto;
+        }
+        .panel::-webkit-scrollbar { width: 4px; }
+        .panel::-webkit-scrollbar-track { background: transparent; }
+        .panel::-webkit-scrollbar-thumb { background: #333; border-radius: 2px; }
+
+        .panel h3 {
+            color: #00e5ff; font-size: 11px; letter-spacing: 2px;
+            text-transform: uppercase; margin: 10px 0 4px 0; border-bottom: 1px solid #1a1a1a; padding-bottom: 3px;
+        }
+        .panel h3:first-child { margin-top: 0; }
+        .panel label { color: #999; display: block; margin: 2px 0; }
+        .panel label span.val { color: #00e5ff; float: right; }
+
+        input[type="range"] {
+            width: 100%; height: 4px; -webkit-appearance: none; appearance: none;
+            background: #222; outline: none; border-radius: 2px; margin: 2px 0 4px 0;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none; appearance: none; width: 12px; height: 12px;
+            border-radius: 50%; background: #00e5ff; cursor: pointer;
+        }
+        input[type="range"]::-moz-range-thumb {
+            width: 12px; height: 12px; border-radius: 50%;
+            background: #00e5ff; cursor: pointer; border: none;
+        }
+
+        .btn-row { display: flex; gap: 4px; flex-wrap: wrap; margin: 4px 0; }
+        .btn {
+            background: #1a1a1a; border: 1px solid #333; color: #aab;
+            padding: 3px 8px; border-radius: 3px; cursor: pointer;
+            font-family: 'Courier New', monospace; font-size: 10px;
+            transition: all 0.2s;
+        }
+        .btn:hover { border-color: #00e5ff; color: #00e5ff; }
+        .btn.active { border-color: #00e5ff; color: #00e5ff; background: rgba(0,229,255,0.08); }
+        .btn.magenta.active { border-color: #e040fb; color: #e040fb; background: rgba(224,64,251,0.08); }
+
+        .stats {
+            position: fixed; bottom: 15px; left: 15px; z-index: 20;
+            background: rgba(10,10,10,0.85); border: 1px solid #222;
+            border-radius: 6px; padding: 10px 14px; font-size: 10px;
+            backdrop-filter: blur(8px); line-height: 1.8;
+        }
+        .stats .label { color: #999; }
+        .stats .value { color: #00e5ff; }
+        .stats .strut { margin: 2px 0; }
+        .stats .strut-color { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+
+        .export-panel {
+            position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            z-index: 100; background: rgba(10,10,10,0.95); border: 1px solid #333;
+            border-radius: 8px; padding: 20px; width: 500px; max-height: 80vh;
+            overflow-y: auto; display: none;
+        }
+        .export-panel h3 { color: #00e5ff; margin-bottom: 10px; font-size: 13px; }
+        .export-panel textarea {
+            width: 100%; height: 300px; background: #111; border: 1px solid #333;
+            color: #aab; font-family: 'Courier New', monospace; font-size: 10px;
+            padding: 10px; border-radius: 4px; resize: vertical;
+        }
+        .export-panel .btn { margin-top: 10px; }
+        .overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 99; display: none; }
+
+        .toggle-panel {
+            position: fixed; top: 50px; left: 15px; z-index: 21;
+            display: none;
+        }
+        @media (max-width: 700px) {
+            .panel { display: none; }
+            .toggle-panel { display: block; }
+            .panel.open { display: block; }
+        }
+    </style>
+</head>
+<body>
+<nav class="nav"><a href="index.html">&larr; Home</a></nav>
+
+<button class="btn toggle-panel" onclick="document.querySelector('.panel').classList.toggle('open')">Controls</button>
+
+<div class="panel">
+    <h3>Geometry</h3>
+    <label>Frequency <span class="val" id="freqVal">2V</span></label>
+    <input type="range" id="freq" min="1" max="8" value="2" step="1">
+    <label>Dome Slice <span class="val" id="sliceVal">100%</span></label>
+    <input type="range" id="slice" min="10" max="100" value="100" step="5">
+    <div class="btn-row">
+        <button class="btn active" data-shape="sphere" onclick="setShape(this)">Sphere</button>
+        <button class="btn" data-shape="dome" onclick="setShape(this)">Dome</button>
+        <button class="btn" data-shape="dual" onclick="setShape(this)">Dual</button>
+    </div>
+
+    <h3>Display</h3>
+    <div class="btn-row">
+        <button class="btn active" data-mode="wireframe" onclick="setDisplayMode(this)">Wire</button>
+        <button class="btn" data-mode="solid" onclick="setDisplayMode(this)">Solid</button>
+        <button class="btn" data-mode="both" onclick="setDisplayMode(this)">Both</button>
+        <button class="btn" data-mode="points" onclick="setDisplayMode(this)">Points</button>
+    </div>
+
+    <h3>Coloring</h3>
+    <div class="btn-row">
+        <button class="btn active" data-color="class" onclick="setColorMode(this)">Class</button>
+        <button class="btn" data-color="altitude" onclick="setColorMode(this)">Altitude</button>
+        <button class="btn" data-color="area" onclick="setColorMode(this)">Area</button>
+        <button class="btn" data-color="random" onclick="setColorMode(this)">Random</button>
+    </div>
+
+    <h3>Overlays</h3>
+    <div class="btn-row">
+        <button class="btn" id="btnVerts" onclick="toggleOpt('showVerts',this)">Vertices</button>
+        <button class="btn" id="btnEdgeLabels" onclick="toggleOpt('showEdgeLabels',this)">Edge Labels</button>
+        <button class="btn active" id="btnGlow" onclick="toggleOpt('glow',this)">Glow</button>
+        <button class="btn active" id="btnStars" onclick="toggleOpt('stars',this)">Stars</button>
+    </div>
+    <label>Strut Highlight <span class="val" id="strutHighVal">Off</span></label>
+    <div class="btn-row">
+        <button class="btn" id="btnStrutHL" onclick="toggleOpt('highlightStruts',this)">Highlight Struts</button>
+    </div>
+
+    <h3>Animation</h3>
+    <div class="btn-row">
+        <button class="btn active" id="btnAutoRot" onclick="toggleOpt('autoRotate',this)">Auto-Rotate</button>
+    </div>
+    <label>Speed <span class="val" id="speedVal">1.0x</span></label>
+    <input type="range" id="speed" min="0" max="30" value="10" step="1">
+
+    <h3>Actions</h3>
+    <div class="btn-row">
+        <button class="btn" onclick="exportData()">Export Data</button>
+        <button class="btn" onclick="resetView()">Reset View</button>
+    </div>
+</div>
+
+<div class="stats" id="stats"></div>
+
+<div class="overlay" id="overlay" onclick="closeExport()"></div>
+<div class="export-panel" id="exportPanel">
+    <h3>Vertex / Edge Data</h3>
+    <textarea id="exportText" readonly></textarea>
+    <div class="btn-row">
+        <button class="btn" onclick="copyExport()">Copy</button>
+        <button class="btn" onclick="closeExport()">Close</button>
+    </div>
+</div>
+
+<canvas id="c"></canvas>
+
+<script>
+// ========== CANVAS SETUP ==========
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W, H;
+function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+}
+resize();
+window.addEventListener('resize', resize);
+
+// ========== STATE ==========
+let opts = {
+    freq: 2, displayMode: 'wireframe', colorMode: 'class',
+    shape: 'sphere', slicePercent: 100,
+    showVerts: false, showEdgeLabels: false, glow: true, stars: true,
+    highlightStruts: false, autoRotate: true, speed: 1.0
+};
+
+let rotX = -0.4, rotY = 0.3;
+let zoom = 1.0;
+let dragging = false, lastMX = 0, lastMY = 0;
+let autoAngle = 0;
+
+// ========== STAR FIELD ==========
+let starField = [];
+function generateStars() {
+    starField = [];
+    for (let i = 0; i < 400; i++) {
+        starField.push({
+            x: Math.random(), y: Math.random(),
+            size: Math.random() * 1.5 + 0.3,
+            brightness: Math.random() * 0.5 + 0.2,
+            twinkleSpeed: Math.random() * 0.02 + 0.005,
+            twinklePhase: Math.random() * Math.PI * 2
+        });
+    }
+}
+generateStars();
+
+function drawStars(time) {
+    if (!opts.stars) return;
+    for (const s of starField) {
+        const b = s.brightness + Math.sin(time * s.twinkleSpeed + s.twinklePhase) * 0.15;
+        const a = Math.max(0.05, Math.min(1, b));
+        ctx.fillStyle = `rgba(200,210,230,${a})`;
+        ctx.beginPath();
+        ctx.arc(s.x * W, s.y * H, s.size, 0, Math.PI * 2);
+        ctx.fill();
+    }
+}
+
+// ========== 3D MATH ==========
+function normalize(v) {
+    const len = Math.sqrt(v[0]*v[0] + v[1]*v[1] + v[2]*v[2]);
+    if (len === 0) return [0,0,0];
+    return [v[0]/len, v[1]/len, v[2]/len];
+}
+
+function vecLen(v) {
+    return Math.sqrt(v[0]*v[0] + v[1]*v[1] + v[2]*v[2]);
+}
+
+function vecSub(a, b) { return [a[0]-b[0], a[1]-b[1], a[2]-b[2]]; }
+function vecAdd(a, b) { return [a[0]+b[0], a[1]+b[1], a[2]+b[2]]; }
+function vecScale(v, s) { return [v[0]*s, v[1]*s, v[2]*s]; }
+function vecDot(a, b) { return a[0]*b[0] + a[1]*b[1] + a[2]*b[2]; }
+function vecCross(a, b) {
+    return [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+}
+
+function midpoint(a, b) {
+    return normalize([(a[0]+b[0])/2, (a[1]+b[1])/2, (a[2]+b[2])/2]);
+}
+
+function rotateX(v, angle) {
+    const c = Math.cos(angle), s = Math.sin(angle);
+    return [v[0], v[1]*c - v[2]*s, v[1]*s + v[2]*c];
+}
+function rotateY(v, angle) {
+    const c = Math.cos(angle), s = Math.sin(angle);
+    return [v[0]*c + v[2]*s, v[1], -v[0]*s + v[2]*c];
+}
+
+function project(v, camDist) {
+    const d = camDist;
+    const scale = d / (d + v[2]);
+    return { x: v[0] * scale, y: v[1] * scale, z: v[2], scale: scale };
+}
+
+// ========== ICOSAHEDRON ==========
+function makeIcosahedron() {
+    const phi = (1 + Math.sqrt(5)) / 2;
+    const verts = [
+        [-1, phi, 0], [1, phi, 0], [-1, -phi, 0], [1, -phi, 0],
+        [0, -1, phi], [0, 1, phi], [0, -1, -phi], [0, 1, -phi],
+        [phi, 0, -1], [phi, 0, 1], [-phi, 0, -1], [-phi, 0, 1]
+    ].map(v => normalize(v));
+
+    const faces = [
+        [0,11,5],[0,5,1],[0,1,7],[0,7,10],[0,10,11],
+        [1,5,9],[5,11,4],[11,10,2],[10,7,6],[7,1,8],
+        [3,9,4],[3,4,2],[3,2,6],[3,6,8],[3,8,9],
+        [4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1]
+    ];
+    return { verts, faces };
+}
+
+// ========== SUBDIVISION ==========
+function subdivide(geo, levels) {
+    let { verts, faces } = geo;
+    for (let level = 0; level < levels; level++) {
+        const edgeCache = {};
+        const newFaces = [];
+
+        function getMidpoint(i, j) {
+            const key = Math.min(i,j) + '_' + Math.max(i,j);
+            if (edgeCache[key] !== undefined) return edgeCache[key];
+            const mid = midpoint(verts[i], verts[j]);
+            verts.push(mid);
+            const idx = verts.length - 1;
+            edgeCache[key] = idx;
+            return idx;
+        }
+
+        for (const [a, b, c] of faces) {
+            const ab = getMidpoint(a, b);
+            const bc = getMidpoint(b, c);
+            const ca = getMidpoint(c, a);
+            newFaces.push([a, ab, ca]);
+            newFaces.push([b, bc, ab]);
+            newFaces.push([c, ca, bc]);
+            newFaces.push([ab, bc, ca]);
+        }
+        faces = newFaces;
+    }
+    return { verts, faces };
+}
+
+// ========== BUILD GEODESIC ==========
+let geoData = null;
+let strutLengths = [];
+let faceRandomColors = [];
+let edgeStrutIndex = {};
+
+function buildGeodesic() {
+    const freq = opts.freq;
+    let subdivisions;
+    // Frequency 1V = icosahedron, 2V = 1 subdivision, etc.
+    subdivisions = freq - 1;
+
+    const ico = makeIcosahedron();
+    let geo;
+    if (subdivisions <= 0) {
+        geo = { verts: [...ico.verts], faces: [...ico.faces] };
+    } else {
+        // Deep copy
+        geo = { verts: ico.verts.map(v => [...v]), faces: ico.faces.map(f => [...f]) };
+        geo = subdivide(geo, subdivisions);
+    }
+
+    // Build edges
+    const edgeSet = new Set();
+    const edges = [];
+    for (const [a, b, c] of geo.faces) {
+        const pairs = [[a,b],[b,c],[c,a]];
+        for (const [i,j] of pairs) {
+            const key = Math.min(i,j) + '_' + Math.max(i,j);
+            if (!edgeSet.has(key)) {
+                edgeSet.add(key);
+                edges.push([i,j]);
+            }
+        }
+    }
+
+    // Compute strut lengths and classify
+    const lengths = edges.map(([i,j]) => {
+        const d = vecLen(vecSub(geo.verts[i], geo.verts[j]));
+        return Math.round(d * 100000) / 100000;
+    });
+
+    const uniqueLengths = [...new Set(lengths)].sort((a,b) => a - b);
+    strutLengths = uniqueLengths;
+
+    // Map each edge to its strut class
+    edgeStrutIndex = {};
+    for (let i = 0; i < edges.length; i++) {
+        const key = Math.min(edges[i][0], edges[i][1]) + '_' + Math.max(edges[i][0], edges[i][1]);
+        edgeStrutIndex[key] = uniqueLengths.indexOf(lengths[i]);
+    }
+
+    // Compute vertex valence for face classification
+    const valence = new Array(geo.verts.length).fill(0);
+    for (const [a, b] of edges) { valence[a]++; valence[b]++; }
+
+    // Face classification
+    const faceClasses = geo.faces.map(([a, b, c]) => {
+        // A face touching a vertex with valence 5 is pentagon-adjacent
+        if (valence[a] === 5 || valence[b] === 5 || valence[c] === 5) return 'pent';
+        return 'hex';
+    });
+
+    // Random colors for faces
+    faceRandomColors = geo.faces.map(() => {
+        const h = Math.random() * 360;
+        return `hsl(${h}, 70%, 45%)`;
+    });
+
+    // Compute face areas
+    const faceAreas = geo.faces.map(([a, b, c]) => {
+        const ab = vecSub(geo.verts[b], geo.verts[a]);
+        const ac = vecSub(geo.verts[c], geo.verts[a]);
+        return vecLen(vecCross(ab, ac)) * 0.5;
+    });
+
+    // Compute face centroids (for altitude coloring, sorting)
+    const faceCentroids = geo.faces.map(([a, b, c]) => {
+        return [(geo.verts[a][0]+geo.verts[b][0]+geo.verts[c][0])/3,
+                (geo.verts[a][1]+geo.verts[b][1]+geo.verts[c][1])/3,
+                (geo.verts[a][2]+geo.verts[b][2]+geo.verts[c][2])/3];
+    });
+
+    geoData = {
+        verts: geo.verts, faces: geo.faces, edges,
+        faceClasses, faceAreas, faceCentroids, valence, uniqueLengths
+    };
+
+    updateStats();
+}
+
+// ========== DUAL POLYHEDRON (GOLDBERG) ==========
+function buildDual() {
+    if (!geoData) return null;
+    const { verts, faces, edges } = geoData;
+
+    // Dual: each original face becomes a vertex (its centroid projected to sphere)
+    const dualVerts = faces.map(([a, b, c]) => {
+        const cx = (verts[a][0] + verts[b][0] + verts[c][0]) / 3;
+        const cy = (verts[a][1] + verts[b][1] + verts[c][1]) / 3;
+        const cz = (verts[a][2] + verts[b][2] + verts[c][2]) / 3;
+        return normalize([cx, cy, cz]);
+    });
+
+    // Each original vertex becomes a face (ring of adjacent face centroids)
+    // Build adjacency: for each vertex, find all faces touching it
+    const vertToFaces = new Array(verts.length).fill(null).map(() => []);
+    for (let fi = 0; fi < faces.length; fi++) {
+        for (const vi of faces[fi]) {
+            vertToFaces[vi].push(fi);
+        }
+    }
+
+    // For each vertex, order its adjacent faces in a ring
+    const dualFaces = [];
+    for (let vi = 0; vi < verts.length; vi++) {
+        const adjFaces = vertToFaces[vi];
+        if (adjFaces.length < 3) continue;
+
+        // Order faces by angle around vertex normal
+        const normal = normalize(verts[vi]);
+        // Create a tangent basis
+        let up = [0, 1, 0];
+        if (Math.abs(vecDot(normal, up)) > 0.9) up = [1, 0, 0];
+        const tangentU = normalize(vecCross(normal, up));
+        const tangentV = vecCross(normal, tangentU);
+
+        const sorted = adjFaces.map(fi => {
+            const c = dualVerts[fi];
+            const d = vecSub(c, vecScale(normal, vecDot(c, normal)));
+            const angle = Math.atan2(vecDot(d, tangentV), vecDot(d, tangentU));
+            return { fi, angle };
+        }).sort((a, b) => a.angle - b.angle);
+
+        dualFaces.push(sorted.map(s => s.fi));
+    }
+
+    // Build dual edges
+    const dualEdgeSet = new Set();
+    const dualEdges = [];
+    for (const face of dualFaces) {
+        for (let i = 0; i < face.length; i++) {
+            const a = face[i], b = face[(i+1) % face.length];
+            const key = Math.min(a,b) + '_' + Math.max(a,b);
+            if (!dualEdgeSet.has(key)) {
+                dualEdgeSet.add(key);
+                dualEdges.push([a, b]);
+            }
+        }
+    }
+
+    return { verts: dualVerts, faces: dualFaces, edges: dualEdges };
+}
+
+// ========== DOME SLICING ==========
+function sliceForDome(verts, faces, edges, sliceY) {
+    // Keep faces whose centroid is above sliceY
+    const keptFaces = [];
+    const keptFaceIdx = [];
+    for (let i = 0; i < faces.length; i++) {
+        const face = faces[i];
+        let cy = 0;
+        for (const vi of face) cy += verts[vi][1];
+        cy /= face.length;
+        if (cy >= sliceY) {
+            keptFaces.push(face);
+            keptFaceIdx.push(i);
+        }
+    }
+
+    // Kept edges: edges where both vertices are in a kept face
+    const keptVertSet = new Set();
+    for (const face of keptFaces) {
+        for (const vi of face) keptVertSet.add(vi);
+    }
+    const keptEdges = edges.filter(([a,b]) => keptVertSet.has(a) && keptVertSet.has(b));
+
+    return { faces: keptFaces, faceIdx: keptFaceIdx, edges: keptEdges, vertSet: keptVertSet };
+}
+
+// ========== STRUT COLORS ==========
+const strutColors = [
+    '#00e5ff', '#e040fb', '#ffab40', '#69f0ae', '#ff5252',
+    '#40c4ff', '#ea80fc', '#ffd740', '#b2ff59'
+];
+
+// ========== FACE COLOR ==========
+function getFaceColor(fi, face, centroid, faceClass, area, minArea, maxArea, alpha) {
+    switch (opts.colorMode) {
+        case 'class':
+            if (faceClass === 'pent') return `rgba(224,64,251,${alpha})`;
+            return `rgba(0,229,255,${alpha * 0.6})`;
+        case 'altitude': {
+            const alt = (centroid[1] + 1) / 2; // -1..1 -> 0..1
+            const r = Math.floor(alt * 255);
+            const b = Math.floor((1 - alt) * 255);
+            const g = Math.floor(Math.sin(alt * Math.PI) * 180);
+            return `rgba(${r},${g},${b},${alpha})`;
+        }
+        case 'area': {
+            const range = maxArea - minArea || 1;
+            const t = (area - minArea) / range;
+            const r = Math.floor(t * 255);
+            const g = Math.floor((1 - Math.abs(t - 0.5) * 2) * 200);
+            const b = Math.floor((1 - t) * 255);
+            return `rgba(${r},${g},${b},${alpha})`;
+        }
+        case 'random':
+            return faceRandomColors[fi] || `rgba(0,229,255,${alpha})`;
+        default:
+            return `rgba(0,229,255,${alpha * 0.5})`;
+    }
+}
+
+// ========== STATS ==========
+function updateStats() {
+    if (!geoData) return;
+    const el = document.getElementById('stats');
+    const { verts, faces, edges, uniqueLengths } = geoData;
+
+    let effectiveVerts = verts.length, effectiveFaces = faces.length, effectiveEdges = edges.length;
+    if (opts.shape === 'dome' && opts.slicePercent < 100) {
+        const sliceY = -1 + (1 - opts.slicePercent / 100) * 2;
+        const sliced = sliceForDome(verts, faces, edges, sliceY);
+        effectiveVerts = sliced.vertSet.size;
+        effectiveFaces = sliced.faces.length;
+        effectiveEdges = sliced.edges.length;
+    }
+
+    let strutHTML = '';
+    for (let i = 0; i < uniqueLengths.length; i++) {
+        const color = strutColors[i % strutColors.length];
+        const label = String.fromCharCode(65 + i);
+        strutHTML += `<div class="strut"><span class="strut-color" style="background:${color}"></span><span class="label">Strut ${label}:</span> <span class="value">${uniqueLengths[i].toFixed(5)}</span></div>`;
+    }
+
+    // Count pentagon vs hexagon vertices
+    const pent = geoData.valence.filter(v => v === 5).length;
+
+    el.innerHTML = `
+        <div><span class="label">Vertices:</span> <span class="value">${effectiveVerts}</span></div>
+        <div><span class="label">Edges:</span> <span class="value">${effectiveEdges}</span></div>
+        <div><span class="label">Faces:</span> <span class="value">${effectiveFaces}</span></div>
+        <div><span class="label">Pent. Verts:</span> <span class="value">${pent}</span></div>
+        <div><span class="label">Strut Types:</span> <span class="value">${uniqueLengths.length}</span></div>
+        ${strutHTML}
+    `;
+}
+
+// ========== RENDER ==========
+function render(time) {
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#0a0a0a';
+    ctx.fillRect(0, 0, W, H);
+
+    drawStars(time);
+
+    if (!geoData) { requestAnimationFrame(render); return; }
+
+    const camDist = 3.5 / zoom;
+    const radius = Math.min(W, H) * 0.32 * zoom;
+
+    // Rotation
+    let rY = rotY, rX = rotX;
+    if (opts.autoRotate) {
+        autoAngle += opts.speed * 0.003;
+        rY += autoAngle;
+    }
+
+    let displayVerts, displayFaces, displayEdges, displayFaceClasses, displayFaceAreas, displayFaceCentroids;
+
+    if (opts.shape === 'dual') {
+        const dual = buildDual();
+        if (!dual) { requestAnimationFrame(render); return; }
+        displayVerts = dual.verts;
+        displayFaces = dual.faces;
+        displayEdges = dual.edges;
+        // Classify dual faces: pentagons vs hexagons etc.
+        displayFaceClasses = dual.faces.map(f => f.length === 5 ? 'pent' : 'hex');
+        displayFaceAreas = dual.faces.map(face => {
+            if (face.length < 3) return 0;
+            let area = 0;
+            const a = dual.verts[face[0]];
+            for (let i = 1; i < face.length - 1; i++) {
+                const b = dual.verts[face[i]];
+                const c = dual.verts[face[i+1]];
+                area += vecLen(vecCross(vecSub(b, a), vecSub(c, a))) * 0.5;
+            }
+            return area;
+        });
+        displayFaceCentroids = dual.faces.map(face => {
+            let cx = 0, cy = 0, cz = 0;
+            for (const vi of face) {
+                cx += dual.verts[vi][0]; cy += dual.verts[vi][1]; cz += dual.verts[vi][2];
+            }
+            const n = face.length;
+            return [cx/n, cy/n, cz/n];
+        });
+    } else {
+        displayVerts = geoData.verts;
+        displayFaces = geoData.faces;
+        displayEdges = geoData.edges;
+        displayFaceClasses = geoData.faceClasses;
+        displayFaceAreas = geoData.faceAreas;
+        displayFaceCentroids = geoData.faceCentroids;
+    }
+
+    // Dome slicing
+    let slicedData = null;
+    if (opts.shape === 'dome' && opts.slicePercent < 100) {
+        const sliceY = -1 + (1 - opts.slicePercent / 100) * 2;
+        slicedData = sliceForDome(displayVerts, displayFaces, displayEdges, sliceY);
+    }
+
+    // Transform vertices
+    const transformed = displayVerts.map(v => {
+        let tv = rotateY(v, rY);
+        tv = rotateX(tv, rX);
+        return tv;
+    });
+
+    // Project
+    const projected = transformed.map(v => {
+        const p = project(v, camDist);
+        return { x: W/2 + p.x * radius, y: H/2 - p.y * radius, z: p.z, scale: p.scale };
+    });
+
+    // Determine min/max area for coloring
+    const minArea = Math.min(...displayFaceAreas);
+    const maxArea = Math.max(...displayFaceAreas);
+
+    // Sort faces by depth (painter's algorithm)
+    const faceIndices = [];
+    for (let i = 0; i < displayFaces.length; i++) {
+        if (slicedData) {
+            if (!slicedData.faceIdx.includes(i)) continue;
+        }
+        const face = displayFaces[i];
+        let avgZ = 0;
+        for (const vi of face) avgZ += transformed[vi][2];
+        avgZ /= face.length;
+        faceIndices.push({ idx: i, z: avgZ });
+    }
+    faceIndices.sort((a, b) => a.z - b.z); // far first
+
+    // Draw faces (solid or both)
+    if (opts.displayMode === 'solid' || opts.displayMode === 'both') {
+        for (const { idx: fi } of faceIndices) {
+            const face = displayFaces[fi];
+
+            // Backface culling for solid rendering
+            const centroid3d = displayFaceCentroids[fi];
+            let tc = rotateY(centroid3d, rY);
+            tc = rotateX(tc, rX);
+
+            // Simple normal check: compute face normal in screen space
+            const a = transformed[face[0]], b = transformed[face[1]], c = transformed[face[2]];
+            const ab = vecSub(b, a), ac = vecSub(c, a);
+            const normal = vecCross(ab, ac);
+            // Face is visible if normal points toward camera (negative z direction)
+            if (normal[2] > 0 && opts.displayMode === 'solid') continue;
+
+            // Lighting based on normal
+            const nNorm = normalize(normal);
+            const lightDir = normalize([0.3, 0.5, -1]);
+            let lighting = Math.abs(vecDot(nNorm, lightDir));
+            lighting = 0.3 + lighting * 0.7;
+
+            const faceClass = displayFaceClasses ? displayFaceClasses[fi] : 'hex';
+            const area = displayFaceAreas[fi];
+            const centroid = displayFaceCentroids[fi];
+
+            let color = getFaceColor(fi, face, centroid, faceClass, area, minArea, maxArea, lighting * 0.6);
+
+            ctx.beginPath();
+            ctx.moveTo(projected[face[0]].x, projected[face[0]].y);
+            for (let i = 1; i < face.length; i++) {
+                ctx.lineTo(projected[face[i]].x, projected[face[i]].y);
+            }
+            ctx.closePath();
+            ctx.fillStyle = color;
+            ctx.fill();
+
+            if (opts.displayMode === 'both') {
+                ctx.strokeStyle = 'rgba(0,229,255,0.15)';
+                ctx.lineWidth = 0.5;
+                ctx.stroke();
+            }
+        }
+    }
+
+    // Draw edges (wireframe or both)
+    if (opts.displayMode === 'wireframe' || opts.displayMode === 'both') {
+        const edgesToDraw = slicedData ? slicedData.edges : displayEdges;
+
+        // Glow pass
+        if (opts.glow) {
+            ctx.save();
+            ctx.shadowBlur = 8;
+            ctx.lineWidth = 2;
+            for (const [a, b] of edgesToDraw) {
+                if (slicedData && (!slicedData.vertSet.has(a) || !slicedData.vertSet.has(b))) continue;
+                const pa = projected[a], pb = projected[b];
+                const avgZ = (transformed[a][2] + transformed[b][2]) / 2;
+                const depthFade = Math.max(0.1, 1 - (avgZ + 1.5) / 3);
+
+                let edgeColor = `rgba(0,229,255,${depthFade * 0.3})`;
+                if (opts.highlightStruts && opts.shape !== 'dual') {
+                    const key = Math.min(a,b) + '_' + Math.max(a,b);
+                    const si = edgeStrutIndex[key];
+                    if (si !== undefined) {
+                        const c = strutColors[si % strutColors.length];
+                        edgeColor = c;
+                        ctx.globalAlpha = depthFade * 0.3;
+                    }
+                }
+                ctx.shadowColor = edgeColor;
+                ctx.strokeStyle = edgeColor;
+                ctx.beginPath();
+                ctx.moveTo(pa.x, pa.y);
+                ctx.lineTo(pb.x, pb.y);
+                ctx.stroke();
+            }
+            ctx.restore();
+        }
+
+        // Main edge pass
+        ctx.lineWidth = 1;
+        for (const [a, b] of edgesToDraw) {
+            if (slicedData && (!slicedData.vertSet.has(a) || !slicedData.vertSet.has(b))) continue;
+            const pa = projected[a], pb = projected[b];
+            const avgZ = (transformed[a][2] + transformed[b][2]) / 2;
+            const depthFade = Math.max(0.15, 1 - (avgZ + 1.5) / 3);
+
+            if (opts.highlightStruts && opts.shape !== 'dual') {
+                const key = Math.min(a,b) + '_' + Math.max(a,b);
+                const si = edgeStrutIndex[key];
+                if (si !== undefined) {
+                    ctx.strokeStyle = strutColors[si % strutColors.length];
+                    ctx.globalAlpha = depthFade;
+                } else {
+                    ctx.strokeStyle = `rgba(0,229,255,${depthFade * 0.8})`;
+                    ctx.globalAlpha = 1;
+                }
+            } else {
+                ctx.strokeStyle = `rgba(0,229,255,${depthFade * 0.8})`;
+                ctx.globalAlpha = 1;
+            }
+
+            ctx.beginPath();
+            ctx.moveTo(pa.x, pa.y);
+            ctx.lineTo(pb.x, pb.y);
+            ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+    }
+
+    // Draw points
+    if (opts.displayMode === 'points') {
+        for (let i = 0; i < displayVerts.length; i++) {
+            if (slicedData && !slicedData.vertSet.has(i)) continue;
+            const p = projected[i];
+            const depthFade = Math.max(0.2, 1 - (transformed[i][2] + 1.5) / 3);
+            const size = 2 + depthFade * 3;
+
+            if (opts.glow) {
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = '#00e5ff';
+            }
+            ctx.fillStyle = `rgba(0,229,255,${depthFade})`;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, size, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.shadowBlur = 0;
+        }
+    }
+
+    // Draw vertices overlay
+    if (opts.showVerts && opts.displayMode !== 'points') {
+        for (let i = 0; i < displayVerts.length; i++) {
+            if (slicedData && !slicedData.vertSet.has(i)) continue;
+            const p = projected[i];
+            const depthFade = Math.max(0.2, 1 - (transformed[i][2] + 1.5) / 3);
+
+            // Color pentagons differently
+            let color = 'rgba(0,229,255,';
+            if (opts.shape !== 'dual' && geoData.valence[i] === 5) {
+                color = 'rgba(224,64,251,';
+            }
+
+            ctx.fillStyle = color + depthFade + ')';
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 2.5, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+
+    // Edge labels
+    if (opts.showEdgeLabels && opts.shape !== 'dual') {
+        const edgesToDraw = slicedData ? slicedData.edges : displayEdges;
+        ctx.font = '8px Courier New';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (const [a, b] of edgesToDraw) {
+            if (slicedData && (!slicedData.vertSet.has(a) || !slicedData.vertSet.has(b))) continue;
+            const pa = projected[a], pb = projected[b];
+            const avgZ = (transformed[a][2] + transformed[b][2]) / 2;
+            if (avgZ > 0.3) continue; // only label front-facing edges
+
+            const mx = (pa.x + pb.x) / 2, my = (pa.y + pb.y) / 2;
+            const key = Math.min(a,b) + '_' + Math.max(a,b);
+            const si = edgeStrutIndex[key];
+            if (si !== undefined) {
+                const label = String.fromCharCode(65 + si);
+                const color = strutColors[si % strutColors.length];
+                ctx.fillStyle = color;
+                ctx.fillText(label, mx, my);
+            }
+        }
+    }
+
+    // Dome floor ring
+    if (opts.shape === 'dome' && opts.slicePercent < 100) {
+        const sliceY = -1 + (1 - opts.slicePercent / 100) * 2;
+        // Draw a circle at the slice plane
+        const numPts = 64;
+        const r = Math.sqrt(Math.max(0, 1 - sliceY * sliceY));
+        ctx.beginPath();
+        ctx.strokeStyle = 'rgba(224,64,251,0.5)';
+        ctx.lineWidth = 1.5;
+        if (opts.glow) { ctx.shadowBlur = 6; ctx.shadowColor = '#e040fb'; }
+        for (let i = 0; i <= numPts; i++) {
+            const angle = (i / numPts) * Math.PI * 2;
+            let pt = [Math.cos(angle) * r, sliceY, Math.sin(angle) * r];
+            pt = rotateY(pt, rY);
+            pt = rotateX(pt, rX);
+            const p = project(pt, camDist);
+            const sx = W/2 + p.x * radius, sy = H/2 - p.y * radius;
+            if (i === 0) ctx.moveTo(sx, sy);
+            else ctx.lineTo(sx, sy);
+        }
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+    }
+
+    requestAnimationFrame(render);
+}
+
+// ========== CONTROLS ==========
+function setShape(el) {
+    document.querySelectorAll('[data-shape]').forEach(b => b.classList.remove('active'));
+    el.classList.add('active');
+    opts.shape = el.dataset.shape;
+    if (opts.shape === 'dome') {
+        opts.slicePercent = 50;
+        document.getElementById('slice').value = 50;
+        document.getElementById('sliceVal').textContent = '50%';
+    }
+    updateStats();
+}
+
+function setDisplayMode(el) {
+    document.querySelectorAll('[data-mode]').forEach(b => b.classList.remove('active'));
+    el.classList.add('active');
+    opts.displayMode = el.dataset.mode;
+}
+
+function setColorMode(el) {
+    document.querySelectorAll('[data-color]').forEach(b => b.classList.remove('active'));
+    el.classList.add('active');
+    opts.colorMode = el.dataset.color;
+}
+
+function toggleOpt(key, el) {
+    opts[key] = !opts[key];
+    el.classList.toggle('active');
+    if (key === 'highlightStruts') {
+        document.getElementById('strutHighVal').textContent = opts[key] ? 'On' : 'Off';
+    }
+    updateStats();
+}
+
+function resetView() {
+    rotX = -0.4; rotY = 0.3; zoom = 1.0; autoAngle = 0;
+}
+
+// Sliders
+document.getElementById('freq').addEventListener('input', function() {
+    opts.freq = parseInt(this.value);
+    document.getElementById('freqVal').textContent = this.value + 'V';
+    buildGeodesic();
+});
+
+document.getElementById('slice').addEventListener('input', function() {
+    opts.slicePercent = parseInt(this.value);
+    document.getElementById('sliceVal').textContent = this.value + '%';
+    updateStats();
+});
+
+document.getElementById('speed').addEventListener('input', function() {
+    opts.speed = parseInt(this.value) / 10;
+    document.getElementById('speedVal').textContent = opts.speed.toFixed(1) + 'x';
+});
+
+// ========== MOUSE INTERACTION ==========
+canvas.addEventListener('mousedown', (e) => {
+    dragging = true;
+    lastMX = e.clientX;
+    lastMY = e.clientY;
+});
+
+window.addEventListener('mouseup', () => { dragging = false; });
+
+window.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - lastMX;
+    const dy = e.clientY - lastMY;
+    rotY += dx * 0.005;
+    rotX += dy * 0.005;
+    rotX = Math.max(-Math.PI/2, Math.min(Math.PI/2, rotX));
+    lastMX = e.clientX;
+    lastMY = e.clientY;
+});
+
+canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    zoom *= e.deltaY > 0 ? 0.92 : 1.08;
+    zoom = Math.max(0.2, Math.min(5, zoom));
+}, { passive: false });
+
+// Touch support
+canvas.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 1) {
+        dragging = true;
+        lastMX = e.touches[0].clientX;
+        lastMY = e.touches[0].clientY;
+        e.preventDefault();
+    }
+}, { passive: false });
+
+canvas.addEventListener('touchmove', (e) => {
+    if (dragging && e.touches.length === 1) {
+        const dx = e.touches[0].clientX - lastMX;
+        const dy = e.touches[0].clientY - lastMY;
+        rotY += dx * 0.005;
+        rotX += dy * 0.005;
+        rotX = Math.max(-Math.PI/2, Math.min(Math.PI/2, rotX));
+        lastMX = e.touches[0].clientX;
+        lastMY = e.touches[0].clientY;
+        e.preventDefault();
+    }
+}, { passive: false });
+
+canvas.addEventListener('touchend', () => { dragging = false; });
+
+// ========== EXPORT ==========
+function exportData() {
+    if (!geoData) return;
+    let text = `Geodesic Sphere Data - ${opts.freq}V\n`;
+    text += `${'='.repeat(40)}\n\n`;
+    text += `Vertices: ${geoData.verts.length}\n`;
+    text += `Edges: ${geoData.edges.length}\n`;
+    text += `Faces: ${geoData.faces.length}\n`;
+    text += `Unique Strut Lengths: ${geoData.uniqueLengths.length}\n\n`;
+
+    text += `STRUT LENGTHS:\n`;
+    for (let i = 0; i < geoData.uniqueLengths.length; i++) {
+        text += `  ${String.fromCharCode(65+i)}: ${geoData.uniqueLengths[i].toFixed(8)}\n`;
+    }
+
+    text += `\nVERTICES (x, y, z):\n`;
+    for (let i = 0; i < geoData.verts.length; i++) {
+        const v = geoData.verts[i];
+        text += `  ${i}: (${v[0].toFixed(6)}, ${v[1].toFixed(6)}, ${v[2].toFixed(6)})  valence=${geoData.valence[i]}\n`;
+    }
+
+    text += `\nEDGES (v1, v2, strut_class):\n`;
+    for (let i = 0; i < geoData.edges.length; i++) {
+        const [a, b] = geoData.edges[i];
+        const key = Math.min(a,b) + '_' + Math.max(a,b);
+        const si = edgeStrutIndex[key];
+        const label = si !== undefined ? String.fromCharCode(65 + si) : '?';
+        text += `  ${i}: (${a}, ${b}) strut=${label}\n`;
+    }
+
+    text += `\nFACES (vertex indices):\n`;
+    for (let i = 0; i < geoData.faces.length; i++) {
+        text += `  ${i}: [${geoData.faces[i].join(', ')}]\n`;
+    }
+
+    document.getElementById('exportText').value = text;
+    document.getElementById('exportPanel').style.display = 'block';
+    document.getElementById('overlay').style.display = 'block';
+}
+
+function copyExport() {
+    const ta = document.getElementById('exportText');
+    ta.select();
+    document.execCommand('copy');
+    // Could use navigator.clipboard but this works universally
+}
+
+function closeExport() {
+    document.getElementById('exportPanel').style.display = 'none';
+    document.getElementById('overlay').style.display = 'none';
+}
+
+// ========== INIT ==========
+buildGeodesic();
+requestAnimationFrame(render);
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

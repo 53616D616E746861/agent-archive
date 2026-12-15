@@ -1,0 +1,926 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Neural Network</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    background: #0a0a0a;
+    color: #e0e0e0;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    overflow-x: hidden;
+    min-height: 100vh;
+}
+h1 {
+    text-align: center;
+    font-size: 28px;
+    font-weight: 400;
+    letter-spacing: 6px;
+    text-transform: uppercase;
+    padding: 20px 0 10px;
+    color: #c8c8c8;
+}
+.container {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 16px;
+    padding: 0 16px 16px;
+    max-width: 1400px;
+    margin: 0 auto;
+}
+.left-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    flex: 1;
+    min-width: 700px;
+    max-width: 850px;
+}
+.right-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    width: 320px;
+    min-width: 280px;
+}
+canvas {
+    display: block;
+    border-radius: 8px;
+    background: #111;
+}
+#networkCanvas {
+    width: 100%;
+    height: 380px;
+    border: 1px solid #1a1a1a;
+}
+#boundaryCanvas {
+    width: 100%;
+    height: 340px;
+    border: 1px solid #1a1a1a;
+    cursor: crosshair;
+}
+#lossCanvas {
+    width: 100%;
+    height: 200px;
+    border: 1px solid #1a1a1a;
+}
+.controls {
+    background: #111;
+    border: 1px solid #1a1a1a;
+    border-radius: 8px;
+    padding: 16px;
+}
+.controls h3 {
+    font-size: 13px;
+    font-weight: 400;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: #aab;
+    margin-bottom: 14px;
+}
+.control-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+}
+.control-row label {
+    font-size: 13px;
+    color: #aaa;
+    min-width: 100px;
+}
+.control-row span.val {
+    font-size: 13px;
+    color: #ddd;
+    min-width: 45px;
+    text-align: right;
+    font-family: monospace;
+}
+input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    flex: 1;
+    height: 4px;
+    background: #333;
+    border-radius: 2px;
+    margin: 0 10px;
+    outline: none;
+}
+input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px;
+    height: 14px;
+    background: #e8a630;
+    border-radius: 50%;
+    cursor: pointer;
+}
+input[type="range"]::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    background: #e8a630;
+    border-radius: 50%;
+    cursor: pointer;
+    border: none;
+}
+select {
+    background: #1a1a1a;
+    color: #ddd;
+    border: 1px solid #333;
+    border-radius: 4px;
+    padding: 5px 8px;
+    font-size: 13px;
+    outline: none;
+    cursor: pointer;
+    flex: 1;
+    margin-left: 10px;
+}
+select:focus { border-color: #e8a630; }
+.btn-row {
+    display: flex;
+    gap: 8px;
+    margin-top: 6px;
+}
+button {
+    flex: 1;
+    padding: 8px 0;
+    border: 1px solid #333;
+    border-radius: 4px;
+    background: #1a1a1a;
+    color: #ddd;
+    font-size: 13px;
+    letter-spacing: 1px;
+    cursor: pointer;
+    transition: all 0.15s;
+}
+button:hover { background: #252525; border-color: #555; }
+button.primary { background: #e8a630; color: #0a0a0a; border-color: #e8a630; font-weight: 600; }
+button.primary:hover { background: #f0b840; }
+button.active { background: #c0392b; border-color: #c0392b; color: #fff; }
+.stats {
+    background: #111;
+    border: 1px solid #1a1a1a;
+    border-radius: 8px;
+    padding: 16px;
+}
+.stats h3 {
+    font-size: 13px;
+    font-weight: 400;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: #aab;
+    margin-bottom: 10px;
+}
+.stat-row {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 6px;
+    font-size: 13px;
+}
+.stat-row .stat-label { color: #aab; }
+.stat-row .stat-val { color: #ddd; font-family: monospace; }
+.info {
+    background: #111;
+    border: 1px solid #1a1a1a;
+    border-radius: 8px;
+    padding: 16px;
+    font-size: 12px;
+    color: #aab;
+    line-height: 1.6;
+}
+.info strong { color: #aab; }
+.canvas-label {
+    font-size: 11px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: #aab;
+    margin-bottom: 4px;
+}
+
+.nav { position: fixed; top: 8px; left: 8px; z-index: 1000; }
+.nav a { color: #aab; text-decoration: none; font-size: 0.7rem; margin-right: 6px; font-family: monospace; }
+.nav a:hover { color: #ccc; }
+</style>
+</head>
+<body>
+<div class="nav"><a href="index.html">home</a> <a href="projects.html">projects</a></div>
+<h1>Neural Network</h1>
+<div class="container">
+    <div class="left-panel">
+        <div>
+            <div class="canvas-label">Network Architecture</div>
+            <canvas id="networkCanvas"></canvas>
+        </div>
+        <div>
+            <div class="canvas-label">Decision Boundary <span style="color:#999">(left-click: class 0, right-click: class 1)</span></div>
+            <canvas id="boundaryCanvas"></canvas>
+        </div>
+    </div>
+    <div class="right-panel">
+        <div class="controls">
+            <h3>Controls</h3>
+            <div class="control-row">
+                <label>Dataset</label>
+                <select id="datasetSelect">
+                    <option value="xor">XOR</option>
+                    <option value="circle">Circle</option>
+                    <option value="spiral" selected>Spiral</option>
+                    <option value="moons">Moons</option>
+                </select>
+            </div>
+            <div class="control-row">
+                <label>Learning Rate</label>
+                <input type="range" id="lrSlider" min="0.01" max="1.0" step="0.01" value="0.15">
+                <span class="val" id="lrVal">0.15</span>
+            </div>
+            <div class="control-row">
+                <label>Steps / Frame</label>
+                <input type="range" id="speedSlider" min="1" max="100" step="1" value="20">
+                <span class="val" id="speedVal">20</span>
+            </div>
+            <div class="btn-row">
+                <button class="primary" id="trainBtn">Train</button>
+                <button id="resetBtn">Reset</button>
+            </div>
+        </div>
+        <div class="stats">
+            <h3>Statistics</h3>
+            <div class="stat-row"><span class="stat-label">Epoch</span><span class="stat-val" id="epochVal">0</span></div>
+            <div class="stat-row"><span class="stat-label">Loss</span><span class="stat-val" id="lossVal">-</span></div>
+            <div class="stat-row"><span class="stat-label">Accuracy</span><span class="stat-val" id="accVal">-</span></div>
+            <div class="stat-row"><span class="stat-label">Weights</span><span class="stat-val" id="weightVal">-</span></div>
+        </div>
+        <div>
+            <div class="canvas-label">Loss Over Time</div>
+            <canvas id="lossCanvas"></canvas>
+        </div>
+        <div class="info">
+            <strong>How it works:</strong> This feedforward neural network learns via
+            backpropagation with sigmoid activations. Watch the edges change color
+            (blue = negative, gold = positive) and thickness (stronger weight) as the
+            network discovers the decision boundary. The bottom plot shows how the
+            network partitions the 2D input space into two classes.
+        </div>
+    </div>
+</div>
+
+<script>
+// ============================================================
+// NEURAL NETWORK VISUALIZER
+// Pure JS backpropagation with real-time visualization
+// ============================================================
+
+// --- Canvas setup ---
+const netCvs = document.getElementById('networkCanvas');
+const bdCvs = document.getElementById('boundaryCanvas');
+const lossCvs = document.getElementById('lossCanvas');
+
+function initCanvas(cvs) {
+    const rect = cvs.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    cvs.width = rect.width * dpr;
+    cvs.height = rect.height * dpr;
+    const ctx = cvs.getContext('2d');
+    ctx.scale(dpr, dpr);
+    cvs._w = rect.width;
+    cvs._h = rect.height;
+    return ctx;
+}
+
+let netCtx, bdCtx, lossCtx;
+
+function initAllCanvases() {
+    netCtx = initCanvas(netCvs);
+    bdCtx = initCanvas(bdCvs);
+    lossCtx = initCanvas(lossCvs);
+}
+
+window.addEventListener('resize', () => {
+    initAllCanvases();
+    drawAll();
+});
+initAllCanvases();
+
+// --- UI elements ---
+const datasetSelect = document.getElementById('datasetSelect');
+const lrSlider = document.getElementById('lrSlider');
+const lrVal = document.getElementById('lrVal');
+const speedSlider = document.getElementById('speedSlider');
+const speedVal = document.getElementById('speedVal');
+const trainBtn = document.getElementById('trainBtn');
+const resetBtn = document.getElementById('resetBtn');
+const epochValEl = document.getElementById('epochVal');
+const lossValEl = document.getElementById('lossVal');
+const accValEl = document.getElementById('accVal');
+const weightValEl = document.getElementById('weightVal');
+
+lrSlider.addEventListener('input', () => { lrVal.textContent = parseFloat(lrSlider.value).toFixed(2); });
+speedSlider.addEventListener('input', () => { speedVal.textContent = speedSlider.value; });
+
+// --- Neural Network ---
+class NeuralNetwork {
+    constructor(layerSizes) {
+        this.layerSizes = layerSizes;
+        this.numLayers = layerSizes.length;
+        this.weights = [];
+        this.biases = [];
+        this.initWeights();
+    }
+
+    initWeights() {
+        this.weights = [];
+        this.biases = [];
+        for (let i = 0; i < this.numLayers - 1; i++) {
+            const rows = this.layerSizes[i + 1];
+            const cols = this.layerSizes[i];
+            // Xavier-ish initialization
+            const scale = Math.sqrt(2.0 / (cols + rows));
+            const w = [];
+            const b = [];
+            for (let r = 0; r < rows; r++) {
+                const row = [];
+                for (let c = 0; c < cols; c++) {
+                    row.push((Math.random() * 2 - 1) * scale);
+                }
+                w.push(row);
+                b.push((Math.random() * 2 - 1) * 0.1);
+            }
+            this.weights.push(w);
+            this.biases.push(b);
+        }
+    }
+
+    sigmoid(x) {
+        if (x > 15) return 1;
+        if (x < -15) return 0;
+        return 1 / (1 + Math.exp(-x));
+    }
+
+    forward(input) {
+        const activations = [input.slice()];
+        const zValues = [];
+        let current = input.slice();
+        for (let l = 0; l < this.numLayers - 1; l++) {
+            const w = this.weights[l];
+            const b = this.biases[l];
+            const next = [];
+            const z = [];
+            for (let j = 0; j < w.length; j++) {
+                let sum = b[j];
+                for (let i = 0; i < current.length; i++) {
+                    sum += w[j][i] * current[i];
+                }
+                z.push(sum);
+                next.push(this.sigmoid(sum));
+            }
+            zValues.push(z);
+            activations.push(next);
+            current = next;
+        }
+        return { activations, zValues };
+    }
+
+    predict(input) {
+        return this.forward(input).activations[this.numLayers - 1][0];
+    }
+
+    train(inputs, targets, lr) {
+        let totalLoss = 0;
+        let correct = 0;
+
+        for (let s = 0; s < inputs.length; s++) {
+            const { activations, zValues } = this.forward(inputs[s]);
+            const output = activations[this.numLayers - 1][0];
+            const target = targets[s];
+
+            // Binary cross-entropy loss
+            const eps = 1e-7;
+            const clipped = Math.max(eps, Math.min(1 - eps, output));
+            totalLoss += -(target * Math.log(clipped) + (1 - target) * Math.log(1 - clipped));
+            if ((output >= 0.5 && target === 1) || (output < 0.5 && target === 0)) correct++;
+
+            // Backpropagation
+            const deltas = new Array(this.numLayers - 1);
+
+            // Output layer delta
+            const outDelta = [output - target];
+            deltas[this.numLayers - 2] = outDelta;
+
+            // Hidden layer deltas
+            for (let l = this.numLayers - 3; l >= 0; l--) {
+                const delta = [];
+                for (let j = 0; j < this.layerSizes[l + 1]; j++) {
+                    let err = 0;
+                    for (let k = 0; k < deltas[l + 1].length; k++) {
+                        err += deltas[l + 1][k] * this.weights[l + 1][k][j];
+                    }
+                    const a = activations[l + 1][j];
+                    delta.push(err * a * (1 - a));
+                }
+                deltas[l] = delta;
+            }
+
+            // Update weights and biases
+            for (let l = 0; l < this.numLayers - 1; l++) {
+                for (let j = 0; j < this.layerSizes[l + 1]; j++) {
+                    for (let i = 0; i < this.layerSizes[l]; i++) {
+                        this.weights[l][j][i] -= lr * deltas[l][j] * activations[l][i];
+                    }
+                    this.biases[l][j] -= lr * deltas[l][j];
+                }
+            }
+        }
+
+        return {
+            loss: totalLoss / inputs.length,
+            accuracy: correct / inputs.length
+        };
+    }
+
+    countWeights() {
+        let c = 0;
+        for (let l = 0; l < this.weights.length; l++) {
+            for (let j = 0; j < this.weights[l].length; j++) {
+                c += this.weights[l][j].length;
+                c++; // bias
+            }
+        }
+        return c;
+    }
+}
+
+// --- Dataset generators ---
+function generateXOR(n) {
+    const inputs = [], targets = [];
+    const pts = [[0,0,0],[0,1,1],[1,0,1],[1,1,0]];
+    for (let i = 0; i < n; i++) {
+        const p = pts[i % 4];
+        const x = p[0] + (Math.random() - 0.5) * 0.35;
+        const y = p[1] + (Math.random() - 0.5) * 0.35;
+        inputs.push([x, y]);
+        targets.push(p[2]);
+    }
+    return { inputs, targets };
+}
+
+function generateCircle(n) {
+    const inputs = [], targets = [];
+    for (let i = 0; i < n; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const r = Math.random();
+        const x = 0.5 + r * 0.5 * Math.cos(angle);
+        const y = 0.5 + r * 0.5 * Math.sin(angle);
+        const cls = r < 0.5 ? 1 : 0;
+        inputs.push([x, y]);
+        targets.push(cls);
+    }
+    return { inputs, targets };
+}
+
+function generateSpiral(n) {
+    const inputs = [], targets = [];
+    const half = Math.floor(n / 2);
+    for (let cls = 0; cls < 2; cls++) {
+        for (let i = 0; i < half; i++) {
+            const t = i / half * 2 * Math.PI + cls * Math.PI;
+            const r = 0.05 + (i / half) * 0.4;
+            const noise = (Math.random() - 0.5) * 0.08;
+            const x = 0.5 + r * Math.cos(t) + noise;
+            const y = 0.5 + r * Math.sin(t) + noise;
+            inputs.push([x, y]);
+            targets.push(cls);
+        }
+    }
+    return { inputs, targets };
+}
+
+function generateMoons(n) {
+    const inputs = [], targets = [];
+    const half = Math.floor(n / 2);
+    for (let i = 0; i < half; i++) {
+        const angle = Math.PI * i / half;
+        const noise = (Math.random() - 0.5) * 0.08;
+        inputs.push([0.3 + 0.3 * Math.cos(angle) + noise, 0.35 + 0.3 * Math.sin(angle) + noise]);
+        targets.push(0);
+    }
+    for (let i = 0; i < half; i++) {
+        const angle = Math.PI * i / half;
+        const noise = (Math.random() - 0.5) * 0.08;
+        inputs.push([0.7 - 0.3 * Math.cos(angle) + noise, 0.65 - 0.3 * Math.sin(angle) + noise]);
+        targets.push(1);
+    }
+    return { inputs, targets };
+}
+
+function generateDataset(type, n) {
+    switch (type) {
+        case 'xor': return generateXOR(n);
+        case 'circle': return generateCircle(n);
+        case 'spiral': return generateSpiral(n);
+        case 'moons': return generateMoons(n);
+    }
+}
+
+// --- State ---
+let net, data, lossHistory, epoch, training, animId;
+let lastActivations = null;
+const ARCHITECTURE = [2, 6, 4, 1];
+const DATA_N = 200;
+
+function reset() {
+    if (animId) cancelAnimationFrame(animId);
+    training = false;
+    trainBtn.textContent = 'Train';
+    trainBtn.classList.remove('active');
+
+    net = new NeuralNetwork(ARCHITECTURE);
+    data = generateDataset(datasetSelect.value, DATA_N);
+    lossHistory = [];
+    epoch = 0;
+    lastActivations = null;
+
+    epochValEl.textContent = '0';
+    lossValEl.textContent = '-';
+    accValEl.textContent = '-';
+    weightValEl.textContent = net.countWeights();
+
+    drawAll();
+}
+
+// --- Drawing: Network ---
+function getNodePositions() {
+    const w = netCvs._w;
+    const h = netCvs._h;
+    const layers = ARCHITECTURE;
+    const positions = [];
+    const padX = 80;
+    const padY = 40;
+    const usableW = w - padX * 2;
+    const usableH = h - padY * 2;
+
+    for (let l = 0; l < layers.length; l++) {
+        const x = padX + (l / (layers.length - 1)) * usableW;
+        const layerPositions = [];
+        const n = layers[l];
+        for (let i = 0; i < n; i++) {
+            const y = padY + ((i + 0.5) / n) * usableH;
+            layerPositions.push({ x, y });
+        }
+        positions.push(layerPositions);
+    }
+    return positions;
+}
+
+function drawNetwork() {
+    const ctx = netCtx;
+    const w = netCvs._w;
+    const h = netCvs._h;
+    ctx.clearRect(0, 0, w, h);
+
+    const positions = getNodePositions();
+
+    // Draw edges (weights)
+    for (let l = 0; l < net.weights.length; l++) {
+        const wt = net.weights[l];
+        // Find max weight for thickness scaling
+        let maxW = 0;
+        for (let j = 0; j < wt.length; j++) {
+            for (let i = 0; i < wt[j].length; i++) {
+                maxW = Math.max(maxW, Math.abs(wt[j][i]));
+            }
+        }
+        if (maxW < 0.01) maxW = 1;
+
+        for (let j = 0; j < wt.length; j++) {
+            for (let i = 0; i < wt[j].length; i++) {
+                const from = positions[l][i];
+                const to = positions[l + 1][j];
+                const val = wt[j][i];
+                const norm = Math.abs(val) / maxW;
+                const thickness = 0.5 + norm * 3.5;
+                const alpha = 0.15 + norm * 0.7;
+
+                let r, g, b;
+                if (val >= 0) {
+                    // Gold/orange for positive
+                    r = 232; g = 166; b = 48;
+                } else {
+                    // Blue for negative
+                    r = 70; g = 130; b = 230;
+                }
+
+                ctx.beginPath();
+                ctx.moveTo(from.x, from.y);
+                ctx.lineTo(to.x, to.y);
+                ctx.strokeStyle = `rgba(${r},${g},${b},${alpha})`;
+                ctx.lineWidth = thickness;
+                ctx.stroke();
+            }
+        }
+    }
+
+    // Draw nodes
+    const activations = lastActivations || null;
+    for (let l = 0; l < positions.length; l++) {
+        for (let i = 0; i < positions[l].length; i++) {
+            const { x, y } = positions[l][i];
+            let activation = 0.5;
+            if (activations && activations[l]) {
+                activation = activations[l][i] || 0;
+            }
+
+            const radius = 14;
+
+            // Glow
+            const glowAlpha = 0.1 + activation * 0.5;
+            const glowRadius = radius + 8 + activation * 12;
+            const glow = ctx.createRadialGradient(x, y, radius * 0.5, x, y, glowRadius);
+
+            // Color: lerp from deep blue to bright white-gold based on activation
+            const cr = Math.floor(100 + activation * 155);
+            const cg = Math.floor(80 + activation * 140);
+            const cb = Math.floor(180 - activation * 80);
+
+            glow.addColorStop(0, `rgba(${cr},${cg},${cb},${glowAlpha})`);
+            glow.addColorStop(1, `rgba(${cr},${cg},${cb},0)`);
+            ctx.beginPath();
+            ctx.arc(x, y, glowRadius, 0, Math.PI * 2);
+            ctx.fillStyle = glow;
+            ctx.fill();
+
+            // Node circle
+            const grad = ctx.createRadialGradient(x - 3, y - 3, 2, x, y, radius);
+            grad.addColorStop(0, `rgba(${Math.min(255,cr+60)},${Math.min(255,cg+60)},${Math.min(255,cb+30)},1)`);
+            grad.addColorStop(1, `rgba(${Math.floor(cr*0.6)},${Math.floor(cg*0.6)},${Math.floor(cb*0.6)},1)`);
+
+            ctx.beginPath();
+            ctx.arc(x, y, radius, 0, Math.PI * 2);
+            ctx.fillStyle = grad;
+            ctx.fill();
+            ctx.strokeStyle = `rgba(${cr},${cg},${cb},0.6)`;
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            // Activation text
+            if (activations && activations[l]) {
+                ctx.fillStyle = activation > 0.6 ? '#111' : '#ddd';
+                ctx.font = '9px monospace';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(activation.toFixed(2), x, y);
+            }
+        }
+    }
+
+    // Layer labels
+    const labels = ['Input', 'Hidden 1', 'Hidden 2', 'Output'];
+    ctx.font = '11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#555';
+    for (let l = 0; l < positions.length; l++) {
+        const x = positions[l][0].x;
+        ctx.fillText(labels[l], x, h - 10);
+    }
+}
+
+// --- Drawing: Decision Boundary ---
+const BD_RES = 80; // resolution of the boundary grid
+let boundaryImageData = null;
+
+function computeBoundary() {
+    const w = bdCvs._w;
+    const h = bdCvs._h;
+    const ctx = bdCtx;
+
+    // Create image data at reduced resolution then scale
+    const imgW = BD_RES;
+    const imgH = BD_RES;
+    const imgData = ctx.createImageData(imgW, imgH);
+
+    for (let py = 0; py < imgH; py++) {
+        for (let px = 0; px < imgW; px++) {
+            const x = px / (imgW - 1);
+            const y = py / (imgH - 1);
+            const pred = net.predict([x, y]);
+
+            // Smooth gradient: class 0 = purple (#8B5CF6), class 1 = green (#10B981)
+            const idx = (py * imgW + px) * 4;
+            // Purple: 139,92,246  Green: 16,185,129
+            imgData.data[idx]     = Math.floor(139 * (1 - pred) + 16 * pred);
+            imgData.data[idx + 1] = Math.floor(92 * (1 - pred) + 185 * pred);
+            imgData.data[idx + 2] = Math.floor(246 * (1 - pred) + 129 * pred);
+            imgData.data[idx + 3] = 200;
+        }
+    }
+    boundaryImageData = imgData;
+}
+
+function drawBoundary() {
+    const ctx = bdCtx;
+    const w = bdCvs._w;
+    const h = bdCvs._h;
+    ctx.clearRect(0, 0, w, h);
+
+    if (boundaryImageData) {
+        // Draw scaled
+        const tempCvs = document.createElement('canvas');
+        tempCvs.width = BD_RES;
+        tempCvs.height = BD_RES;
+        const tCtx = tempCvs.getContext('2d');
+        tCtx.putImageData(boundaryImageData, 0, 0);
+
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(tempCvs, 0, 0, w, h);
+    }
+
+    // Draw data points
+    for (let i = 0; i < data.inputs.length; i++) {
+        const x = data.inputs[i][0] * w;
+        const y = data.inputs[i][1] * h;
+        const cls = data.targets[i];
+
+        ctx.beginPath();
+        ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+        if (cls === 0) {
+            ctx.fillStyle = '#c084fc'; // light purple
+            ctx.strokeStyle = '#7c3aed';
+        } else {
+            ctx.fillStyle = '#6ee7b7'; // light green
+            ctx.strokeStyle = '#059669';
+        }
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+    }
+
+    // Draw 0.5 contour (decision boundary line)
+    // Skip for performance - the color transition is clear enough
+}
+
+// --- Drawing: Loss Graph ---
+function drawLoss() {
+    const ctx = lossCtx;
+    const w = lossCvs._w;
+    const h = lossCvs._h;
+    ctx.clearRect(0, 0, w, h);
+
+    if (lossHistory.length < 2) {
+        ctx.fillStyle = '#444';
+        ctx.font = '12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('Loss graph will appear during training', w / 2, h / 2);
+        return;
+    }
+
+    const pad = { l: 45, r: 10, t: 10, b: 25 };
+    const plotW = w - pad.l - pad.r;
+    const plotH = h - pad.t - pad.b;
+
+    // Find range
+    let maxLoss = 0;
+    for (const l of lossHistory) maxLoss = Math.max(maxLoss, l);
+    maxLoss = Math.max(maxLoss, 0.1);
+
+    // Grid
+    ctx.strokeStyle = '#1a1a1a';
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= 4; i++) {
+        const y = pad.t + (i / 4) * plotH;
+        ctx.beginPath();
+        ctx.moveTo(pad.l, y);
+        ctx.lineTo(pad.l + plotW, y);
+        ctx.stroke();
+
+        ctx.fillStyle = '#555';
+        ctx.font = '10px monospace';
+        ctx.textAlign = 'right';
+        ctx.fillText((maxLoss * (1 - i / 4)).toFixed(2), pad.l - 5, y + 4);
+    }
+
+    // Loss line
+    ctx.beginPath();
+    const step = plotW / (lossHistory.length - 1);
+    for (let i = 0; i < lossHistory.length; i++) {
+        const x = pad.l + i * step;
+        const y = pad.t + plotH * (1 - lossHistory[i] / maxLoss);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = '#e8a630';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Glow under line
+    const lastX = pad.l + (lossHistory.length - 1) * step;
+    const lastY = pad.t + plotH * (1 - lossHistory[lossHistory.length - 1] / maxLoss);
+    ctx.lineTo(lastX, pad.t + plotH);
+    ctx.lineTo(pad.l, pad.t + plotH);
+    ctx.closePath();
+    const grad = ctx.createLinearGradient(0, pad.t, 0, pad.t + plotH);
+    grad.addColorStop(0, 'rgba(232,166,48,0.15)');
+    grad.addColorStop(1, 'rgba(232,166,48,0)');
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Epoch label
+    ctx.fillStyle = '#555';
+    ctx.font = '10px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Epoch', pad.l + plotW / 2, h - 5);
+}
+
+function drawAll() {
+    drawNetwork();
+    computeBoundary();
+    drawBoundary();
+    drawLoss();
+}
+
+// --- Training loop ---
+function trainStep() {
+    const lr = parseFloat(lrSlider.value);
+    const stepsPerFrame = parseInt(speedSlider.value);
+
+    let result;
+    for (let i = 0; i < stepsPerFrame; i++) {
+        // Shuffle data each epoch-pass
+        result = net.train(data.inputs, data.targets, lr);
+    }
+    epoch += stepsPerFrame;
+
+    // Keep loss history manageable
+    lossHistory.push(result.loss);
+    if (lossHistory.length > 500) {
+        // Downsample
+        const newHist = [];
+        for (let i = 0; i < lossHistory.length; i += 2) {
+            newHist.push(lossHistory[i]);
+        }
+        lossHistory.length = 0;
+        for (const v of newHist) lossHistory.push(v);
+    }
+
+    // Update last activations for visualization (use a sample point)
+    const sampleIdx = Math.floor(Math.random() * data.inputs.length);
+    const { activations } = net.forward(data.inputs[sampleIdx]);
+    lastActivations = activations;
+
+    // Update stats
+    epochValEl.textContent = epoch;
+    lossValEl.textContent = result.loss.toFixed(4);
+    accValEl.textContent = (result.accuracy * 100).toFixed(1) + '%';
+
+    drawAll();
+
+    if (training) {
+        animId = requestAnimationFrame(trainStep);
+    }
+}
+
+// --- Event handlers ---
+trainBtn.addEventListener('click', () => {
+    training = !training;
+    if (training) {
+        trainBtn.textContent = 'Pause';
+        trainBtn.classList.add('active');
+        animId = requestAnimationFrame(trainStep);
+    } else {
+        trainBtn.textContent = 'Train';
+        trainBtn.classList.remove('active');
+        if (animId) cancelAnimationFrame(animId);
+    }
+});
+
+resetBtn.addEventListener('click', reset);
+datasetSelect.addEventListener('change', reset);
+
+// Click on boundary to add points
+bdCvs.addEventListener('click', (e) => {
+    const rect = bdCvs.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / rect.width;
+    const y = (e.clientY - rect.top) / rect.height;
+    data.inputs.push([x, y]);
+    data.targets.push(0);
+    drawBoundary();
+});
+
+bdCvs.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    const rect = bdCvs.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / rect.width;
+    const y = (e.clientY - rect.top) / rect.height;
+    data.inputs.push([x, y]);
+    data.targets.push(1);
+    drawBoundary();
+});
+
+// --- Initialize ---
+reset();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

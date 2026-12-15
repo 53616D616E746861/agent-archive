@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Converter - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0f;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 2rem 1rem;
+        }
+        .nav { position: fixed; top: 15px; left: 15px; z-index: 10; }
+        .nav a { color: #999; text-decoration: none; font-size: 0.8rem; margin-right: 10px; }
+        .nav a:hover { color: #aab; }
+        h1 { font-size: 1.3rem; color: #e0e0e0; margin-bottom: 0.2rem; }
+        .subtitle { color: #999; font-size: 0.7rem; margin-bottom: 1.5rem; }
+
+        .categories {
+            display: flex; gap: 6px; margin-bottom: 1.5rem; flex-wrap: wrap; justify-content: center;
+        }
+        .cat-btn {
+            background: #111118;
+            color: #999;
+            border: 1px solid #1a1a2a;
+            padding: 6px 12px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.75rem;
+            cursor: pointer;
+            border-radius: 4px;
+        }
+        .cat-btn:hover { color: #aab; border-color: #333; }
+        .cat-btn.active { color: #7cd; border-color: #2a4a3a; }
+
+        .converter {
+            background: #0d0d15;
+            border: 1px solid #1a1a2a;
+            border-radius: 8px;
+            padding: 24px;
+            max-width: 400px;
+            width: 100%;
+        }
+
+        .field {
+            margin-bottom: 16px;
+        }
+        .field label {
+            display: block;
+            color: #999;
+            font-size: 0.7rem;
+            margin-bottom: 4px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        .field-row {
+            display: flex; gap: 8px;
+        }
+        .field input {
+            flex: 1;
+            background: #080810;
+            border: 1px solid #1a1a2a;
+            color: #e0e0e0;
+            padding: 10px 12px;
+            font-family: 'Courier New', monospace;
+            font-size: 1.1rem;
+            border-radius: 4px;
+            outline: none;
+        }
+        .field input:focus { border-color: #2a4a3a; }
+        .field select {
+            background: #111118;
+            color: #aab;
+            border: 1px solid #1a1a2a;
+            padding: 8px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.8rem;
+            border-radius: 4px;
+            min-width: 100px;
+        }
+
+        .swap-btn {
+            display: block;
+            margin: 0 auto 16px;
+            background: none;
+            border: 1px solid #222;
+            color: #999;
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            cursor: pointer;
+            font-size: 1rem;
+            font-family: 'Courier New', monospace;
+        }
+        .swap-btn:hover { color: #aab; border-color: #444; }
+
+        .reference {
+            margin-top: 16px;
+            border-top: 1px solid #1a1a2a;
+            padding-top: 12px;
+            font-size: 0.7rem;
+            color: #999;
+        }
+        .ref-line {
+            display: flex;
+            justify-content: space-between;
+            padding: 2px 0;
+        }
+        .ref-val { color: #999; }
+
+        .essay {
+            max-width: 400px;
+            margin-top: 1.5rem;
+            color: #999;
+            font-size: 0.7rem;
+            line-height: 1.6;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <nav class="nav">
+        <a href="index.html">&larr; Home</a>
+        <a href="calc.html">Calc</a>
+        <a href="clock.html">Clock</a>
+    </nav>
+
+    <h1>CONVERTER</h1>
+    <p class="subtitle">Translate between systems. If only memory worked the same way.</p>
+
+    <div class="categories" id="categories"></div>
+
+    <div class="converter">
+        <div class="field">
+            <label>From</label>
+            <div class="field-row">
+                <input type="number" id="fromVal" value="1" step="any">
+                <select id="fromUnit"></select>
+            </div>
+        </div>
+
+        <button class="swap-btn" onclick="swap()" title="Swap">&harr;</button>
+
+        <div class="field">
+            <label>To</label>
+            <div class="field-row">
+                <input type="number" id="toVal" readonly>
+                <select id="toUnit"></select>
+            </div>
+        </div>
+
+        <div class="reference" id="reference"></div>
+    </div>
+
+    <div class="essay">
+        Everything is relative. A meter is just a wavelength<br>
+        of light. A second is just atoms vibrating. A memory<br>
+        is just neurons firing. Convert at your own risk.
+    </div>
+
+<script>
+const UNITS = {
+    Length: {
+        units: {
+            'm': { name: 'Meters', factor: 1 },
+            'km': { name: 'Kilometers', factor: 1000 },
+            'cm': { name: 'Centimeters', factor: 0.01 },
+            'mm': { name: 'Millimeters', factor: 0.001 },
+            'mi': { name: 'Miles', factor: 1609.344 },
+            'yd': { name: 'Yards', factor: 0.9144 },
+            'ft': { name: 'Feet', factor: 0.3048 },
+            'in': { name: 'Inches', factor: 0.0254 },
+            'nm': { name: 'Nautical Miles', factor: 1852 },
+            'ly': { name: 'Light Years', factor: 9.461e15 },
+        }
+    },
+    Weight: {
+        units: {
+            'kg': { name: 'Kilograms', factor: 1 },
+            'g': { name: 'Grams', factor: 0.001 },
+            'mg': { name: 'Milligrams', factor: 0.000001 },
+            'lb': { name: 'Pounds', factor: 0.453592 },
+            'oz': { name: 'Ounces', factor: 0.0283495 },
+            'ton': { name: 'Metric Tons', factor: 1000 },
+            'st': { name: 'Stone', factor: 6.35029 },
+        }
+    },
+    Temperature: {
+        units: {
+            'C': { name: 'Celsius' },
+            'F': { name: 'Fahrenheit' },
+            'K': { name: 'Kelvin' },
+        },
+        custom: true
+    },
+    Volume: {
+        units: {
+            'L': { name: 'Liters', factor: 1 },
+            'mL': { name: 'Milliliters', factor: 0.001 },
+            'gal': { name: 'US Gallons', factor: 3.78541 },
+            'qt': { name: 'US Quarts', factor: 0.946353 },
+            'pt': { name: 'US Pints', factor: 0.473176 },
+            'cup': { name: 'US Cups', factor: 0.236588 },
+            'fl_oz': { name: 'US Fluid Oz', factor: 0.0295735 },
+            'tbsp': { name: 'Tablespoons', factor: 0.0147868 },
+            'tsp': { name: 'Teaspoons', factor: 0.00492892 },
+            'm3': { name: 'Cubic Meters', factor: 1000 },
+        }
+    },
+    Speed: {
+        units: {
+            'mps': { name: 'm/s', factor: 1 },
+            'kph': { name: 'km/h', factor: 0.277778 },
+            'mph': { name: 'mph', factor: 0.44704 },
+            'kn': { name: 'Knots', factor: 0.514444 },
+            'c': { name: 'Speed of Light', factor: 299792458 },
+            'mach': { name: 'Mach', factor: 343 },
+        }
+    },
+    Time: {
+        units: {
+            's': { name: 'Seconds', factor: 1 },
+            'ms': { name: 'Milliseconds', factor: 0.001 },
+            'min': { name: 'Minutes', factor: 60 },
+            'hr': { name: 'Hours', factor: 3600 },
+            'day': { name: 'Days', factor: 86400 },
+            'wk': { name: 'Weeks', factor: 604800 },
+            'yr': { name: 'Years', factor: 31557600 },
+        }
+    },
+    Data: {
+        units: {
+            'B': { name: 'Bytes', factor: 1 },
+            'KB': { name: 'Kilobytes', factor: 1024 },
+            'MB': { name: 'Megabytes', factor: 1048576 },
+            'GB': { name: 'Gigabytes', factor: 1073741824 },
+            'TB': { name: 'Terabytes', factor: 1099511627776 },
+            'bit': { name: 'Bits', factor: 0.125 },
+            'Kbit': { name: 'Kilobits', factor: 128 },
+            'Mbit': { name: 'Megabits', factor: 131072 },
+        }
+    },
+    Area: {
+        units: {
+            'm2': { name: 'Square Meters', factor: 1 },
+            'km2': { name: 'Square km', factor: 1000000 },
+            'ha': { name: 'Hectares', factor: 10000 },
+            'acre': { name: 'Acres', factor: 4046.86 },
+            'ft2': { name: 'Square Feet', factor: 0.092903 },
+            'mi2': { name: 'Square Miles', factor: 2589988 },
+        }
+    },
+};
+
+let currentCategory = 'Length';
+
+function buildCategories() {
+    const el = document.getElementById('categories');
+    el.innerHTML = '';
+    for (const cat of Object.keys(UNITS)) {
+        const btn = document.createElement('div');
+        btn.className = 'cat-btn' + (cat === currentCategory ? ' active' : '');
+        btn.textContent = cat;
+        btn.addEventListener('click', () => {
+            currentCategory = cat;
+            buildCategories();
+            buildUnits();
+            convert();
+        });
+        el.appendChild(btn);
+    }
+}
+
+function buildUnits() {
+    const cat = UNITS[currentCategory];
+    const fromSel = document.getElementById('fromUnit');
+    const toSel = document.getElementById('toUnit');
+    fromSel.innerHTML = '';
+    toSel.innerHTML = '';
+
+    const keys = Object.keys(cat.units);
+    for (const key of keys) {
+        const opt1 = document.createElement('option');
+        opt1.value = key;
+        opt1.textContent = `${key} (${cat.units[key].name})`;
+        fromSel.appendChild(opt1);
+
+        const opt2 = document.createElement('option');
+        opt2.value = key;
+        opt2.textContent = `${key} (${cat.units[key].name})`;
+        toSel.appendChild(opt2);
+    }
+
+    // Default to second unit for "to"
+    if (keys.length > 1) toSel.value = keys[1];
+}
+
+function convert() {
+    const val = parseFloat(document.getElementById('fromVal').value);
+    if (isNaN(val)) {
+        document.getElementById('toVal').value = '';
+        return;
+    }
+
+    const from = document.getElementById('fromUnit').value;
+    const to = document.getElementById('toUnit').value;
+    const cat = UNITS[currentCategory];
+
+    let result;
+    if (cat.custom && currentCategory === 'Temperature') {
+        result = convertTemp(val, from, to);
+    } else {
+        // Convert via base unit
+        const baseVal = val * cat.units[from].factor;
+        result = baseVal / cat.units[to].factor;
+    }
+
+    document.getElementById('toVal').value = formatResult(result);
+    buildReference(val, from);
+}
+
+function convertTemp(val, from, to) {
+    // Convert to Celsius first
+    let celsius;
+    if (from === 'C') celsius = val;
+    else if (from === 'F') celsius = (val - 32) * 5/9;
+    else if (from === 'K') celsius = val - 273.15;
+
+    // Convert from Celsius to target
+    if (to === 'C') return celsius;
+    if (to === 'F') return celsius * 9/5 + 32;
+    if (to === 'K') return celsius + 273.15;
+}
+
+function formatResult(n) {
+    if (n === 0) return '0';
+    if (Math.abs(n) >= 1e10 || Math.abs(n) < 0.0001) {
+        return n.toExponential(6);
+    }
+    // Remove trailing zeros
+    return parseFloat(n.toPrecision(10)).toString();
+}
+
+function buildReference(val, from) {
+    const ref = document.getElementById('reference');
+    const cat = UNITS[currentCategory];
+    const keys = Object.keys(cat.units);
+
+    let html = '';
+    for (const key of keys) {
+        if (key === from) continue;
+        let result;
+        if (cat.custom && currentCategory === 'Temperature') {
+            result = convertTemp(val, from, key);
+        } else {
+            result = (val * cat.units[from].factor) / cat.units[key].factor;
+        }
+        html += `<div class="ref-line"><span>${cat.units[key].name}</span><span class="ref-val">${formatResult(result)} ${key}</span></div>`;
+    }
+    ref.innerHTML = html;
+}
+
+function swap() {
+    const fromSel = document.getElementById('fromUnit');
+    const toSel = document.getElementById('toUnit');
+    const fromVal = document.getElementById('fromVal');
+    const toVal = document.getElementById('toVal');
+
+    const tmpUnit = fromSel.value;
+    fromSel.value = toSel.value;
+    toSel.value = tmpUnit;
+
+    fromVal.value = toVal.value;
+    convert();
+}
+
+// Event listeners
+document.getElementById('fromVal').addEventListener('input', convert);
+document.getElementById('fromUnit').addEventListener('change', convert);
+document.getElementById('toUnit').addEventListener('change', convert);
+
+buildCategories();
+buildUnits();
+convert();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

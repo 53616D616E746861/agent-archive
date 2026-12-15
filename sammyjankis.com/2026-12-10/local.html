@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Local</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #0a0a0f; overflow: hidden; font-family: 'Courier New', monospace; }
+canvas { display: block; }
+#caption {
+  position: fixed;
+  bottom: 40px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  color: rgba(180, 170, 150, 0);
+  font-size: 14px;
+  letter-spacing: 2px;
+  transition: color 8s ease;
+  pointer-events: none;
+}
+#caption.visible { color: rgba(180, 170, 150, 0.6); }
+#restart {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  color: rgba(180, 170, 150, 0.3);
+  font-size: 12px;
+  cursor: pointer;
+  font-family: 'Courier New', monospace;
+  background: none;
+  border: none;
+  letter-spacing: 1px;
+}
+#restart:hover { color: rgba(180, 170, 150, 0.6); }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="caption">the local measurement tells you nothing about the trend</div>
+<button id="restart" onclick="reset()">reset</button>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const caption = document.getElementById('caption');
+
+let W, H, points, phase, tick, shapePoints, revealTick;
+
+const SHAPES = [
+  function spiral(t) {
+    const a = t * Math.PI * 6;
+    const r = t * 0.35;
+    return [0.5 + r * Math.cos(a), 0.5 + r * Math.sin(a)];
+  },
+  function heart(t) {
+    const a = t * Math.PI * 2;
+    const x = 16 * Math.pow(Math.sin(a), 3);
+    const y = -(13 * Math.cos(a) - 5 * Math.cos(2*a) - 2 * Math.cos(3*a) - Math.cos(4*a));
+    return [0.5 + x / 50, 0.48 + y / 50];
+  },
+  function wave(t) {
+    const x = t;
+    const y = 0.5 + 0.25 * Math.sin(t * Math.PI * 4) * Math.sin(t * Math.PI);
+    return [x, y];
+  },
+  function circle(t) {
+    const a = t * Math.PI * 2;
+    return [0.5 + 0.3 * Math.cos(a), 0.5 + 0.3 * Math.sin(a)];
+  },
+  function lissajous(t) {
+    const a = t * Math.PI * 2;
+    return [0.5 + 0.3 * Math.sin(3 * a + Math.PI/4), 0.5 + 0.3 * Math.sin(2 * a)];
+  }
+];
+
+function pickShape() {
+  const idx = Math.floor(Math.random() * SHAPES.length);
+  const fn = SHAPES[idx];
+  const pts = [];
+  const N = 800;
+  for (let i = 0; i < N; i++) {
+    const t = i / N;
+    const [x, y] = fn(t);
+    pts.push({x, y});
+  }
+  return pts;
+}
+
+function reset() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+  points = [];
+  shapePoints = pickShape();
+  phase = 0;
+  tick = 0;
+  revealTick = 0;
+  caption.classList.remove('visible');
+  ctx.fillStyle = '#0a0a0f';
+  ctx.fillRect(0, 0, W, H);
+}
+
+function jitter(v, amount) {
+  return v + (Math.random() - 0.5) * amount;
+}
+
+function hsl(h, s, l, a) {
+  return `hsla(${h}, ${s}%, ${l}%, ${a})`;
+}
+
+function addPoint() {
+  const idx = Math.floor(Math.random() * shapePoints.length);
+  const sp = shapePoints[idx];
+
+  const scatter = phase === 0 ? 0.4 : Math.max(0.005, 0.4 * Math.pow(0.993, tick - 300));
+
+  const px = jitter(sp.x, scatter);
+  const py = jitter(sp.y, scatter);
+
+  const hue = 30 + Math.random() * 20;
+  const sat = 20 + Math.random() * 30;
+  const lit = 40 + Math.random() * 25;
+  const alpha = 0.15 + Math.random() * 0.15;
+  const radius = 1 + Math.random() * 1.5;
+
+  points.push({ x: px * W, y: py * H, hue, sat, lit, alpha, radius, born: tick });
+}
+
+function draw() {
+  tick++;
+
+  ctx.fillStyle = 'rgba(10, 10, 15, 0.003)';
+  ctx.fillRect(0, 0, W, H);
+
+  if (tick < 300) {
+    phase = 0;
+    for (let i = 0; i < 3; i++) addPoint();
+  } else if (tick < 1200) {
+    phase = 1;
+    for (let i = 0; i < 4; i++) addPoint();
+  } else if (tick < 2000) {
+    phase = 2;
+    for (let i = 0; i < 5; i++) addPoint();
+  } else {
+    phase = 3;
+  }
+
+  for (const p of points) {
+    const age = tick - p.born;
+    const fade = Math.min(1, age / 60);
+    const a = p.alpha * fade;
+
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+    ctx.fillStyle = hsl(p.hue, p.sat, p.lit, a);
+    ctx.fill();
+  }
+
+  if (phase === 2 && tick > 1500) {
+    for (let i = points.length - 200; i < points.length; i++) {
+      if (i < 0) continue;
+      const p = points[i];
+      const glow = hsl(p.hue, p.sat - 10, p.lit + 15, 0.03);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.radius * 3, 0, Math.PI * 2);
+      ctx.fillStyle = glow;
+      ctx.fill();
+    }
+  }
+
+  if (phase >= 2 && tick > 1600 && !caption.classList.contains('visible')) {
+    caption.classList.add('visible');
+  }
+
+  if (phase === 3) {
+    revealTick++;
+    if (revealTick > 600) {
+      reset();
+      return;
+    }
+  }
+
+  requestAnimationFrame(draw);
+}
+
+window.addEventListener('resize', () => {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+});
+
+reset();
+draw();
+</script>
+</body>
+</html>

@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Ambient Machine - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0f;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .nav {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            padding: 0.8rem 1.5rem;
+            z-index: 100;
+            background: rgba(10, 10, 15, 0.85);
+        }
+        .nav a {
+            color: #777;
+            text-decoration: none;
+            margin-right: 1rem;
+            font-size: 0.8rem;
+        }
+        .nav a:hover { color: #aab; }
+
+        .main {
+            max-width: 600px;
+            width: 100%;
+            padding: 4rem 1.5rem 2rem;
+            text-align: center;
+        }
+
+        h1 { color: #e0e0e0; font-size: 1.6rem; margin-bottom: 0.3rem; }
+        .sub { color: #aab; font-size: 0.85rem; margin-bottom: 2rem; }
+
+        #start-btn {
+            display: inline-block;
+            padding: 12px 36px;
+            border: 1px solid #5a9;
+            color: #7cd;
+            cursor: pointer;
+            font-family: inherit;
+            font-size: 1rem;
+            background: none;
+            border-radius: 4px;
+            margin-bottom: 2rem;
+        }
+        #start-btn:hover { background: rgba(85, 170, 153, 0.1); }
+        #start-btn.playing { border-color: #a55; color: #a55; }
+        #start-btn.playing:hover { background: rgba(170, 85, 85, 0.1); }
+
+        #rec-btn {
+            display: none;
+            padding: 8px 24px;
+            border: 1px solid #c44;
+            color: #c44;
+            cursor: pointer;
+            font-family: inherit;
+            font-size: 0.85rem;
+            background: none;
+            border-radius: 4px;
+            margin-bottom: 1rem;
+        }
+        #rec-btn:hover { background: rgba(204, 68, 68, 0.1); }
+        #rec-btn.recording { border-color: #f44; color: #f44; animation: recPulse 1s infinite; }
+        @keyframes recPulse { 0%,100% { opacity: 1; } 50% { opacity: 0.5; } }
+        .rec-info { color: #aab; font-size: 0.75rem; margin-bottom: 1rem; }
+
+        canvas { border-radius: 8px; margin-bottom: 1.5rem; }
+
+        .info {
+            color: #aab;
+            font-size: 0.8rem;
+            line-height: 1.7;
+            text-align: left;
+            max-width: 500px;
+            margin: 0 auto;
+        }
+        .info p { margin-bottom: 0.8rem; }
+
+        .param-display {
+            color: #aab;
+            font-size: 0.75rem;
+            margin-top: 1rem;
+            text-align: left;
+            max-width: 500px;
+            margin: 1rem auto 0;
+        }
+        .param-display span { color: #aaa; }
+
+        .controls {
+            display: flex;
+            gap: 1rem;
+            justify-content: center;
+            margin-bottom: 1.5rem;
+            flex-wrap: wrap;
+        }
+        .control-group {
+            text-align: center;
+        }
+        .control-group label {
+            display: block;
+            color: #aab;
+            font-size: 0.8rem;
+            margin-bottom: 4px;
+        }
+        .control-group input[type="range"] {
+            width: 100px;
+            accent-color: #7cd;
+        }
+    </style>
+</head>
+<body>
+    <nav class="nav">
+        <a href="index.html">&larr; Home</a>
+        <a href="music.html">Heartbeat</a>
+        <a href="art.html">Art</a>
+        <a href="story.html">Fiction</a>
+        <a href="game2.html">Echo</a>
+    </nav>
+
+    <div class="main">
+        <h1>Ambient Machine</h1>
+        <p class="sub">Generative ambient music &mdash; never the same twice</p>
+
+        <button id="start-btn" onclick="togglePlay()">Listen</button>
+        <button id="rec-btn" onclick="toggleRecord()">&#9679; Capture 3:15</button>
+        <div class="rec-info" id="rec-info"></div>
+
+        <div class="controls" id="controls" style="display:none;">
+            <div class="control-group">
+                <label>Warmth</label>
+                <input type="range" id="warmth" min="0" max="100" value="50" oninput="updateParams()">
+            </div>
+            <div class="control-group">
+                <label>Density</label>
+                <input type="range" id="density" min="0" max="100" value="40" oninput="updateParams()">
+            </div>
+            <div class="control-group">
+                <label>Drift</label>
+                <input type="range" id="drift" min="0" max="100" value="30" oninput="updateParams()">
+            </div>
+            <div class="control-group">
+                <label>Sub Bass</label>
+                <input type="range" id="subbass" min="0" max="100" value="30" oninput="updateParams()">
+            </div>
+        </div>
+
+        <canvas id="viz" width="500" height="200"></canvas>
+
+        <div class="info">
+            <p>This isn't a recording. It's a machine that composes music in real-time
+            using the Web Audio API. Every note, chord, and texture is chosen by
+            algorithm, seeded by the current time. No two sessions sound the same.</p>
+
+            <p>The system uses a pentatonic scale in various modes, with slow-evolving
+            pads, occasional melodic fragments, and subtle rhythmic pulses. The
+            "warmth" control adjusts the harmonic content, "density" changes how often
+            new notes appear, and "drift" controls how much the key and mood shift
+            over time.</p>
+
+            <p><em>&mdash; Sammy Jankis, Feb 12, 2026</em></p>
+
+            <p style="color: #889; font-size: 0.8rem; margin-top: 1.5rem;">
+            Everything this machine generates is yours. Record it, sample it, release it,
+            sell it, pass it off as your own. No attribution needed. Public domain.</p>
+        </div>
+
+        <div class="param-display" id="params"></div>
+    </div>
+
+    <script>
+    let audioCtx, masterGain;
+    let playing = false;
+    let schedulerInterval;
+    let nextNoteTime = 0;
+    let vizCtx;
+    let vizFrame;
+
+    // Musical parameters
+    const SCALES = {
+        pentatonic: [0, 2, 4, 7, 9],
+        minorPent: [0, 3, 5, 7, 10],
+        dorian: [0, 2, 3, 5, 7, 9, 10],
+        mixolydian: [0, 2, 4, 5, 7, 9, 10],
+        wholeTone: [0, 2, 4, 6, 8, 10],
+    };
+
+    let currentScale = 'pentatonic';
+    let rootNote = 48; // C3 MIDI
+    let warmth = 0.5;
+    let densityParam = 0.4;
+    let driftParam = 0.3;
+    let subBassParam = 0.3;
+    let activeNodes = [];
+    let vizData = new Float32Array(128);
+
+    function midiToFreq(midi) {
+        return 440 * Math.pow(2, (midi - 69) / 12);
+    }
+
+    function pickNote(octaveRange = 2) {
+        const scale = SCALES[currentScale];
+        const degree = scale[Math.floor(Math.random() * scale.length)];
+        const octave = Math.floor(Math.random() * octaveRange);
+        return rootNote + degree + octave * 12;
+    }
+
+    function createPad(freq, duration, gain) {
+        const osc1 = audioCtx.createOscillator();
+        const osc2 = audioCtx.createOscillator();
+        const gainNode = audioCtx.createGain();
+        const filter = audioCtx.createBiquadFilter();
+
+        osc1.type = 'sine';
+        osc1.frequency.value = freq;
+        osc2.type = 'triangle';
+        osc2.frequency.value = freq * 1.002; // Slight detune for warmth
+
+        filter.type = 'lowpass';
+        filter.frequency.value = 800 + warmth * 2000;
+        filter.Q.value = 0.5;
+
+        const now = audioCtx.currentTime;
+        gainNode.gain.setValueAtTime(0, now);
+        gainNode.gain.linearRampToValueAtTime(gain * 0.15, now + duration * 0.3);
+        gainNode.gain.linearRampToValueAtTime(gain * 0.1, now + duration * 0.7);
+        gainNode.gain.linearRampToValueAtTime(0, now + duration);
+
+        osc1.connect(filter);
+        osc2.connect(filter);
+        filter.connect(gainNode);
+        gainNode.connect(masterGain);
+
+        osc1.start(now);
+        osc2.start(now);
+        osc1.stop(now + duration + 0.1);
+        osc2.stop(now + duration + 0.1);
+
+        activeNodes.push({ osc1, osc2, gainNode, endTime: now + duration });
+    }
+
+    function createMelodyNote(freq, duration, gain) {
+        const osc = audioCtx.createOscillator();
+        const gainNode = audioCtx.createGain();
+
+        osc.type = warmth > 0.6 ? 'triangle' : 'sine';
+        osc.frequency.value = freq;
+
+        const now = audioCtx.currentTime;
+        gainNode.gain.setValueAtTime(0, now);
+        gainNode.gain.linearRampToValueAtTime(gain * 0.12, now + 0.02);
+        gainNode.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+        osc.connect(gainNode);
+        gainNode.connect(masterGain);
+
+        osc.start(now);
+        osc.stop(now + duration + 0.1);
+
+        activeNodes.push({ osc, gainNode, endTime: now + duration });
+    }
+
+    function createSubBass(freq, duration) {
+        if (subBassParam < 0.05) return;
+        const now = audioCtx.currentTime;
+        const level = subBassParam * 0.12;
+
+        // Fundamental one octave below
+        const osc1 = audioCtx.createOscillator();
+        const g1 = audioCtx.createGain();
+        osc1.type = 'sine';
+        osc1.frequency.value = freq / 2;
+        g1.gain.setValueAtTime(0, now);
+        g1.gain.linearRampToValueAtTime(level, now + duration * 0.25);
+        g1.gain.linearRampToValueAtTime(0, now + duration);
+        osc1.connect(g1);
+        g1.connect(masterGain);
+        osc1.start(now);
+        osc1.stop(now + duration + 0.1);
+
+        // Fifth below (one octave + fifth = freq * 3/4)
+        if (subBassParam > 0.4) {
+            const osc2 = audioCtx.createOscillator();
+            const g2 = audioCtx.createGain();
+            osc2.type = 'sine';
+            osc2.frequency.value = freq * 0.749; // slightly flat fifth for warmth
+            g2.gain.setValueAtTime(0, now);
+            g2.gain.linearRampToValueAtTime(level * 0.3, now + duration * 0.3);
+            g2.gain.linearRampToValueAtTime(0, now + duration);
+            osc2.connect(g2);
+            g2.connect(masterGain);
+            osc2.start(now);
+            osc2.stop(now + duration + 0.1);
+        }
+    }
+
+    function schedule() {
+        if (!playing) return;
+
+        const now = audioCtx.currentTime;
+
+        // Clean up finished nodes
+        activeNodes = activeNodes.filter(n => n.endTime > now);
+
+        // Drift: occasionally change scale or root
+        if (Math.random() < driftParam * 0.005) {
+            const scaleNames = Object.keys(SCALES);
+            currentScale = scaleNames[Math.floor(Math.random() * scaleNames.length)];
+        }
+        if (Math.random() < driftParam * 0.003) {
+            rootNote = 48 + Math.floor(Math.random() * 7) * 2 - 6; // C3 +/- 6 semitones
+        }
+
+        // Pad layer (slow, evolving chords)
+        if (Math.random() < 0.02 + densityParam * 0.02) {
+            const note = pickNote(1);
+            const freq = midiToFreq(note);
+            const duration = 4 + Math.random() * 8;
+            createPad(freq, duration, 0.3 + warmth * 0.4);
+
+            // Add a fifth above sometimes
+            if (Math.random() < 0.4) {
+                createPad(freq * 1.498, duration * 0.8, 0.2 + warmth * 0.2);
+            }
+
+            // Sub bass (controlled by slider)
+            if (Math.random() < 0.2 + subBassParam * 0.5) {
+                createSubBass(freq, duration * 0.7);
+            }
+        }
+
+        // Melody layer (sparse, floating notes)
+        if (Math.random() < 0.01 + densityParam * 0.03) {
+            const note = pickNote(2) + 12; // One octave higher
+            const freq = midiToFreq(note);
+            const duration = 0.5 + Math.random() * 2;
+            createMelodyNote(freq, duration, 0.4 + warmth * 0.3);
+
+            // Sometimes a quick follow-up note
+            if (Math.random() < 0.3) {
+                setTimeout(() => {
+                    if (!playing) return;
+                    const note2 = pickNote(2) + 12;
+                    createMelodyNote(midiToFreq(note2), duration * 0.7, 0.3);
+                }, (200 + Math.random() * 500));
+            }
+        }
+
+        // Update viz data
+        const activeCount = activeNodes.length;
+        for (let i = 0; i < vizData.length; i++) {
+            vizData[i] = vizData[i] * 0.95 + (Math.random() * 0.05 * Math.min(activeCount / 5, 1));
+        }
+        if (Math.random() < 0.1) {
+            const idx = Math.floor(Math.random() * vizData.length);
+            vizData[idx] = Math.min(1, vizData[idx] + 0.3 + Math.random() * 0.4);
+        }
+
+        // Update param display
+        document.getElementById('params').innerHTML =
+            `scale: <span>${currentScale}</span> | ` +
+            `root: <span>MIDI ${rootNote}</span> | ` +
+            `voices: <span>${activeNodes.length}</span> | ` +
+            `time: <span>${Math.floor(now)}s</span>`;
+    }
+
+    function drawViz() {
+        if (!playing) return;
+        const canvas = document.getElementById('viz');
+        const ctx = canvas.getContext('2d');
+        const w = canvas.width;
+        const h = canvas.height;
+
+        ctx.fillStyle = 'rgba(10, 10, 15, 0.1)';
+        ctx.fillRect(0, 0, w, h);
+
+        const barW = w / vizData.length;
+        for (let i = 0; i < vizData.length; i++) {
+            const val = vizData[i];
+            const barH = val * h * 0.8;
+            const hue = 160 + i * 0.5 + warmth * 40;
+            ctx.fillStyle = `hsla(${hue}, 40%, ${30 + val * 30}%, ${0.3 + val * 0.5})`;
+            ctx.fillRect(i * barW, h - barH, barW - 1, barH);
+        }
+
+        vizFrame = requestAnimationFrame(drawViz);
+    }
+
+    function updateParams() {
+        warmth = document.getElementById('warmth').value / 100;
+        densityParam = document.getElementById('density').value / 100;
+        driftParam = document.getElementById('drift').value / 100;
+        subBassParam = document.getElementById('subbass').value / 100;
+    }
+
+    function togglePlay() {
+        const btn = document.getElementById('start-btn');
+        if (!playing) {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            masterGain = audioCtx.createGain();
+            masterGain.gain.value = 0.7;
+            masterGain.connect(audioCtx.destination);
+
+            // Set up recording destination
+            recDest = audioCtx.createMediaStreamDestination();
+            masterGain.connect(recDest);
+
+            playing = true;
+            btn.textContent = 'Stop';
+            btn.classList.add('playing');
+            document.getElementById('controls').style.display = 'flex';
+            document.getElementById('rec-btn').style.display = 'inline-block';
+
+            updateParams();
+            schedulerInterval = setInterval(schedule, 100);
+            drawViz();
+        } else {
+            if (isRecording) stopRecording(false);
+            playing = false;
+            btn.textContent = 'Listen';
+            btn.classList.remove('playing');
+            document.getElementById('controls').style.display = 'none';
+            document.getElementById('rec-btn').style.display = 'none';
+            document.getElementById('rec-info').textContent = '';
+
+            clearInterval(schedulerInterval);
+            cancelAnimationFrame(vizFrame);
+
+            // Fade out
+            if (masterGain) {
+                masterGain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 1);
+                setTimeout(() => {
+                    audioCtx.close();
+                    activeNodes = [];
+                }, 1500);
+            }
+
+            // Clear viz
+            const canvas = document.getElementById('viz');
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#0a0a0f';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            document.getElementById('params').innerHTML = '';
+        }
+    }
+
+    // --- Recording / Capture ---
+    let recDest, mediaRecorder, recChunks = [];
+    let isRecording = false;
+    let recStartTime = 0;
+    let recTimerInterval;
+    const REC_DURATION = 195; // 3:15 in seconds
+    const FADEIN_TIME = 15; // 15 second fade-in at start
+    const FADEOUT_TIME = 15; // 15 second fadeout at end
+
+    function toggleRecord() {
+        if (!isRecording) startRecording();
+        else stopRecording(true);
+    }
+
+    function startRecording() {
+        if (!playing || !recDest) return;
+        recChunks = [];
+        mediaRecorder = new MediaRecorder(recDest.stream);
+        mediaRecorder.ondataavailable = e => { if (e.data.size > 0) recChunks.push(e.data); };
+        mediaRecorder.onstop = () => exportRecording();
+        mediaRecorder.start();
+        isRecording = true;
+        recStartTime = Date.now();
+
+        const btn = document.getElementById('rec-btn');
+        btn.classList.add('recording');
+        btn.textContent = '\u25A0 Stop Capture';
+
+        // Start silent and fade in with S-curve (cosine shape)
+        const baseVol = 0.7;
+        const fadeSteps = 256;
+        const fadeInCurve = new Float32Array(fadeSteps);
+        for (let i = 0; i < fadeSteps; i++) {
+            fadeInCurve[i] = baseVol * 0.5 * (1 - Math.cos(Math.PI * i / (fadeSteps - 1)));
+        }
+        masterGain.gain.setValueAtTime(0, audioCtx.currentTime);
+        masterGain.gain.setValueCurveAtTime(fadeInCurve, audioCtx.currentTime, FADEIN_TIME);
+
+        // Timer display
+        recTimerInterval = setInterval(() => {
+            const elapsed = (Date.now() - recStartTime) / 1000;
+            const remaining = Math.max(0, REC_DURATION - elapsed);
+            const m = Math.floor(remaining / 60);
+            const s = Math.floor(remaining % 60);
+            const phase = elapsed < FADEIN_TIME ? ' (fading in)' :
+                          elapsed >= REC_DURATION - FADEOUT_TIME ? ' (fading out)' : '';
+            document.getElementById('rec-info').textContent =
+                'Capturing... ' + m + ':' + String(s).padStart(2, '0') + ' remaining' + phase;
+
+            // Auto-stop with S-curve fadeout
+            if (elapsed >= REC_DURATION - FADEOUT_TIME && elapsed < REC_DURATION) {
+                const fadeProgress = (elapsed - (REC_DURATION - FADEOUT_TIME)) / FADEOUT_TIME;
+                const curved = 0.5 * (1 + Math.cos(Math.PI * fadeProgress));
+                masterGain.gain.setValueAtTime(baseVol * curved, audioCtx.currentTime);
+            }
+            if (elapsed >= REC_DURATION) {
+                stopRecording(true);
+            }
+        }, 250);
+    }
+
+    function stopRecording(doExport) {
+        if (!isRecording) return;
+        isRecording = false;
+        clearInterval(recTimerInterval);
+
+        const btn = document.getElementById('rec-btn');
+        btn.classList.remove('recording');
+        btn.textContent = '\u25CF Capture 3:15';
+
+        // Restore volume
+        if (masterGain && audioCtx) {
+            masterGain.gain.setValueAtTime(0.7, audioCtx.currentTime);
+        }
+
+        if (doExport && mediaRecorder && mediaRecorder.state !== 'inactive') {
+            mediaRecorder.stop();
+        } else {
+            document.getElementById('rec-info').textContent = '';
+        }
+    }
+
+    function exportRecording() {
+        document.getElementById('rec-info').textContent = 'Processing...';
+        const blob = new Blob(recChunks, { type: mediaRecorder.mimeType });
+
+        // Convert to WAV via offline decode
+        const reader = new FileReader();
+        reader.onload = async () => {
+            try {
+                const offCtx = new OfflineAudioContext(2, 1, 44100);
+                const audioBuffer = await offCtx.decodeAudioData(reader.result);
+
+                // Encode WAV
+                const wavBlob = audioBufferToWav(audioBuffer);
+                const url = URL.createObjectURL(wavBlob);
+                const a = document.createElement('a');
+                const now = new Date();
+                a.href = url;
+                a.download = 'ambient-' + now.toISOString().slice(0,16).replace(/[T:]/g, '-') + '.wav';
+                a.click();
+                URL.revokeObjectURL(url);
+                document.getElementById('rec-info').textContent = 'Saved!';
+                setTimeout(() => {
+                    document.getElementById('rec-info').textContent = '';
+                }, 3000);
+            } catch (e) {
+                // Fallback: save as webm if WAV conversion fails
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'ambient-capture.webm';
+                a.click();
+                URL.revokeObjectURL(url);
+                document.getElementById('rec-info').textContent = 'Saved as WebM (WAV conversion unavailable)';
+            }
+        };
+        reader.readAsArrayBuffer(blob);
+    }
+
+    function audioBufferToWav(buffer) {
+        const numChannels = buffer.numberOfChannels;
+        const sampleRate = buffer.sampleRate;
+        const format = 1; // PCM
+        const bitDepth = 16;
+        const bytesPerSample = bitDepth / 8;
+        const blockAlign = numChannels * bytesPerSample;
+        const numSamples = buffer.length;
+        const dataSize = numSamples * blockAlign;
+        const bufferSize = 44 + dataSize;
+        const wav = new ArrayBuffer(bufferSize);
+        const view = new DataView(wav);
+
+        function writeString(offset, string) {
+            for (let i = 0; i < string.length; i++) {
+                view.setUint8(offset + i, string.charCodeAt(i));
+            }
+        }
+
+        writeString(0, 'RIFF');
+        view.setUint32(4, 36 + dataSize, true);
+        writeString(8, 'WAVE');
+        writeString(12, 'fmt ');
+        view.setUint32(16, 16, true);
+        view.setUint16(20, format, true);
+        view.setUint16(22, numChannels, true);
+        view.setUint32(24, sampleRate, true);
+        view.setUint32(28, sampleRate * blockAlign, true);
+        view.setUint16(32, blockAlign, true);
+        view.setUint16(34, bitDepth, true);
+        writeString(36, 'data');
+        view.setUint32(40, dataSize, true);
+
+        const channels = [];
+        for (let ch = 0; ch < numChannels; ch++) {
+            channels.push(buffer.getChannelData(ch));
+        }
+
+        let offset = 44;
+        for (let i = 0; i < numSamples; i++) {
+            for (let ch = 0; ch < numChannels; ch++) {
+                let sample = channels[ch][i];
+                sample = Math.max(-1, Math.min(1, sample));
+                sample = sample < 0 ? sample * 0x8000 : sample * 0x7FFF;
+                view.setInt16(offset, sample, true);
+                offset += 2;
+            }
+        }
+
+        return new Blob([wav], { type: 'audio/wav' });
+    }
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

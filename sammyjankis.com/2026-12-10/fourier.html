@@ -1,0 +1,784 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fourier Series</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    background: #0a0a0a;
+    color: #c0c0c0;
+    font-family: 'Courier New', Courier, monospace;
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+    user-select: none;
+}
+#controls {
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    z-index: 10;
+    padding: 6px 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    background: rgba(10,10,10,0.94);
+    border-bottom: 1px solid #1a1a1a;
+    font-size: 12px;
+}
+#controls a { color: #999; text-decoration: none; font-size: 12px; }
+#controls a:hover { color: #fff; }
+#controls label { color: #999; font-size: 11px; }
+#controls select, #controls button {
+    background: #141414;
+    color: #aab;
+    border: 1px solid #2a2a2a;
+    padding: 3px 7px;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 11px;
+    cursor: pointer;
+    border-radius: 2px;
+    transition: all 0.15s;
+}
+#controls select:hover, #controls button:hover {
+    border-color: #4a9eff;
+    color: #ccc;
+}
+#controls button.active {
+    background: #1a3a5c;
+    color: #4a9eff;
+    border-color: #4a9eff;
+}
+input[type="range"] {
+    -webkit-appearance: none;
+    background: #1a1a1a;
+    height: 3px;
+    border-radius: 2px;
+    outline: none;
+    vertical-align: middle;
+}
+input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 12px; height: 12px;
+    background: #4a9eff;
+    border-radius: 50%;
+    cursor: pointer;
+}
+.ctrl-group {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+.ctrl-group .val {
+    color: #4a9eff;
+    min-width: 24px;
+    text-align: right;
+    font-size: 11px;
+}
+#terms { width: 100px; }
+#speed { width: 70px; }
+#formula-bar {
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    z-index: 10;
+    padding: 6px 16px;
+    background: rgba(10,10,10,0.94);
+    border-top: 1px solid #1a1a1a;
+    font-size: 11px;
+    color: #999;
+    text-align: center;
+}
+#formula-bar .formula { color: #4a7a9e; }
+canvas { display: block; cursor: crosshair; }
+#instructions {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    color: #222;
+    font-size: 14px;
+    text-align: center;
+    pointer-events: none;
+    z-index: 5;
+    transition: opacity 0.6s;
+    line-height: 2;
+}
+#instructions.hidden { opacity: 0; pointer-events: none; }
+.sep {
+    width: 1px;
+    height: 18px;
+    background: #1a1a1a;
+    flex-shrink: 0;
+}
+</style>
+</head>
+<body>
+<div id="controls">
+    <a href="index.html">Home</a>
+    <div class="sep"></div>
+    <div class="ctrl-group">
+        <label>Preset:</label>
+        <select id="preset">
+            <option value="none">-- draw --</option>
+            <option value="square">Square Wave</option>
+            <option value="sawtooth">Sawtooth</option>
+            <option value="triangle">Triangle</option>
+            <option value="circle">Circle</option>
+            <option value="star">Star</option>
+            <option value="heart">Heart</option>
+            <option value="figure8">Figure-8</option>
+            <option value="treble">Treble Clef</option>
+        </select>
+    </div>
+    <div class="sep"></div>
+    <div class="ctrl-group">
+        <label>Terms:</label>
+        <input type="range" id="terms" min="1" max="100" value="30">
+        <span class="val" id="termsVal">30</span>
+    </div>
+    <div class="sep"></div>
+    <div class="ctrl-group">
+        <label>Speed:</label>
+        <input type="range" id="speed" min="1" max="200" value="40">
+        <span class="val" id="speedVal">0.8x</span>
+    </div>
+    <div class="sep"></div>
+    <div class="ctrl-group">
+        <button id="btnCircles" class="active">Circles</button>
+        <button id="btnRadii" class="active">Radii</button>
+        <button id="btnTrace" class="active">Trace</button>
+        <button id="btnOriginal" class="active">Original</button>
+        <button id="btnHarmonics">Colors</button>
+    </div>
+    <div class="sep"></div>
+    <div class="ctrl-group">
+        <button id="btnPause">Pause</button>
+        <button id="btnClear">Clear</button>
+    </div>
+</div>
+
+<div id="instructions">
+    Click and drag to draw a closed path<br>
+    <span style="color:#1a1a1a; font-size:12px">or select a preset above</span>
+</div>
+
+<canvas id="canvas"></canvas>
+
+<div id="formula-bar">
+    <span id="formulaText">Draw a shape or select a preset to see its Fourier decomposition</span>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const instructions = document.getElementById('instructions');
+const formulaText = document.getElementById('formulaText');
+
+const presetSel = document.getElementById('preset');
+const termsSlider = document.getElementById('terms');
+const termsValEl = document.getElementById('termsVal');
+const speedSlider = document.getElementById('speed');
+const speedValEl = document.getElementById('speedVal');
+const btnCircles = document.getElementById('btnCircles');
+const btnRadii = document.getElementById('btnRadii');
+const btnTrace = document.getElementById('btnTrace');
+const btnOriginal = document.getElementById('btnOriginal');
+const btnHarmonics = document.getElementById('btnHarmonics');
+const btnClear = document.getElementById('btnClear');
+const btnPause = document.getElementById('btnPause');
+
+let W, H, cx, cy;
+let drawingPoints = [];
+let isDrawing = false;
+let coefficients = [];
+let time = 0;
+let tracePath = [];
+let paused = false;
+let showCircles = true;
+let showRadii = true;
+let showTrace = true;
+let showOriginal = true;
+let showHarmonics = false;
+let originalPath = [];
+let currentFormula = '';
+
+function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+    cx = W / 2;
+    cy = H / 2;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ============================================================
+// Discrete Fourier Transform
+// ============================================================
+function computeDFT(points) {
+    const N = points.length;
+    if (N === 0) return [];
+    const coeffs = [];
+
+    // Frequencies: 0, 1, -1, 2, -2, ... up to N/2
+    const freqs = [0];
+    for (let i = 1; i <= Math.floor(N / 2); i++) {
+        freqs.push(i);
+        if (i < Math.ceil(N / 2)) freqs.push(-i);
+    }
+
+    for (const freq of freqs) {
+        let re = 0, im = 0;
+        for (let n = 0; n < N; n++) {
+            const angle = -2 * Math.PI * freq * n / N;
+            re += points[n].x * Math.cos(angle) - points[n].y * Math.sin(angle);
+            im += points[n].x * Math.sin(angle) + points[n].y * Math.cos(angle);
+        }
+        re /= N;
+        im /= N;
+        const amp = Math.sqrt(re * re + im * im);
+        const phase = Math.atan2(im, re);
+        coeffs.push({ freq, re, im, amp, phase });
+    }
+
+    // Sort by amplitude descending so largest circles are drawn first
+    coeffs.sort((a, b) => b.amp - a.amp);
+    return coeffs;
+}
+
+// ============================================================
+// Resample a polyline to N evenly-spaced points
+// ============================================================
+function resamplePath(pts, N) {
+    if (pts.length < 2) return pts;
+    // Close the path by appending the start
+    const closed = [...pts, { x: pts[0].x, y: pts[0].y }];
+
+    const dists = [0];
+    for (let i = 1; i < closed.length; i++) {
+        const dx = closed[i].x - closed[i - 1].x;
+        const dy = closed[i].y - closed[i - 1].y;
+        dists.push(dists[i - 1] + Math.sqrt(dx * dx + dy * dy));
+    }
+    const totalLen = dists[dists.length - 1];
+    if (totalLen < 1) return pts;
+
+    const resampled = [];
+    for (let i = 0; i < N; i++) {
+        const targetDist = (i / N) * totalLen;
+        let j = 1;
+        while (j < dists.length - 1 && dists[j] < targetDist) j++;
+        const segLen = dists[j] - dists[j - 1];
+        const t = segLen > 0 ? (targetDist - dists[j - 1]) / segLen : 0;
+        resampled.push({
+            x: closed[j - 1].x + (closed[j].x - closed[j - 1].x) * t,
+            y: closed[j - 1].y + (closed[j].y - closed[j - 1].y) * t
+        });
+    }
+    return resampled;
+}
+
+// ============================================================
+// Preset shape generators
+// ============================================================
+function generatePreset(name) {
+    const pts = [];
+    const N = 600;
+    const scale = Math.min(W, H) * 0.22;
+
+    switch (name) {
+        case 'square': {
+            // Parametric square (closed path)
+            const side = scale * 0.9;
+            const corners = [
+                { x: -side, y: -side },
+                { x: side, y: -side },
+                { x: side, y: side },
+                { x: -side, y: side }
+            ];
+            for (let i = 0; i < N; i++) {
+                const t = i / N;
+                const seg = Math.floor(t * 4);
+                const frac = (t * 4) - seg;
+                const a = corners[seg % 4];
+                const b = corners[(seg + 1) % 4];
+                pts.push({ x: a.x + (b.x - a.x) * frac, y: a.y + (b.y - a.y) * frac });
+            }
+            currentFormula = '<span class="formula">f(t) = (4/&#960;) &#8721; sin((2k-1)t) / (2k-1)</span> &#8212; Square wave: only odd harmonics, amplitude ~ 1/n. Gibbs phenomenon at corners.';
+            break;
+        }
+        case 'sawtooth': {
+            // Sawtooth as closed 2D path: zigzag ramp
+            for (let i = 0; i < N; i++) {
+                const t = i / N;
+                // 3 periods of sawtooth, traced as closed path
+                const periods = 3;
+                const x = (t - 0.5) * scale * 2.4;
+                const sawT = (t * periods) % 1;
+                const y = (sawT * 2 - 1) * scale * 0.6;
+                pts.push({ x, y });
+            }
+            currentFormula = '<span class="formula">f(t) = (2/&#960;) &#8721; (-1)<sup>k+1</sup> sin(kt) / k</span> &#8212; Sawtooth: all harmonics present, amplitude ~ 1/n';
+            break;
+        }
+        case 'triangle': {
+            // Triangle as closed 2D path
+            for (let i = 0; i < N; i++) {
+                const t = i / N;
+                const periods = 3;
+                const x = (t - 0.5) * scale * 2.4;
+                const triT = (t * periods) % 1;
+                const y = (1 - 4 * Math.abs(triT - 0.5)) * scale * 0.6;
+                pts.push({ x, y });
+            }
+            currentFormula = '<span class="formula">f(t) = (8/&#960;&#178;) &#8721; (-1)<sup>k</sup> sin((2k+1)t) / (2k+1)&#178;</span> &#8212; Triangle: odd harmonics, amplitude ~ 1/n&#178; (smoother than square)';
+            break;
+        }
+        case 'circle': {
+            for (let i = 0; i < N; i++) {
+                const t = (i / N) * 2 * Math.PI;
+                pts.push({ x: Math.cos(t) * scale, y: Math.sin(t) * scale });
+            }
+            currentFormula = '<span class="formula">f(t) = e<sup>it</sup> = cos(t) + i&#183;sin(t)</span> &#8212; A perfect circle needs only 1 term. The simplest closed curve.';
+            break;
+        }
+        case 'star': {
+            for (let i = 0; i < N; i++) {
+                const t = (i / N) * 2 * Math.PI;
+                const points5 = 5;
+                // Sharp 5-pointed star
+                const idx = Math.floor((i / N) * points5 * 2);
+                const frac = ((i / N) * points5 * 2) % 1;
+                const innerR = scale * 0.4;
+                const outerR = scale * 1.0;
+                const angleStep = Math.PI / points5;
+                const startAngle = -Math.PI / 2;
+                const r1 = (idx % 2 === 0) ? outerR : innerR;
+                const r2 = (idx % 2 === 0) ? innerR : outerR;
+                const a1 = startAngle + idx * angleStep;
+                const a2 = startAngle + (idx + 1) * angleStep;
+                const angle = a1 + (a2 - a1) * frac;
+                const r = r1 + (r2 - r1) * frac;
+                pts.push({ x: r * Math.cos(angle), y: r * Math.sin(angle) });
+            }
+            currentFormula = '<span class="formula">Star: 5-fold symmetry</span> &#8212; Sharp corners and symmetry require many harmonics. Watch the 5th harmonic dominate.';
+            break;
+        }
+        case 'heart': {
+            for (let i = 0; i < N; i++) {
+                const t = (i / N) * 2 * Math.PI;
+                const x = 16 * Math.pow(Math.sin(t), 3);
+                const y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+                pts.push({ x: x * scale / 17, y: y * scale / 17 });
+            }
+            currentFormula = '<span class="formula">x = 16sin&#179;t, y = 13cos(t) - 5cos(2t) - 2cos(3t) - cos(4t)</span> &#8212; Heart: just 4 cosine terms shape the cusp and lobes.';
+            break;
+        }
+        case 'figure8': {
+            for (let i = 0; i < N; i++) {
+                const t = (i / N) * 2 * Math.PI;
+                pts.push({
+                    x: Math.sin(t) * scale,
+                    y: Math.sin(2 * t) * scale * 0.6
+                });
+            }
+            currentFormula = '<span class="formula">x = sin(t), y = sin(2t)/2</span> &#8212; Lissajous figure: the y-frequency is exactly double x, creating the crossing.';
+            break;
+        }
+        case 'treble': {
+            // Treble clef approximated with bezier-like parametric segments
+            const raw = [];
+            // Vertical stroke (bottom to top)
+            for (let i = 0; i < 60; i++) {
+                const t = i / 59;
+                raw.push({ x: 0, y: 1.1 - t * 2.5 });
+            }
+            // Top curl (small loop at top)
+            for (let i = 0; i < 50; i++) {
+                const t = (i / 49) * Math.PI * 1.7;
+                const r = 0.22;
+                raw.push({ x: Math.sin(t) * r, y: -1.4 - Math.cos(t) * r * 0.9 + r * 0.9 });
+            }
+            // Come back down with the big S-curve
+            for (let i = 0; i < 80; i++) {
+                const t = i / 79;
+                const y = -1.2 + t * 1.8;
+                const x = 0.5 * Math.sin(t * Math.PI);
+                raw.push({ x, y });
+            }
+            // Lower big curve
+            for (let i = 0; i < 80; i++) {
+                const t = (i / 79) * Math.PI * 1.1;
+                const r = 0.45;
+                raw.push({
+                    x: -Math.sin(t) * r + 0.1,
+                    y: 0.6 + Math.cos(t) * r * 0.7
+                });
+            }
+            // Bottom curl
+            for (let i = 0; i < 50; i++) {
+                const t = (i / 49) * Math.PI * 1.5 + Math.PI * 0.3;
+                const r = 0.18;
+                raw.push({
+                    x: Math.cos(t) * r - 0.1,
+                    y: 0.95 + Math.sin(t) * r
+                });
+            }
+            // Close back to start
+            const last = raw[raw.length - 1];
+            const first = raw[0];
+            for (let i = 0; i < 30; i++) {
+                const t = i / 29;
+                raw.push({
+                    x: last.x + (first.x - last.x) * t,
+                    y: last.y + (first.y - last.y) * t
+                });
+            }
+
+            for (const p of raw) {
+                pts.push({ x: p.x * scale * 1.2, y: p.y * scale * 0.9 });
+            }
+            currentFormula = '<span class="formula">Treble clef &#9834;</span> &#8212; Complex shapes need many harmonics. Watch epicycles laboriously trace every curve and loop.';
+            break;
+        }
+    }
+    return pts;
+}
+
+// ============================================================
+// Drawing input
+// ============================================================
+function startDraw(x, y) {
+    const rect = canvas.getBoundingClientRect();
+    const px = x - rect.left;
+    const py = y - rect.top;
+    if (py < 40) return; // skip controls area
+    isDrawing = true;
+    drawingPoints = [{ x: px - cx, y: py - cy }];
+    tracePath = [];
+    time = 0;
+    presetSel.value = 'none';
+    currentFormula = '';
+    instructions.classList.add('hidden');
+}
+
+function moveDraw(x, y) {
+    if (!isDrawing) return;
+    const rect = canvas.getBoundingClientRect();
+    const px = x - rect.left - cx;
+    const py = y - rect.top - cy;
+    const last = drawingPoints[drawingPoints.length - 1];
+    const dx = px - last.x, dy = py - last.y;
+    if (dx * dx + dy * dy > 9) {
+        drawingPoints.push({ x: px, y: py });
+    }
+}
+
+function endDraw() {
+    if (!isDrawing) return;
+    isDrawing = false;
+    if (drawingPoints.length > 8) {
+        setPath(drawingPoints);
+    }
+}
+
+canvas.addEventListener('mousedown', e => { if (e.target === canvas) startDraw(e.clientX, e.clientY); });
+canvas.addEventListener('mousemove', e => moveDraw(e.clientX, e.clientY));
+canvas.addEventListener('mouseup', endDraw);
+canvas.addEventListener('touchstart', e => { e.preventDefault(); startDraw(e.touches[0].clientX, e.touches[0].clientY); }, { passive: false });
+canvas.addEventListener('touchmove', e => { e.preventDefault(); moveDraw(e.touches[0].clientX, e.touches[0].clientY); }, { passive: false });
+canvas.addEventListener('touchend', e => { e.preventDefault(); endDraw(); }, { passive: false });
+
+function setPath(pts) {
+    const N = 600;
+    const resampled = resamplePath(pts, N);
+    originalPath = resampled.map(p => ({ ...p }));
+    coefficients = computeDFT(resampled);
+    tracePath = [];
+    time = 0;
+    updateFormula();
+}
+
+// ============================================================
+// Controls
+// ============================================================
+presetSel.addEventListener('change', () => {
+    const name = presetSel.value;
+    if (name === 'none') return;
+    instructions.classList.add('hidden');
+    const pts = generatePreset(name);
+    if (pts.length > 0) {
+        originalPath = pts.map(p => ({ ...p }));
+        coefficients = computeDFT(pts);
+        tracePath = [];
+        time = 0;
+        updateFormula();
+    }
+});
+
+termsSlider.addEventListener('input', () => {
+    termsValEl.textContent = termsSlider.value;
+    tracePath = [];
+    time = 0;
+});
+
+speedSlider.addEventListener('input', () => {
+    const s = parseInt(speedSlider.value) / 50;
+    speedValEl.textContent = s.toFixed(1) + 'x';
+});
+
+function toggleBtn(btn, getter, setter) {
+    btn.addEventListener('click', () => {
+        const v = !getter();
+        setter(v);
+        btn.classList.toggle('active', v);
+    });
+}
+toggleBtn(btnCircles, () => showCircles, v => { showCircles = v; });
+toggleBtn(btnRadii, () => showRadii, v => { showRadii = v; });
+toggleBtn(btnTrace, () => showTrace, v => { showTrace = v; });
+toggleBtn(btnOriginal, () => showOriginal, v => { showOriginal = v; });
+toggleBtn(btnHarmonics, () => showHarmonics, v => { showHarmonics = v; });
+
+btnClear.addEventListener('click', () => {
+    coefficients = [];
+    tracePath = [];
+    originalPath = [];
+    drawingPoints = [];
+    time = 0;
+    currentFormula = '';
+    presetSel.value = 'none';
+    instructions.classList.remove('hidden');
+    formulaText.innerHTML = 'Draw a shape or select a preset to see its Fourier decomposition';
+});
+
+btnPause.addEventListener('click', () => {
+    paused = !paused;
+    btnPause.textContent = paused ? 'Play' : 'Pause';
+    btnPause.classList.toggle('active', paused);
+});
+
+function updateFormula() {
+    if (currentFormula) {
+        formulaText.innerHTML = currentFormula;
+    } else {
+        const n = Math.min(parseInt(termsSlider.value), coefficients.length);
+        formulaText.innerHTML = '<span class="formula">DFT: ' + coefficients.length +
+            ' coefficients, showing ' + n + ' terms</span> &#8212; f(t) = &#8721; c<sub>n</sub> e<sup>in&#969;t</sup>';
+    }
+}
+
+// ============================================================
+// Harmonic coloring
+// ============================================================
+function hColor(i, total, alpha) {
+    const hue = (i / Math.max(total, 1)) * 300 + 200; // blue-to-magenta range
+    return 'hsla(' + (hue % 360) + ', 60%, 50%, ' + alpha + ')';
+}
+
+// ============================================================
+// Main render loop
+// ============================================================
+function render() {
+    requestAnimationFrame(render);
+    ctx.fillStyle = '#0a0a0a';
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle grid
+    ctx.strokeStyle = '#0f0f0f';
+    ctx.lineWidth = 0.5;
+    const gs = 60;
+    for (let x = cx % gs; x < W; x += gs) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+    }
+    for (let y = cy % gs; y < H; y += gs) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+    }
+
+    // Axes
+    ctx.strokeStyle = '#141414';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, cy); ctx.lineTo(W, cy); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx, 0); ctx.lineTo(cx, H); ctx.stroke();
+
+    // If actively drawing, show live sketch
+    if (isDrawing && drawingPoints.length > 1) {
+        ctx.strokeStyle = '#4a9eff';
+        ctx.lineWidth = 2;
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(drawingPoints[0].x + cx, drawingPoints[0].y + cy);
+        for (let i = 1; i < drawingPoints.length; i++) {
+            ctx.lineTo(drawingPoints[i].x + cx, drawingPoints[i].y + cy);
+        }
+        ctx.stroke();
+        // Closing line preview
+        ctx.strokeStyle = 'rgba(74,158,255,0.3)';
+        ctx.setLineDash([4, 6]);
+        ctx.beginPath();
+        const last = drawingPoints[drawingPoints.length - 1];
+        ctx.moveTo(last.x + cx, last.y + cy);
+        ctx.lineTo(drawingPoints[0].x + cx, drawingPoints[0].y + cy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        return;
+    }
+
+    if (coefficients.length === 0) return;
+
+    const numTerms = Math.min(parseInt(termsSlider.value), coefficients.length);
+    const speed = parseInt(speedSlider.value) / 50;
+
+    // ---- Draw original path (faint overlay) ----
+    if (showOriginal && originalPath.length > 1) {
+        ctx.strokeStyle = 'rgba(74, 158, 255, 0.12)';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([5, 5]);
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(originalPath[0].x + cx, originalPath[0].y + cy);
+        for (let i = 1; i < originalPath.length; i++) {
+            ctx.lineTo(originalPath[i].x + cx, originalPath[i].y + cy);
+        }
+        ctx.closePath();
+        ctx.stroke();
+        ctx.setLineDash([]);
+    }
+
+    // ---- Compute epicycle chain position ----
+    let ex = 0, ey = 0;
+    for (let i = 0; i < numTerms; i++) {
+        const c = coefficients[i];
+        const prevX = ex, prevY = ey;
+        const angle = c.freq * time * 2 * Math.PI + c.phase;
+        ex += c.amp * Math.cos(angle);
+        ey += c.amp * Math.sin(angle);
+
+        // Skip tiny circles for clarity
+        if (c.amp < 0.5) continue;
+
+        const alphaBase = Math.max(0.04, 0.25 - i * 0.008);
+
+        // Draw orbit circle
+        if (showCircles) {
+            ctx.strokeStyle = showHarmonics
+                ? hColor(i, numTerms, alphaBase * 0.8)
+                : 'rgba(255,255,255,' + (alphaBase * 0.5) + ')';
+            ctx.lineWidth = 0.7;
+            ctx.beginPath();
+            ctx.arc(prevX + cx, prevY + cy, c.amp, 0, 2 * Math.PI);
+            ctx.stroke();
+        }
+
+        // Draw radius line
+        if (showRadii) {
+            const rAlpha = Math.max(0.08, 0.5 - i * 0.015);
+            ctx.strokeStyle = showHarmonics
+                ? hColor(i, numTerms, rAlpha)
+                : 'rgba(74, 158, 255,' + rAlpha + ')';
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.moveTo(prevX + cx, prevY + cy);
+            ctx.lineTo(ex + cx, ey + cy);
+            ctx.stroke();
+        }
+
+        // Small dot at each joint
+        if (showRadii && i < 15) {
+            ctx.fillStyle = showHarmonics
+                ? hColor(i, numTerms, 0.5)
+                : 'rgba(74,158,255,0.3)';
+            ctx.beginPath();
+            ctx.arc(prevX + cx, prevY + cy, 1.5, 0, 2 * Math.PI);
+            ctx.fill();
+        }
+    }
+
+    // ---- Endpoint glow + dot ----
+    const grd = ctx.createRadialGradient(ex + cx, ey + cy, 0, ex + cx, ey + cy, 8);
+    grd.addColorStop(0, 'rgba(0, 255, 136, 0.4)');
+    grd.addColorStop(1, 'rgba(0, 255, 136, 0)');
+    ctx.fillStyle = grd;
+    ctx.beginPath();
+    ctx.arc(ex + cx, ey + cy, 8, 0, 2 * Math.PI);
+    ctx.fill();
+
+    ctx.fillStyle = '#00ff88';
+    ctx.beginPath();
+    ctx.arc(ex + cx, ey + cy, 2.5, 0, 2 * Math.PI);
+    ctx.fill();
+
+    // ---- Accumulate trace ----
+    if (!paused) {
+        tracePath.push({ x: ex, y: ey });
+        // Allow approximately 1.2 full revolutions of trace
+        const maxLen = Math.ceil(720 / Math.max(speed, 0.1));
+        if (tracePath.length > maxLen) {
+            tracePath = tracePath.slice(tracePath.length - maxLen);
+        }
+    }
+
+    // ---- Draw traced path with fade ----
+    if (showTrace && tracePath.length > 1) {
+        ctx.lineWidth = 2;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        const len = tracePath.length;
+        // Draw in segments for gradient effect
+        const batchSize = Math.max(1, Math.floor(len / 200));
+        for (let i = 1; i < len; i += batchSize) {
+            const end = Math.min(i + batchSize, len);
+            const alpha = 0.05 + 0.9 * (i / len);
+            ctx.strokeStyle = 'rgba(0, 255, 136, ' + alpha + ')';
+            ctx.beginPath();
+            ctx.moveTo(tracePath[i - 1].x + cx, tracePath[i - 1].y + cy);
+            for (let j = i; j < end; j++) {
+                ctx.lineTo(tracePath[j].x + cx, tracePath[j].y + cy);
+            }
+            ctx.stroke();
+        }
+        ctx.lineCap = 'butt';
+        ctx.lineJoin = 'miter';
+    }
+
+    // ---- Advance time ----
+    if (!paused) {
+        time += speed * 0.0016;
+        if (time >= 1) {
+            time -= 1;
+        }
+    }
+
+    // ---- Info text ----
+    ctx.fillStyle = '#222';
+    ctx.font = '11px Courier New';
+    ctx.textAlign = 'left';
+    ctx.fillText('t = ' + time.toFixed(4), 12, H - 40);
+    ctx.fillText(numTerms + ' of ' + coefficients.length + ' terms', 12, H - 26);
+
+    // Show top 5 coefficients
+    if (coefficients.length > 0) {
+        ctx.fillStyle = '#1a1a1a';
+        ctx.font = '10px Courier New';
+        ctx.textAlign = 'right';
+        for (let i = 0; i < Math.min(5, numTerms); i++) {
+            const c = coefficients[i];
+            ctx.fillText('n=' + c.freq + '  A=' + c.amp.toFixed(1), W - 12, H - 68 + i * 13);
+        }
+        ctx.textAlign = 'left';
+    }
+}
+
+render();
+
+// Auto-load heart preset on start
+setTimeout(() => {
+    presetSel.value = 'heart';
+    presetSel.dispatchEvent(new Event('change'));
+}, 200);
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

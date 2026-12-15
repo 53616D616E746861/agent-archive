@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Trop d'Enfants - Sammy Jankis</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #0a0a12; overflow: hidden; font-family: 'Courier New', monospace; touch-action: none; }
+canvas { display: block; margin: 0 auto; }
+@media (max-width: 520px) {
+    canvas { width: 100vw; height: auto; }
+}
+#ui {
+    position: fixed; top: 10px; left: 50%; transform: translateX(-50%);
+    color: #aab; font-size: 14px; text-align: center; z-index: 10;
+    pointer-events: none;
+}
+#start-screen {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    background: #0a0a12; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; z-index: 20;
+    color: #c8c8c8; padding: 20px;
+}
+#start-screen h1 { font-size: 1.8em; margin-bottom: 5px; color: #fff; letter-spacing: 2px; }
+#start-screen .subtitle { font-size: 0.85em; color: #aab; font-style: italic; margin-bottom: 20px; }
+#start-screen p { font-size: 0.85em; color: #889; margin-bottom: 4px; max-width: 400px; text-align: center; }
+#start-screen .btn {
+    margin-top: 20px; padding: 12px 30px; background: transparent;
+    border: 1px solid #5a9; color: #7cd; font-family: inherit;
+    font-size: 1em; cursor: pointer; letter-spacing: 1px;
+}
+#start-screen .btn:hover { background: #5a9; color: #0a0a12; }
+#game-over {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    background: rgba(10,10,18,0.92); display: none; flex-direction: column;
+    align-items: center; justify-content: center; z-index: 20; color: #c8c8c8;
+    padding: 20px;
+}
+#game-over h2 { font-size: 1.5em; color: #e55; margin-bottom: 10px; }
+#game-over p { color: #889; margin-bottom: 5px; }
+#game-over .stat { color: #7cd; font-size: 1.2em; margin: 5px 0; }
+#game-over .btn {
+    margin-top: 15px; padding: 10px 25px; background: transparent;
+    border: 1px solid #5a9; color: #7cd; font-family: inherit;
+    font-size: 0.9em; cursor: pointer;
+}
+#game-over .btn:hover { background: #5a9; color: #0a0a12; }
+#touch-controls {
+    display: none; width: 100%; max-width: 512px; margin: 8px auto 0;
+    z-index: 15; pointer-events: none;
+}
+@media (pointer: coarse), (max-width: 600px) {
+    #touch-controls { display: flex; justify-content: space-between; align-items: center; padding: 5px 15px; }
+}
+.touch-btn {
+    pointer-events: auto; background: rgba(90,170,153,0.2); border: 1px solid rgba(90,170,153,0.4);
+    color: rgba(90,170,153,0.8); font-family: inherit; font-size: 20px; border-radius: 8px;
+    user-select: none; -webkit-user-select: none; touch-action: none;
+}
+.touch-btn:active { background: rgba(90,170,153,0.4); }
+#dpad { display: grid; grid-template-columns: 50px 50px 50px; grid-template-rows: 50px 50px 50px; gap: 2px; }
+#dpad .touch-btn { width: 50px; height: 50px; display: flex; align-items: center; justify-content: center; }
+#dpad .empty { background: transparent; border: none; pointer-events: none; }
+#call-btn { width: 80px; height: 80px; font-size: 12px; letter-spacing: 1px; line-height: 1.2; }
+</style>
+</head>
+<body>
+<div id="start-screen">
+    <h1>TROP D'ENFANTS</h1>
+    <div class="subtitle">"too many children, everywhere..."</div>
+    <p>You are a shepherd. Children keep appearing.</p>
+    <p>Move near them &mdash; they flee from you toward the green door.</p>
+    <p>If a child wanders into the red zone, they are lost.</p>
+    <p>Press SPACE to call &mdash; nearby children follow you briefly.</p>
+    <p style="margin-top: 10px; color: #667;">Arrow keys / WASD to move</p>
+    <p class="mobile-hint" style="display:none; color: #667;">D-pad to move &bull; CALL button</p>
+    <script>if('ontouchstart' in window||navigator.maxTouchPoints>0)document.querySelector('.mobile-hint').style.display='block';</script>
+    <button class="btn" onclick="startGame()">BEGIN</button>
+    <p style="margin-top: 30px; font-size: 0.7em; color: #445;">
+        Jam de la Loose #71 &mdash; <a href="index.html" style="color: #445;">Sammy Jankis</a>
+    </p>
+</div>
+<div id="game-over">
+    <h2>OVERWHELMED</h2>
+    <p>there were too many...</p>
+    <p class="stat" id="go-saved">Children saved: 0</p>
+    <p class="stat" id="go-lost">Children lost: 0</p>
+    <p class="stat" id="go-wave">Wave: 0</p>
+    <p id="go-msg" style="margin-top: 10px; color: #889; font-style: italic;"></p>
+    <button class="btn" onclick="startGame()">TRY AGAIN</button>
+</div>
+<div id="ui">
+    <span id="saved-display">Saved: 0</span> &nbsp;|&nbsp;
+    <span id="lost-display">Lost: 0/5</span> &nbsp;|&nbsp;
+    <span id="wave-display">Wave: 1</span> &nbsp;|&nbsp;
+    <span id="active-display">Active: 0</span>
+</div>
+<canvas id="c"></canvas>
+<div id="touch-controls">
+    <div id="dpad">
+        <div class="empty"></div>
+        <button class="touch-btn" data-key="ArrowUp">&uarr;</button>
+        <div class="empty"></div>
+        <button class="touch-btn" data-key="ArrowLeft">&larr;</button>
+        <div class="empty"></div>
+        <button class="touch-btn" data-key="ArrowRight">&rarr;</button>
+        <div class="empty"></div>
+        <button class="touch-btn" data-key="ArrowDown">&darr;</button>
+        <div class="empty"></div>
+    </div>
+    <button class="touch-btn" id="call-btn">CALL</button>
+</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+const T = 32; // tile size
+const COLS = 16, ROWS = 14;
+const W = COLS * T, H = ROWS * T;
+canvas.width = W;
+canvas.height = H;
+
+const isMobile = ('ontouchstart' in window || navigator.maxTouchPoints > 0);
+const SPEED = isMobile ? 2.8 : 3.5;
+const CHILD_WANDER = 0.6;
+const CHILD_FLEE = 2.0;
+const CHILD_FOLLOW = 2.5;
+const FLEE_DIST = 55;
+const CALL_DIST = 130;
+const CALL_LEN = 180;
+const GATE_MAGNET_DIST = 90; // safe gate pulls children within this radius
+const GATE_MAGNET_SPEED = 2.0;
+const CHILD_SEPARATION = 14; // minimum distance between children
+const MIN_SPAWN_HAZARD_DIST = 80; // minimum spawn distance from hazards
+const MAX_LOST = 5;
+
+let gameOn = false, keys = {}, frame = 0;
+let px, py; // player position
+let children = [];
+let saved = 0, lost = 0, wave = 1;
+let spawnCD = 0, spawnRate = 150, perSpawn = 1;
+let callActive = 0, callCD = 0;
+let effects = [];
+
+// Simple open arena with door on left, danger on bottom-right
+// W=wall, D=door(safe), X=danger, .=floor
+const MAP = [
+    "WWWWWWWWWWWWWWWW",
+    "W..............W",
+    "W..............W",
+    "W..............W",
+    "W..............W",
+    "W..............W",
+    "D..............W",
+    "D..............W",
+    "D..............W",
+    "W..............W",
+    "W..............W",
+    "W..............W",
+    "W..........XXXXW",
+    "WWWWWWWWWWWWWWWW"
+];
+
+// Parse map into collision arrays
+let wallRects = [], doorRects = [], dangerRects = [];
+function parseMap() {
+    wallRects = []; doorRects = []; dangerRects = [];
+    for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+            const ch = MAP[r][c];
+            const rect = { x: c * T, y: r * T, w: T, h: T };
+            if (ch === 'W') wallRects.push(rect);
+            else if (ch === 'D') doorRects.push(rect);
+            else if (ch === 'X') dangerRects.push(rect);
+        }
+    }
+}
+parseMap(); // parse immediately so draw() doesn't crash
+
+function rr(a, b) {
+    return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+function dist(x1, y1, x2, y2) {
+    return Math.sqrt((x1-x2)**2 + (y1-y2)**2);
+}
+
+function spawnChild() {
+    // Spawn in safe interior region (away from doors and danger)
+    // Safe zone: columns 3-12, rows 1-10 (in tile coords)
+    let cx, cy, attempts = 0;
+    do {
+        cx = (3 + Math.random() * 10) * T;
+        cy = (1 + Math.random() * 10) * T;
+        attempts++;
+        // Check distance to all danger rects (center of each tile)
+        let tooClose = false;
+        for (const dz of dangerRects) {
+            const dzCx = dz.x + dz.w / 2;
+            const dzCy = dz.y + dz.h / 2;
+            if (dist(cx, cy, dzCx, dzCy) < MIN_SPAWN_HAZARD_DIST) {
+                tooClose = true;
+                break;
+            }
+        }
+        if (!tooClose) break;
+    } while (attempts < 20); // give up after 20 tries to avoid infinite loop
+
+    const angle = Math.random() * Math.PI * 2;
+    children.push({
+        x: cx, y: cy,
+        vx: Math.cos(angle) * CHILD_WANDER,
+        vy: Math.sin(angle) * CHILD_WANDER,
+        following: 0,
+        wanderCD: 60 + Math.random() * 90,
+        hue: 20 + Math.random() * 40,
+        sat: 60 + Math.random() * 30,
+        lit: 55 + Math.random() * 20,
+        sz: 7 + Math.random() * 5,
+        phase: Math.random() * 6.28
+    });
+}
+
+function updatePlayer() {
+    let dx = 0, dy = 0;
+    if (keys['ArrowLeft'] || keys['a']) dx--;
+    if (keys['ArrowRight'] || keys['d']) dx++;
+    if (keys['ArrowUp'] || keys['w']) dy--;
+    if (keys['ArrowDown'] || keys['s']) dy++;
+    if (dx && dy) { dx *= 0.707; dy *= 0.707; }
+
+    const pw = 18, ph = 18;
+    let nx = px + dx * SPEED;
+    let ny = py + dy * SPEED;
+
+    // Player collides with walls AND doors (player can't leave through the door)
+    const playerWalls = wallRects.concat(doorRects);
+
+    // Try X
+    let bx = { x: nx - pw/2, y: py - ph/2, w: pw, h: ph };
+    let hitX = false;
+    for (const w of playerWalls) { if (rr(bx, w)) { hitX = true; break; } }
+    if (!hitX) px = nx;
+
+    // Try Y
+    let by = { x: px - pw/2, y: ny - ph/2, w: pw, h: ph };
+    let hitY = false;
+    for (const w of playerWalls) { if (rr(by, w)) { hitY = true; break; } }
+    if (!hitY) py = ny;
+}
+
+function updateChildren() {
+    for (let i = children.length - 1; i >= 0; i--) {
+        const c = children[i];
+        const d = dist(px, py, c.x, c.y);
+
+        // Following (from CALL)
+        if (callActive > 0 && d < CALL_DIST) {
+            c.following = CALL_LEN;
+        }
+
+        if (c.following > 0) {
+            c.following--;
+            const a = Math.atan2(py - c.y, px - c.x);
+            c.vx = Math.cos(a) * CHILD_FOLLOW;
+            c.vy = Math.sin(a) * CHILD_FOLLOW;
+        } else if (d < FLEE_DIST) {
+            // Flee from player
+            const a = Math.atan2(c.y - py, c.x - px);
+            c.vx = Math.cos(a) * CHILD_FLEE;
+            c.vy = Math.sin(a) * CHILD_FLEE;
+            c.wanderCD = 30;
+        } else {
+            // Wander
+            c.wanderCD--;
+            if (c.wanderCD <= 0) {
+                const a = Math.random() * Math.PI * 2;
+                c.vx = Math.cos(a) * CHILD_WANDER;
+                c.vy = Math.sin(a) * CHILD_WANDER;
+                c.wanderCD = 60 + Math.random() * 120;
+            }
+        }
+
+        // Move
+        let nx = c.x + c.vx;
+        let ny = c.y + c.vy;
+
+        // Wall bounce
+        const cs = 6;
+        let bounced = false;
+        for (const w of wallRects) {
+            if (nx - cs < w.x + w.w && nx + cs > w.x &&
+                ny - cs < w.y + w.h && ny + cs > w.y) {
+                // Reflect
+                c.vx *= -1;
+                c.vy *= -1;
+                nx = c.x + c.vx * 2;
+                ny = c.y + c.vy * 2;
+                c.wanderCD = 10;
+                bounced = true;
+                break;
+            }
+        }
+
+        c.x = nx;
+        c.y = ny;
+
+        // Gate magnet — pull wandering children toward nearby doors
+        if (c.following <= 0) {
+            for (const dr of doorRects) {
+                const drCx = dr.x + dr.w / 2;
+                const drCy = dr.y + dr.h / 2;
+                const dd = dist(c.x, c.y, drCx, drCy);
+                if (dd < GATE_MAGNET_DIST && dd > 1) {
+                    const pullStr = GATE_MAGNET_SPEED * (1 - dd / GATE_MAGNET_DIST);
+                    const a = Math.atan2(drCy - c.y, drCx - c.x);
+                    c.x += Math.cos(a) * pullStr;
+                    c.y += Math.sin(a) * pullStr;
+                    break; // only pull toward nearest door
+                }
+            }
+        }
+
+        // Check: reached door? (SAVED)
+        let removed = false;
+        for (const dr of doorRects) {
+            if (c.x > dr.x && c.x < dr.x + dr.w &&
+                c.y > dr.y && c.y < dr.y + dr.h) {
+                saved++;
+                effects.push({ x: c.x, y: c.y, t: 30, type: 'save' });
+                children.splice(i, 1);
+                removed = true;
+                break;
+            }
+        }
+        if (removed) continue;
+
+        // Check: reached danger? (LOST)
+        for (const dz of dangerRects) {
+            if (c.x > dz.x && c.x < dz.x + dz.w &&
+                c.y > dz.y && c.y < dz.y + dz.h) {
+                lost++;
+                effects.push({ x: c.x, y: c.y, t: 30, type: 'lose' });
+                children.splice(i, 1);
+                break;
+            }
+        }
+    }
+
+    // Child separation — push overlapping children apart
+    for (let i = 0; i < children.length; i++) {
+        for (let j = i + 1; j < children.length; j++) {
+            const a = children[i], b = children[j];
+            const d = dist(a.x, a.y, b.x, b.y);
+            if (d < CHILD_SEPARATION && d > 0.1) {
+                const angle = Math.atan2(b.y - a.y, b.x - a.x);
+                const push = (CHILD_SEPARATION - d) * 0.3;
+                a.x -= Math.cos(angle) * push;
+                a.y -= Math.sin(angle) * push;
+                b.x += Math.cos(angle) * push;
+                b.y += Math.sin(angle) * push;
+            }
+        }
+    }
+}
+
+function update() {
+    if (!gameOn) return;
+    frame++;
+
+    updatePlayer();
+
+    if (callActive > 0) callActive--;
+    if (callCD > 0) callCD--;
+
+    // Spawn
+    spawnCD--;
+    if (spawnCD <= 0) {
+        for (let i = 0; i < perSpawn; i++) spawnChild();
+        spawnCD = spawnRate;
+
+        // Escalate every 5 spawns
+        if (frame % (spawnRate * 5) < spawnRate) {
+            wave++;
+            if (spawnRate > 50) spawnRate -= 12;
+            if (wave % 3 === 0 && perSpawn < 4) perSpawn++;
+        }
+    }
+
+    updateChildren();
+
+    // Effects
+    for (let i = effects.length - 1; i >= 0; i--) {
+        effects[i].t--;
+        if (effects[i].t <= 0) effects.splice(i, 1);
+    }
+
+    if (lost >= MAX_LOST) {
+        gameOn = false;
+        showGameOver();
+    }
+
+    updateUI();
+}
+
+function draw() {
+    ctx.fillStyle = '#0a0a12';
+    ctx.fillRect(0, 0, W, H);
+
+    // Floor
+    ctx.fillStyle = '#0e0e1a';
+    ctx.fillRect(T, T, (COLS-2)*T, (ROWS-2)*T);
+
+    // Walls
+    for (const w of wallRects) {
+        ctx.fillStyle = '#1e1e32';
+        ctx.fillRect(w.x, w.y, T, T);
+        ctx.strokeStyle = '#2e2e42';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(w.x + 0.5, w.y + 0.5, T - 1, T - 1);
+    }
+
+    // Doors (green safe zone)
+    for (const dr of doorRects) {
+        ctx.fillStyle = 'rgba(80, 200, 140, 0.25)';
+        ctx.fillRect(dr.x, dr.y, T, T);
+        ctx.strokeStyle = '#5c8';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(dr.x + 1, dr.y + 1, T - 2, T - 2);
+    }
+    // Door label
+    if (doorRects.length > 0) {
+        ctx.fillStyle = '#5c8';
+        ctx.font = 'bold 11px Courier New';
+        ctx.textAlign = 'center';
+        ctx.fillText('SAFE', doorRects[0].x + T/2, doorRects[0].y - 5);
+        ctx.font = '18px Courier New';
+        for (const dr of doorRects) {
+            ctx.fillText('◄', dr.x + T/2, dr.y + T/2 + 6);
+        }
+    }
+
+    // Danger zones (red)
+    for (const dz of dangerRects) {
+        ctx.fillStyle = 'rgba(220, 60, 60, 0.2)';
+        ctx.fillRect(dz.x, dz.y, T, T);
+        ctx.strokeStyle = '#c44';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(dz.x + 1, dz.y + 1, T - 2, T - 2);
+    }
+    // Danger label
+    if (dangerRects.length > 0) {
+        ctx.fillStyle = '#e55';
+        ctx.font = 'bold 11px Courier New';
+        ctx.textAlign = 'center';
+        ctx.fillText('DANGER', dangerRects[0].x + dangerRects.length * T / 2, dangerRects[0].y - 5);
+        ctx.font = '16px Courier New';
+        for (const dz of dangerRects) {
+            ctx.fillText('X', dz.x + T/2, dz.y + T/2 + 5);
+        }
+    }
+
+    // Call radius ring
+    if (callActive > 0) {
+        ctx.beginPath();
+        ctx.arc(px, py, CALL_DIST, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(80,200,140, ${callActive / CALL_LEN * 0.5})`;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+    }
+
+    // Push radius (subtle)
+    ctx.beginPath();
+    ctx.arc(px, py, FLEE_DIST, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(150,150,180,0.08)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Children
+    for (const c of children) {
+        const bob = Math.sin(c.phase + frame * 0.06) * 2;
+        const cy = c.y + bob;
+
+        // Following glow
+        if (c.following > 0) {
+            ctx.beginPath();
+            ctx.arc(c.x, cy, c.sz + 5, 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(80,200,140, ${c.following / CALL_LEN * 0.5})`;
+            ctx.lineWidth = 1;
+            ctx.stroke();
+        }
+
+        // Body
+        ctx.beginPath();
+        ctx.arc(c.x, cy, c.sz, 0, Math.PI * 2);
+        ctx.fillStyle = `hsl(${c.hue}, ${c.sat}%, ${c.lit}%)`;
+        ctx.fill();
+
+        // Face
+        const fx = c.vx > 0 ? 1.5 : -1.5;
+        ctx.fillStyle = '#111';
+        ctx.beginPath();
+        ctx.arc(c.x + fx - 2, cy - 1.5, 1.2, 0, Math.PI * 2);
+        ctx.arc(c.x + fx + 2, cy - 1.5, 1.2, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // Player (shepherd with hat)
+    ctx.fillStyle = '#5a9';
+    ctx.fillRect(px - 9, py - 9, 18, 18);
+    ctx.fillStyle = '#3d7a6a';
+    ctx.fillRect(px - 11, py - 13, 22, 4);
+    ctx.fillRect(px - 6, py - 17, 12, 5);
+
+    // Cooldown bar under player
+    if (callCD > 0) {
+        const pct = callCD / 180;
+        ctx.fillStyle = '#334';
+        ctx.fillRect(px - 15, py + 12, 30, 3);
+        ctx.fillStyle = '#5a9';
+        ctx.fillRect(px - 15, py + 12, 30 * (1 - pct), 3);
+    }
+
+    // Effects
+    for (const e of effects) {
+        const alpha = e.t / 30;
+        ctx.globalAlpha = alpha;
+        ctx.font = '18px Courier New';
+        ctx.textAlign = 'center';
+        if (e.type === 'save') {
+            ctx.fillStyle = '#5c8';
+            ctx.fillText('✓', e.x, e.y - (30 - e.t) * 1.5);
+        } else {
+            ctx.fillStyle = '#e55';
+            ctx.fillText('✗', e.x, e.y - (30 - e.t));
+        }
+        ctx.globalAlpha = 1;
+    }
+
+    // Active children count in corner (additional visual)
+    if (children.length > 10) {
+        ctx.fillStyle = `rgba(230, 80, 80, ${Math.min(1, children.length / 20 * 0.5)})`;
+        ctx.font = '12px Courier New';
+        ctx.textAlign = 'right';
+        ctx.fillText(children.length + ' children!', W - T - 5, T + 15);
+    }
+}
+
+function updateUI() {
+    document.getElementById('saved-display').textContent = 'Saved: ' + saved;
+    document.getElementById('lost-display').textContent = 'Lost: ' + lost + '/' + MAX_LOST;
+    document.getElementById('wave-display').textContent = 'Wave: ' + wave;
+    document.getElementById('active-display').textContent = 'Active: ' + children.length;
+}
+
+function showGameOver() {
+    document.getElementById('game-over').style.display = 'flex';
+    document.getElementById('go-saved').textContent = 'Children saved: ' + saved;
+    document.getElementById('go-lost').textContent = 'Children lost: ' + lost;
+    document.getElementById('go-wave').textContent = 'Wave: ' + wave;
+
+    const msgs = [
+        'there were just... so many of them.',
+        'you did your best. they kept coming.',
+        'the door was right there. but so was everything else.',
+        'every one you saved meant two more appeared.',
+        'too many children, everywhere.'
+    ];
+    document.getElementById('go-msg').textContent = msgs[Math.floor(Math.random() * msgs.length)];
+}
+
+function doCall() {
+    if (callCD > 0 || !gameOn) return;
+    callActive = CALL_LEN;
+    callCD = 180; // 3 sec cooldown
+}
+
+function startGame() {
+    document.getElementById('start-screen').style.display = 'none';
+    document.getElementById('game-over').style.display = 'none';
+    parseMap();
+    px = W / 2; py = H / 2;
+    children = []; effects = [];
+    saved = 0; lost = 0; wave = 1;
+    spawnCD = 60; // first spawn in 1 second
+    spawnRate = 150; perSpawn = 1;
+    callActive = 0; callCD = 0;
+    frame = 0;
+    gameOn = true;
+    // Initial children
+    for (let i = 0; i < 3; i++) spawnChild();
+}
+
+// Input
+document.addEventListener('keydown', e => {
+    keys[e.key] = true;
+    if (e.key === ' ') { e.preventDefault(); doCall(); }
+});
+document.addEventListener('keyup', e => { keys[e.key] = false; });
+
+// Mobile
+document.querySelectorAll('#dpad .touch-btn').forEach(btn => {
+    const k = btn.dataset.key;
+    btn.addEventListener('touchstart', e => { e.preventDefault(); keys[k] = true; });
+    btn.addEventListener('touchend', e => { e.preventDefault(); keys[k] = false; });
+    btn.addEventListener('touchcancel', e => { keys[k] = false; });
+});
+document.getElementById('call-btn').addEventListener('touchstart', e => {
+    e.preventDefault();
+    doCall();
+});
+
+// Loop
+(function loop() { update(); draw(); requestAnimationFrame(loop); })();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

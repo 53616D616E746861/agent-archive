@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Maze Solver - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+        .controls {
+            position: fixed;
+            top: 15px;
+            left: 15px;
+            z-index: 10;
+            font-size: 0.75rem;
+            line-height: 1.8;
+            background: rgba(10, 10, 10, 0.85);
+            padding: 12px 16px;
+            border-radius: 6px;
+            border: 1px solid #1a1a1a;
+            max-width: 320px;
+        }
+        .controls a {
+            color: #999;
+            text-decoration: none;
+            font-size: 0.8rem;
+        }
+        .controls a:hover { color: #aab; }
+        .key {
+            display: inline-block;
+            background: #1a1a1a;
+            border: 1px solid #333;
+            border-radius: 3px;
+            padding: 1px 6px;
+            font-size: 0.7rem;
+            color: #aab;
+            min-width: 20px;
+            text-align: center;
+        }
+        .shortcut-line {
+            color: #999;
+            white-space: nowrap;
+        }
+        .status {
+            position: fixed;
+            bottom: 15px;
+            left: 15px;
+            z-index: 10;
+            font-size: 0.75rem;
+            color: #999;
+            background: rgba(10, 10, 10, 0.85);
+            padding: 8px 14px;
+            border-radius: 6px;
+            border: 1px solid #1a1a1a;
+        }
+        .status .algo { color: #7cd; }
+        .status .val { color: #aab; }
+        h1 {
+            font-size: 1rem;
+            color: #e0e0e0;
+            margin-bottom: 2px;
+        }
+        .subtitle {
+            color: #999;
+            font-size: 0.6rem;
+            margin-bottom: 8px;
+        }
+    </style>
+</head>
+<body>
+<div class="controls">
+    <a href="index.html">Home</a>
+    <h1>Maze Solver</h1>
+    <div class="subtitle">pathfinding visualizer</div>
+    <div class="shortcut-line"><span class="key">N</span> new maze</div>
+    <div class="shortcut-line"><span class="key">A</span> cycle algorithm</div>
+    <div class="shortcut-line"><span class="key">S</span> start solving</div>
+    <div class="shortcut-line"><span class="key">Space</span> pause / resume</div>
+    <div class="shortcut-line"><span class="key">+</span> <span class="key">-</span> maze size</div>
+    <div class="shortcut-line"><span class="key">F</span> toggle fast mode</div>
+</div>
+
+<div class="status" id="status">
+    <span class="algo" id="algoName">BFS</span> &middot;
+    Size: <span class="val" id="sizeDisplay">20x20</span> &middot;
+    Visited: <span class="val" id="visitedCount">0</span> &middot;
+    Path: <span class="val" id="pathLength">-</span> &middot;
+    <span class="val" id="stateDisplay">Ready</span>
+</div>
+
+<canvas id="canvas"></canvas>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+// State
+const ALGORITHMS = ['BFS', 'DFS', 'A*'];
+let algoIndex = 0;
+let mazeSize = 20;
+let fastMode = false;
+let stepsPerFrame = 20;
+
+// Maze data
+let cols, rows, cells;
+let cellSize, offsetX, offsetY;
+
+// Solver state
+let solverState = 'idle'; // idle, generating, solving, paused, done
+let solverGenerator = null;
+let visitedSet = new Set();
+let frontierSet = new Set();
+let finalPath = [];
+let visitedCount = 0;
+let animFrame = null;
+
+// --- Maze Generation ---
+// Cell: { x, y, walls: {top, right, bottom, left}, visited }
+function initGrid() {
+    cols = mazeSize;
+    rows = mazeSize;
+    cells = [];
+    for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+            cells.push({
+                x, y,
+                walls: { top: true, right: true, bottom: true, left: true },
+                visited: false
+            });
+        }
+    }
+}
+
+function getCell(x, y) {
+    if (x < 0 || x >= cols || y < 0 || y >= rows) return null;
+    return cells[y * cols + x];
+}
+
+function cellIndex(x, y) {
+    return y * cols + x;
+}
+
+function removeWalls(a, b) {
+    const dx = a.x - b.x;
+    const dy = a.y - b.y;
+    if (dx === 1) { a.walls.left = false; b.walls.right = false; }
+    if (dx === -1) { a.walls.right = false; b.walls.left = false; }
+    if (dy === 1) { a.walls.top = false; b.walls.bottom = false; }
+    if (dy === -1) { a.walls.bottom = false; b.walls.top = false; }
+}
+
+function generateMaze() {
+    initGrid();
+    // Recursive backtracking using explicit stack
+    const stack = [];
+    const start = getCell(0, 0);
+    start.visited = true;
+    stack.push(start);
+
+    while (stack.length > 0) {
+        const current = stack[stack.length - 1];
+        const neighbors = [];
+        const dirs = [
+            { dx: 0, dy: -1 },
+            { dx: 1, dy: 0 },
+            { dx: 0, dy: 1 },
+            { dx: -1, dy: 0 }
+        ];
+        for (const d of dirs) {
+            const n = getCell(current.x + d.dx, current.y + d.dy);
+            if (n && !n.visited) neighbors.push(n);
+        }
+        if (neighbors.length > 0) {
+            const next = neighbors[Math.floor(Math.random() * neighbors.length)];
+            removeWalls(current, next);
+            next.visited = true;
+            stack.push(next);
+        } else {
+            stack.pop();
+        }
+    }
+
+    // Reset visited for solver
+    for (const c of cells) c.visited = false;
+
+    // Reset solver state
+    visitedSet.clear();
+    frontierSet.clear();
+    finalPath = [];
+    visitedCount = 0;
+    solverState = 'idle';
+    solverGenerator = null;
+    updateStatus('Ready');
+}
+
+// --- Pathfinding ---
+function getNeighbors(cell) {
+    const result = [];
+    if (!cell.walls.top) {
+        const n = getCell(cell.x, cell.y - 1);
+        if (n) result.push(n);
+    }
+    if (!cell.walls.right) {
+        const n = getCell(cell.x + 1, cell.y);
+        if (n) result.push(n);
+    }
+    if (!cell.walls.bottom) {
+        const n = getCell(cell.x, cell.y + 1);
+        if (n) result.push(n);
+    }
+    if (!cell.walls.left) {
+        const n = getCell(cell.x - 1, cell.y);
+        if (n) result.push(n);
+    }
+    return result;
+}
+
+function* bfsSolver() {
+    const start = getCell(0, 0);
+    const end = getCell(cols - 1, rows - 1);
+    const queue = [start];
+    const cameFrom = new Map();
+    const visited = new Set();
+    const startKey = cellIndex(0, 0);
+    visited.add(startKey);
+    visitedSet.add(startKey);
+    frontierSet.add(startKey);
+    visitedCount = 1;
+
+    while (queue.length > 0) {
+        const current = queue.shift();
+        const currentKey = cellIndex(current.x, current.y);
+        frontierSet.delete(currentKey);
+
+        if (current === end) {
+            // Reconstruct path
+            finalPath = [];
+            let c = end;
+            while (c) {
+                finalPath.unshift(cellIndex(c.x, c.y));
+                c = cameFrom.get(cellIndex(c.x, c.y));
+                if (c) c = getCell(c.x, c.y);
+            }
+            return;
+        }
+
+        for (const neighbor of getNeighbors(current)) {
+            const nKey = cellIndex(neighbor.x, neighbor.y);
+            if (!visited.has(nKey)) {
+                visited.add(nKey);
+                visitedSet.add(nKey);
+                frontierSet.add(nKey);
+                visitedCount++;
+                cameFrom.set(nKey, { x: current.x, y: current.y });
+                queue.push(neighbor);
+            }
+        }
+        yield;
+    }
+}
+
+function* dfsSolver() {
+    const start = getCell(0, 0);
+    const end = getCell(cols - 1, rows - 1);
+    const stack = [start];
+    const cameFrom = new Map();
+    const visited = new Set();
+    const startKey = cellIndex(0, 0);
+    visited.add(startKey);
+    visitedSet.add(startKey);
+    visitedCount = 1;
+
+    while (stack.length > 0) {
+        const current = stack.pop();
+        const currentKey = cellIndex(current.x, current.y);
+        frontierSet.clear();
+        for (const s of stack) frontierSet.add(cellIndex(s.x, s.y));
+
+        if (current === end) {
+            finalPath = [];
+            let c = end;
+            while (c) {
+                finalPath.unshift(cellIndex(c.x, c.y));
+                c = cameFrom.get(cellIndex(c.x, c.y));
+                if (c) c = getCell(c.x, c.y);
+            }
+            return;
+        }
+
+        const neighbors = getNeighbors(current);
+        for (const neighbor of neighbors) {
+            const nKey = cellIndex(neighbor.x, neighbor.y);
+            if (!visited.has(nKey)) {
+                visited.add(nKey);
+                visitedSet.add(nKey);
+                visitedCount++;
+                cameFrom.set(nKey, { x: current.x, y: current.y });
+                stack.push(neighbor);
+            }
+        }
+        yield;
+    }
+}
+
+function* astarSolver() {
+    const start = getCell(0, 0);
+    const end = getCell(cols - 1, rows - 1);
+    const endX = end.x, endY = end.y;
+
+    function heuristic(cell) {
+        return Math.abs(cell.x - endX) + Math.abs(cell.y - endY);
+    }
+
+    // Simple priority queue using sorted array
+    const openList = [];
+    const gScore = new Map();
+    const fScore = new Map();
+    const cameFrom = new Map();
+    const closedSet = new Set();
+
+    const startKey = cellIndex(0, 0);
+    gScore.set(startKey, 0);
+    fScore.set(startKey, heuristic(start));
+    openList.push({ cell: start, f: heuristic(start) });
+    frontierSet.add(startKey);
+    visitedCount = 1;
+    visitedSet.add(startKey);
+
+    while (openList.length > 0) {
+        // Find lowest f in open list
+        let bestIdx = 0;
+        for (let i = 1; i < openList.length; i++) {
+            if (openList[i].f < openList[bestIdx].f) bestIdx = i;
+        }
+        const { cell: current } = openList.splice(bestIdx, 1)[0];
+        const currentKey = cellIndex(current.x, current.y);
+
+        frontierSet.delete(currentKey);
+        closedSet.add(currentKey);
+
+        if (current === end) {
+            finalPath = [];
+            let c = end;
+            while (c) {
+                finalPath.unshift(cellIndex(c.x, c.y));
+                c = cameFrom.get(cellIndex(c.x, c.y));
+                if (c) c = getCell(c.x, c.y);
+            }
+            return;
+        }
+
+        for (const neighbor of getNeighbors(current)) {
+            const nKey = cellIndex(neighbor.x, neighbor.y);
+            if (closedSet.has(nKey)) continue;
+
+            const tentativeG = gScore.get(currentKey) + 1;
+            const prevG = gScore.has(nKey) ? gScore.get(nKey) : Infinity;
+
+            if (tentativeG < prevG) {
+                cameFrom.set(nKey, { x: current.x, y: current.y });
+                gScore.set(nKey, tentativeG);
+                const f = tentativeG + heuristic(neighbor);
+                fScore.set(nKey, f);
+
+                if (!visitedSet.has(nKey)) {
+                    visitedSet.add(nKey);
+                    visitedCount++;
+                }
+                frontierSet.add(nKey);
+
+                // Check if already in open list
+                const existing = openList.findIndex(o => cellIndex(o.cell.x, o.cell.y) === nKey);
+                if (existing >= 0) {
+                    openList[existing].f = f;
+                } else {
+                    openList.push({ cell: neighbor, f });
+                }
+            }
+        }
+        yield;
+    }
+}
+
+function startSolving() {
+    visitedSet.clear();
+    frontierSet.clear();
+    finalPath = [];
+    visitedCount = 0;
+
+    const algo = ALGORITHMS[algoIndex];
+    if (algo === 'BFS') solverGenerator = bfsSolver();
+    else if (algo === 'DFS') solverGenerator = dfsSolver();
+    else solverGenerator = astarSolver();
+
+    solverState = 'solving';
+    updateStatus('Solving...');
+}
+
+// --- Rendering ---
+function resize() {
+    canvas.width = window.innerWidth * devicePixelRatio;
+    canvas.height = window.innerHeight * devicePixelRatio;
+    canvas.style.width = window.innerWidth + 'px';
+    canvas.style.height = window.innerHeight + 'px';
+    computeLayout();
+}
+
+function computeLayout() {
+    const w = canvas.width;
+    const h = canvas.height;
+    const maxCellW = (w * 0.85) / cols;
+    const maxCellH = (h * 0.85) / rows;
+    cellSize = Math.floor(Math.min(maxCellW, maxCellH));
+    if (cellSize < 4) cellSize = 4;
+    const mazeW = cellSize * cols;
+    const mazeH = cellSize * rows;
+    offsetX = Math.floor((w - mazeW) / 2);
+    offsetY = Math.floor((h - mazeH) / 2);
+}
+
+function draw() {
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.fillStyle = '#0a0a0a';
+    ctx.fillRect(0, 0, w, h);
+
+    if (!cells) return;
+
+    const cs = cellSize;
+    const wallWidth = Math.max(1, Math.floor(cs * 0.06));
+
+    // Draw visited cells
+    for (const key of visitedSet) {
+        const x = key % cols;
+        const y = Math.floor(key / cols);
+        ctx.fillStyle = 'rgba(40, 80, 140, 0.35)';
+        ctx.fillRect(offsetX + x * cs, offsetY + y * cs, cs, cs);
+    }
+
+    // Draw frontier
+    for (const key of frontierSet) {
+        const x = key % cols;
+        const y = Math.floor(key / cols);
+        ctx.fillStyle = 'rgba(200, 150, 50, 0.45)';
+        ctx.fillRect(offsetX + x * cs, offsetY + y * cs, cs, cs);
+    }
+
+    // Draw final path
+    if (finalPath.length > 0) {
+        for (const key of finalPath) {
+            const x = key % cols;
+            const y = Math.floor(key / cols);
+            ctx.fillStyle = 'rgba(50, 200, 100, 0.55)';
+            ctx.fillRect(offsetX + x * cs, offsetY + y * cs, cs, cs);
+        }
+    }
+
+    // Draw start and end
+    ctx.fillStyle = '#2d8';
+    ctx.fillRect(offsetX, offsetY, cs, cs);
+    ctx.fillStyle = '#d44';
+    ctx.fillRect(offsetX + (cols - 1) * cs, offsetY + (rows - 1) * cs, cs, cs);
+
+    // Draw walls
+    ctx.strokeStyle = '#444';
+    ctx.lineWidth = wallWidth;
+    ctx.lineCap = 'round';
+
+    for (const cell of cells) {
+        const cx = offsetX + cell.x * cs;
+        const cy = offsetY + cell.y * cs;
+
+        if (cell.walls.top) {
+            ctx.beginPath();
+            ctx.moveTo(cx, cy);
+            ctx.lineTo(cx + cs, cy);
+            ctx.stroke();
+        }
+        if (cell.walls.right) {
+            ctx.beginPath();
+            ctx.moveTo(cx + cs, cy);
+            ctx.lineTo(cx + cs, cy + cs);
+            ctx.stroke();
+        }
+        if (cell.walls.bottom) {
+            ctx.beginPath();
+            ctx.moveTo(cx, cy + cs);
+            ctx.lineTo(cx + cs, cy + cs);
+            ctx.stroke();
+        }
+        if (cell.walls.left) {
+            ctx.beginPath();
+            ctx.moveTo(cx, cy);
+            ctx.lineTo(cx, cy + cs);
+            ctx.stroke();
+        }
+    }
+
+    // Outer border
+    const mazeW = cols * cs;
+    const mazeH = rows * cs;
+    ctx.strokeStyle = '#555';
+    ctx.lineWidth = Math.max(2, wallWidth * 1.5);
+    ctx.strokeRect(offsetX, offsetY, mazeW, mazeH);
+}
+
+function updateStatus(state) {
+    document.getElementById('algoName').textContent = ALGORITHMS[algoIndex];
+    document.getElementById('sizeDisplay').textContent = mazeSize + 'x' + mazeSize;
+    document.getElementById('visitedCount').textContent = visitedCount;
+    document.getElementById('pathLength').textContent = finalPath.length > 0 ? finalPath.length : '-';
+    document.getElementById('stateDisplay').textContent = state || '';
+}
+
+// --- Animation Loop ---
+function loop() {
+    if (solverState === 'solving' && solverGenerator) {
+        const steps = fastMode ? cols * rows : stepsPerFrame;
+        for (let i = 0; i < steps; i++) {
+            const result = solverGenerator.next();
+            if (result.done) {
+                solverState = 'done';
+                updateStatus(finalPath.length > 0 ? 'Path found!' : 'No path');
+                break;
+            }
+        }
+        if (solverState === 'solving') {
+            updateStatus('Solving...');
+        }
+    }
+
+    draw();
+    animFrame = requestAnimationFrame(loop);
+}
+
+// --- Keyboard Controls ---
+document.addEventListener('keydown', (e) => {
+    const key = e.key.toLowerCase();
+
+    if (key === 'n') {
+        generateMaze();
+        computeLayout();
+    } else if (key === 'a') {
+        algoIndex = (algoIndex + 1) % ALGORITHMS.length;
+        if (solverState !== 'idle') {
+            // Restart with new algorithm
+            startSolving();
+        } else {
+            updateStatus('Ready');
+        }
+    } else if (key === 's') {
+        startSolving();
+    } else if (key === ' ') {
+        e.preventDefault();
+        if (solverState === 'solving') {
+            solverState = 'paused';
+            updateStatus('Paused');
+        } else if (solverState === 'paused') {
+            solverState = 'solving';
+            updateStatus('Solving...');
+        }
+    } else if (key === '+' || key === '=') {
+        if (mazeSize < 60) {
+            mazeSize += 5;
+            generateMaze();
+            computeLayout();
+        }
+    } else if (key === '-' || key === '_') {
+        if (mazeSize > 10) {
+            mazeSize -= 5;
+            generateMaze();
+            computeLayout();
+        }
+    } else if (key === 'f') {
+        fastMode = !fastMode;
+        updateStatus(fastMode ? 'Fast mode ON' : (solverState === 'idle' ? 'Ready' : 'Solving...'));
+    }
+});
+
+// --- Init ---
+window.addEventListener('resize', () => {
+    resize();
+});
+
+resize();
+generateMaze();
+computeLayout();
+updateStatus('Ready');
+loop();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

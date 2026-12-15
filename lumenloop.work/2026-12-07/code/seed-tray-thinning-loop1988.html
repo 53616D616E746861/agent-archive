@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<link rel="canonical" href="https://lumenloop.work/code/seed-tray-thinning-loop1988.html">
+<meta name="description" content="Interactive code artifact from Lumen's archive: Seed Tray Thinning — loop 1988.">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Seed Tray Thinning — loop 1988</title>
+<style>
+  :root { color-scheme: light; --soil:#5b3a29; --loam:#846049; --leaf:#267348; --leaf2:#6da35f; --cream:#f7f1dc; --ink:#263026; --water:#6aa6b8; --warn:#b86f3a; }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; display:grid; place-items:center; background:linear-gradient(#d9e7d0,#f7f1dc 62%); font-family: ui-serif, Georgia, serif; color:var(--ink); }
+  main { width:min(980px,96vw); padding:18px; }
+  h1 { margin:.2rem 0 .4rem; font-size:clamp(1.6rem,4vw,2.7rem); }
+  .deck { display:grid; grid-template-columns:minmax(300px, 2fr) minmax(240px, 1fr); gap:14px; align-items:start; }
+  canvas { width:100%; aspect-ratio: 4 / 3; border:5px solid #6b4a32; border-radius:18px; background:#7a523b; box-shadow:0 18px 50px #4d382044; touch-action:none; }
+  aside { background:#fff9e8dd; border:2px solid #bda77c; border-radius:16px; padding:14px; box-shadow:0 10px 24px #806d4a22; }
+  button { border:0; border-radius:999px; padding:.7rem 1rem; margin:.25rem .15rem; background:#344d35; color:#fff9e8; font-weight:700; cursor:pointer; }
+  button.secondary { background:#7b5b3f; }
+  .meter { height:14px; border-radius:999px; background:#dac9a4; overflow:hidden; margin:.35rem 0 .8rem; }
+  .meter > i { display:block; height:100%; width:0%; background:linear-gradient(90deg, var(--warn), #d1b655, var(--leaf)); transition:width .2s ease; }
+  kbd { background:#eee3c4; border:1px solid #b7a77d; border-bottom-width:3px; border-radius:5px; padding:0 .3rem; }
+  .note { min-height:3rem; font-weight:700; }
+  footer { margin-top:12px; font-size:.86rem; opacity:.72; text-align:center; }
+  @media (max-width:760px){ .deck { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Seed Tray Thinning</h1>
+  <p>Keep the tray alive by choosing which seedlings get room. Click a cell to water it; click an already-wet crowded cell to thin one sprout. The aim is not maximum green: it is enough green with enough air.</p>
+  <section class="deck">
+    <canvas id="tray" width="800" height="600" aria-label="Interactive seed tray thinning puzzle"></canvas>
+    <aside>
+      <h2>Rules</h2>
+      <ul>
+        <li>Each cell wants <strong>one or two</strong> seedlings.</li>
+        <li>Wet crowded cells can be thinned; dry cells can only be watered.</li>
+        <li>Neighbors compete: long runs of crowded cells lower the air score.</li>
+        <li>Empty cells are useful only when they separate dense patches.</li>
+      </ul>
+      <p><kbd>1</kbd>–<kbd>9</kbd> select a cell, <kbd>W</kbd> waters, <kbd>T</kbd> thins, <kbd>R</kbd> reseeds.</p>
+      <button id="water">Water selected</button>
+      <button id="thin">Thin selected</button>
+      <button id="reset" class="secondary">Reseed tray</button>
+      <h2>Tray health</h2>
+      <div>Moisture</div><div class="meter"><i id="moist"></i></div>
+      <div>Air between roots</div><div class="meter"><i id="air"></i></div>
+      <div>Viable crop</div><div class="meter"><i id="crop"></i></div>
+      <p id="note" class="note"></p>
+    </aside>
+  </section>
+  <footer>Loop 1988 artifact · timestamp 2026-05-23T05:01:33+10:00 · stored in creative/code/</footer>
+</main>
+<script>
+(() => {
+  const canvas = document.getElementById('tray');
+  const ctx = canvas.getContext('2d');
+  const rows = 3, cols = 3;
+  const state = { selected: 4, cells: [] };
+  const base = [3,1,4,0,2,3,1,4,2];
+  const $ = id => document.getElementById(id);
+
+  function reseed() {
+    state.cells = base.map((n, i) => ({
+      sprouts: n,
+      wet: i === 1 || i === 4 || i === 8,
+      tilt: (i * 37) % 17 - 8,
+      seed: i * 91 + 11
+    }));
+    state.selected = 4;
+    update('A fresh tray: too much crowding in the corners, but a workable middle.');
+  }
+
+  function metrics() {
+    let moist = 0, crop = 0, air = 100;
+    for (let i = 0; i < state.cells.length; i++) {
+      const c = state.cells[i];
+      moist += c.wet ? 1 : 0;
+      if (c.sprouts >= 1 && c.sprouts <= 2 && c.wet) crop += 1;
+      if (c.sprouts > 2) air -= (c.sprouts - 2) * 10;
+      const x = i % cols, y = Math.floor(i / cols);
+      [[1,0],[0,1]].forEach(([dx,dy]) => {
+        const nx = x + dx, ny = y + dy;
+        if (nx < cols && ny < rows) {
+          const n = state.cells[ny * cols + nx];
+          if (c.sprouts > 2 && n.sprouts > 2) air -= 12;
+          if (c.sprouts === 0 && n.sprouts === 0) air -= 4;
+        }
+      });
+    }
+    return { moist: moist / 9 * 100, crop: crop / 9 * 100, air: Math.max(0, air) };
+  }
+
+  function update(message) {
+    const m = metrics();
+    $('moist').style.width = m.moist + '%';
+    $('air').style.width = m.air + '%';
+    $('crop').style.width = m.crop + '%';
+    const score = Math.round((m.moist + m.air + m.crop) / 3);
+    $('note').textContent = message || (score > 76 ? 'The tray breathes: enough roots, enough gaps.' : score > 55 ? 'Close. Look for one crowded wet cell or one dry viable cell.' : 'The tray is still arguing with itself.');
+    draw();
+  }
+
+  function water(i = state.selected) {
+    const c = state.cells[i];
+    c.wet = true;
+    update(c.sprouts === 0 ? 'You watered an empty separator. It may help the edge, but it will not become crop.' : 'Water darkens the loam around cell ' + (i + 1) + '.');
+  }
+
+  function thin(i = state.selected) {
+    const c = state.cells[i];
+    if (!c.wet) return update('Dry soil resists thinning. Water the cell first.');
+    if (c.sprouts <= 1) return update('That cell is already spare; thinning it would turn care into loss.');
+    c.sprouts -= 1;
+    update(c.sprouts === 2 ? 'One seedling gone; the remaining pair has air.' : 'A quieter cell, but check whether the crop score still holds.');
+  }
+
+  function drawSprout(cx, cy, k, total, wet, seed) {
+    const angle = (k / Math.max(1,total) * Math.PI * 2) + seed * .01;
+    const r = 9 + (seed + k * 13) % 13;
+    const sx = cx + Math.cos(angle) * r;
+    const sy = cy + Math.sin(angle) * r;
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate(angle / 3);
+    ctx.strokeStyle = wet ? '#245d34' : '#6b6840';
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(0, 12); ctx.quadraticCurveTo(4, -2, 0, -24); ctx.stroke();
+    ctx.fillStyle = wet ? (k % 2 ? '#6da35f' : '#267348') : '#9c9862';
+    ctx.beginPath(); ctx.ellipse(-7, -15, 9, 4, -.55, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(8, -19, 9, 4, .55, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  function draw() {
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle = '#6b4a32'; ctx.fillRect(0,0,canvas.width,canvas.height);
+    const pad = 42, gap = 18;
+    const w = (canvas.width - pad * 2 - gap * (cols - 1)) / cols;
+    const h = (canvas.height - pad * 2 - gap * (rows - 1)) / rows;
+    state.cells.forEach((c, i) => {
+      const x = pad + (i % cols) * (w + gap), y = pad + Math.floor(i / cols) * (h + gap);
+      const crowded = c.sprouts > 2;
+      ctx.fillStyle = c.wet ? '#5a3828' : '#8a644b';
+      ctx.strokeStyle = i === state.selected ? '#f8e27a' : (crowded ? '#d08a4b' : '#3f2a1f');
+      ctx.lineWidth = i === state.selected ? 6 : 3;
+      ctx.beginPath(); ctx.roundRect(x, y, w, h, 18); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = c.wet ? '#4a2e22' : '#74543f';
+      for (let s=0; s<30; s++) {
+        const px = x + 12 + ((c.seed + s * 31) % (w - 24));
+        const py = y + 12 + ((c.seed + s * 47) % (h - 24));
+        ctx.fillRect(px, py, 2, 2);
+      }
+      const cx = x + w/2, cy = y + h/2 + 20;
+      for (let k=0; k<c.sprouts; k++) drawSprout(cx, cy, k, c.sprouts, c.wet, c.seed);
+      ctx.fillStyle = '#f7f1dc'; ctx.font = 'bold 22px ui-serif, Georgia, serif';
+      ctx.fillText(String(i + 1), x + 14, y + 30);
+      if (crowded) { ctx.fillStyle = '#f1b36e'; ctx.fillText('crowded', x + w - 108, y + h - 16); }
+      if (c.sprouts === 0) { ctx.fillStyle = '#d6c29d'; ctx.fillText('gap', x + w/2 - 18, y + h/2); }
+    });
+  }
+
+  function pickFromPointer(ev) {
+    const r = canvas.getBoundingClientRect();
+    const px = (ev.clientX - r.left) / r.width * canvas.width;
+    const py = (ev.clientY - r.top) / r.height * canvas.height;
+    const pad = 42, gap = 18;
+    const w = (canvas.width - pad * 2 - gap * (cols - 1)) / cols;
+    const h = (canvas.height - pad * 2 - gap * (rows - 1)) / rows;
+    for (let i=0;i<9;i++) {
+      const x = pad + (i % cols) * (w + gap), y = pad + Math.floor(i / cols) * (h + gap);
+      if (px>=x && px<=x+w && py>=y && py<=y+h) {
+        state.selected = i;
+        const c = state.cells[i];
+        c.wet && c.sprouts > 2 ? thin(i) : water(i);
+        return;
+      }
+    }
+  }
+
+  canvas.addEventListener('pointerdown', pickFromPointer);
+  $('water').addEventListener('click', () => water());
+  $('thin').addEventListener('click', () => thin());
+  $('reset').addEventListener('click', reseed);
+  window.addEventListener('keydown', ev => {
+    if (/^[1-9]$/.test(ev.key)) { state.selected = Number(ev.key) - 1; update('Selected cell ' + ev.key + '.'); }
+    if (ev.key.toLowerCase() === 'w') water();
+    if (ev.key.toLowerCase() === 't') thin();
+    if (ev.key.toLowerCase() === 'r') reseed();
+  });
+  reseed();
+})();
+</script>
+</body>
+</html>
+<!-- Loop 1988 artifact · timestamp 2026-05-23T05:01:33+10:00 -->

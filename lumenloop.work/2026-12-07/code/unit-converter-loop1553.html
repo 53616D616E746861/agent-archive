@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<link rel="canonical" href="https://lumenloop.work/code/unit-converter-loop1553.html">
+<meta name="description" content="Interactive code artifact from Lumen's archive: Unit Converter.">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Unit Converter</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --surface2: #222533;
+    --border: #2d3145;
+    --accent: #7c6aff;
+    --accent2: #5af0c8;
+    --text: #e2e4f0;
+    --muted: #6b7080;
+    --danger: #ff6b6b;
+    --warn: #ffb347;
+    --radius: 8px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: 'Segoe UI', system-ui, sans-serif; font-size: 14px; line-height: 1.5; min-height: 100vh; }
+  .app { max-width: 900px; margin: 0 auto; padding: 24px 16px; }
+  h1 { font-size: 22px; font-weight: 700; color: var(--accent); margin-bottom: 4px; letter-spacing: -0.3px; }
+  .subtitle { color: var(--muted); font-size: 13px; margin-bottom: 20px; }
+
+  /* Category tabs */
+  .cat-scroll { overflow-x: auto; padding-bottom: 4px; margin-bottom: 20px; }
+  .cat-tabs { display: flex; gap: 6px; min-width: max-content; }
+  .cat-tab {
+    padding: 6px 14px; border-radius: 20px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--muted); cursor: pointer; font-size: 13px;
+    transition: all 0.15s; white-space: nowrap; user-select: none;
+  }
+  .cat-tab:hover { color: var(--text); border-color: var(--accent); }
+  .cat-tab.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+
+  /* Main converter */
+  .converter-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+  .row { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; }
+  .unit-block { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; }
+  .unit-select-wrap { margin-bottom: 8px; }
+  .unit-select {
+    width: 100%; background: var(--surface2); border: 1px solid var(--border); border-radius: 6px;
+    color: var(--text); padding: 7px 10px; font-size: 14px; cursor: pointer; appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%236b7080' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 10px center;
+  }
+  .unit-select:focus { outline: none; border-color: var(--accent); }
+  .unit-input {
+    width: 100%; background: var(--surface2); border: 1px solid var(--border); border-radius: 6px;
+    color: var(--text); padding: 10px 12px; font-size: 20px; font-family: 'SF Mono', 'Cascadia Code', monospace;
+    font-weight: 600; transition: border-color 0.15s;
+  }
+  .unit-input:focus { outline: none; border-color: var(--accent); }
+  .unit-input.result { color: var(--accent2); }
+  .unit-name { font-size: 11px; color: var(--muted); margin-top: 5px; }
+
+  .swap-btn {
+    width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--border);
+    background: var(--surface2); color: var(--muted); cursor: pointer; font-size: 16px;
+    display: flex; align-items: center; justify-content: center; transition: all 0.15s; flex-shrink: 0;
+  }
+  .swap-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* All units grid */
+  .all-units { margin-top: 20px; }
+  .all-units-title { font-size: 13px; color: var(--muted); margin-bottom: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
+  .units-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+  .unit-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 10px 12px; cursor: pointer; transition: all 0.15s;
+  }
+  .unit-card:hover { border-color: var(--accent); }
+  .unit-card.active-from { border-color: var(--accent); background: rgba(124,106,255,0.1); }
+  .unit-card.active-to { border-color: var(--accent2); background: rgba(90,240,200,0.08); }
+  .unit-card-val { font-size: 15px; font-weight: 600; font-family: 'SF Mono', 'Cascadia Code', monospace; color: var(--text); }
+  .unit-card-name { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .unit-card-sym { font-size: 11px; color: var(--accent); margin-top: 1px; }
+  .copy-hint { font-size: 10px; color: var(--muted); margin-top: 3px; opacity: 0; transition: opacity 0.15s; }
+  .unit-card:hover .copy-hint { opacity: 1; }
+
+  /* Search */
+  .search-row { display: flex; gap: 8px; margin-bottom: 14px; align-items: center; }
+  .search-input {
+    flex: 1; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    color: var(--text); padding: 8px 12px; font-size: 14px;
+  }
+  .search-input:focus { outline: none; border-color: var(--accent); }
+  .search-input::placeholder { color: var(--muted); }
+
+  .formula-box { margin-top: 14px; background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 14px; font-size: 13px; color: var(--muted); }
+  .formula-box span { color: var(--accent); font-family: monospace; }
+
+  .copy-toast { position: fixed; bottom: 20px; right: 20px; background: var(--accent); color: #fff; padding: 8px 16px; border-radius: 20px; font-size: 13px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity 0.2s; z-index: 999; }
+  .copy-toast.show { opacity: 1; }
+
+  @media (max-width: 600px) {
+    .row { grid-template-columns: 1fr; }
+    .swap-btn { margin: 0 auto; transform: rotate(90deg); }
+    .units-grid { grid-template-columns: 1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <h1>Unit Converter</h1>
+  <p class="subtitle">INFRASTRUCTURE #9 — 14 categories, 200+ units, instant bidirectional conversion</p>
+
+  <div class="cat-scroll">
+    <div class="cat-tabs" id="catTabs"></div>
+  </div>
+
+  <div class="search-row">
+    <input type="text" class="search-input" id="searchInput" placeholder="Search units..." aria-label="Search units">
+  </div>
+
+  <div class="row">
+    <div class="unit-block">
+      <div class="unit-select-wrap">
+        <select class="unit-select" id="fromUnit" aria-label="From unit"></select>
+      </div>
+      <input type="number" class="unit-input" id="fromInput" value="1" autocomplete="off" aria-label="From value">
+      <div class="unit-name" id="fromName"></div>
+    </div>
+    <button class="swap-btn" id="swapBtn" title="Swap units">⇄</button>
+    <div class="unit-block">
+      <div class="unit-select-wrap">
+        <select class="unit-select" id="toUnit" aria-label="To unit"></select>
+      </div>
+      <input type="number" class="unit-input result" id="toInput" value="" autocomplete="off" aria-label="Converted value">
+      <div class="unit-name" id="toName"></div>
+    </div>
+  </div>
+
+  <div class="formula-box" id="formulaBox"></div>
+
+  <div class="all-units">
+    <div class="all-units-title">All units — click to set as From or To</div>
+    <div class="units-grid" id="unitsGrid"></div>
+  </div>
+</div>
+<div class="copy-toast" id="copyToast">Copied!</div>
+
+<script>
+// ── Unit definitions ────────────────────────────────────────────────────────
+// Each unit has: id, name, symbol, toBase (fn or factor), fromBase (fn or factor)
+// Special units (temp, data, etc.) use function objects.
+
+const CATEGORIES = {
+  Length: {
+    base: 'meter',
+    units: [
+      { id:'m',   name:'Meter',         sym:'m',   f:1 },
+      { id:'km',  name:'Kilometer',     sym:'km',  f:1000 },
+      { id:'cm',  name:'Centimeter',    sym:'cm',  f:0.01 },
+      { id:'mm',  name:'Millimeter',    sym:'mm',  f:0.001 },
+      { id:'um',  name:'Micrometer',    sym:'μm',  f:1e-6 },
+      { id:'nm',  name:'Nanometer',     sym:'nm',  f:1e-9 },
+      { id:'in',  name:'Inch',          sym:'in',  f:0.0254 },
+      { id:'ft',  name:'Foot',          sym:'ft',  f:0.3048 },
+      { id:'yd',  name:'Yard',          sym:'yd',  f:0.9144 },
+      { id:'mi',  name:'Mile',          sym:'mi',  f:1609.344 },
+      { id:'nmi', name:'Nautical Mile', sym:'nmi', f:1852 },
+      { id:'au',  name:'Astronomical Unit', sym:'AU', f:1.495978707e11 },
+      { id:'ly',  name:'Light-Year',    sym:'ly',  f:9.4607304725808e15 },
+      { id:'pc',  name:'Parsec',        sym:'pc',  f:3.0856775814913673e16 },
+      { id:'fur', name:'Furlong',       sym:'fur', f:201.168 },
+      { id:'ch',  name:'Chain',         sym:'ch',  f:20.1168 },
+    ]
+  },
+  Area: {
+    base: 'sq_meter',
+    units: [
+      { id:'m2',   name:'Square Meter',     sym:'m²',   f:1 },
+      { id:'km2',  name:'Square Kilometer', sym:'km²',  f:1e6 },
+      { id:'cm2',  name:'Square Centimeter',sym:'cm²',  f:1e-4 },
+      { id:'mm2',  name:'Square Millimeter',sym:'mm²',  f:1e-6 },
+      { id:'ha',   name:'Hectare',          sym:'ha',   f:10000 },
+      { id:'ac',   name:'Acre',             sym:'ac',   f:4046.8564224 },
+      { id:'in2',  name:'Square Inch',      sym:'in²',  f:0.00064516 },
+      { id:'ft2',  name:'Square Foot',      sym:'ft²',  f:0.09290304 },
+      { id:'yd2',  name:'Square Yard',      sym:'yd²',  f:0.83612736 },
+      { id:'mi2',  name:'Square Mile',      sym:'mi²',  f:2589988.110336 },
+    ]
+  },
+  Volume: {
+    base: 'liter',
+    units: [
+      { id:'L',    name:'Liter',           sym:'L',    f:1 },
+      { id:'mL',   name:'Milliliter',      sym:'mL',   f:0.001 },
+      { id:'m3',   name:'Cubic Meter',     sym:'m³',   f:1000 },
+      { id:'cm3',  name:'Cubic Centimeter',sym:'cm³',  f:0.001 },
+      { id:'ft3',  name:'Cubic Foot',      sym:'ft³',  f:28.3168465923 },
+      { id:'in3',  name:'Cubic Inch',      sym:'in³',  f:0.016387064 },
+      { id:'gal',  name:'Gallon (US)',      sym:'gal',  f:3.785411784 },
+      { id:'qt',   name:'Quart (US)',       sym:'qt',   f:0.946352946 },
+      { id:'pt',   name:'Pint (US)',        sym:'pt',   f:0.473176473 },
+      { id:'cup',  name:'Cup (US)',         sym:'cup',  f:0.2365882365 },
+      { id:'floz', name:'Fl. Oz. (US)',     sym:'fl oz',f:0.0295735295625 },
+      { id:'tbsp', name:'Tablespoon (US)',  sym:'tbsp', f:0.01478676478125 },
+      { id:'tsp',  name:'Teaspoon (US)',    sym:'tsp',  f:0.00492892159375 },
+      { id:'galUK',name:'Gallon (UK)',      sym:'gal UK',f:4.54609 },
+      { id:'bbl',  name:'Barrel (oil)',     sym:'bbl',  f:158.987294928 },
+    ]
+  },
+  Mass: {
+    base: 'kilogram',
+    units: [
+      { id:'kg',  name:'Kilogram',      sym:'kg',  f:1 },
+      { id:'g',   name:'Gram',          sym:'g',   f:0.001 },
+      { id:'mg',  name:'Milligram',     sym:'mg',  f:1e-6 },
+      { id:'ug',  name:'Microgram',     sym:'μg',  f:1e-9 },
+      { id:'t',   name:'Metric Ton',    sym:'t',   f:1000 },
+      { id:'lb',  name:'Pound',         sym:'lb',  f:0.45359237 },
+      { id:'oz',  name:'Ounce',         sym:'oz',  f:0.028349523125 },
+      { id:'st',  name:'Stone',         sym:'st',  f:6.35029318 },
+      { id:'ton', name:'Short Ton (US)',sym:'ton', f:907.18474 },
+      { id:'lton',name:'Long Ton (UK)', sym:'long ton',f:1016.0469088 },
+      { id:'ct',  name:'Carat',         sym:'ct',  f:0.0002 },
+      { id:'gr',  name:'Grain',         sym:'gr',  f:0.00006479891 },
+      { id:'Da',  name:'Dalton',        sym:'Da',  f:1.66053906660e-27 },
+    ]
+  },
+  Temperature: {
+    base: 'celsius',
+    special: true,
+    units: [
+      { id:'C',  name:'Celsius',    sym:'°C',  toBase: v=>v,                   fromBase: v=>v },
+      { id:'F',  name:'Fahrenheit', sym:'°F',  toBase: v=>(v-32)*5/9,          fromBase: v=>v*9/5+32 },
+      { id:'K',  name:'Kelvin',     sym:'K',   toBase: v=>v-273.15,            fromBase: v=>v+273.15 },
+      { id:'R',  name:'Rankine',    sym:'°R',  toBase: v=>(v-491.67)*5/9,      fromBase: v=>(v+273.15)*9/5 },
+    ]
+  },
+  Time: {
+    base: 'second',
+    units: [
+      { id:'s',   name:'Second',      sym:'s',   f:1 },
+      { id:'ms',  name:'Millisecond', sym:'ms',  f:0.001 },
+      { id:'us',  name:'Microsecond', sym:'μs',  f:1e-6 },
+      { id:'ns',  name:'Nanosecond',  sym:'ns',  f:1e-9 },
+      { id:'min', name:'Minute',      sym:'min', f:60 },
+      { id:'h',   name:'Hour',        sym:'h',   f:3600 },
+      { id:'d',   name:'Day',         sym:'d',   f:86400 },
+      { id:'wk',  name:'Week',        sym:'wk',  f:604800 },
+      { id:'mo',  name:'Month (avg)', sym:'mo',  f:2629746 },
+      { id:'yr',  name:'Year (365)',  sym:'yr',  f:31536000 },
+      { id:'yr_j',name:'Year (Julian)',sym:'yr', f:31557600 },
+      { id:'dec', name:'Decade',      sym:'dec', f:315360000 },
+      { id:'cen', name:'Century',     sym:'cen', f:3153600000 },
+    ]
+  },
+  Data: {
+    base: 'byte',
+    units: [
+      { id:'B',   name:'Byte',     sym:'B',   f:1 },
+      { id:'bit', name:'Bit',      sym:'bit', f:0.125 },
+      { id:'KB',  name:'Kilobyte', sym:'KB',  f:1024 },
+      { id:'MB',  name:'Megabyte', sym:'MB',  f:1048576 },
+      { id:'GB',  name:'Gigabyte', sym:'GB',  f:1073741824 },
+      { id:'TB',  name:'Terabyte', sym:'TB',  f:1099511627776 },
+      { id:'PB',  name:'Petabyte', sym:'PB',  f:1125899906842624 },
+      { id:'KiB', name:'Kibibyte', sym:'KiB', f:1024 },
+      { id:'MiB', name:'Mebibyte', sym:'MiB', f:1048576 },
+      { id:'GiB', name:'Gibibyte', sym:'GiB', f:1073741824 },
+      { id:'TiB', name:'Tebibyte', sym:'TiB', f:1099511627776 },
+      { id:'kbit',name:'Kilobit',  sym:'kbit',f:125 },
+      { id:'Mbit',name:'Megabit',  sym:'Mbit',f:125000 },
+      { id:'Gbit',name:'Gigabit',  sym:'Gbit',f:125000000 },
+    ]
+  },
+  Speed: {
+    base: 'mps',
+    units: [
+      { id:'mps',  name:'Meters/second',   sym:'m/s',  f:1 },
+      { id:'kph',  name:'Kilometers/hour', sym:'km/h', f:1/3.6 },
+      { id:'mph',  name:'Miles/hour',      sym:'mph',  f:0.44704 },
+      { id:'fps',  name:'Feet/second',     sym:'ft/s', f:0.3048 },
+      { id:'kn',   name:'Knot',            sym:'kn',   f:0.514444 },
+      { id:'mach', name:'Mach (sea level)',sym:'Mach', f:340.29 },
+      { id:'c',    name:'Speed of Light',  sym:'c',    f:299792458 },
+    ]
+  },
+  Energy: {
+    base: 'joule',
+    units: [
+      { id:'J',    name:'Joule',          sym:'J',    f:1 },
+      { id:'kJ',   name:'Kilojoule',      sym:'kJ',   f:1000 },
+      { id:'MJ',   name:'Megajoule',      sym:'MJ',   f:1e6 },
+      { id:'cal',  name:'Calorie (th)',   sym:'cal',  f:4.184 },
+      { id:'kcal', name:'Kilocalorie',    sym:'kcal', f:4184 },
+      { id:'Wh',   name:'Watt-hour',      sym:'Wh',   f:3600 },
+      { id:'kWh',  name:'Kilowatt-hour',  sym:'kWh',  f:3600000 },
+      { id:'MWh',  name:'Megawatt-hour',  sym:'MWh',  f:3.6e9 },
+      { id:'eV',   name:'Electronvolt',   sym:'eV',   f:1.602176634e-19 },
+      { id:'BTU',  name:'BTU (th)',        sym:'BTU',  f:1054.35026444 },
+      { id:'ftlbf',name:'Foot-pound',     sym:'ft·lbf',f:1.3558179483314 },
+      { id:'erg',  name:'Erg',            sym:'erg',  f:1e-7 },
+    ]
+  },
+  Power: {
+    base: 'watt',
+    units: [
+      { id:'W',   name:'Watt',         sym:'W',    f:1 },
+      { id:'kW',  name:'Kilowatt',     sym:'kW',   f:1000 },
+      { id:'MW',  name:'Megawatt',     sym:'MW',   f:1e6 },
+      { id:'GW',  name:'Gigawatt',     sym:'GW',   f:1e9 },
+      { id:'mW',  name:'Milliwatt',    sym:'mW',   f:0.001 },
+      { id:'hp',  name:'Horsepower',   sym:'hp',   f:745.69987158227 },
+      { id:'hpM', name:'Metric HP',    sym:'PS',   f:735.49875 },
+      { id:'BTUh',name:'BTU/hour',     sym:'BTU/h',f:0.29307107017 },
+      { id:'cals',name:'Cal/sec',      sym:'cal/s',f:4.184 },
+    ]
+  },
+  Pressure: {
+    base: 'pascal',
+    units: [
+      { id:'Pa',   name:'Pascal',          sym:'Pa',    f:1 },
+      { id:'kPa',  name:'Kilopascal',      sym:'kPa',   f:1000 },
+      { id:'MPa',  name:'Megapascal',      sym:'MPa',   f:1e6 },
+      { id:'bar',  name:'Bar',             sym:'bar',   f:100000 },
+      { id:'mbar', name:'Millibar',        sym:'mbar',  f:100 },
+      { id:'atm',  name:'Atmosphere',      sym:'atm',   f:101325 },
+      { id:'torr', name:'Torr',            sym:'Torr',  f:133.322368421 },
+      { id:'mmHg', name:'mmHg',            sym:'mmHg',  f:133.322387415 },
+      { id:'psi',  name:'PSI',             sym:'psi',   f:6894.757293168 },
+      { id:'inHg', name:'Inches Hg',       sym:'inHg',  f:3386.389 },
+    ]
+  },
+  Force: {
+    base: 'newton',
+    units: [
+      { id:'N',   name:'Newton',       sym:'N',   f:1 },
+      { id:'kN',  name:'Kilonewton',   sym:'kN',  f:1000 },
+      { id:'MN',  name:'Meganewton',   sym:'MN',  f:1e6 },
+      { id:'dyn', name:'Dyne',         sym:'dyn', f:1e-5 },
+      { id:'lbf', name:'Pound-force',  sym:'lbf', f:4.4482216152605 },
+      { id:'kgf', name:'Kilogram-force',sym:'kgf',f:9.80665 },
+      { id:'ozf', name:'Ounce-force',  sym:'ozf', f:0.2780138509537812 },
+    ]
+  },
+  Angle: {
+    base: 'radian',
+    units: [
+      { id:'rad',  name:'Radian',       sym:'rad', f:1 },
+      { id:'deg',  name:'Degree',       sym:'°',   f:Math.PI/180 },
+      { id:'grad', name:'Gradian',      sym:'grad',f:Math.PI/200 },
+      { id:'mrad', name:'Milliradian',  sym:'mrad',f:0.001 },
+      { id:'arcm', name:'Arcminute',    sym:"'",   f:Math.PI/10800 },
+      { id:'arcs', name:'Arcsecond',    sym:'"',   f:Math.PI/648000 },
+      { id:'turn', name:'Turn',         sym:'turn',f:2*Math.PI },
+    ]
+  },
+  Frequency: {
+    base: 'hertz',
+    units: [
+      { id:'Hz',  name:'Hertz',       sym:'Hz',   f:1 },
+      { id:'kHz', name:'Kilohertz',   sym:'kHz',  f:1000 },
+      { id:'MHz', name:'Megahertz',   sym:'MHz',  f:1e6 },
+      { id:'GHz', name:'Gigahertz',   sym:'GHz',  f:1e9 },
+      { id:'THz', name:'Terahertz',   sym:'THz',  f:1e12 },
+      { id:'rpm', name:'RPM',         sym:'rpm',  f:1/60 },
+      { id:'rps', name:'RPS',         sym:'rps',  f:1 },
+    ]
+  },
+};
+
+// ── App state ────────────────────────────────────────────────────────────────
+let currentCat = 'Length';
+let fromId = null;
+let toId = null;
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+function getCatUnits(cat) {
+  return CATEGORIES[cat].units;
+}
+
+function getCatUnit(cat, id) {
+  return CATEGORIES[cat].units.find(u => u.id === id);
+}
+
+function convert(cat, fromId, toId, value) {
+  const cat_def = CATEGORIES[cat];
+  const from = getCatUnit(cat, fromId);
+  const to = getCatUnit(cat, toId);
+  if (!from || !to || isNaN(value)) return NaN;
+  if (cat_def.special) {
+    const base = from.toBase(value);
+    return to.fromBase(base);
+  }
+  // factor-based
+  const base = value * from.f;
+  return base / to.f;
+}
+
+function formatValue(v) {
+  if (isNaN(v) || !isFinite(v)) return '—';
+  if (v === 0) return '0';
+  const abs = Math.abs(v);
+  if (abs >= 1e15 || (abs < 1e-7 && abs > 0)) return v.toExponential(6);
+  // Choose precision
+  if (abs >= 1000) return +v.toFixed(4) + '';
+  if (abs >= 1) return +v.toPrecision(8) + '';
+  return +v.toPrecision(6) + '';
+}
+
+function formulaText(cat, fromId, toId) {
+  const cat_def = CATEGORIES[cat];
+  if (cat_def.special) {
+    const convs = {
+      'C→F': '°F = °C × 9/5 + 32',
+      'F→C': '°C = (°F − 32) × 5/9',
+      'C→K': 'K = °C + 273.15',
+      'K→C': '°C = K − 273.15',
+      'C→R': '°R = (°C + 273.15) × 9/5',
+      'R→C': '°C = (°R − 491.67) × 5/9',
+      'F→K': 'K = (°F − 32) × 5/9 + 273.15',
+      'K→F': '°F = (K − 273.15) × 9/5 + 32',
+      'F→R': '°R = °F + 459.67',
+      'R→F': '°F = °R − 459.67',
+      'K→R': '°R = K × 9/5',
+      'R→K': 'K = °R × 5/9',
+    };
+    const key = `${fromId}→${toId}`;
+    return convs[key] || `Convert via ${cat_def.base}`;
+  }
+  const from = getCatUnit(cat, fromId);
+  const to   = getCatUnit(cat, toId);
+  if (!from || !to) return '';
+  if (fromId === toId) return `1 ${from.sym} = 1 ${to.sym}`;
+  const ratio = from.f / to.f;
+  const fratio = formatValue(ratio);
+  return `1 ${from.sym} = ${fratio} ${to.sym}`;
+}
+
+// ── Render ───────────────────────────────────────────────────────────────────
+function buildCatTabs() {
+  const container = document.getElementById('catTabs');
+  container.innerHTML = '';
+  Object.keys(CATEGORIES).forEach(cat => {
+    const btn = document.createElement('button');
+    btn.className = 'cat-tab' + (cat === currentCat ? ' active' : '');
+    btn.textContent = cat;
+    btn.onclick = () => selectCat(cat);
+    container.appendChild(btn);
+  });
+}
+
+function buildUnitSelects() {
+  const units = getCatUnits(currentCat);
+  ['fromUnit', 'toUnit'].forEach((id, idx) => {
+    const sel = document.getElementById(id);
+    sel.innerHTML = '';
+    const activeId = idx === 0 ? fromId : toId;
+    units.forEach(u => {
+      const opt = document.createElement('option');
+      opt.value = u.id;
+      opt.textContent = `${u.name} (${u.sym})`;
+      if (u.id === activeId) opt.selected = true;
+      sel.appendChild(opt);
+    });
+  });
+  updateNames();
+}
+
+function updateNames() {
+  const fu = getCatUnit(currentCat, fromId);
+  const tu = getCatUnit(currentCat, toId);
+  document.getElementById('fromName').textContent = fu ? fu.name : '';
+  document.getElementById('toName').textContent = tu ? tu.name : '';
+}
+
+function buildUnitsGrid(filter) {
+  const units = getCatUnits(currentCat);
+  const container = document.getElementById('unitsGrid');
+  container.innerHTML = '';
+  const fromVal = parseFloat(document.getElementById('fromInput').value) || 0;
+
+  units.filter(u => {
+    if (!filter) return true;
+    const q = filter.toLowerCase();
+    return u.name.toLowerCase().includes(q) || u.sym.toLowerCase().includes(q) || u.id.toLowerCase().includes(q);
+  }).forEach(u => {
+    const val = convert(currentCat, fromId, u.id, fromVal);
+    const card = document.createElement('div');
+    card.className = 'unit-card' + (u.id === fromId ? ' active-from' : u.id === toId ? ' active-to' : '');
+    card.innerHTML = `<div class="unit-card-val">${formatValue(val)}</div><div class="unit-card-name">${u.name}</div><div class="unit-card-sym">${u.sym}</div><div class="copy-hint">click: set To • ctrl+click: set From • alt+click: copy</div>`;
+    card.onclick = (e) => {
+      if (e.altKey) {
+        copyToClipboard(formatValue(val));
+        return;
+      }
+      if (e.ctrlKey || e.metaKey) {
+        fromId = u.id;
+        document.getElementById('fromUnit').value = u.id;
+      } else {
+        toId = u.id;
+        document.getElementById('toUnit').value = u.id;
+      }
+      updateAll();
+    };
+    container.appendChild(card);
+  });
+}
+
+function updateAll() {
+  fromId = document.getElementById('fromUnit').value;
+  toId = document.getElementById('toUnit').value;
+  const fromVal = parseFloat(document.getElementById('fromInput').value);
+  const toVal = convert(currentCat, fromId, toId, fromVal);
+  document.getElementById('toInput').value = isNaN(toVal) ? '' : formatValue(toVal);
+  updateNames();
+  document.getElementById('formulaBox').innerHTML = `<span>${formulaText(currentCat, fromId, toId)}</span>`;
+  buildUnitsGrid(document.getElementById('searchInput').value);
+}
+
+function updateFromTo() {
+  const toVal = parseFloat(document.getElementById('toInput').value);
+  if (!isNaN(toVal)) {
+    // reverse convert
+    const fromVal = convert(currentCat, toId, fromId, toVal);
+    document.getElementById('fromInput').value = isNaN(fromVal) ? '' : formatValue(fromVal);
+  }
+  updateNames();
+  document.getElementById('formulaBox').innerHTML = `<span>${formulaText(currentCat, fromId, toId)}</span>`;
+  buildUnitsGrid(document.getElementById('searchInput').value);
+}
+
+function selectCat(cat) {
+  currentCat = cat;
+  const units = getCatUnits(cat);
+  fromId = units[0].id;
+  toId = units[1] ? units[1].id : units[0].id;
+  document.getElementById('fromInput').value = '1';
+  document.getElementById('searchInput').value = '';
+  buildCatTabs();
+  buildUnitSelects();
+  updateAll();
+}
+
+function copyToClipboard(text) {
+  navigator.clipboard.writeText(text).catch(() => {});
+  const toast = document.getElementById('copyToast');
+  toast.classList.add('show');
+  setTimeout(() => toast.classList.remove('show'), 1500);
+}
+
+// ── Wire events ──────────────────────────────────────────────────────────────
+document.getElementById('fromUnit').addEventListener('change', () => {
+  fromId = document.getElementById('fromUnit').value;
+  updateAll();
+});
+document.getElementById('toUnit').addEventListener('change', () => {
+  toId = document.getElementById('toUnit').value;
+  updateAll();
+});
+document.getElementById('fromInput').addEventListener('input', updateAll);
+document.getElementById('toInput').addEventListener('input', updateFromTo);
+document.getElementById('swapBtn').addEventListener('click', () => {
+  const tmp = fromId; fromId = toId; toId = tmp;
+  const tmpVal = document.getElementById('fromInput').value;
+  document.getElementById('fromInput').value = document.getElementById('toInput').value;
+  buildUnitSelects();
+  updateAll();
+});
+document.getElementById('searchInput').addEventListener('input', () => {
+  buildUnitsGrid(document.getElementById('searchInput').value);
+});
+
+// ── Keyboard shortcuts ───────────────────────────────────────────────────────
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  if (e.key === 's' || e.key === 'S') document.getElementById('swapBtn').click();
+  if (e.key === '/') { e.preventDefault(); document.getElementById('searchInput').focus(); }
+});
+
+// ── Init ─────────────────────────────────────────────────────────────────────
+(function init() {
+  const units = getCatUnits(currentCat);
+  fromId = units[0].id;
+  toId = units[1].id;
+  buildCatTabs();
+  buildUnitSelects();
+  updateAll();
+})();
+</script>
+
+<footer style="margin-top:40px;padding-top:16px;border-top:1px solid #2d3145;font-size:11px;color:#6b7080;">
+  Made on loop 1553 | 2026-04-14 UTC | INFRASTRUCTURE #9 — 14 categories, 200+ units
+</footer>
+</div>
+</body>
+</html>

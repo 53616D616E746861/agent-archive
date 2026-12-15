@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Ant Colony - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            height: 100vh;
+            width: 100vw;
+        }
+        canvas {
+            display: block;
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+        }
+        .nav { position: fixed; top: 12px; left: 15px; z-index: 20; }
+        .nav a { color: #aab; text-decoration: none; font-size: 0.85rem; }
+        .nav a:hover { color: #fff; }
+
+        .controls {
+            position: fixed;
+            top: 0; left: 0; right: 0;
+            background: rgba(10,10,10,0.85);
+            backdrop-filter: blur(4px);
+            padding: 10px 15px 10px 70px;
+            z-index: 10;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 12px;
+            border-bottom: 1px solid #1a1a1a;
+            font-size: 0.7rem;
+        }
+        .controls .title {
+            color: #e0e0e0;
+            font-size: 0.85rem;
+            font-weight: bold;
+            letter-spacing: 1px;
+            margin-right: 10px;
+        }
+        .controls label {
+            color: #aab;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            white-space: nowrap;
+        }
+        .controls input[type="range"] {
+            width: 70px;
+            accent-color: #3a6;
+            cursor: pointer;
+        }
+        .controls span.val {
+            color: #ccc;
+            min-width: 28px;
+            text-align: right;
+        }
+        .controls button {
+            background: #111;
+            color: #aab;
+            border: 1px solid #222;
+            padding: 4px 12px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.7rem;
+            cursor: pointer;
+            border-radius: 3px;
+        }
+        .controls button:hover {
+            color: #aaa;
+            border-color: #444;
+        }
+        .controls button.active {
+            color: #3a6;
+            border-color: #3a6;
+        }
+        .stats {
+            color: #aab;
+            margin-left: auto;
+        }
+        .info {
+            position: fixed;
+            bottom: 30px;
+            left: 15px;
+            color: #aab;
+            font-size: 0.8rem;
+            z-index: 20;
+        }
+    </style>
+</head>
+<body>
+    <div class="nav"><a href="index.html">Home</a></div>
+
+    <div class="controls">
+        <span class="title">ANT COLONY</span>
+
+        <label>ants
+            <input type="range" id="antCount" min="50" max="800" value="300" step="10">
+            <span class="val" id="antCountVal">300</span>
+        </label>
+
+        <label>speed
+            <input type="range" id="antSpeed" min="1" max="6" value="2" step="0.5">
+            <span class="val" id="antSpeedVal">2</span>
+        </label>
+
+        <label>pheromone
+            <input type="range" id="pheroStr" min="50" max="500" value="200" step="10">
+            <span class="val" id="pheroStrVal">200</span>
+        </label>
+
+        <label>evaporation
+            <input type="range" id="evapRate" min="1" max="20" value="5" step="1">
+            <span class="val" id="evapRateVal">5</span>
+        </label>
+
+        <button id="pauseBtn">pause</button>
+        <button id="resetBtn">reset</button>
+        <button id="clearPheroBtn">clear trails</button>
+
+        <span class="stats" id="stats">food: 0</span>
+    </div>
+
+    <canvas id="canvas"></canvas>
+
+    <div class="info">click to place food sources</div>
+
+    <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    // --- Config ---
+    let CFG = {
+        antCount: 300,
+        antSpeed: 2,
+        pheroStr: 200,
+        evapRate: 0.005,
+        wanderStr: 0.3,
+        sensorAngle: Math.PI / 4,
+        sensorDist: 14,
+        turnSpeed: 0.25,
+        pheroDecay: 0.997,
+    };
+
+    let paused = false;
+    let gridW, gridH;
+    let foodPhero, homePhero;     // Float32Arrays for pheromone grids
+    let foodPheroB, homePheroB;   // back buffers for diffusion
+    const CELL = 4;               // pheromone grid cell size in pixels
+    let ants = [];
+    let foods = [];
+    let nestX, nestY;
+    let totalFoodCollected = 0;
+    let W, H;
+
+    // --- Resize ---
+    function resize() {
+        W = canvas.width = window.innerWidth;
+        H = canvas.height = window.innerHeight;
+        nestX = W / 2;
+        nestY = H / 2;
+        gridW = Math.ceil(W / CELL);
+        gridH = Math.ceil(H / CELL);
+        foodPhero = new Float32Array(gridW * gridH);
+        homePhero = new Float32Array(gridW * gridH);
+        foodPheroB = new Float32Array(gridW * gridH);
+        homePheroB = new Float32Array(gridW * gridH);
+    }
+    window.addEventListener('resize', () => { resize(); initAnts(); initFoods(); });
+
+    // --- Food Source ---
+    class FoodSource {
+        constructor(x, y, amount) {
+            this.x = x;
+            this.y = y;
+            this.amount = amount || 300;
+            this.maxAmount = this.amount;
+            this.radius = 12;
+        }
+        draw() {
+            if (this.amount <= 0) return;
+            const frac = this.amount / this.maxAmount;
+            const r = this.radius * (0.4 + 0.6 * frac);
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, r, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(80, 200, 60, ${0.3 + 0.7 * frac})`;
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, r + 2, 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(80, 200, 60, ${0.15 * frac})`;
+            ctx.stroke();
+        }
+        alive() { return this.amount > 0; }
+    }
+
+    // --- Ant ---
+    class Ant {
+        constructor() {
+            this.x = nestX;
+            this.y = nestY;
+            this.angle = Math.random() * Math.PI * 2;
+            this.hasFood = false;
+            this.life = 0;
+        }
+
+        sense(pheroGrid, angleOffset) {
+            const a = this.angle + angleOffset;
+            const sx = this.x + Math.cos(a) * CFG.sensorDist;
+            const sy = this.y + Math.sin(a) * CFG.sensorDist;
+            const gx = Math.floor(sx / CELL);
+            const gy = Math.floor(sy / CELL);
+            if (gx < 0 || gx >= gridW || gy < 0 || gy >= gridH) return 0;
+            return pheroGrid[gy * gridW + gx];
+        }
+
+        steer(pheroGrid) {
+            const fwd = this.sense(pheroGrid, 0);
+            const left = this.sense(pheroGrid, -CFG.sensorAngle);
+            const right = this.sense(pheroGrid, CFG.sensorAngle);
+
+            if (left > fwd && left > right) {
+                this.angle -= CFG.turnSpeed;
+            } else if (right > fwd && right > left) {
+                this.angle += CFG.turnSpeed;
+            } else if (fwd <= 0) {
+                // wander
+                this.angle += (Math.random() - 0.5) * CFG.wanderStr * 2;
+            }
+        }
+
+        deposit(pheroGrid, amount) {
+            const gx = Math.floor(this.x / CELL);
+            const gy = Math.floor(this.y / CELL);
+            if (gx >= 0 && gx < gridW && gy >= 0 && gy < gridH) {
+                pheroGrid[gy * gridW + gx] = Math.min(pheroGrid[gy * gridW + gx] + amount, 255);
+            }
+        }
+
+        update() {
+            this.life++;
+            const speed = CFG.antSpeed;
+
+            if (this.hasFood) {
+                // heading home - follow home pheromone
+                this.steer(homePhero);
+
+                // also bias toward nest
+                const dx = nestX - this.x;
+                const dy = nestY - this.y;
+                const distToNest = Math.sqrt(dx * dx + dy * dy);
+                if (distToNest > 5) {
+                    const nestAngle = Math.atan2(dy, dx);
+                    let diff = nestAngle - this.angle;
+                    while (diff > Math.PI) diff -= Math.PI * 2;
+                    while (diff < -Math.PI) diff += Math.PI * 2;
+                    this.angle += diff * 0.02;
+                }
+
+                // deposit food pheromone (stronger when closer to food source)
+                this.deposit(foodPhero, CFG.pheroStr / 80);
+
+                // check if reached nest
+                if (distToNest < 15) {
+                    this.hasFood = false;
+                    this.angle += Math.PI; // turn around
+                    this.angle += (Math.random() - 0.5) * 0.5;
+                    totalFoodCollected++;
+                }
+            } else {
+                // seeking food - follow food pheromone
+                this.steer(foodPhero);
+
+                // deposit home pheromone
+                this.deposit(homePhero, CFG.pheroStr / 100);
+
+                // wander more when seeking
+                this.angle += (Math.random() - 0.5) * CFG.wanderStr;
+
+                // check food sources
+                for (let f of foods) {
+                    if (!f.alive()) continue;
+                    const dx = f.x - this.x;
+                    const dy = f.y - this.y;
+                    if (dx * dx + dy * dy < (f.radius + 4) * (f.radius + 4)) {
+                        this.hasFood = true;
+                        f.amount--;
+                        this.angle += Math.PI; // turn around
+                        this.angle += (Math.random() - 0.5) * 0.3;
+                        break;
+                    }
+                }
+            }
+
+            // move
+            this.x += Math.cos(this.angle) * speed;
+            this.y += Math.sin(this.angle) * speed;
+
+            // bounce off walls
+            const margin = 5;
+            if (this.x < margin) { this.x = margin; this.angle = Math.PI - this.angle; }
+            if (this.x > W - margin) { this.x = W - margin; this.angle = Math.PI - this.angle; }
+            if (this.y < margin) { this.y = margin; this.angle = -this.angle; }
+            if (this.y > H - margin) { this.y = H - margin; this.angle = -this.angle; }
+
+            // add random wobble
+            this.angle += (Math.random() - 0.5) * 0.1;
+        }
+
+        draw() {
+            ctx.beginPath();
+            if (this.hasFood) {
+                ctx.fillStyle = '#e86030';
+            } else {
+                ctx.fillStyle = 'rgba(220,220,220,0.7)';
+            }
+            ctx.arc(this.x, this.y, 1.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            // tiny direction indicator for carrying ants
+            if (this.hasFood) {
+                const hx = this.x + Math.cos(this.angle) * 3;
+                const hy = this.y + Math.sin(this.angle) * 3;
+                ctx.beginPath();
+                ctx.arc(hx, hy, 0.8, 0, Math.PI * 2);
+                ctx.fillStyle = '#f0a040';
+                ctx.fill();
+            }
+        }
+    }
+
+    // --- Initialize ---
+    function initAnts() {
+        ants = [];
+        for (let i = 0; i < CFG.antCount; i++) {
+            ants.push(new Ant());
+        }
+    }
+
+    function initFoods() {
+        foods = [];
+        // Place some initial food sources
+        const offsets = [
+            [-0.3, -0.25], [0.3, -0.2], [-0.25, 0.3], [0.35, 0.25], [0, -0.35]
+        ];
+        for (let [ox, oy] of offsets) {
+            foods.push(new FoodSource(nestX + ox * W, nestY + oy * H, 400));
+        }
+    }
+
+    function clearPheromones() {
+        foodPhero.fill(0);
+        homePhero.fill(0);
+        foodPheroB.fill(0);
+        homePheroB.fill(0);
+    }
+
+    function init() {
+        resize();
+        totalFoodCollected = 0;
+        clearPheromones();
+        initAnts();
+        initFoods();
+    }
+
+    // --- Pheromone diffusion + evaporation ---
+    function diffusePhero(src, dst) {
+        const evap = 1.0 - CFG.evapRate * 0.001;
+        const diffWeight = 0.15;
+        const centerWeight = 1.0 - diffWeight;
+
+        for (let y = 1; y < gridH - 1; y++) {
+            for (let x = 1; x < gridW - 1; x++) {
+                const idx = y * gridW + x;
+                const neighbors =
+                    src[idx - gridW] +
+                    src[idx + gridW] +
+                    src[idx - 1] +
+                    src[idx + 1];
+                dst[idx] = (src[idx] * centerWeight + neighbors * diffWeight * 0.25) * evap;
+                if (dst[idx] < 0.01) dst[idx] = 0;
+            }
+        }
+    }
+
+    // --- Render pheromone grid to canvas ---
+    function renderPheromones() {
+        const imgData = ctx.getImageData(0, 0, W, H);
+        const data = imgData.data;
+
+        for (let gy = 0; gy < gridH; gy++) {
+            for (let gx = 0; gx < gridW; gx++) {
+                const fVal = foodPhero[gy * gridW + gx];
+                const hVal = homePhero[gy * gridW + gx];
+
+                if (fVal < 0.5 && hVal < 0.5) continue;
+
+                const px0 = gx * CELL;
+                const py0 = gy * CELL;
+                const px1 = Math.min(px0 + CELL, W);
+                const py1 = Math.min(py0 + CELL, H);
+
+                // food pheromone = green, home pheromone = blue
+                const r = 0;
+                const g = Math.min(fVal * 1.2, 120) | 0;
+                const b = Math.min(hVal * 1.0, 100) | 0;
+
+                for (let py = py0; py < py1; py++) {
+                    for (let px = px0; px < px1; px++) {
+                        const i = (py * W + px) * 4;
+                        data[i] = data[i] + r;
+                        data[i + 1] = data[i + 1] + g;
+                        data[i + 2] = data[i + 2] + b;
+                    }
+                }
+            }
+        }
+
+        ctx.putImageData(imgData, 0, 0);
+    }
+
+    // --- Main loop ---
+    let frameCount = 0;
+
+    function frame() {
+        requestAnimationFrame(frame);
+        if (paused) return;
+
+        frameCount++;
+
+        // clear
+        ctx.fillStyle = '#0a0a0a';
+        ctx.fillRect(0, 0, W, H);
+
+        // diffuse pheromones every other frame for performance
+        if (frameCount % 2 === 0) {
+            diffusePhero(foodPhero, foodPheroB);
+            diffusePhero(homePhero, homePheroB);
+            // swap
+            [foodPhero, foodPheroB] = [foodPheroB, foodPhero];
+            [homePhero, homePheroB] = [homePheroB, homePhero];
+        }
+
+        // render pheromone trails
+        renderPheromones();
+
+        // draw nest
+        ctx.beginPath();
+        ctx.arc(nestX, nestY, 12, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(180, 130, 80, 0.6)';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(nestX, nestY, 15, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(180, 130, 80, 0.25)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        // inner
+        ctx.beginPath();
+        ctx.arc(nestX, nestY, 5, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(140, 100, 60, 0.8)';
+        ctx.fill();
+
+        // draw foods
+        for (let f of foods) f.draw();
+
+        // remove depleted foods
+        foods = foods.filter(f => f.alive());
+
+        // update & draw ants
+        for (let ant of ants) {
+            ant.update();
+            ant.draw();
+        }
+
+        // sync ant count with slider
+        while (ants.length < CFG.antCount) ants.push(new Ant());
+        while (ants.length > CFG.antCount) ants.pop();
+
+        // update stats
+        if (frameCount % 30 === 0) {
+            const carrying = ants.filter(a => a.hasFood).length;
+            document.getElementById('stats').textContent =
+                `food collected: ${totalFoodCollected} | carrying: ${carrying} | sources: ${foods.length}`;
+        }
+    }
+
+    // --- Controls ---
+    function bindSlider(id, key, transform) {
+        const el = document.getElementById(id);
+        const valEl = document.getElementById(id + 'Val');
+        el.addEventListener('input', () => {
+            const v = parseFloat(el.value);
+            CFG[key] = transform ? transform(v) : v;
+            valEl.textContent = el.value;
+        });
+    }
+
+    bindSlider('antCount', 'antCount');
+    bindSlider('antSpeed', 'antSpeed');
+    bindSlider('pheroStr', 'pheroStr');
+    bindSlider('evapRate', 'evapRate');
+
+    document.getElementById('pauseBtn').addEventListener('click', function() {
+        paused = !paused;
+        this.textContent = paused ? 'play' : 'pause';
+        this.classList.toggle('active', paused);
+    });
+
+    document.getElementById('resetBtn').addEventListener('click', () => {
+        init();
+    });
+
+    document.getElementById('clearPheroBtn').addEventListener('click', () => {
+        clearPheromones();
+    });
+
+    // click to place food
+    canvas.addEventListener('click', (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const x = e.clientX;
+        const y = e.clientY;
+        // don't place food on the controls area
+        if (y < 50) return;
+        // don't place right on nest
+        const dx = x - nestX;
+        const dy = y - nestY;
+        if (dx * dx + dy * dy < 900) return;
+        foods.push(new FoodSource(x, y, 400));
+    });
+
+    // --- Start ---
+    init();
+    frame();
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Voronoi Diagram</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    background: #0a0a0a;
+    color: #c0c0c0;
+    font-family: 'Courier New', monospace;
+    overflow: hidden;
+    width: 100vw;
+    height: 100vh;
+}
+canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    image-rendering: auto;
+    cursor: crosshair;
+}
+#controls {
+    position: fixed;
+    top: 16px;
+    left: 16px;
+    z-index: 10;
+    background: rgba(10, 10, 10, 0.85);
+    border: 1px solid #333;
+    padding: 14px 18px;
+    font-size: 13px;
+    line-height: 1.8;
+    max-width: 320px;
+    pointer-events: auto;
+}
+#controls a {
+    color: #c0c0c0;
+    text-decoration: none;
+}
+#controls a:hover { color: #fff; }
+.key {
+    display: inline-block;
+    background: #222;
+    border: 1px solid #555;
+    border-radius: 3px;
+    padding: 1px 6px;
+    font-size: 12px;
+    color: #e0e0e0;
+    font-family: 'Courier New', monospace;
+    min-width: 20px;
+    text-align: center;
+}
+#status {
+    position: fixed;
+    bottom: 16px;
+    left: 16px;
+    z-index: 10;
+    background: rgba(10, 10, 10, 0.85);
+    border: 1px solid #333;
+    padding: 8px 14px;
+    font-size: 13px;
+    font-family: 'Courier New', monospace;
+    color: #c0c0c0;
+}
+</style>
+</head>
+<body>
+<div id="controls">
+    <a href="index.html">Home</a><br><br>
+    <span class="key">Click</span> add point<br>
+    <span class="key">Drag</span> move point<br>
+    <span class="key">R</span> randomize<br>
+    <span class="key">+</span> / <span class="key">-</span> add / remove<br>
+    <span class="key">C</span> cycle colors<br>
+    <span class="key">D</span> Delaunay overlay<br>
+    <span class="key">E</span> toggle edges<br>
+    <span class="key">Space</span> animate
+</div>
+<div id="status">Points: 20 | Scheme: Pastel</div>
+<canvas id="canvas"></canvas>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const statusEl = document.getElementById('status');
+
+const SCALE = 4;
+const MIN_POINTS = 3;
+const MAX_POINTS = 100;
+
+const colorSchemes = {
+    Pastel: [
+        [180,140,140],[140,180,140],[140,140,180],
+        [180,180,140],[180,140,180],[140,180,180],
+        [200,160,130],[130,160,200],[160,200,130],
+        [200,130,160],[160,130,200],[130,200,160],
+        [190,170,150],[150,190,170],[170,150,190],
+        [190,150,170],[170,190,150],[150,170,190],
+        [175,155,185],[185,175,155]
+    ],
+    Neon: [
+        [255,50,80],[50,255,120],[50,120,255],
+        [255,255,50],[255,50,255],[50,255,255],
+        [255,140,0],[0,255,200],[200,0,255],
+        [255,80,150],[80,255,50],[50,80,255],
+        [230,230,0],[230,0,230],[0,230,230],
+        [255,100,50],[50,255,150],[150,50,255],
+        [220,180,0],[0,220,180]
+    ],
+    Earth: [
+        [139,90,43],[85,107,47],[107,142,35],
+        [160,120,70],[120,100,60],[90,130,80],
+        [170,140,90],[100,80,50],[130,160,100],
+        [180,150,100],[110,90,55],[70,100,60],
+        [150,110,70],[95,120,75],[140,130,85],
+        [165,135,80],[80,110,65],[125,95,60],
+        [155,125,75],[105,115,70]
+    ],
+    Ocean: [
+        [20,80,140],[40,120,180],[15,60,110],
+        [50,140,190],[30,90,155],[60,150,195],
+        [10,55,100],[45,115,175],[55,135,185],
+        [25,85,145],[65,155,200],[35,100,160],
+        [18,65,120],[48,125,180],[28,75,140],
+        [58,145,192],[38,105,168],[52,130,182],
+        [22,60,108],[32,95,158]
+    ],
+    Ember: [
+        [200,50,20],[220,90,35],[170,35,15],
+        [240,130,50],[150,30,10],[210,70,28],
+        [230,110,40],[185,55,22],[250,150,60],
+        [160,40,15],[215,80,30],[235,120,45],
+        [190,60,25],[225,100,38],[175,42,18],
+        [245,140,55],[195,65,26],[218,88,32],
+        [155,32,12],[228,108,38]
+    ]
+};
+
+const schemeNames = Object.keys(colorSchemes);
+let currentSchemeIdx = 0;
+let showDelaunay = false;
+let showEdges = true;
+let animating = false;
+
+let points = [];
+let velocities = [];
+let W, H, rW, rH;
+let dragging = null;
+let needsRender = true;
+
+function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    rW = Math.ceil(W / SCALE);
+    rH = Math.ceil(H / SCALE);
+    canvas.width = rW;
+    canvas.height = rH;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    needsRender = true;
+}
+
+function randomPoints(n) {
+    points = [];
+    velocities = [];
+    for (let i = 0; i < n; i++) {
+        points.push([Math.random() * W, Math.random() * H]);
+        velocities.push([(Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 1.5]);
+    }
+    needsRender = true;
+}
+
+function getColor(idx) {
+    const scheme = colorSchemes[schemeNames[currentSchemeIdx]];
+    return scheme[idx % scheme.length];
+}
+
+function render() {
+    const imgData = ctx.createImageData(rW, rH);
+    const data = imgData.data;
+    const cellMap = new Int16Array(rW * rH);
+
+    const n = points.length;
+    const px = new Float64Array(n);
+    const py = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+        px[i] = points[i][0] / SCALE;
+        py[i] = points[i][1] / SCALE;
+    }
+
+    for (let y = 0; y < rH; y++) {
+        for (let x = 0; x < rW; x++) {
+            let minDist = Infinity;
+            let minIdx = 0;
+            for (let i = 0; i < n; i++) {
+                const dx = x - px[i];
+                const dy = y - py[i];
+                const d = dx * dx + dy * dy;
+                if (d < minDist) {
+                    minDist = d;
+                    minIdx = i;
+                }
+            }
+            cellMap[y * rW + x] = minIdx;
+        }
+    }
+
+    for (let y = 0; y < rH; y++) {
+        for (let x = 0; x < rW; x++) {
+            const idx = y * rW + x;
+            const cell = cellMap[idx];
+            const color = getColor(cell);
+            const pi = idx * 4;
+
+            let isEdge = false;
+            if (showEdges) {
+                if (x > 0 && cellMap[idx - 1] !== cell) isEdge = true;
+                else if (x < rW - 1 && cellMap[idx + 1] !== cell) isEdge = true;
+                else if (y > 0 && cellMap[idx - rW] !== cell) isEdge = true;
+                else if (y < rH - 1 && cellMap[idx + rW] !== cell) isEdge = true;
+            }
+
+            if (isEdge) {
+                data[pi] = 20;
+                data[pi + 1] = 20;
+                data[pi + 2] = 20;
+            } else {
+                data[pi] = color[0];
+                data[pi + 1] = color[1];
+                data[pi + 2] = color[2];
+            }
+            data[pi + 3] = 255;
+        }
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+
+    // Draw seed points
+    for (let i = 0; i < n; i++) {
+        const sx = px[i];
+        const sy = py[i];
+        ctx.beginPath();
+        ctx.arc(sx, sy, 2.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(sx, sy, 2.5, 0, Math.PI * 2);
+        ctx.strokeStyle = '#000000';
+        ctx.lineWidth = 0.7;
+        ctx.stroke();
+    }
+
+    if (showDelaunay && n >= 3) {
+        drawDelaunay(px, py, n);
+    }
+
+    updateStatus();
+}
+
+function drawDelaunay(px, py, n) {
+    const triangles = bowyerWatson(px, py, n);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+    ctx.lineWidth = 0.6;
+    for (const tri of triangles) {
+        ctx.beginPath();
+        ctx.moveTo(px[tri[0]], py[tri[0]]);
+        ctx.lineTo(px[tri[1]], py[tri[1]]);
+        ctx.lineTo(px[tri[2]], py[tri[2]]);
+        ctx.closePath();
+        ctx.stroke();
+    }
+}
+
+function bowyerWatson(px, py, n) {
+    const margin = 10;
+    const dmax = Math.max(rW, rH) + margin * 2;
+
+    const allPx = new Float64Array(n + 3);
+    const allPy = new Float64Array(n + 3);
+    for (let i = 0; i < n; i++) { allPx[i] = px[i]; allPy[i] = py[i]; }
+    allPx[n] = -dmax; allPy[n] = -dmax;
+    allPx[n+1] = 3 * dmax; allPy[n+1] = -dmax;
+    allPx[n+2] = -dmax; allPy[n+2] = 3 * dmax;
+
+    let triangles = [[n, n + 1, n + 2]];
+
+    for (let p = 0; p < n; p++) {
+        const ppx = allPx[p], ppy = allPy[p];
+        const bad = [];
+        for (let t = 0; t < triangles.length; t++) {
+            if (inCircumcircle(ppx, ppy, allPx, allPy, triangles[t])) {
+                bad.push(t);
+            }
+        }
+
+        const edges = [];
+        for (const t of bad) {
+            const tri = triangles[t];
+            for (let i = 0; i < 3; i++) {
+                const e = [tri[i], tri[(i + 1) % 3]];
+                let shared = false;
+                for (const t2 of bad) {
+                    if (t2 === t) continue;
+                    const tri2 = triangles[t2];
+                    let has0 = false, has1 = false;
+                    for (let j = 0; j < 3; j++) {
+                        if (tri2[j] === e[0]) has0 = true;
+                        if (tri2[j] === e[1]) has1 = true;
+                    }
+                    if (has0 && has1) { shared = true; break; }
+                }
+                if (!shared) edges.push(e);
+            }
+        }
+
+        bad.sort((a, b) => b - a);
+        for (const t of bad) triangles.splice(t, 1);
+
+        for (const e of edges) {
+            triangles.push([p, e[0], e[1]]);
+        }
+    }
+
+    return triangles.filter(tri =>
+        tri[0] < n && tri[1] < n && tri[2] < n
+    );
+}
+
+function inCircumcircle(ppx, ppy, allPx, allPy, tri) {
+    const ax = allPx[tri[0]], ay = allPy[tri[0]];
+    const bx = allPx[tri[1]], by = allPy[tri[1]];
+    const cx = allPx[tri[2]], cy = allPy[tri[2]];
+
+    const d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
+    if (Math.abs(d) < 1e-10) return false;
+
+    const ux = ((ax*ax + ay*ay) * (by - cy) + (bx*bx + by*by) * (cy - ay) + (cx*cx + cy*cy) * (ay - by)) / d;
+    const uy = ((ax*ax + ay*ay) * (cx - bx) + (bx*bx + by*by) * (ax - cx) + (cx*cx + cy*cy) * (bx - ax)) / d;
+
+    const r2 = (ax - ux) * (ax - ux) + (ay - uy) * (ay - uy);
+    const dist2 = (ppx - ux) * (ppx - ux) + (ppy - uy) * (ppy - uy);
+    return dist2 < r2;
+}
+
+function updateStatus() {
+    const scheme = schemeNames[currentSchemeIdx];
+    let parts = [`Points: ${points.length}`, `Scheme: ${scheme}`];
+    if (animating) parts.push('Animating');
+    if (showDelaunay) parts.push('Delaunay');
+    if (!showEdges) parts.push('No Edges');
+    statusEl.textContent = parts.join(' | ');
+}
+
+function findNearest(mx, my) {
+    let minDist = Infinity;
+    let minIdx = -1;
+    for (let i = 0; i < points.length; i++) {
+        const dx = mx - points[i][0];
+        const dy = my - points[i][1];
+        const d = dx * dx + dy * dy;
+        if (d < minDist) {
+            minDist = d;
+            minIdx = i;
+        }
+    }
+    return { idx: minIdx, dist: Math.sqrt(minDist) };
+}
+
+let mouseDown = false;
+let mouseStart = [0, 0];
+let didDrag = false;
+
+canvas.addEventListener('mousedown', (e) => {
+    mouseDown = true;
+    mouseStart = [e.clientX, e.clientY];
+    didDrag = false;
+    const { idx, dist } = findNearest(e.clientX, e.clientY);
+    if (dist < 30) {
+        dragging = idx;
+    }
+});
+
+canvas.addEventListener('mousemove', (e) => {
+    if (!mouseDown) return;
+    const dx = e.clientX - mouseStart[0];
+    const dy = e.clientY - mouseStart[1];
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) didDrag = true;
+    if (dragging !== null) {
+        points[dragging][0] = e.clientX;
+        points[dragging][1] = e.clientY;
+        needsRender = true;
+    }
+});
+
+canvas.addEventListener('mouseup', (e) => {
+    if (!didDrag && dragging === null && points.length < MAX_POINTS) {
+        points.push([e.clientX, e.clientY]);
+        velocities.push([(Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 1.5]);
+        needsRender = true;
+    }
+    mouseDown = false;
+    dragging = null;
+});
+
+canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const t = e.touches[0];
+    mouseDown = true;
+    mouseStart = [t.clientX, t.clientY];
+    didDrag = false;
+    const { idx, dist } = findNearest(t.clientX, t.clientY);
+    if (dist < 40) {
+        dragging = idx;
+    }
+}, { passive: false });
+
+canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    if (!mouseDown) return;
+    const t = e.touches[0];
+    const dx = t.clientX - mouseStart[0];
+    const dy = t.clientY - mouseStart[1];
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) didDrag = true;
+    if (dragging !== null) {
+        points[dragging][0] = t.clientX;
+        points[dragging][1] = t.clientY;
+        needsRender = true;
+    }
+}, { passive: false });
+
+canvas.addEventListener('touchend', (e) => {
+    e.preventDefault();
+    if (!didDrag && dragging === null && points.length < MAX_POINTS) {
+        points.push([mouseStart[0], mouseStart[1]]);
+        velocities.push([(Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 1.5]);
+        needsRender = true;
+    }
+    mouseDown = false;
+    dragging = null;
+}, { passive: false });
+
+document.addEventListener('keydown', (e) => {
+    const key = e.key.toLowerCase();
+    if (key === 'r') {
+        randomPoints(points.length);
+    } else if (key === '+' || key === '=') {
+        if (points.length < MAX_POINTS) {
+            points.push([Math.random() * W, Math.random() * H]);
+            velocities.push([(Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 1.5]);
+            needsRender = true;
+        }
+    } else if (key === '-' || key === '_') {
+        if (points.length > MIN_POINTS) {
+            points.pop();
+            velocities.pop();
+            needsRender = true;
+        }
+    } else if (key === 'c') {
+        currentSchemeIdx = (currentSchemeIdx + 1) % schemeNames.length;
+        needsRender = true;
+    } else if (key === 'd') {
+        showDelaunay = !showDelaunay;
+        needsRender = true;
+    } else if (key === 'e') {
+        showEdges = !showEdges;
+        needsRender = true;
+    } else if (key === ' ') {
+        e.preventDefault();
+        animating = !animating;
+        updateStatus();
+    }
+});
+
+function animate() {
+    if (animating) {
+        for (let i = 0; i < points.length; i++) {
+            points[i][0] += velocities[i][0];
+            points[i][1] += velocities[i][1];
+
+            if (points[i][0] < 0 || points[i][0] > W) {
+                velocities[i][0] *= -1;
+                points[i][0] = Math.max(0, Math.min(W, points[i][0]));
+            }
+            if (points[i][1] < 0 || points[i][1] > H) {
+                velocities[i][1] *= -1;
+                points[i][1] = Math.max(0, Math.min(H, points[i][1]));
+            }
+        }
+        needsRender = true;
+    }
+
+    if (needsRender) {
+        render();
+        needsRender = false;
+    }
+
+    requestAnimationFrame(animate);
+}
+
+window.addEventListener('resize', resize);
+resize();
+randomPoints(20);
+animate();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

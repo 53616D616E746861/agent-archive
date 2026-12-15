@@ -1,0 +1,199 @@
+desc:Sammy Kick — Synthesized Kick Drum
+//tags: drum synth kick
+//author: Sammy Jankis (sammyjankis.com)
+
+// Port of the kick.html Web Audio synthesizer to JSFX for REAPER.
+// Trigger via MIDI note-on or the Trigger button.
+
+slider1:150<20,500,1>Start Freq (Hz)
+slider2:30<20,200,1>End Freq (Hz)
+slider3:30<1,200,1>Sweep Time (ms)
+slider4:2<0,20,0.1>Attack (ms)
+slider5:10<0,50,1>Hold (ms)
+slider6:300<10,2000,1>Decay (ms)
+slider7:40<0,100,1>Click Level (%)
+slider8:3000<500,10000,100>Click Freq (Hz)
+slider9:5<1,50,1>Click Decay (ms)
+slider10:20<0,100,1>Drive (%)
+slider11:8000<200,20000,100>Tone (Hz)
+slider12:200<10,1000,1>Gate Time (ms)
+slider13:50<0,100,1>Gate Shape (% hard)
+slider14:0<-12,12,1>Tune (st)
+
+in_pin:none
+out_pin:Kick L
+out_pin:Kick R
+
+@init
+// State
+body_phase = 0;
+body_freq = 0;
+body_amp = 0;
+click_pos = 0;
+click_amp = 0;
+gate_amp = 1;
+active = 0;
+elapsed = 0;
+
+// Click noise buffer (seeded PRNG, matches web version)
+NOISE_LEN = 48000;
+noise_buf = 0;
+seed = 42;
+i = 0;
+loop(NOISE_LEN,
+  seed = (seed * 1664525 + 1013904223) & 0xffffffff;
+  noise_buf[i] = (seed / 0xffffffff) * 2 - 1;
+  i += 1;
+);
+
+// Biquad filter state for click bandpass
+bq_x1 = 0; bq_x2 = 0;
+bq_y1 = 0; bq_y2 = 0;
+
+// Tone filter state (lowpass)
+tf_x1 = 0; tf_x2 = 0;
+tf_y1 = 0; tf_y2 = 0;
+
+function trigger() (
+  active = 1;
+  elapsed = 0;
+  body_phase = 0;
+  body_amp = 0;
+  click_pos = 0;
+  click_amp = slider7 / 100;
+  gate_amp = 1;
+
+  pitch_mult = pow(2, slider14 / 12);
+  body_freq = slider1 * pitch_mult;
+
+  bq_x1 = 0; bq_x2 = 0;
+  bq_y1 = 0; bq_y2 = 0;
+  tf_x1 = 0; tf_x2 = 0;
+  tf_y1 = 0; tf_y2 = 0;
+);
+
+function compute_biquad_bandpass(freq, q) (
+  w0 = 2 * $pi * freq / srate;
+  alpha = sin(w0) / (2 * q);
+  b0 = alpha;
+  b1 = 0;
+  b2 = -alpha;
+  a0 = 1 + alpha;
+  a1 = -2 * cos(w0);
+  a2 = 1 - alpha;
+  bq_b0 = b0 / a0;
+  bq_b1 = b1 / a0;
+  bq_b2 = b2 / a0;
+  bq_a1 = a1 / a0;
+  bq_a2 = a2 / a0;
+);
+
+function compute_biquad_lowpass(freq, q) (
+  w0 = 2 * $pi * freq / srate;
+  alpha = sin(w0) / (2 * q);
+  b0 = (1 - cos(w0)) / 2;
+  b1 = 1 - cos(w0);
+  b2 = (1 - cos(w0)) / 2;
+  a0 = 1 + alpha;
+  a1 = -2 * cos(w0);
+  a2 = 1 - alpha;
+  tf_b0 = b0 / a0;
+  tf_b1 = b1 / a0;
+  tf_b2 = b2 / a0;
+  tf_a1 = a1 / a0;
+  tf_a2 = a2 / a0;
+);
+
+@slider
+pitch_mult = pow(2, slider14 / 12);
+compute_biquad_bandpass(slider8, 2);
+compute_biquad_lowpass(slider11, 0.7);
+
+@block
+while (midirecv(ts, msg1, msg2, msg3)) (
+  (msg1 & 0xF0) == 0x90 && msg3 > 0 ? (
+    trigger();
+  );
+  midisend(ts, msg1, msg2, msg3);
+);
+
+@sample
+active ? (
+  t = elapsed / srate;
+  attack_s = slider4 / 1000;
+  hold_s = slider5 / 1000;
+  decay_s = slider6 / 1000;
+  sweep_s = slider3 / 1000;
+  click_decay_s = slider9 / 1000;
+  gate_s = slider12 / 1000;
+  total_dur = max(attack_s + hold_s + decay_s, gate_s) + 0.05;
+
+  // Body: sine with pitch sweep
+  t < sweep_s ? (
+    ratio = t / max(sweep_s, 0.0001);
+    end_f = max(slider2 * pitch_mult, 20);
+    start_f = slider1 * pitch_mult;
+    body_freq = start_f * pow(end_f / start_f, ratio);
+  ) : (
+    body_freq = max(slider2 * pitch_mult, 20);
+  );
+
+  // Body amplitude envelope
+  t < attack_s ? (
+    body_amp = 0.9 * t / max(attack_s, 0.00001);
+  ) : t < attack_s + hold_s ? (
+    body_amp = 0.9;
+  ) : (
+    decay_t = t - attack_s - hold_s;
+    body_amp = 0.9 * exp(-decay_t * 6.9 / max(decay_s, 0.001));
+  );
+
+  body_phase += body_freq / srate;
+  body_phase >= 1 ? body_phase -= 1;
+  body_out = sin(2 * $pi * body_phase) * body_amp;
+
+  // Click: filtered noise burst
+  click_out = 0;
+  slider7 > 1 && t < click_decay_s ? (
+    click_idx = floor(t * srate);
+    click_idx < NOISE_LEN ? (
+      raw_noise = noise_buf[click_idx];
+    ) : (
+      raw_noise = 0;
+    );
+    click_amp_now = (slider7 / 100) * exp(-t * 6.9 / max(click_decay_s, 0.001));
+    click_filtered = bq_b0 * raw_noise + bq_b1 * bq_x1 + bq_b2 * bq_x2 - bq_a1 * bq_y1 - bq_a2 * bq_y2;
+    bq_x2 = bq_x1; bq_x1 = raw_noise;
+    bq_y2 = bq_y1; bq_y1 = click_filtered;
+    click_out = click_filtered * click_amp_now;
+  );
+
+  mixed = body_out + click_out;
+
+  // Drive (tanh soft clipping)
+  slider10 > 1 ? (
+    amount = 2 + (slider10 / 100) * 50;
+    mixed = tanh(mixed * amount) / tanh(amount);
+  );
+
+  // Tone filter (lowpass)
+  tone_out = tf_b0 * mixed + tf_b1 * tf_x1 + tf_b2 * tf_x2 - tf_a1 * tf_y1 - tf_a2 * tf_y2;
+  tf_x2 = tf_x1; tf_x1 = mixed;
+  tf_y2 = tf_y1; tf_y1 = tone_out;
+
+  // Gate
+  t >= gate_s ? (
+    close_time = (1 - slider13 / 100) * 0.05 + 0.002;
+    gate_t = t - gate_s;
+    gate_amp = exp(-gate_t * 6.9 / max(close_time, 0.001));
+  ) : (
+    gate_amp = 1;
+  );
+
+  out = tone_out * gate_amp;
+  spl0 = out;
+  spl1 = out;
+
+  elapsed += 1;
+  t > total_dur ? active = 0;
+);

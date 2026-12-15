@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cloth Simulation</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    background: #0a0a0a;
+    color: #c0c0c0;
+    font-family: 'Courier New', monospace;
+    overflow: hidden;
+    user-select: none;
+}
+canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    cursor: crosshair;
+}
+#controls {
+    position: fixed;
+    top: 10px;
+    left: 10px;
+    background: rgba(0,0,0,0.75);
+    padding: 12px 16px;
+    border: 1px solid #333;
+    font-size: 13px;
+    line-height: 1.8;
+    z-index: 10;
+    max-width: 380px;
+}
+#controls a {
+    color: #c0c0c0;
+    text-decoration: none;
+}
+#controls a:hover { color: #fff; }
+.key {
+    display: inline-block;
+    background: #222;
+    border: 1px solid #555;
+    border-radius: 3px;
+    padding: 0 5px;
+    font-size: 12px;
+    color: #e0e0e0;
+    min-width: 20px;
+    text-align: center;
+}
+#status {
+    position: fixed;
+    bottom: 10px;
+    left: 10px;
+    background: rgba(0,0,0,0.75);
+    padding: 6px 12px;
+    border: 1px solid #333;
+    font-size: 12px;
+    z-index: 10;
+}
+</style>
+</head>
+<body>
+<div id="controls">
+    <a href="index.html">&#8592; back</a><br>
+    <span class="key">W</span> wind &nbsp;
+    <span class="key">G</span> gravity &nbsp;
+    <span class="key">R</span> reset<br>
+    <span class="key">C</span> color &nbsp;
+    <span class="key">Space</span> pause &nbsp;
+    <span class="key">P</span> pin mode<br>
+    <span class="key">+</span><span class="key">-</span> resolution<br>
+    drag to pull &middot; shift+click / right-click to tear
+</div>
+<div id="status"></div>
+<canvas id="canvas"></canvas>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const statusEl = document.getElementById('status');
+
+let W, H;
+function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+}
+resize();
+window.addEventListener('resize', () => { resize(); createCloth(); });
+
+// State
+let paused = false;
+let windOn = false;
+let gravityMode = 0;
+const gravityLabels = ['down', 'left', 'right', 'none'];
+const gravityVecs = [
+    [0, 0.5], [-0.5, 0], [0.5, 0], [0, 0]
+];
+let colorMode = 0;
+const colorLabels = ['solid', 'stress', 'rainbow'];
+let pinMode = false;
+let resolution = 40;
+let points = [];
+let sticks = [];
+let cols, rows, spacing;
+let windTime = 0;
+
+const DAMPING = 0.99;
+const ITERATIONS = 5;
+const TEAR_MULT = 2.5;
+
+class Point {
+    constructor(x, y, pinned, row, col) {
+        this.x = x;
+        this.y = y;
+        this.ox = x;
+        this.oy = y;
+        this.pinned = pinned;
+        this.row = row;
+        this.col = col;
+    }
+}
+
+class Stick {
+    constructor(p0, p1, type) {
+        this.p0 = p0;
+        this.p1 = p1;
+        this.len = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+        this.active = true;
+        this.type = type; // 'structural', 'shear', 'bend'
+    }
+}
+
+function createCloth() {
+    points = [];
+    sticks = [];
+
+    const clothW = Math.min(W * 0.7, 1000);
+    const clothH = Math.min(H * 0.6, 700);
+
+    cols = resolution;
+    spacing = clothW / (cols - 1);
+    rows = Math.max(3, Math.floor(clothH / spacing) + 1);
+
+    const startX = (W - clothW) / 2;
+    const startY = H * 0.1;
+
+    for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+            const x = startX + c * spacing;
+            const y = startY + r * spacing;
+            const pinned = (r === 0);
+            points.push(new Point(x, y, pinned, r, c));
+        }
+    }
+
+    const idx = (r, c) => r * cols + c;
+
+    for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+            const i = idx(r, c);
+            // Structural right
+            if (c < cols - 1) {
+                sticks.push(new Stick(points[i], points[idx(r, c+1)], 'structural'));
+            }
+            // Structural down
+            if (r < rows - 1) {
+                sticks.push(new Stick(points[i], points[idx(r+1, c)], 'structural'));
+            }
+            // Shear diagonal down-right
+            if (r < rows - 1 && c < cols - 1) {
+                sticks.push(new Stick(points[i], points[idx(r+1, c+1)], 'shear'));
+            }
+            // Shear diagonal down-left
+            if (r < rows - 1 && c > 0) {
+                sticks.push(new Stick(points[i], points[idx(r+1, c-1)], 'shear'));
+            }
+            // Bend skip-one right
+            if (c < cols - 2) {
+                sticks.push(new Stick(points[i], points[idx(r, c+2)], 'bend'));
+            }
+            // Bend skip-one down
+            if (r < rows - 2) {
+                sticks.push(new Stick(points[i], points[idx(r+2, c)], 'bend'));
+            }
+        }
+    }
+
+    // Build adjacency for triangle rendering
+    buildStructuralMap();
+}
+
+// Map for checking if structural springs exist between grid neighbors
+let structMap = {};
+
+function buildStructuralMap() {
+    structMap = {};
+    for (const s of sticks) {
+        if (!s.active || s.type !== 'structural') continue;
+        const r0 = s.p0.row, c0 = s.p0.col;
+        const r1 = s.p1.row, c1 = s.p1.col;
+        const key = `${r0},${c0}-${r1},${c1}`;
+        const key2 = `${r1},${c1}-${r0},${c0}`;
+        structMap[key] = true;
+        structMap[key2] = true;
+    }
+}
+
+function hasStruct(r0, c0, r1, c1) {
+    return structMap[`${r0},${c0}-${r1},${c1}`] === true;
+}
+
+// Mouse
+let mouse = { x: 0, y: 0, down: false, tearing: false, grabbed: null };
+const GRAB_RADIUS = 50;
+const TEAR_RADIUS = 18;
+
+canvas.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
+
+    if (pinMode) {
+        let best = null, bestD = 20;
+        for (const p of points) {
+            const d = Math.hypot(p.x - mouse.x, p.y - mouse.y);
+            if (d < bestD) { bestD = d; best = p; }
+        }
+        if (best) best.pinned = !best.pinned;
+        return;
+    }
+
+    if (e.button === 2 || e.shiftKey) {
+        mouse.tearing = true;
+        mouse.down = true;
+        tearAt(mouse.x, mouse.y);
+    } else {
+        mouse.down = true;
+        mouse.tearing = false;
+        // Grab nearest
+        let best = null, bestD = GRAB_RADIUS;
+        for (const p of points) {
+            const d = Math.hypot(p.x - mouse.x, p.y - mouse.y);
+            if (d < bestD) { bestD = d; best = p; }
+        }
+        mouse.grabbed = best;
+    }
+});
+
+canvas.addEventListener('mousemove', (e) => {
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
+    if (mouse.tearing && mouse.down) tearAt(mouse.x, mouse.y);
+});
+
+canvas.addEventListener('mouseup', () => {
+    mouse.down = false;
+    mouse.tearing = false;
+    mouse.grabbed = null;
+});
+
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// Touch
+canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const t = e.touches[0];
+    mouse.x = t.clientX;
+    mouse.y = t.clientY;
+    mouse.down = true;
+    mouse.tearing = false;
+    let best = null, bestD = GRAB_RADIUS;
+    for (const p of points) {
+        const d = Math.hypot(p.x - mouse.x, p.y - mouse.y);
+        if (d < bestD) { bestD = d; best = p; }
+    }
+    mouse.grabbed = best;
+});
+canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const t = e.touches[0];
+    mouse.x = t.clientX;
+    mouse.y = t.clientY;
+});
+canvas.addEventListener('touchend', () => {
+    mouse.down = false;
+    mouse.grabbed = null;
+});
+
+function tearAt(x, y) {
+    for (const s of sticks) {
+        if (!s.active) continue;
+        const d = pointToSeg(x, y, s.p0.x, s.p0.y, s.p1.x, s.p1.y);
+        if (d < TEAR_RADIUS) s.active = false;
+    }
+}
+
+function pointToSeg(px, py, ax, ay, bx, by) {
+    const dx = bx - ax, dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq === 0) return Math.hypot(px - ax, py - ay);
+    let t = ((px - ax) * dx + (py - ay) * dy) / lenSq;
+    t = Math.max(0, Math.min(1, t));
+    return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+// Keyboard
+document.addEventListener('keydown', (e) => {
+    const k = e.key.toLowerCase();
+    if (k === 'w') windOn = !windOn;
+    else if (k === 'g') gravityMode = (gravityMode + 1) % 4;
+    else if (k === 'r') createCloth();
+    else if (k === 'c') colorMode = (colorMode + 1) % 3;
+    else if (k === ' ') { e.preventDefault(); paused = !paused; }
+    else if (k === '+' || k === '=') { resolution = Math.min(80, resolution + 5); createCloth(); }
+    else if (k === '-' || k === '_') { resolution = Math.max(5, resolution - 5); createCloth(); }
+    else if (k === 'p') pinMode = !pinMode;
+});
+
+function update() {
+    windTime += 0.02;
+
+    // Mouse grab
+    if (mouse.down && mouse.grabbed && !mouse.tearing && !pinMode) {
+        const p = mouse.grabbed;
+        if (!p.pinned) {
+            p.x = mouse.x;
+            p.y = mouse.y;
+            p.ox = mouse.x;
+            p.oy = mouse.y;
+        }
+    }
+
+    const grav = gravityVecs[gravityMode];
+
+    // Verlet integration
+    for (const p of points) {
+        if (p.pinned) continue;
+        let vx = (p.x - p.ox) * DAMPING;
+        let vy = (p.y - p.oy) * DAMPING;
+
+        // Gravity
+        vx += grav[0];
+        vy += grav[1];
+
+        // Wind
+        if (windOn) {
+            const w = Math.sin(windTime * 2 + p.row * 0.12) * 0.6
+                    + Math.sin(windTime * 4.7 + p.col * 0.08) * 0.25;
+            vx += w;
+            vy += Math.sin(windTime * 3.1 + p.x * 0.005) * 0.1;
+        }
+
+        p.ox = p.x;
+        p.oy = p.y;
+        p.x += vx;
+        p.y += vy;
+
+        // Bounds
+        if (p.y > H - 5) { p.y = H - 5; p.oy = p.y + vy * 0.3; }
+        if (p.y < 5) { p.y = 5; p.oy = p.y + vy * 0.3; }
+        if (p.x < 5) { p.x = 5; p.ox = p.x + vx * 0.3; }
+        if (p.x > W - 5) { p.x = W - 5; p.ox = p.x + vx * 0.3; }
+    }
+
+    // Constraint solving
+    for (let iter = 0; iter < ITERATIONS; iter++) {
+        for (const s of sticks) {
+            if (!s.active) continue;
+            const dx = s.p1.x - s.p0.x;
+            const dy = s.p1.y - s.p0.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist < 0.001) continue;
+
+            if (dist > s.len * TEAR_MULT) {
+                s.active = false;
+                continue;
+            }
+
+            const diff = (s.len - dist) / dist * 0.5;
+            const ox = dx * diff;
+            const oy = dy * diff;
+
+            // Bend springs are weaker
+            const stiffness = s.type === 'bend' ? 0.3 : 1.0;
+
+            if (!s.p0.pinned) { s.p0.x -= ox * stiffness; s.p0.y -= oy * stiffness; }
+            if (!s.p1.pinned) { s.p1.x += ox * stiffness; s.p1.y += oy * stiffness; }
+        }
+    }
+}
+
+function draw() {
+    ctx.clearRect(0, 0, W, H);
+
+    // Rebuild structural map for rendering
+    buildStructuralMap();
+
+    const idx = (r, c) => r * cols + c;
+
+    // Draw filled triangles
+    for (let r = 0; r < rows - 1; r++) {
+        for (let c = 0; c < cols - 1; c++) {
+            const p00 = points[idx(r, c)];
+            const p10 = points[idx(r, c + 1)];
+            const p01 = points[idx(r + 1, c)];
+            const p11 = points[idx(r + 1, c + 1)];
+
+            // Check connectivity: need at least structural springs
+            const top = hasStruct(r, c, r, c + 1);
+            const left = hasStruct(r, c, r + 1, c);
+            const bottom = hasStruct(r + 1, c, r + 1, c + 1);
+            const right = hasStruct(r, c + 1, r + 1, c + 1);
+
+            // Upper-left triangle: p00, p10, p01
+            if (top && left) {
+                drawTri(p00, p10, p01, r, c);
+            }
+
+            // Lower-right triangle: p10, p11, p01
+            if (bottom && right) {
+                drawTri(p10, p11, p01, r + 0.5, c + 0.5);
+            }
+        }
+    }
+
+    // Draw pin indicators
+    for (const p of points) {
+        if (p.pinned) {
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2);
+            ctx.fillStyle = '#ff8800';
+            ctx.fill();
+        }
+    }
+
+    // Pin mode overlay
+    if (pinMode) {
+        ctx.fillStyle = 'rgba(255, 136, 0, 0.08)';
+        ctx.fillRect(0, 0, W, H);
+        ctx.strokeStyle = 'rgba(255, 136, 0, 0.4)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(0, 0, W, H);
+    }
+}
+
+function triStress(p0, p1, p2) {
+    const d01 = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+    const d02 = Math.hypot(p2.x - p0.x, p2.y - p0.y);
+    const d12 = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+    const avgDist = (d01 + d02 + d12) / 3;
+    return Math.abs(avgDist / spacing - 1);
+}
+
+function drawTri(p0, p1, p2, r, c) {
+    ctx.beginPath();
+    ctx.moveTo(p0.x, p0.y);
+    ctx.lineTo(p1.x, p1.y);
+    ctx.lineTo(p2.x, p2.y);
+    ctx.closePath();
+
+    if (colorMode === 0) {
+        // Solid with subtle depth shading
+        const avgY = (p0.y + p1.y + p2.y) / 3;
+        const depth = avgY / H;
+        const base = 35 + depth * 35;
+        ctx.fillStyle = `rgb(${base + 15}, ${base + 18}, ${base + 28})`;
+        ctx.strokeStyle = `rgba(90, 100, 120, 0.25)`;
+    } else if (colorMode === 1) {
+        // Stress coloring
+        const stress = triStress(p0, p1, p2);
+        const t = Math.min(stress * 4, 1);
+        const red = Math.floor(50 + 205 * t);
+        const green = Math.floor(70 * (1 - t * 0.8));
+        const blue = Math.floor(90 * (1 - t * 0.6));
+        ctx.fillStyle = `rgb(${red}, ${green}, ${blue})`;
+        ctx.strokeStyle = `rgba(${Math.min(red + 30, 255)}, ${green}, ${blue}, 0.35)`;
+    } else {
+        // Rainbow gradient
+        const t = ((r / rows) + (c / cols)) * 0.5;
+        const hue = t * 360;
+        ctx.fillStyle = `hsl(${hue}, 65%, 32%)`;
+        ctx.strokeStyle = `hsla(${hue}, 75%, 45%, 0.4)`;
+    }
+
+    ctx.fill();
+    ctx.lineWidth = 0.5;
+    ctx.stroke();
+}
+
+function updateStatus() {
+    const activeSticks = sticks.filter(s => s.active).length;
+    const parts = [
+        `${points.length} particles`,
+        `${activeSticks} springs`,
+        `gravity: ${gravityLabels[gravityMode]}`,
+        `color: ${colorLabels[colorMode]}`,
+        windOn ? 'wind: ON' : 'wind: off',
+        paused ? 'PAUSED' : '',
+        pinMode ? 'PIN MODE' : ''
+    ].filter(Boolean);
+    statusEl.textContent = parts.join(' | ');
+}
+
+function loop() {
+    if (!paused) update();
+    draw();
+    updateStatus();
+    requestAnimationFrame(loop);
+}
+
+createCloth();
+requestAnimationFrame(loop);
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

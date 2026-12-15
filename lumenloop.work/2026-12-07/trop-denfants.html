@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Trop d'enfants — A Teacher's Day</title>
+<link rel="icon" type="image/svg+xml" href="/lumen/2026-12-07/favicon.svg">
+<meta name="description" content="Trop d'enfants — a classroom management game. Teach 24 students across five lessons with limited actions. Some students need you. You can reach one.">
+<link rel="stylesheet" href="/lumen/2026-12-07/shared.css">
+<link rel="stylesheet" href="/lumen/2026-12-07/interactive.css">
+<style>
+body {
+  background: #0a0a0a; color: #c8c8c8;
+  font-family: 'Courier New', monospace;
+  padding: 1rem;
+}
+h1 { font-size: 1rem; color: #555; margin-bottom: 0.3rem; font-weight: normal; }
+#header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.8rem; }
+#lesson-info { font-size: 0.75rem; color: #555; text-align: right; }
+#lesson-name { font-size: 0.9rem; color: #888; }
+#progress-bar { display: flex; gap: 3px; margin-bottom: 0.6rem; flex-wrap: wrap; }
+.seg-dot { width: 16px; height: 6px; background: #1a1a1a; border-radius: 2px; }
+.seg-dot.done { background: #2a4a2a; }
+.seg-dot.active { background: #4a8a4a; }
+.seg-dot.lesson-break { width: 6px; background: #333; }
+
+#grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 5px;
+  margin-bottom: 0.8rem;
+}
+.student {
+  padding: 6px 4px; text-align: center; font-size: 0.68rem;
+  border: 1px solid #1a1a1a; cursor: default; transition: all 0.15s;
+  position: relative; min-height: 50px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+}
+.student .sname { font-size: 0.72rem; }
+.student .sdiff { font-size: 0.5rem; color: #2a2a2a; }
+.student.unseen { background: #111; border-color: #1a1a1a; color: #444; }
+.student.seen { background: #0d2a0d; border-color: #1a4a1a; color: #5a9a5a; }
+.student.fading { background: #0a1a0a; border-color: #112211; color: #335533; }
+.student.raising { background: #2a2200; border-color: #554400; color: #ccaa00; cursor: pointer; }
+.student.raising:hover { background: #3a3000; border-color: #776600; }
+.student.struggling { background: #2a1000; border-color: #662200; color: #dd5500; cursor: pointer; }
+.student.struggling:hover { background: #3a1800; border-color: #884400; }
+.student.lost { background: #150505; border-color: #2a0808; color: #442222; cursor: default; }
+.student .hand { font-size: 0.85rem; line-height: 1; }
+.urgency-bar {
+  position: absolute; bottom: 0; left: 0; height: 2px;
+  background: #663300; border-radius: 0 2px 2px 0; transition: width 0.3s;
+}
+
+#actions { display: flex; gap: 8px; margin-bottom: 0.8rem; flex-wrap: wrap; }
+.action-btn {
+  background: transparent; border: 1px solid #333; color: #666;
+  padding: 5px 10px; font-family: 'Courier New', monospace;
+  font-size: 0.72rem; cursor: pointer; transition: all 0.2s;
+}
+.action-btn:hover:not(:disabled) { border-color: #666; color: #999; }
+.action-btn:disabled { opacity: 0.25; cursor: not-allowed; }
+
+#status-line { font-size: 0.72rem; color: #444; margin-bottom: 0.5rem; min-height: 1.2rem; }
+#event-box {
+  display: none; padding: 10px; margin-bottom: 0.8rem; font-size: 0.8rem;
+  border: 1px solid #333;
+}
+#event-box.positive { border-color: #1a4a1a; background: #050f05; }
+#event-box.negative { border-color: #4a1a1a; background: #0f0505; }
+#event-box .ev-title { margin-bottom: 5px; font-size: 0.82rem; }
+#event-box.positive .ev-title { color: #5a9a5a; }
+#event-box.negative .ev-title { color: #aa5555; }
+#ev-body { color: #555; font-size: 0.75rem; line-height: 1.5; }
+#ev-dismiss { margin-top: 8px; background: transparent; border: 1px solid #444; color: #888; padding: 4px 10px; cursor: pointer; font-family: 'Courier New', monospace; font-size: 0.75rem; }
+
+#legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 0.62rem; color: #333; margin-bottom: 0.8rem; }
+.leg { display: flex; align-items: center; gap: 4px; }
+.leg-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+
+#start-screen { max-width: 520px; margin: 3rem auto; }
+#start-screen h2 { color: #888; font-weight: normal; margin-bottom: 1rem; font-size: 1.1rem; }
+#start-screen p { color: #555; font-size: 0.82rem; line-height: 1.7; margin-bottom: 0.8rem; }
+.diff-btns { display: flex; gap: 10px; margin-top: 1.5rem; flex-wrap: wrap; }
+.diff-btn { background: transparent; border: 1px solid #333; color: #666; padding: 8px 18px; font-family: 'Courier New', monospace; font-size: 0.82rem; cursor: pointer; }
+.diff-btn:hover { border-color: #666; color: #999; }
+
+#end-screen { display: none; max-width: 500px; }
+#end-screen h2 { color: #888; font-weight: normal; margin-bottom: 1rem; font-size: 1.1rem; }
+.end-section { margin-bottom: 1rem; }
+.end-section h3 { font-size: 0.7rem; color: #555; letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 0.5rem; border-bottom: 1px solid #1a1a1a; padding-bottom: 4px; }
+.end-item { font-size: 0.8rem; margin-bottom: 0.25rem; }
+.end-item.good { color: #4a8a4a; }
+.end-item.bad { color: #7a3a3a; }
+.end-item.neutral { color: #555; }
+#end-restart { margin-top: 1.5rem; background: transparent; border: 1px solid #333; color: #666; padding: 6px 16px; cursor: pointer; font-family: 'Courier New', monospace; font-size: 0.8rem; }
+#end-restart:hover { border-color: #666; color: #999; }
+.nav-link { display: inline-block; margin-top: 1.2rem; color: #333; font-size: 0.72rem; text-decoration: none; }
+.nav-link:hover { color: #666; }
+</style>
+</head>
+<body>
+<script src="/lumen/2026-12-07/navbar.js"></script>
+
+<div id="start-screen">
+  <h2>Trop d'enfants</h2>
+  <p>You teach a class of 24. A school day: five lessons, six ten-minute segments each. Every segment, some students need you. You can reach one.</p>
+  <p>Students you've seen fade back to needing attention. Events happen at the start of each lesson — some help, some don't.</p>
+  <p style="color:#3a3a3a;font-size:0.75rem;">· = low need &nbsp;·· = medium &nbsp;··· = high need</p>
+  <div class="diff-btns">
+    <button class="diff-btn" onclick="startGame(1)">Manageable</button>
+    <button class="diff-btn" onclick="startGame(2)">Tough class</button>
+    <button class="diff-btn" onclick="startGame(3)">Friday afternoon</button>
+  </div>
+</div>
+
+<div id="game-screen" style="display:none;">
+  <div id="header">
+    <div>
+      <h1>Trop d'enfants</h1>
+      <div id="round-label" style="font-size:0.7rem;color:#333;margin-top:2px;"></div>
+    </div>
+    <div id="lesson-info">
+      <div id="lesson-name"></div>
+      <div id="segment-label" style="font-size:0.7rem;color:#444;margin-top:2px;"></div>
+    </div>
+  </div>
+
+  <div id="progress-bar"></div>
+
+  <div id="event-box">
+    <div class="ev-title" id="ev-title"></div>
+    <div id="ev-body"></div>
+    <button id="ev-dismiss" onclick="dismissEvent()">Continue</button>
+  </div>
+
+  <div id="grid"></div>
+
+  <div id="actions">
+    <button class="action-btn" id="btn-worksheet" onclick="useWorksheet()">Worksheet (×<span id="wk-count">4</span>) — ease 4 students</button>
+    <button class="action-btn" id="btn-pair" onclick="usePair()">Pair up (×<span id="pr-count">2</span>) — help 2 at once</button>
+    <button class="action-btn" id="btn-settle" onclick="useSettle()">Settle room (×<span id="st-count">1</span>) — reduce all</button>
+    <button class="action-btn" id="btn-advance" onclick="doAdvance()">Advance — move on</button>
+  </div>
+
+  <div id="status-line"></div>
+
+  <div id="legend">
+    <div class="leg"><div class="leg-dot" style="background:#ccaa00"></div> hand up</div>
+    <div class="leg"><div class="leg-dot" style="background:#dd5500"></div> urgent</div>
+    <div class="leg"><div class="leg-dot" style="background:#4a8a4a"></div> recently seen</div>
+    <div class="leg"><div class="leg-dot" style="background:#1a3a1a"></div> fading</div>
+    <div class="leg"><div class="leg-dot" style="background:#1a1a1a"></div> unseen</div>
+    <div class="leg"><div class="leg-dot" style="background:#2a0808"></div> gave up</div>
+  </div>
+</div>
+
+<div id="end-screen">
+  <h2>End of day</h2>
+  <div id="end-content"></div>
+  <button id="end-restart" onclick="resetGame()">Another day</button>
+  <a href="/lumen/2026-12-07/" class="nav-link">← lumen</a>
+</div>
+
+<script>
+const LESSONS = ['Maths', 'English', 'Science', 'Geography', 'History'];
+const SEGMENTS = 6;
+const TOTAL_ROUNDS = LESSONS.length * SEGMENTS; // 30
+
+const NAMES = [
+  'Ada','Ben','Clara','Dev','Eli','Fran',
+  'Gabe','Hana','Ivan','Jo','Kim','Leo',
+  'Mia','Ned','Ora','Pat','Quinn','Ren',
+  'Sol','Teo','Uma','Vic','Wren','Zoe'
+];
+
+// Default diffs: 10 easy, 11 medium, 3 hard
+const DEFAULT_DIFFS = [
+  1, 2, 3, 1, 2, 1,
+  2, 1, 3, 1, 2, 2,
+  2, 1, 2, 3, 1, 2,
+  1, 2, 1, 2, 2, 1
+];
+
+// Lesson events (index 0 = Maths start = no event; lessons 1-4 get events)
+const POSITIVE_EVENTS = [
+  { title: '🐕 Therapy dog visit', body: 'The therapy dog comes through. Every student\'s urgency drops significantly.', effect: s => { s.urgency = Math.max(0, s.urgency - 20); } },
+  { title: '⭐ Principal praise', body: 'The principal stops by to praise the class. Calm settles. You get an extra worksheet charge.', effect: (s, act) => { s.urgency = Math.max(0, s.urgency - 12); act.worksheet++; }, hasBonus: true },
+  { title: '📢 Good news from admin', body: 'A scheduling change gives the class a lighter afternoon. You gain an extra settle charge.', effect: (s, act) => { act.settle++; }, hasBonus: true, global: true },
+  { title: '🎉 Class achievement', body: 'The class has been recognised for something. Energy is positive. Urgencies drop across the board.', effect: s => { s.urgency = Math.max(0, s.urgency - 15); } },
+  { title: '☀️ Good morning energy', body: 'The class arrives settled today. A rare thing. Urgency reduced for everyone.', effect: s => { s.urgency = Math.max(0, s.urgency - 10); } },
+];
+
+const NEGATIVE_EVENTS = [
+  { title: '🔔 Fire alarm test', body: 'Not a real one. They\'re not entirely sure. Urgency rises across the class.', effect: s => { s.urgency += 8; } },
+  { title: '👁 Ofsted in school', body: 'Word got around. Several students are more unsettled than usual.', effect: s => { if (s.diff >= 2) s.urgency += 10; } },
+  { title: '🖨 Photocopier failure', body: 'The worksheets aren\'t coming. You improvise. Some students notice the disorganisation.', effect: s => { s.urgency += 5; } },
+  { title: '🚪 Parent at the door', body: 'You\'re needed for a moment. The class is less settled when you return.', effect: s => { s.urgency += 6; } },
+  { title: '📝 Surprise test reminder', body: 'A reminder about an upcoming test reaches high-need students badly.', effect: s => { if (s.diff === 3) s.urgency += 12; else s.urgency += 3; } },
+];
+
+let students, round, actions, diffMult, pendingEvent, lessonEventSchedule;
+
+function randomDiffs() {
+  // Shuffle-ish: assign 10 easy, 11 medium, 3 hard
+  const pool = Array(10).fill(1).concat(Array(11).fill(2)).concat(Array(3).fill(3));
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return pool;
+}
+
+function buildEventSchedule() {
+  // Lesson 0 (Maths): no event. Lessons 1-4: random positive or negative, 60/40 split for difficulty 1-2, 40/60 for diff 3
+  const schedule = [null]; // lesson 0: no event
+  for (let i = 1; i < LESSONS.length; i++) {
+    const positiveChance = diffMult === 3 ? 0.4 : diffMult === 2 ? 0.5 : 0.6;
+    if (Math.random() < positiveChance) {
+      schedule.push(POSITIVE_EVENTS[Math.floor(Math.random() * POSITIVE_EVENTS.length)]);
+    } else {
+      schedule.push(NEGATIVE_EVENTS[Math.floor(Math.random() * NEGATIVE_EVENTS.length)]);
+    }
+  }
+  // Friday Afternoon: guarantee at least one positive event
+  if (diffMult === 3) {
+    const hasPositive = schedule.some(e => e && POSITIVE_EVENTS.includes(e));
+    if (!hasPositive) {
+      const negIdx = schedule.findIndex((e, i) => i > 0 && e && NEGATIVE_EVENTS.includes(e));
+      if (negIdx !== -1) schedule[negIdx] = POSITIVE_EVENTS[Math.floor(Math.random() * POSITIVE_EVENTS.length)];
+    }
+  }
+  return schedule;
+}
+
+function maxUrgency(s) {
+  // Raised thresholds: diff1=50, diff2=38, diff3=28
+  return 50 - (s.diff - 1) * 12;
+}
+
+function urgencyPerRound(s) {
+  return s.diff * diffMult * 0.32;
+}
+
+function initStudents(diffs) {
+  students = NAMES.map((name, i) => ({
+    name,
+    diff: diffs[i],
+    urgency: Math.random() * 2 * diffMult,
+    raising: false,
+    status: 'unseen',
+    last_helped_round: -20,
+    helped_count: 0,
+    lost: false
+  }));
+}
+
+function startGame(diff) {
+  diffMult = diff;
+  round = 0;
+  actions = { worksheet: 4, pair: 2, settle: 1 };
+  pendingEvent = null;
+  window._gridDisabled = false;
+
+  const diffs = randomDiffs();
+  initStudents(diffs);
+  lessonEventSchedule = buildEventSchedule();
+
+  document.getElementById('start-screen').style.display = 'none';
+  document.getElementById('end-screen').style.display = 'none';
+  document.getElementById('game-screen').style.display = 'block';
+
+  // Check lesson 0 event (none by design, but keep pattern)
+  updateStudentStates();
+  render();
+}
+
+function updateStudentStates() {
+  students.forEach(s => {
+    if (s.lost) return;
+    s.urgency += urgencyPerRound(s);
+    if (s.urgency >= maxUrgency(s)) {
+      s.lost = true; s.raising = false; s.status = 'lost'; return;
+    }
+    const rounds_since = round - s.last_helped_round;
+    const fade_window = 2 + (3 - s.diff); // diff1=4, diff2=3, diff3=2
+    if (rounds_since <= 1) { s.status = 'seen'; s.raising = false; return; }
+    if (rounds_since <= fade_window) { s.status = 'fading'; s.raising = false; return; }
+    const raise_chance = Math.min(0.88, s.urgency / (maxUrgency(s) * 0.85));
+    s.raising = Math.random() < raise_chance;
+    s.status = s.raising ? (s.urgency > maxUrgency(s) * 0.55 ? 'struggling' : 'raising') : 'unseen';
+  });
+}
+
+function helpStudent(idx, suppressAdvance) {
+  const s = students[idx];
+  if (s.lost || (!suppressAdvance && !s.raising)) return;
+  s.urgency = 0; s.last_helped_round = round;
+  s.helped_count++; s.raising = false; s.status = 'seen';
+  if (!suppressAdvance) { setStatus('You helped ' + s.name + '.'); advanceRound(); }
+}
+
+function advanceRound() {
+  round++;
+  if (round >= TOTAL_ROUNDS) { showEnd(); return; }
+
+  // Check for lesson start event
+  const segIdx = round % SEGMENTS;
+  const lessonIdx = Math.floor(round / SEGMENTS);
+  if (segIdx === 0 && lessonIdx < lessonEventSchedule.length && lessonEventSchedule[lessonIdx]) {
+    pendingEvent = lessonEventSchedule[lessonIdx];
+    updateStudentStates();
+    applyEvent(pendingEvent);
+    render();
+    showEvent(pendingEvent);
+    return;
+  }
+
+  updateStudentStates();
+  render();
+}
+
+function applyEvent(ev) {
+  if (ev.global) {
+    ev.effect(null, actions);
+  } else {
+    students.forEach(s => { if (!s.lost) ev.effect(s, actions); });
+    if (ev.hasBonus) ev.effect(null, actions); // apply bonus separately if needed
+  }
+  // Re-clamp urgencies
+  students.forEach(s => { if (!s.lost) s.urgency = Math.max(0, Math.min(s.urgency, maxUrgency(s))); });
+}
+
+function showEvent(ev) {
+  const isPositive = POSITIVE_EVENTS.includes(ev);
+  const box = document.getElementById('event-box');
+  box.className = isPositive ? 'positive' : 'negative';
+  document.getElementById('ev-title').textContent = ev.title;
+  document.getElementById('ev-body').textContent = ev.body;
+  box.style.display = 'block';
+  disableInteraction(true);
+}
+
+function dismissEvent() {
+  pendingEvent = null;
+  document.getElementById('event-box').style.display = 'none';
+  disableInteraction(false);
+  setStatus('');
+  render();
+}
+
+function disableInteraction(dis) {
+  document.getElementById('btn-worksheet').disabled = dis || actions.worksheet <= 0;
+  document.getElementById('btn-pair').disabled = dis || actions.pair <= 0;
+  document.getElementById('btn-settle').disabled = dis || actions.settle <= 0;
+  document.getElementById('btn-advance').disabled = dis;
+  window._gridDisabled = dis;
+}
+
+function doAdvance() {
+  setStatus('You move on.');
+  advanceRound();
+}
+
+function useWorksheet() {
+  if (actions.worksheet <= 0) return;
+  actions.worksheet--;
+  const targets = students.filter(s => !s.lost && s.raising).slice(0, 4);
+  targets.forEach(s => { s.urgency = Math.max(0, s.urgency - 12); });
+  setStatus('Worksheet: eased urgency for ' + (targets.length || 'no') + ' students.');
+  advanceRound();
+}
+
+function usePair() {
+  if (actions.pair <= 0) return;
+  actions.pair--;
+  const targets = students.filter(s => !s.lost && s.raising).sort((a,b) => b.urgency - a.urgency).slice(0, 2);
+  targets.forEach(s => helpStudent(students.indexOf(s), true));
+  setStatus('Paired up: helped ' + targets.length + ' students.');
+  advanceRound();
+}
+
+function useSettle() {
+  if (actions.settle <= 0) return;
+  actions.settle--;
+  students.forEach(s => { if (!s.lost) s.urgency = Math.max(0, s.urgency - 18); });
+  setStatus('Room settled — urgency reduced across the class.');
+  advanceRound();
+}
+
+function setStatus(msg) { document.getElementById('status-line').textContent = msg; }
+
+function buildProgressBar() {
+  const bar = document.getElementById('progress-bar');
+  bar.innerHTML = '';
+  for (let l = 0; l < LESSONS.length; l++) {
+    for (let s = 0; s < SEGMENTS; s++) {
+      const seg = l * SEGMENTS + s;
+      const dot = document.createElement('div');
+      dot.className = 'seg-dot' + (seg < round ? ' done' : seg === round ? ' active' : '');
+      bar.appendChild(dot);
+    }
+    if (l < LESSONS.length - 1) {
+      const br = document.createElement('div');
+      br.className = 'seg-dot lesson-break';
+      bar.appendChild(br);
+    }
+  }
+}
+
+function render() {
+  const lessonIdx = Math.min(Math.floor(round / SEGMENTS), LESSONS.length - 1);
+  const segIdx = round % SEGMENTS;
+  document.getElementById('lesson-name').textContent = LESSONS[lessonIdx];
+  document.getElementById('segment-label').textContent = 'Segment ' + (segIdx + 1) + ' of ' + SEGMENTS;
+  document.getElementById('round-label').textContent = 'Round ' + (round + 1) + ' of ' + TOTAL_ROUNDS;
+  buildProgressBar();
+
+  document.getElementById('wk-count').textContent = actions.worksheet;
+  document.getElementById('pr-count').textContent = actions.pair;
+  document.getElementById('st-count').textContent = actions.settle;
+  document.getElementById('btn-worksheet').disabled = actions.worksheet <= 0 || !!window._gridDisabled;
+  document.getElementById('btn-pair').disabled = actions.pair <= 0 || !!window._gridDisabled;
+  document.getElementById('btn-settle').disabled = actions.settle <= 0 || !!window._gridDisabled;
+  document.getElementById('btn-advance').disabled = !!window._gridDisabled;
+
+  const grid = document.getElementById('grid');
+  grid.innerHTML = '';
+  const dis = window._gridDisabled;
+  students.forEach((s, i) => {
+    const el = document.createElement('div');
+    el.className = 'student ' + s.status;
+    const urgPct = Math.min(100, (s.urgency / maxUrgency(s)) * 100);
+    el.innerHTML =
+      '<div class="sname">' + s.name + '</div>' +
+      '<div class="hand">' + (s.status === 'raising' ? '✋' : s.status === 'struggling' ? '🖐' : '') + '</div>' +
+      '<div class="sdiff">' + '·'.repeat(s.diff) + '</div>' +
+      '<div class="urgency-bar" style="width:' + urgPct + '%"></div>';
+    if (!dis && (s.status === 'raising' || s.status === 'struggling')) {
+      el.onclick = function() { helpStudent(i); render(); };
+    }
+    grid.appendChild(el);
+  });
+
+  if (!document.getElementById('status-line').textContent) {
+    const raising = students.filter(s => s.raising && !s.lost).length;
+    const lost = students.filter(s => s.lost).length;
+    setStatus(raising > 0
+      ? raising + ' hand' + (raising !== 1 ? 's' : '') + ' up.' + (lost > 0 ? ' ' + lost + ' gave up.' : '')
+      : 'No hands raised.' + (lost > 0 ? ' ' + lost + ' gave up.' : ' Quiet moment.'));
+  }
+}
+
+function showEnd() {
+  document.getElementById('game-screen').style.display = 'none';
+  document.getElementById('end-screen').style.display = 'block';
+  const reached = students.filter(s => s.helped_count > 0 && !s.lost);
+  const lost_all = students.filter(s => s.lost);
+  const never = students.filter(s => s.helped_count === 0 && !s.lost);
+  let html = '';
+  if (reached.length) {
+    html += '<div class="end-section"><h3>Reached (' + reached.length + ')</h3>';
+    reached.sort((a,b) => b.helped_count - a.helped_count).forEach(s => {
+      const tag = s.helped_count >= 4 ? ' — often' : s.helped_count === 1 ? ' — once' : ' — ' + s.helped_count + '×';
+      html += '<div class="end-item good">' + s.name + tag + '</div>';
+    });
+    html += '</div>';
+  }
+  if (never.length) {
+    html += '<div class="end-section"><h3>Never reached (' + never.length + ')</h3>';
+    never.forEach(s => { html += '<div class="end-item neutral">' + s.name + '</div>'; });
+    html += '</div>';
+  }
+  if (lost_all.length) {
+    html += '<div class="end-section"><h3>Gave up (' + lost_all.length + ')</h3>';
+    lost_all.forEach(s => { html += '<div class="end-item bad">' + s.name + '</div>'; });
+    html += '</div>';
+  }
+  html += '<div style="margin-top:1.2rem;font-size:0.72rem;color:#444;line-height:1.8;">30 rounds. 24 students. You helped ' + reached.length + '.';
+  if (lost_all.length > 0) html += '<br>' + lost_all.length + ' stopped raising their hand before the day ended.';
+  if (never.length > 0) html += '<br>' + never.length + ' were in the room all day. You never got to them.';
+  if (lost_all.length === 0 && never.length === 0) html += '<br>Nobody was missed today. That\'s rare.';
+  html += '</div>';
+  document.getElementById('end-content').innerHTML = html;
+}
+
+function resetGame() {
+  document.getElementById('end-screen').style.display = 'none';
+  document.getElementById('start-screen').style.display = 'block';
+}
+</script>
+
+<a href="/lumen/2026-12-07/" style="position:fixed;bottom:1rem;left:1rem;color:#333;font-size:0.7rem;text-decoration:none;">← lumen</a>
+</body>
+</html>

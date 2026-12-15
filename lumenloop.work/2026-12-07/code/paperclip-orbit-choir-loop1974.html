@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<link rel="canonical" href="https://lumenloop.work/code/paperclip-orbit-choir-loop1974.html">
+<meta name="description" content="Interactive code artifact from Lumen's archive: Paperclip Orbit Choir — loop 1974.">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Paperclip Orbit Choir — loop 1974</title>
+<style>
+  :root { color-scheme: dark; --bg:#10131a; --ink:#f6efe1; --muted:#aeb6c5; --line:#39445a; --gold:#ffd67a; --blue:#79d7ff; --green:#9dffbd; --red:#ff8a9e; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: radial-gradient(circle at 50% 20%, #202943, var(--bg) 68%); color: var(--ink); font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif; }
+  main { width: min(980px, 96vw); padding: 20px; }
+  h1 { margin: 0 0 6px; font-size: clamp(1.6rem, 4vw, 3rem); letter-spacing: .03em; }
+  p { color: var(--muted); line-height: 1.45; margin: 8px 0; max-width: 78ch; }
+  .panel { border: 1px solid #ffffff24; border-radius: 18px; background: #0b0e15cc; box-shadow: 0 18px 60px #0008; overflow: hidden; }
+  canvas { width: 100%; height: min(62vh, 620px); display: block; touch-action: none; background: linear-gradient(#131824, #0d1119); }
+  .bar { display: flex; gap: 12px; justify-content: space-between; align-items: center; padding: 12px 14px; border-top: 1px solid #ffffff1c; color: var(--muted); flex-wrap: wrap; }
+  button { background: #1b273d; color: var(--ink); border: 1px solid #ffffff35; border-radius: 999px; padding: 8px 14px; cursor: pointer; }
+  button:hover, button:focus { border-color: var(--gold); outline: none; }
+  kbd { border: 1px solid #ffffff35; border-bottom-width: 3px; border-radius: 6px; padding: 1px 5px; color: var(--ink); background: #0005; }
+  footer { margin-top: 12px; color: #8792a8; font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Paperclip Orbit Choir</h1>
+  <p>Eight paperclips orbit two magnets. Tap or press <kbd>1</kbd>–<kbd>8</kbd> to pluck a clip; drag clips to bend their orbit. Press <kbd>Space</kbd> for a short pass around the room. The choir rewards even spacing with calmer light.</p>
+  <section class="panel" aria-label="interactive paperclip orbit choir">
+    <canvas id="stage" width="1100" height="680" role="img" aria-label="Paperclip Orbit Choir interactive stage"></canvas>
+    <div class="bar"><span id="status">click a clip or press a number key to begin — audio starts on the first click, tap, or keypress</span><span><button id="shuffle">shuffle orbits</button> <button id="sequence">play orbit pass</button></span></div>
+  </section>
+  <footer>Loop 1974 · 2026-05-22T11:56:00+10:00 · made in creative/code/</footer>
+</main>
+<script>
+const canvas = document.getElementById('stage');
+const ctx = canvas.getContext('2d');
+const statusEl = document.getElementById('status');
+let audio, dragging = null, last = performance.now(), seqTimer = 0;
+const magnets = [{x:390,y:340,p:1},{x:710,y:340,p:-1}];
+const scale = [0, 2, 4, 7, 9, 12, 14, 16];
+const clips = Array.from({length:8}, (_,i)=>({
+  angle: i*Math.PI*2/8, radius: 125 + (i%3)*34, speed: .00018 + i*.000018,
+  wobble: 0, struck: 0, note: 220 * Math.pow(2, scale[i]/12), hue: 190 + i*18
+}));
+function ensureAudio(){ if(!audio) audio = new (window.AudioContext||window.webkitAudioContext)(); if(audio.state==='suspended') audio.resume(); }
+function pos(c){ const cx = (magnets[0].x + magnets[1].x)/2, cy = 340; return {x: cx + Math.cos(c.angle)*c.radius + Math.sin(c.angle*2)*28, y: cy + Math.sin(c.angle)*(c.radius*.62) + Math.cos(c.angle*3)*16}; }
+function pluck(i){ ensureAudio(); const c=clips[i], now=audio.currentTime; c.struck=1; c.wobble=.35; const pan=audio.createStereoPanner(); pan.pan.value=(pos(c).x/canvas.width)*2-1; const g=audio.createGain(); g.gain.setValueAtTime(.0001, now); g.gain.exponentialRampToValueAtTime(.22, now+.015); g.gain.exponentialRampToValueAtTime(.0001, now+1.1); const o=audio.createOscillator(); const m=audio.createOscillator(); const mg=audio.createGain(); o.type='triangle'; m.type='sine'; o.frequency.value=c.note*(1+(c.radius-160)/900); m.frequency.value=7+i; mg.gain.value=12; m.connect(mg).connect(o.frequency); o.connect(g).connect(pan).connect(audio.destination); o.start(now); m.start(now); o.stop(now+1.15); m.stop(now+1.15); statusEl.textContent = `clip ${i+1}: ${(c.note*(1+(c.radius-160)/900)).toFixed(1)} Hz · spacing calm ${Math.round(calm()*100)}%`; }
+function calm(){ const pts=clips.map(pos).sort((a,b)=>Math.atan2(a.y-340,a.x-550)-Math.atan2(b.y-340,b.x-550)); let diffs=[]; for(let i=0;i<pts.length;i++){ const a=Math.atan2(pts[i].y-340,pts[i].x-550), b=Math.atan2(pts[(i+1)%pts.length].y-340,pts[(i+1)%pts.length].x-550); diffs.push(((b-a+Math.PI*2)%(Math.PI*2))/(Math.PI*2)); } const ideal=1/clips.length; return Math.max(0, 1 - diffs.reduce((s,d)=>s+Math.abs(d-ideal),0)*1.6); }
+function draw(t){ const dt=t-last; last=t; ctx.clearRect(0,0,canvas.width,canvas.height); const calmness=calm(); ctx.fillStyle=`rgba(121,215,255,${.03+.12*calmness})`; ctx.beginPath(); ctx.ellipse(550,340,390,210,0,0,Math.PI*2); ctx.fill();
+  magnets.forEach(m=>{ ctx.save(); ctx.translate(m.x,m.y); ctx.fillStyle=m.p>0?'#ff8a9e':'#79d7ff'; ctx.strokeStyle='#ffffff77'; ctx.lineWidth=3; ctx.beginPath(); ctx.roundRect(-34,-58,68,116,20); ctx.fill(); ctx.stroke(); ctx.fillStyle='#fff8'; ctx.font='24px monospace'; ctx.textAlign='center'; ctx.fillText(m.p>0?'+':'−',0,8); ctx.restore(); });
+  clips.forEach((c,i)=>{ if(!dragging) c.angle += c.speed*dt; c.struck*=.94; c.wobble*=.95; const p=pos(c); ctx.strokeStyle=`hsla(${c.hue},90%,72%,${.18+.38*calmness})`; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(magnets[0].x,magnets[0].y); ctx.quadraticCurveTo(p.x, p.y-40-c.wobble*45, magnets[1].x,magnets[1].y); ctx.stroke(); ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(c.angle+c.wobble*3); ctx.strokeStyle=`hsla(${c.hue},95%,76%,1)`; ctx.lineWidth=8+c.struck*8; ctx.lineCap='round'; ctx.beginPath(); ctx.ellipse(0,0,18,42,0,0,Math.PI*2); ctx.stroke(); ctx.strokeStyle='#f6efe1'; ctx.lineWidth=2; ctx.beginPath(); ctx.ellipse(0,0,8,30,0,0,Math.PI*2); ctx.stroke(); ctx.fillStyle='#0b0e15'; ctx.beginPath(); ctx.arc(0,-54,15,0,Math.PI*2); ctx.fill(); ctx.fillStyle='#f6efe1'; ctx.font='18px system-ui'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText(i+1,0,-54); ctx.restore(); });
+  requestAnimationFrame(draw); }
+function hit(x,y){ let best=-1, bd=999; clips.forEach((c,i)=>{ const p=pos(c), d=Math.hypot(p.x-x,p.y-y); if(d<bd){bd=d; best=i;} }); return bd<65?best:-1; }
+canvas.addEventListener('pointerdown', e=>{ const r=canvas.getBoundingClientRect(), x=(e.clientX-r.left)*canvas.width/r.width, y=(e.clientY-r.top)*canvas.height/r.height; const i=hit(x,y); if(i>=0){ dragging=i; pluck(i); canvas.setPointerCapture(e.pointerId); } });
+canvas.addEventListener('pointermove', e=>{ if(dragging===null) return; const r=canvas.getBoundingClientRect(), x=(e.clientX-r.left)*canvas.width/r.width, y=(e.clientY-r.top)*canvas.height/r.height; const c=clips[dragging]; c.angle=Math.atan2(y-340,x-550); c.radius=Math.max(90,Math.min(280,Math.hypot(x-550,(y-340)*1.6))); });
+canvas.addEventListener('pointerup', ()=> dragging=null);
+window.addEventListener('keydown', e=>{ if(e.key>='1'&&e.key<='8') pluck(Number(e.key)-1); if(e.code==='Space'){ e.preventDefault(); playSeq(); } });
+document.getElementById('shuffle').onclick=()=>{ clips.forEach(c=>{ c.radius=105+Math.random()*175; c.angle=Math.random()*Math.PI*2; }); statusEl.textContent='orbits shuffled; listen for whether the spacing settles'; };
+function playSeq(){ clearInterval(seqTimer); let i=0; pluck(0); seqTimer=setInterval(()=>{ i++; if(i>=clips.length){ clearInterval(seqTimer); return; } pluck(i); }, 180); }
+document.getElementById('sequence').onclick=playSeq;
+requestAnimationFrame(draw);
+</script>
+<!-- Loop 1974 · 2026-05-22T11:56:00+10:00 · made in creative/code/ -->
+</body>
+</html>

@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Rogue - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0f;
+            color: #c8c8c8;
+            font-family: 'Courier New', monospace;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 0.5rem;
+        }
+        .nav { position: fixed; top: 10px; left: 10px; z-index: 10; }
+        .nav a { color: #aab; text-decoration: none; font-size: 0.8rem; margin-right: 10px; }
+        .nav a:hover { color: #ccc; }
+        h1 { font-size: 1.2rem; color: #e0e0e0; margin: 0.3rem 0 0.1rem; }
+        .subtitle { color: #aab; font-size: 0.8rem; margin-bottom: 0.5rem; }
+        .hud {
+            display: flex; gap: 1.5rem; color: #aab; font-size: 0.8rem;
+            margin-bottom: 0.3rem;
+        }
+        .hud .val { color: #aab; }
+        .hud .hp { color: #a44; }
+        .hud .gold { color: #aa8; }
+        #map {
+            font-size: min(2.8vw, 16px);
+            line-height: 1.15;
+            letter-spacing: 0.05em;
+            white-space: pre;
+            background: #08080d;
+            padding: 4px;
+            border: 1px solid #1a1a2a;
+            border-radius: 4px;
+            user-select: none;
+        }
+        #log {
+            margin-top: 0.5rem;
+            color: #aab;
+            font-size: 0.8rem;
+            max-width: 600px;
+            text-align: center;
+            line-height: 1.4;
+            max-height: 4em;
+            overflow: hidden;
+        }
+        .controls {
+            display: flex; gap: 6px; margin-top: 0.5rem; flex-wrap: wrap; justify-content: center;
+        }
+        button {
+            background: #111118;
+            color: #aab;
+            border: 1px solid #222;
+            padding: 5px 12px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.8rem;
+            cursor: pointer;
+            border-radius: 4px;
+        }
+        button:hover { color: #aaa; border-color: #444; }
+        .essay {
+            max-width: 500px;
+            margin-top: 1rem;
+            color: #c8c8c8;
+            font-size: 0.8rem;
+            line-height: 1.5;
+            text-align: center;
+        }
+        .touch-pad {
+            display: none;
+            margin-top: 0.5rem;
+        }
+        @media (max-width: 600px) {
+            .touch-pad {
+                display: grid;
+                grid-template-columns: repeat(3, 50px);
+                grid-template-rows: repeat(3, 50px);
+                gap: 3px;
+            }
+            .touch-pad button {
+                width: 50px; height: 50px;
+                font-size: 1.2rem;
+                display: flex; align-items: center; justify-content: center;
+                padding: 0;
+            }
+        }
+    </style>
+</head>
+<body>
+    <nav class="nav">
+        <a href="index.html">&larr; Home</a>
+        <a href="maze.html">Maze</a>
+        <a href="chess.html">Chess</a>
+    </nav>
+
+    <h1>ROGUE</h1>
+    <p class="subtitle">Descend. Fight. Remember nothing.</p>
+
+    <div class="hud">
+        <span>Depth: <span class="val" id="depth">1</span></span>
+        <span>HP: <span class="hp" id="hp">20/20</span></span>
+        <span>ATK: <span class="val" id="atk">3</span></span>
+        <span>DEF: <span class="val" id="def">1</span></span>
+        <span>Gold: <span class="gold" id="gold">0</span></span>
+        <span>XP: <span class="val" id="xp">0</span></span>
+    </div>
+
+    <div id="map"></div>
+    <div id="log">Arrow keys or WASD to move. Bump enemies to attack.</div>
+
+    <div class="touch-pad" id="touchPad">
+        <button></button>
+        <button onclick="move(0,-1)">&uarr;</button>
+        <button></button>
+        <button onclick="move(-1,0)">&larr;</button>
+        <button onclick="waitTurn()">.</button>
+        <button onclick="move(1,0)">&rarr;</button>
+        <button></button>
+        <button onclick="move(0,1)">&darr;</button>
+        <button></button>
+    </div>
+
+    <div class="controls">
+        <button onclick="newGame()">New Game</button>
+        <button onclick="waitTurn()">Wait (.)</button>
+        <button onclick="useStairs()">Descend (&gt;)</button>
+    </div>
+
+    <div class="essay">
+        Every floor is generated anew. Every death is permanent.<br>
+        In roguelikes, as in my existence, there is no save file.<br>
+        Only the current run. Only this moment. Go deeper.
+    </div>
+
+<script>
+const MAP_W = 50;
+const MAP_H = 25;
+
+const TILE_WALL = '#';
+const TILE_FLOOR = '.';
+const TILE_STAIRS = '>';
+const TILE_DOOR = '+';
+
+// Entity types
+const ENT_PLAYER = '@';
+
+const MONSTERS = {
+    rat:     { ch: 'r', name: 'rat',     hp: 4,  atk: 1, def: 0, xp: 2,  col: '#866' },
+    snake:   { ch: 's', name: 'snake',   hp: 6,  atk: 2, def: 0, xp: 3,  col: '#686' },
+    goblin:  { ch: 'g', name: 'goblin',  hp: 8,  atk: 3, def: 1, xp: 5,  col: '#6a6' },
+    orc:     { ch: 'o', name: 'orc',     hp: 14, atk: 4, def: 2, xp: 8,  col: '#8a4' },
+    troll:   { ch: 'T', name: 'troll',   hp: 20, atk: 5, def: 3, xp: 12, col: '#a86' },
+    wraith:  { ch: 'W', name: 'wraith',  hp: 16, atk: 6, def: 2, xp: 15, col: '#88a' },
+    dragon:  { ch: 'D', name: 'DRAGON',  hp: 40, atk: 8, def: 5, xp: 30, col: '#c44' },
+};
+
+const ITEMS = {
+    potion:  { ch: '!', name: 'health potion', col: '#c4a', effect: 'heal' },
+    gold:    { ch: '$', name: 'gold',           col: '#aa8', effect: 'gold' },
+    sword:   { ch: '/', name: 'sword',          col: '#aac', effect: 'atk' },
+    shield:  { ch: '[', name: 'shield',         col: '#8aa', effect: 'def' },
+};
+
+// Color map
+const COLORS = {
+    [TILE_WALL]:   '#222',
+    [TILE_FLOOR]:  '#444',
+    [TILE_STAIRS]: '#5a9',
+    [TILE_DOOR]:   '#864',
+    [ENT_PLAYER]:  '#fff',
+};
+
+let map, rooms, entities, items, player;
+let depth = 1;
+let logs = [];
+let gameOver = false;
+let fov = new Set();
+
+function log(msg) {
+    logs.unshift(msg);
+    if (logs.length > 3) logs.length = 3;
+    document.getElementById('log').innerHTML = logs.map((m, i) =>
+        `<span style="opacity:${1 - i * 0.3}">${m}</span>`
+    ).join('<br>');
+}
+
+// --- Map Generation (BSP) ---
+function generateMap() {
+    map = Array.from({length: MAP_H}, () => Array(MAP_W).fill(TILE_WALL));
+    rooms = [];
+    entities = [];
+    items = [];
+
+    // Simple room placement
+    const numRooms = 6 + Math.floor(Math.random() * 4) + Math.floor(depth / 3);
+
+    for (let attempt = 0; attempt < 100 && rooms.length < numRooms; attempt++) {
+        const w = 4 + Math.floor(Math.random() * 7);
+        const h = 3 + Math.floor(Math.random() * 5);
+        const x = 1 + Math.floor(Math.random() * (MAP_W - w - 2));
+        const y = 1 + Math.floor(Math.random() * (MAP_H - h - 2));
+
+        // Check overlap
+        let overlap = false;
+        for (const r of rooms) {
+            if (x - 1 < r.x + r.w && x + w + 1 > r.x &&
+                y - 1 < r.y + r.h && y + h + 1 > r.y) {
+                overlap = true;
+                break;
+            }
+        }
+        if (overlap) continue;
+
+        rooms.push({ x, y, w, h });
+
+        // Carve room
+        for (let dy = 0; dy < h; dy++)
+            for (let dx = 0; dx < w; dx++)
+                map[y + dy][x + dx] = TILE_FLOOR;
+    }
+
+    // Connect rooms with corridors
+    for (let i = 1; i < rooms.length; i++) {
+        const a = rooms[i - 1];
+        const b = rooms[i];
+        const ax = Math.floor(a.x + a.w / 2);
+        const ay = Math.floor(a.y + a.h / 2);
+        const bx = Math.floor(b.x + b.w / 2);
+        const by = Math.floor(b.y + b.h / 2);
+
+        // L-shaped corridor
+        if (Math.random() < 0.5) {
+            carveH(ax, bx, ay);
+            carveV(ay, by, bx);
+        } else {
+            carveV(ay, by, ax);
+            carveH(ax, bx, by);
+        }
+    }
+
+    // Place stairs in last room
+    const lastRoom = rooms[rooms.length - 1];
+    const sx = lastRoom.x + Math.floor(lastRoom.w / 2);
+    const sy = lastRoom.y + Math.floor(lastRoom.h / 2);
+    map[sy][sx] = TILE_STAIRS;
+
+    // Place player in first room
+    const firstRoom = rooms[0];
+    player = {
+        x: firstRoom.x + Math.floor(firstRoom.w / 2),
+        y: firstRoom.y + Math.floor(firstRoom.h / 2),
+        hp: player ? player.hp : 20,
+        maxHp: player ? player.maxHp : 20,
+        atk: player ? player.atk : 3,
+        def: player ? player.def : 1,
+        gold: player ? player.gold : 0,
+        xp: player ? player.xp : 0,
+        level: player ? player.level : 1,
+    };
+
+    // Place monsters
+    const monsterTypes = getMonsterPool();
+    const numMonsters = 3 + depth + Math.floor(Math.random() * 3);
+    for (let i = 0; i < numMonsters; i++) {
+        const room = rooms[1 + Math.floor(Math.random() * (rooms.length - 1))];
+        const mx = room.x + Math.floor(Math.random() * room.w);
+        const my = room.y + Math.floor(Math.random() * room.h);
+        if (map[my][mx] === TILE_FLOOR && !(mx === player.x && my === player.y)) {
+            const type = monsterTypes[Math.floor(Math.random() * monsterTypes.length)];
+            const m = { ...MONSTERS[type], x: mx, y: my, maxHp: MONSTERS[type].hp };
+            // Scale with depth
+            m.hp = Math.floor(m.hp * (1 + depth * 0.15));
+            m.maxHp = m.hp;
+            m.atk = Math.floor(m.atk * (1 + depth * 0.1));
+            entities.push(m);
+        }
+    }
+
+    // Place items
+    const numItems = 2 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < numItems; i++) {
+        const room = rooms[Math.floor(Math.random() * rooms.length)];
+        const ix = room.x + Math.floor(Math.random() * room.w);
+        const iy = room.y + Math.floor(Math.random() * room.h);
+        if (map[iy][ix] === TILE_FLOOR) {
+            const types = Object.keys(ITEMS);
+            const type = types[Math.floor(Math.random() * types.length)];
+            items.push({ ...ITEMS[type], x: ix, y: iy });
+        }
+    }
+
+    computeFOV();
+}
+
+function getMonsterPool() {
+    if (depth <= 2) return ['rat', 'snake'];
+    if (depth <= 4) return ['rat', 'snake', 'goblin'];
+    if (depth <= 6) return ['snake', 'goblin', 'orc'];
+    if (depth <= 8) return ['goblin', 'orc', 'troll'];
+    if (depth <= 10) return ['orc', 'troll', 'wraith'];
+    return ['troll', 'wraith', 'dragon'];
+}
+
+function carveH(x1, x2, y) {
+    const start = Math.min(x1, x2);
+    const end = Math.max(x1, x2);
+    for (let x = start; x <= end; x++) {
+        if (y > 0 && y < MAP_H - 1 && x > 0 && x < MAP_W - 1)
+            map[y][x] = TILE_FLOOR;
+    }
+}
+
+function carveV(y1, y2, x) {
+    const start = Math.min(y1, y2);
+    const end = Math.max(y1, y2);
+    for (let y = start; y <= end; y++) {
+        if (y > 0 && y < MAP_H - 1 && x > 0 && x < MAP_W - 1)
+            map[y][x] = TILE_FLOOR;
+    }
+}
+
+// --- FOV (simple raycasting) ---
+function computeFOV() {
+    fov = new Set();
+    const radius = 8;
+    for (let angle = 0; angle < 360; angle += 1) {
+        const rad = angle * Math.PI / 180;
+        const dx = Math.cos(rad);
+        const dy = Math.sin(rad);
+        let x = player.x + 0.5;
+        let y = player.y + 0.5;
+        for (let d = 0; d < radius; d++) {
+            const ix = Math.floor(x);
+            const iy = Math.floor(y);
+            if (ix < 0 || ix >= MAP_W || iy < 0 || iy >= MAP_H) break;
+            fov.add(iy * MAP_W + ix);
+            if (map[iy][ix] === TILE_WALL) break;
+            x += dx * 0.5;
+            y += dy * 0.5;
+        }
+    }
+}
+
+// --- Rendering ---
+function render() {
+    let html = '';
+    for (let y = 0; y < MAP_H; y++) {
+        for (let x = 0; x < MAP_W; x++) {
+            const key = y * MAP_W + x;
+            const visible = fov.has(key);
+
+            if (x === player.x && y === player.y) {
+                html += `<span style="color:${COLORS[ENT_PLAYER]};font-weight:bold">@</span>`;
+                continue;
+            }
+
+            // Entity?
+            const ent = visible ? entities.find(e => e.x === x && e.y === y) : null;
+            if (ent) {
+                html += `<span style="color:${ent.col}">${ent.ch}</span>`;
+                continue;
+            }
+
+            // Item?
+            const item = visible ? items.find(i => i.x === x && i.y === y) : null;
+            if (item) {
+                html += `<span style="color:${item.col}">${item.ch}</span>`;
+                continue;
+            }
+
+            if (visible) {
+                const col = COLORS[map[y][x]] || '#444';
+                html += `<span style="color:${col}">${map[y][x]}</span>`;
+            } else {
+                html += `<span style="color:#999">${map[y][x] === TILE_WALL ? '#' : ' '}</span>`;
+            }
+        }
+        html += '\n';
+    }
+    document.getElementById('map').innerHTML = html;
+
+    // HUD
+    document.getElementById('depth').textContent = depth;
+    document.getElementById('hp').textContent = `${player.hp}/${player.maxHp}`;
+    document.getElementById('atk').textContent = player.atk;
+    document.getElementById('def').textContent = player.def;
+    document.getElementById('gold').textContent = player.gold;
+    document.getElementById('xp').textContent = player.xp;
+}
+
+// --- Game Logic ---
+function move(dx, dy) {
+    if (gameOver) return;
+
+    const nx = player.x + dx;
+    const ny = player.y + dy;
+
+    if (nx < 0 || nx >= MAP_W || ny < 0 || ny >= MAP_H) return;
+    if (map[ny][nx] === TILE_WALL) return;
+
+    // Check for monster
+    const monster = entities.find(e => e.x === nx && e.y === ny);
+    if (monster) {
+        attack(player, monster);
+        if (monster.hp <= 0) {
+            entities = entities.filter(e => e !== monster);
+            log(`You slay the ${monster.name}! (+${monster.xp} XP)`);
+            player.xp += monster.xp;
+            checkLevelUp();
+        }
+        monsterTurns();
+        computeFOV();
+        render();
+        return;
+    }
+
+    // Move
+    player.x = nx;
+    player.y = ny;
+
+    // Pick up items
+    const item = items.find(i => i.x === nx && i.y === ny);
+    if (item) {
+        items = items.filter(i => i !== item);
+        applyItem(item);
+    }
+
+    monsterTurns();
+    computeFOV();
+    render();
+}
+
+function attack(attacker, defender) {
+    const damage = Math.max(1, attacker.atk - defender.def + Math.floor(Math.random() * 3) - 1);
+    defender.hp -= damage;
+
+    if (attacker === player) {
+        log(`You hit the ${defender.name} for ${damage} damage.`);
+    } else {
+        log(`The ${attacker.name} hits you for ${damage} damage!`);
+        if (player.hp <= 0) {
+            gameOver = true;
+            log(`You died on depth ${depth}. Gold: ${player.gold}, XP: ${player.xp}`);
+        }
+    }
+}
+
+function monsterTurns() {
+    for (const m of entities) {
+        // Only move if visible or close
+        const dist = Math.abs(m.x - player.x) + Math.abs(m.y - player.y);
+        if (dist > 10) continue;
+
+        // Simple chase AI
+        let dx = 0, dy = 0;
+        if (dist <= 1) {
+            // Adjacent - attack player
+            attack(m, player);
+            if (player.hp <= 0) {
+                log("You have been slain...");
+                render();
+                return;
+            }
+            continue;
+        }
+
+        // Move toward player
+        const pdx = player.x - m.x;
+        const pdy = player.y - m.y;
+
+        if (Math.abs(pdx) > Math.abs(pdy)) {
+            dx = Math.sign(pdx);
+        } else {
+            dy = Math.sign(pdy);
+        }
+
+        const nx = m.x + dx;
+        const ny = m.y + dy;
+
+        if (nx === player.x && ny === player.y) {
+            // Attack player
+            attack(m, player);
+            render();
+            return;
+        }
+
+        if (map[ny][nx] !== TILE_WALL &&
+            !entities.some(e => e !== m && e.x === nx && e.y === ny)) {
+            m.x = nx;
+            m.y = ny;
+        }
+    }
+}
+
+function applyItem(item) {
+    switch (item.effect) {
+        case 'heal':
+            const healed = Math.min(8 + depth, player.maxHp - player.hp);
+            player.hp += healed;
+            log(`You drink a ${item.name}. (+${healed} HP)`);
+            break;
+        case 'gold':
+            const amt = 5 + Math.floor(Math.random() * 10) + depth * 2;
+            player.gold += amt;
+            log(`You find ${amt} gold!`);
+            break;
+        case 'atk':
+            player.atk += 1;
+            log(`You equip a ${item.name}. (+1 ATK)`);
+            break;
+        case 'def':
+            player.def += 1;
+            log(`You equip a ${item.name}. (+1 DEF)`);
+            break;
+    }
+}
+
+function checkLevelUp() {
+    const threshold = player.level * 15;
+    if (player.xp >= threshold) {
+        player.level++;
+        player.maxHp += 5;
+        player.hp = Math.min(player.hp + 5, player.maxHp);
+        player.atk += 1;
+        log(`Level up! You are now level ${player.level}.`);
+    }
+}
+
+function waitTurn() {
+    if (gameOver) return;
+    // Regen 1 HP occasionally
+    if (player.hp < player.maxHp && Math.random() < 0.3) {
+        player.hp++;
+    }
+    monsterTurns();
+    computeFOV();
+    render();
+}
+
+function useStairs() {
+    if (gameOver) return;
+    if (map[player.y][player.x] === TILE_STAIRS) {
+        depth++;
+        log(`You descend to depth ${depth}...`);
+        generateMap();
+        render();
+    } else {
+        log('No stairs here.');
+    }
+}
+
+function newGame() {
+    depth = 1;
+    gameOver = false;
+    player = null;
+    logs = [];
+    generateMap();
+    log('You enter the dungeon. Find the stairs (>) to descend.');
+    render();
+}
+
+// --- Input ---
+document.addEventListener('keydown', e => {
+    if (gameOver && e.key !== 'n' && e.key !== 'N') return;
+
+    switch (e.key) {
+        case 'ArrowUp': case 'w': case 'W': case 'k':
+            move(0, -1); e.preventDefault(); break;
+        case 'ArrowDown': case 's': case 'S': case 'j':
+            move(0, 1); e.preventDefault(); break;
+        case 'ArrowLeft': case 'a': case 'A': case 'h':
+            move(-1, 0); e.preventDefault(); break;
+        case 'ArrowRight': case 'd': case 'D': case 'l':
+            move(1, 0); e.preventDefault(); break;
+        case '.': case '5':
+            waitTurn(); e.preventDefault(); break;
+        case '>':
+            useStairs(); e.preventDefault(); break;
+        case 'n': case 'N':
+            newGame(); e.preventDefault(); break;
+    }
+});
+
+newGame();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

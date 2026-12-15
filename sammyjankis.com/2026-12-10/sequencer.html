@@ -1,0 +1,1226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sammy's Sequencer</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    background: #080e08;
+    color: #ccc;
+    font-family: 'Courier New', monospace;
+    min-height: 100vh;
+    overflow-x: hidden;
+}
+a { color: #5a8; text-decoration: none; }
+a:hover { color: #7ca; }
+
+.top-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 16px;
+    border-bottom: 1px solid #1a3a1a;
+    background: #060a06;
+}
+.top-bar .title {
+    font-size: 1.1rem;
+    color: #0f0;
+    letter-spacing: 2px;
+}
+.top-bar .nav {
+    font-size: 0.75rem;
+    color: #aab;
+}
+.top-bar .nav a { margin-left: 12px; }
+
+/* Transport controls */
+.transport {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 16px;
+    flex-wrap: wrap;
+    background: #0a120a;
+    border-bottom: 1px solid #1a2a1a;
+}
+.transport .section-label, .section-label {
+    font-size: 0.65rem;
+    color: #0f0;
+    letter-spacing: 1px;
+    text-shadow: 0 0 4px #0f02;
+}
+
+.btn {
+    padding: 5px 12px;
+    font-family: inherit;
+    font-size: 0.75rem;
+    background: none;
+    border: 1px solid #3a3a3a;
+    color: #aaa;
+    border-radius: 2px;
+    cursor: pointer;
+    outline: none;
+}
+.btn:hover { border-color: #666; color: #ddd; }
+.btn.active { border-color: #0f0; color: #0f0; }
+.btn.sm { padding: 3px 8px; font-size: 0.65rem; }
+.btn.danger.active { border-color: #f55; color: #f55; }
+.btn.midi.active { border-color: #08f; color: #08f; }
+
+.play-btn {
+    font-size: 0.8rem;
+    padding: 5px 14px;
+    background: #0a1a1a;
+    border: 2px solid #0aa;
+    color: #0ff;
+    border-radius: 3px;
+    text-shadow: 0 0 6px #0ff4;
+    transition: all 0.15s;
+    font-family: inherit;
+    letter-spacing: 1px;
+}
+.play-btn:hover { background: #0a2a2a; border-color: #0ff; text-shadow: 0 0 10px #0ff8; }
+.play-btn.active { background: #1a0808; border-color: #f44; color: #f55; text-shadow: 0 0 6px #f004; }
+
+.bpm-input {
+    width: 62px;
+    background: #1a1a1a;
+    border: 1px solid #3a3a3a;
+    color: #0f0;
+    font-family: inherit;
+    font-size: 0.85rem;
+    padding: 4px 6px;
+    margin: 0 4px;
+    border-radius: 2px;
+    text-align: center;
+    outline: none;
+}
+.bpm-input:focus { border-color: #0f0; }
+
+.val { font-size: 0.65rem; color: #0ff; min-width: 28px; }
+
+/* Patch controls */
+.patch-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 16px;
+    border-bottom: 1px solid #1a2a1a;
+    background: #090e09;
+    flex-wrap: wrap;
+}
+.patch-select {
+    background: #0a1a0a;
+    border: 1px solid #1a3a1a;
+    color: #0f0;
+    font-family: inherit;
+    font-size: 0.6rem;
+    padding: 3px 6px;
+    border-radius: 2px;
+    cursor: pointer;
+    outline: none;
+}
+.patch-name-input {
+    background: #1a1a1a;
+    border: 1px solid #3a3a3a;
+    color: #0ff;
+    font-family: inherit;
+    font-size: 0.65rem;
+    padding: 3px 8px;
+    border-radius: 2px;
+    width: 120px;
+    outline: none;
+}
+.patch-name-input:focus { border-color: #0ff; }
+
+/* Song mode */
+.song-bar {
+    display: none;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 16px;
+    border-bottom: 1px solid #1a2a1a;
+    background: #0e0a08;
+    flex-wrap: wrap;
+}
+.song-bar.visible { display: flex; }
+.song-chain {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+    align-items: center;
+    flex: 1;
+    min-height: 24px;
+}
+.song-chip {
+    padding: 2px 8px;
+    font-size: 0.6rem;
+    font-family: inherit;
+    background: #1a1a0a;
+    border: 1px solid #3a3a1a;
+    color: #ff0;
+    border-radius: 2px;
+    cursor: grab;
+    position: relative;
+}
+.song-chip.active-pattern {
+    border-color: #ff0;
+    background: #2a2a0a;
+    box-shadow: 0 0 4px #ff04;
+}
+.song-chip .chip-x {
+    margin-left: 6px;
+    color: #c88;
+    cursor: pointer;
+    font-weight: bold;
+}
+.song-chip .chip-x:hover { color: #f44; }
+.song-arrow {
+    color: #aa8;
+    font-size: 0.6rem;
+}
+
+/* Grid area */
+.grid-container {
+    padding: 12px 16px;
+    overflow-x: auto;
+    flex: 1;
+}
+.step-nums {
+    display: flex;
+    gap: 2px;
+    margin-bottom: 3px;
+}
+.step-num {
+    width: 36px;
+    flex-shrink: 0;
+    text-align: center;
+    font-size: 0.65rem;
+    color: #aab;
+}
+.step-num.active { color: #0f0; font-weight: bold; }
+.step-num.beat { color: #aab; }
+
+.grid {
+    display: flex;
+    gap: 2px;
+}
+.col {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    flex-shrink: 0;
+}
+.cell {
+    width: 36px;
+    height: 16px;
+    background: #0a1a0a;
+    border: 1px solid #1a3a1a;
+    border-radius: 1px;
+    cursor: pointer;
+    transition: background 0.1s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.55rem;
+    color: #7aaa7a;
+    user-select: none;
+}
+.cell.octave-border { border-bottom: 2px solid #2a5a2a; }
+.cell:hover { border-color: #3a6a3a; background: #0f2a0f; }
+.cell.on { background: #0a3a0a; border-color: #0f0; color: #0f0; }
+.cell.playing { box-shadow: 0 0 8px rgba(0,255,0,0.4); background: #0c3c0c; }
+
+.note-labels {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    margin-right: 4px;
+    flex-shrink: 0;
+}
+.note-label {
+    height: 16px;
+    font-size: 0.6rem;
+    color: #8aba8a;
+    display: flex;
+    align-items: center;
+    padding-right: 4px;
+    width: 28px;
+    justify-content: flex-end;
+}
+.note-label.sharp { color: #7cda5a; }
+.note-label.octave-border { border-bottom: 2px solid #2a5a2a; }
+.note-labels.drum-mode { width: 72px; }
+.note-labels.drum-mode .note-label { width: 72px; font-size: 0.55rem; }
+.drum-name { color: #da8a5a; font-weight: bold; margin-right: 2px; }
+
+/* Preview synth selector */
+.preview-section {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 16px;
+    border-top: 1px solid #1a2a1a;
+    background: #090e09;
+    flex-wrap: wrap;
+}
+.preview-select {
+    background: #0a1a0a;
+    border: 1px solid #1a3a1a;
+    color: #0f0;
+    font-family: inherit;
+    font-size: 0.6rem;
+    padding: 3px 6px;
+    border-radius: 2px;
+    cursor: pointer;
+    outline: none;
+}
+
+/* Status bar */
+.status-bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 4px 16px;
+    border-top: 1px solid #1a2a1a;
+    background: #060a06;
+    font-size: 0.65rem;
+    color: #aab;
+}
+.midi-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #333;
+    display: inline-block;
+}
+.midi-dot.active { background: #08f; box-shadow: 0 0 4px #08f; }
+.readonly-badge { color: #da8a5a; font-size: 0.6rem; letter-spacing: 1px; margin-left: 8px; }
+</style>
+</head>
+<body>
+
+<div class="top-bar">
+    <span class="title">SEQUENCER</span>
+    <span style="color:#999;font-size:0.7rem;margin-left:8px;">MIDI out &mdash; open any synth in another tab, or use <a href="studio.html">studio</a> for side-by-side routing</span>
+    <span class="nav">
+        <a href="index.html">home</a>
+        <a href="studio.html">studio</a>
+        <a href="waveform.html">waveform</a>
+        <a href="hibiki.html">hibiki</a>
+    </span>
+</div>
+
+<!-- Transport -->
+<div class="transport">
+    <button class="play-btn" id="playBtn" title="Play/Stop (Space)">PLAY</button>
+    <span class="section-label">BPM</span>
+    <input type="number" id="bpmInput" class="bpm-input" min="20" max="400" value="120">
+    <span class="section-label" style="color:#0ff;">LENGTH</span>
+    <input type="range" id="gateSlider" min="10" max="100" value="80" style="width:80px;accent-color:#0ff;">
+    <span class="val" id="gateVal">80%</span>
+    <span class="section-label">STEPS</span>
+    <select id="stepsSelect" class="patch-select">
+        <option value="8">8</option>
+        <option value="16" selected>16</option>
+        <option value="32">32</option>
+        <option value="64">64</option>
+    </select>
+    <span class="section-label" style="color:#0ff;">OCT</span>
+    <button class="btn sm" id="octDown">&minus;</button>
+    <span id="octDisplay" class="val" style="min-width:26px;text-align:center;">1-2</span>
+    <button class="btn sm" id="octUp">+</button>
+    <label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;margin-left:4px;">
+        <input type="checkbox" id="metroCheck" style="accent-color:#0ff;">
+        <span class="section-label">METRO</span>
+    </label>
+    <input type="range" id="metroVol" min="0" max="100" value="50" style="width:50px;accent-color:#0ff;">
+    <span class="section-label" style="color:#da8a5a;margin-left:12px;">MIDI</span>
+    <select id="channelSelect" class="patch-select" title="MIDI Channel (10 = drums)" style="width:56px;color:#da8a5a;border-color:#553a20;background:#1a1208;">
+        <option value="0">ALL</option>
+        <option value="1" selected>CH1</option>
+        <option value="2">CH2</option>
+        <option value="3">CH3</option>
+        <option value="4">CH4</option>
+        <option value="5">CH5</option>
+        <option value="6">CH6</option>
+        <option value="7">CH7</option>
+        <option value="8">CH8</option>
+        <option value="9">CH9</option>
+        <option value="10">CH10</option>
+        <option value="11">CH11</option>
+        <option value="12">CH12</option>
+        <option value="13">CH13</option>
+        <option value="14">CH14</option>
+        <option value="15">CH15</option>
+        <option value="16">CH16</option>
+    </select>
+    <button class="btn" id="clearBtn" style="margin-left:auto;">CLR</button>
+</div>
+
+<!-- Patch management -->
+<div class="patch-bar">
+    <span class="section-label">PATTERN</span>
+    <input type="text" id="patchName" class="patch-name-input" placeholder="pattern name...">
+    <button class="btn sm" id="saveBtn">SAVE</button>
+    <select id="patchSelect" class="patch-select">
+        <option value="" disabled selected>Load...</option>
+    </select>
+    <button class="btn sm" id="deleteBtn">DEL</button>
+    <div style="margin-left:auto;display:flex;align-items:center;gap:8px;">
+        <button class="btn" id="songToggleBtn" title="Toggle song mode (chain patterns)" style="color:#ff0;border-color:#553;">SONG</button>
+        <button class="btn midi" id="midiOutBtn" title="Broadcast MIDI to other tabs">MIDI OUT</button>
+        <button class="btn danger active" id="muteBtn" title="Mute preview sound">MUTE</button>
+    </div>
+</div>
+
+<!-- Song mode -->
+<div class="song-bar" id="songBar">
+    <span class="section-label" style="color:#ff0;">SONG</span>
+    <div class="song-chain" id="songChain"><span style="color:#aa8;font-size:0.6rem;">Click + to add patterns</span></div>
+    <button class="btn sm" id="songAddBtn" title="Add current pattern to song chain">+</button>
+    <button class="btn sm" id="songClearBtn" title="Clear song chain">CLR</button>
+    <span class="val" id="songPos" style="color:#ff0;min-width:40px;"></span>
+</div>
+
+<!-- Grid -->
+<div class="grid-container">
+    <div class="step-nums" id="stepNums"></div>
+    <div class="grid" id="grid"></div>
+</div>
+
+<!-- Preview synth & volume -->
+<div class="preview-section">
+    <span class="section-label">PREVIEW</span>
+    <select id="previewType" class="preview-select">
+        <option value="none">None</option>
+        <option value="triangle" selected>Triangle</option>
+        <option value="sine">Sine</option>
+        <option value="square">Square</option>
+        <option value="sawtooth">Sawtooth</option>
+    </select>
+    <span class="section-label">VOL</span>
+    <input type="range" id="previewVol" min="0" max="100" value="60" style="width:80px;accent-color:#0ff;">
+    <span class="val" id="previewVolVal">60%</span>
+    <button class="btn danger active" id="previewMuteBtn" title="Mute/unmute preview sound" style="margin-left:6px;min-width:60px;text-align:center;font-size:0.65rem;padding:2px 8px;">MUTED</button>
+</div>
+
+<!-- Status bar -->
+<div class="status-bar">
+    <span>Sammy's Sequencer</span>
+    <span>|</span>
+    <span id="statusText">Ready</span>
+    <span style="margin-left:auto;">MIDI: <span class="midi-dot" id="midiDot"></span></span>
+</div>
+
+<script>
+// When inside studio iframe, hide nav links in top-bar (they overlap octave controls)
+if (window.parent !== window) {
+    const navSpan = document.querySelector('.top-bar .nav');
+    if (navSpan) navSpan.style.display = 'none';
+    // Also hide the description text (studio provides context)
+    const desc = document.querySelector('.top-bar span[style]');
+    if (desc && desc.textContent.includes('MIDI out')) desc.style.display = 'none';
+}
+
+// ============ Audio Engine (minimal preview synth) ============
+let audioCtx = null;
+let masterGain = null;
+let localMuted = true;
+const activeNotes = {};
+
+function initAudio() {
+    if (audioCtx) return;
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = localMuted ? 0 : parseInt(document.getElementById('previewVol').value) / 100;
+    masterGain.connect(audioCtx.destination);
+}
+
+function playNoteOn(freq) {
+    initAudio();
+    if (activeNotes[freq]) return;
+    const waveType = document.getElementById('previewType').value;
+    if (waveType === 'none') return;
+    const osc = audioCtx.createOscillator();
+    const env = audioCtx.createGain();
+    osc.type = waveType;
+    osc.frequency.value = freq;
+    env.gain.setValueAtTime(0, audioCtx.currentTime);
+    env.gain.linearRampToValueAtTime(localMuted ? 0 : 0.3, audioCtx.currentTime + 0.01);
+    osc.connect(env);
+    env.connect(masterGain);
+    osc.start();
+    activeNotes[freq] = { osc, env };
+}
+
+function playNoteOff(freq) {
+    const note = activeNotes[freq];
+    if (!note) return;
+    note.env.gain.cancelScheduledValues(audioCtx.currentTime);
+    note.env.gain.setValueAtTime(note.env.gain.value, audioCtx.currentTime);
+    note.env.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.05);
+    setTimeout(() => { try { note.osc.stop(); } catch(e) {} }, 80);
+    delete activeNotes[freq];
+}
+
+// Volume control
+document.getElementById('previewVol').addEventListener('input', (e) => {
+    const v = parseInt(e.target.value) / 100;
+    document.getElementById('previewVolVal').textContent = e.target.value + '%';
+    if (masterGain && !localMuted) masterGain.gain.setValueAtTime(v, audioCtx.currentTime);
+});
+
+// Mute
+function togglePreviewMute() {
+    localMuted = !localMuted;
+    document.getElementById('muteBtn').classList.toggle('active', localMuted);
+    const pmBtn = document.getElementById('previewMuteBtn');
+    pmBtn.classList.toggle('active', localMuted);
+    pmBtn.textContent = localMuted ? 'MUTED' : 'MUTE';
+    if (masterGain) {
+        masterGain.gain.setValueAtTime(
+            localMuted ? 0 : parseInt(document.getElementById('previewVol').value) / 100,
+            audioCtx.currentTime
+        );
+    }
+}
+document.getElementById('muteBtn').addEventListener('click', togglePreviewMute);
+document.getElementById('previewMuteBtn').addEventListener('click', togglePreviewMute);
+
+// ============ MIDI OUT ============
+const midiBus = new BroadcastChannel('sammy-midi-bus');
+let midiOutEnabled = false;
+let midiChannel = 1;
+
+function freqToMidi(freq) {
+    return Math.round(69 + 12 * Math.log2(freq / 440));
+}
+
+document.getElementById('midiOutBtn').addEventListener('click', () => {
+    midiOutEnabled = !midiOutEnabled;
+    document.getElementById('midiOutBtn').classList.toggle('active', midiOutEnabled);
+    document.getElementById('midiDot').classList.toggle('active', midiOutEnabled);
+    if (midiOutEnabled) {
+        midiBus.postMessage({ type: 'announce', source: 'standalone-sequencer', channel: midiChannel });
+        document.getElementById('statusText').textContent = 'MIDI OUT active — open a synth in another tab';
+    } else {
+        document.getElementById('statusText').textContent = 'MIDI OUT off';
+    }
+});
+
+// Wrap note functions for MIDI broadcast
+const _origOn = playNoteOn;
+const _origOff = playNoteOff;
+playNoteOn = function(freq, ch) {
+    _origOn(freq);
+    if (midiOutEnabled) {
+        const outCh = ch || midiChannel;
+        midiBus.postMessage({ type: 'noteOn', note: freqToMidi(freq), velocity: 100, channel: outCh });
+    }
+};
+playNoteOff = function(freq, ch) {
+    _origOff(freq);
+    if (midiOutEnabled) {
+        const outCh = ch || midiChannel;
+        midiBus.postMessage({ type: 'noteOff', note: freqToMidi(freq), channel: outCh });
+    }
+};
+
+// Listen for stop-all / notes-off from studio or other tabs
+midiBus.onmessage = function(e) {
+    if (e.data.type === 'stop-all') {
+        if (seqPlaying) togglePlay();
+        Object.keys(activeNotes).forEach(f => playNoteOff(parseFloat(f)));
+    }
+    if (e.data.type === 'notes-off') {
+        // Kill active notes without stopping transport
+        Object.keys(activeNotes).forEach(f => playNoteOff(parseFloat(f)));
+        seqActiveNotes.forEach(n => playNoteOff(n.freq, n.ch));
+        seqActiveNotes = [];
+        seqStepEpoch++;
+    }
+    if (e.data.type === 'transport-toggle') {
+        togglePlay();
+    }
+};
+
+// Receive relay from studio parent via postMessage (Firefox iframe fix)
+window.addEventListener('message', (e) => {
+    if (e.data && e.data._midiRelay) {
+        if (e.data.type === 'transport-toggle') {
+            togglePlay();
+            return;
+        }
+        if (e.data.type === 'stop-all') {
+            if (seqPlaying) togglePlay();
+            Object.keys(activeNotes).forEach(f => playNoteOff(parseFloat(f)));
+            return;
+        }
+        if (e.data.type === 'notes-off') {
+            Object.keys(activeNotes).forEach(f => playNoteOff(parseFloat(f)));
+            seqActiveNotes.forEach(n => playNoteOff(n.freq, n.ch));
+            seqActiveNotes = [];
+            seqStepEpoch++;
+            return;
+        }
+    }
+});
+
+// ============ Sequencer Core ============
+// GM drum names for BEAT SAMMY mapping (MIDI note -> short name)
+const GM_DRUM_NAMES = {
+    35: 'KICK2', 36: 'KICK', 37: 'RIM', 38: 'SNARE', 39: 'CLAP',
+    40: 'SNARE2', 41: 'TOM L', 42: 'HH CL', 43: 'TOM L', 44: 'HH PD',
+    45: 'TOM M', 46: 'HH OP', 47: 'TOM M', 48: 'TOM H', 49: 'CRASH',
+    50: 'TOM H', 51: 'RIDE', 52: 'CHINA', 53: 'RIDE B', 55: 'SPLASH',
+    33: 'KICK3', 34: 'SNARE3', 57: 'CRASH2'
+};
+const NOTE_NAMES = ['B','A#','A','G#','G','F#','F','E','D#','D','C#','C'];
+const SEQ_NOTES = [];
+const SEQ_OFFSETS = [];
+// Upper octave (seqOctave+1): B down to C = offsets 23..12
+for (let i = 0; i < 12; i++) SEQ_NOTES.push(NOTE_NAMES[i]);
+for (let i = 0; i < 12; i++) SEQ_OFFSETS.push(23 - i);
+// Lower octave (seqOctave): B down to C = offsets 11..0
+for (let i = 0; i < 12; i++) SEQ_NOTES.push(NOTE_NAMES[i]);
+for (let i = 0; i < 12; i++) SEQ_OFFSETS.push(11 - i);
+const ROW_COUNT = 24;
+
+let stepCount = 16;
+let octave = 1;
+let bpm = 120;
+let gate = 80;
+let seqPlaying = false;
+let currentStep = 0;
+let nextStepTime = 0;
+let timerId = null;
+let seqActiveNotes = [];
+let seqStepEpoch = 0;
+
+// Per-channel pattern storage using absolute MIDI note numbers
+// channelPatterns[ch][step] = Set of MIDI note numbers (ch 1-16)
+const channelPatterns = {};
+for (let ch = 1; ch <= 16; ch++) {
+    channelPatterns[ch] = [];
+    for (let s = 0; s < 64; s++) channelPatterns[ch].push(new Set());
+}
+let viewAll = false; // true when ALL channel view is active
+
+// Convert grid row to absolute MIDI note number
+function rowToMidi(row) {
+    return (octave + 1) * 12 + SEQ_OFFSETS[row];
+}
+
+// Convert absolute MIDI note to frequency
+function midiToFreq(midiNote) {
+    return 440 * Math.pow(2, (midiNote - 69) / 12);
+}
+
+// Legacy: convert semitone offset to frequency (still used for preview)
+function noteFreq(semitone) {
+    const midiNote = (octave + 1) * 12 + semitone;
+    return 440 * Math.pow(2, (midiNote - 69) / 12);
+}
+
+// Check if a MIDI note falls within the current 2-octave view
+function midiInView(midiNote) {
+    const lo = (octave + 1) * 12;        // lowest note in view (C of lower octave)
+    const hi = (octave + 1) * 12 + 23;   // highest note in view (B of upper octave)
+    return midiNote >= lo && midiNote <= hi;
+}
+
+// Convert MIDI note to row index in current view (or -1 if out of range)
+function midiToRow(midiNote) {
+    const offset = midiNote - (octave + 1) * 12;
+    if (offset < 0 || offset > 23) return -1;
+    return SEQ_OFFSETS.indexOf(offset);
+}
+
+function initPattern() {
+    if (viewAll) {
+        for (let ch = 1; ch <= 16; ch++) {
+            for (let s = 0; s < channelPatterns[ch].length; s++) {
+                channelPatterns[ch][s] = new Set();
+            }
+        }
+    } else {
+        for (let s = 0; s < channelPatterns[midiChannel].length; s++) {
+            channelPatterns[midiChannel][s] = new Set();
+        }
+    }
+}
+
+function ensureSteps(count) {
+    for (let ch = 1; ch <= 16; ch++) {
+        while (channelPatterns[ch].length < count) {
+            channelPatterns[ch].push(new Set());
+        }
+    }
+}
+
+// ============ Grid UI ============
+function buildGrid() {
+    const grid = document.getElementById('grid');
+    const nums = document.getElementById('stepNums');
+    grid.innerHTML = '';
+    nums.innerHTML = '';
+
+    // Get the step data for display (Sets of MIDI note numbers)
+    // For ALL mode, merge all channels
+    function getDisplaySets() {
+        if (!viewAll) return channelPatterns[midiChannel];
+        const merged = [];
+        for (let s = 0; s < stepCount; s++) {
+            const m = new Set();
+            for (let ch = 1; ch <= 16; ch++) {
+                if (channelPatterns[ch][s]) {
+                    for (const note of channelPatterns[ch][s]) m.add(note);
+                }
+            }
+            merged.push(m);
+        }
+        return merged;
+    }
+    const displaySets = getDisplaySets();
+
+    // Note labels
+    const labels = document.createElement('div');
+    labels.className = 'note-labels';
+    const showDrumNames = (midiChannel === 10) || (viewAll);
+    if (showDrumNames) labels.classList.add('drum-mode');
+    SEQ_NOTES.forEach((n, i) => {
+        const lbl = document.createElement('div');
+        const isSharp = n.includes('#');
+        const octNum = i < 12 ? (octave + 1) : octave;
+        const mn = rowToMidi(i);
+        const drumName = GM_DRUM_NAMES[mn];
+        const displayName = n === 'C' ? 'C' + octNum : n;
+        lbl.className = 'note-label' + (isSharp ? ' sharp' : '') + (i === 11 ? ' octave-border' : '');
+        if (showDrumNames && drumName) {
+            lbl.innerHTML = '<span class="drum-name">' + drumName + '</span> ' + displayName;
+        } else {
+            lbl.textContent = displayName;
+        }
+        labels.appendChild(lbl);
+    });
+    grid.appendChild(labels);
+
+    // Spacer for label column
+    const spacer = document.createElement('div');
+    spacer.style.width = showDrumNames ? '72px' : '28px';
+    spacer.style.flexShrink = '0';
+    nums.appendChild(spacer);
+
+    // Step columns
+    for (let s = 0; s < stepCount; s++) {
+        const num = document.createElement('div');
+        num.className = 'step-num' + (s % 4 === 0 ? ' beat' : '');
+        num.id = 'sn' + s;
+        num.textContent = s + 1;
+        nums.appendChild(num);
+
+        const col = document.createElement('div');
+        col.className = 'col';
+        col.id = 'sc' + s;
+        for (let r = 0; r < ROW_COUNT; r++) {
+            const mn = rowToMidi(r);
+            const isOn = displaySets[s] && displaySets[s].has(mn);
+            const cell = document.createElement('div');
+            cell.className = 'cell' + (isOn ? ' on' : '') + (r === 11 ? ' octave-border' : '');
+            cell.dataset.step = s;
+            cell.dataset.row = r;
+            if (isOn) cell.textContent = SEQ_NOTES[r];
+            if (viewAll) {
+                cell.style.cursor = 'default';
+                if (isOn) cell.style.opacity = '0.6';
+            } else {
+                cell.addEventListener('mousedown', () => toggleCell(s, r, cell));
+            }
+            col.appendChild(cell);
+        }
+        grid.appendChild(col);
+    }
+
+    // Show read-only indicator in ALL mode
+    if (viewAll) {
+        document.getElementById('statusText').textContent = 'ALL channels (read-only)';
+    }
+}
+
+function toggleCell(step, row, cell) {
+    if (viewAll) return; // read-only in ALL mode
+    const pat = channelPatterns[midiChannel];
+    const mn = rowToMidi(row);
+    if (pat[step].has(mn)) {
+        pat[step].delete(mn);
+        cell.classList.remove('on');
+        cell.textContent = '';
+        return;
+    }
+    pat[step].add(mn);
+    cell.classList.add('on');
+    cell.textContent = SEQ_NOTES[row];
+    // Preview
+    const freq = midiToFreq(mn);
+    playNoteOn(freq);
+    setTimeout(() => playNoteOff(freq), 150);
+}
+
+// ============ Scheduler ============
+function scheduler() {
+    if (!seqPlaying) return;
+    const lookAhead = 0.1;
+    while (nextStepTime < audioCtx.currentTime + lookAhead) {
+        scheduleStep(nextStepTime);
+        advanceStep();
+    }
+    timerId = setTimeout(scheduler, 25);
+}
+
+function scheduleStep(time) {
+    // Highlight current step
+    const prev = (currentStep - 1 + stepCount) % stepCount;
+    const prevNum = document.getElementById('sn' + prev);
+    const curNum = document.getElementById('sn' + currentStep);
+    if (prevNum) prevNum.classList.remove('active');
+    if (curNum) curNum.classList.add('active');
+
+    // Highlight column
+    const prevCol = document.getElementById('sc' + prev);
+    const curCol = document.getElementById('sc' + currentStep);
+    if (prevCol) prevCol.querySelectorAll('.cell').forEach(c => c.classList.remove('playing'));
+    if (curCol) curCol.querySelectorAll('.cell').forEach(c => { if (c.classList.contains('on')) c.classList.add('playing'); });
+
+    // Metronome
+    if (document.getElementById('metroCheck').checked && audioCtx && currentStep % 4 === 0) {
+        const clickOsc = audioCtx.createOscillator();
+        const clickGain = audioCtx.createGain();
+        const isDownbeat = (currentStep === 0);
+        clickOsc.frequency.value = isDownbeat ? 1500 : 1000;
+        clickOsc.type = 'square';
+        const metroVol = parseInt(document.getElementById('metroVol').value) / 100;
+        clickGain.gain.setValueAtTime(0.18 * metroVol, audioCtx.currentTime);
+        clickGain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.025);
+        clickOsc.connect(clickGain);
+        clickGain.connect(audioCtx.destination);
+        clickOsc.start(audioCtx.currentTime);
+        clickOsc.stop(audioCtx.currentTime + 0.025);
+    }
+
+    // Stop previous step's notes
+    seqActiveNotes.forEach(n => playNoteOff(n.freq));
+    seqActiveNotes = [];
+    seqStepEpoch++;
+
+    // Play notes from ALL channels (not just current view)
+    const stepDur = 60.0 / bpm / 4;
+    const gateDur = stepDur * (gate / 100);
+    for (let ch = 1; ch <= 16; ch++) {
+        const noteSet = channelPatterns[ch][currentStep];
+        if (!noteSet || noteSet.size === 0) continue;
+        for (const mn of noteSet) {
+            const freq = midiToFreq(mn);
+            playNoteOn(freq, ch);
+            seqActiveNotes.push({ freq, ch });
+        }
+    }
+    // Schedule gate-off (only if step epoch hasn't advanced)
+    if (seqActiveNotes.length > 0) {
+        const notesThisStep = [...seqActiveNotes];
+        const epochAtSchedule = seqStepEpoch;
+        setTimeout(() => {
+            if (seqStepEpoch !== epochAtSchedule) return;
+            notesThisStep.forEach(n => {
+                playNoteOff(n.freq, n.ch);
+            });
+        }, gateDur * 1000);
+    }
+}
+
+function advanceStep() {
+    const stepDur = 60.0 / bpm / 4;
+    nextStepTime += stepDur;
+    currentStep++;
+    if (currentStep >= stepCount) {
+        if (songMode && songChain.length > 0) {
+            songChainIndex++;
+            if (songChainIndex >= songChain.length) {
+                songChainIndex = 0; // loop the song
+            }
+            loadSongPattern(songChainIndex);
+            currentStep = 0;
+            updateSongDisplay();
+        } else {
+            currentStep = 0;
+        }
+    }
+}
+
+function togglePlay() {
+    initAudio();
+    const btn = document.getElementById('playBtn');
+    if (seqPlaying) {
+        seqPlaying = false;
+        if (timerId) clearTimeout(timerId);
+        seqActiveNotes.forEach(n => playNoteOff(n.freq, n.ch));
+        seqActiveNotes = [];
+        seqStepEpoch++;
+        Object.keys(activeNotes).forEach(f => playNoteOff(parseFloat(f)));
+        // Send MIDI All Notes Off (CC 123) on all channels
+        for (let ch = 1; ch <= 16; ch++) {
+            midiBus.postMessage({ type: 'cc', channel: ch, cc: 123, value: 0 });
+        }
+        btn.textContent = 'PLAY';
+        btn.classList.remove('active');
+        document.querySelectorAll('.step-num').forEach(n => n.classList.remove('active'));
+        document.querySelectorAll('.cell').forEach(c => c.classList.remove('playing'));
+        document.getElementById('statusText').textContent = 'Stopped';
+        updateSongDisplay();
+    } else {
+        seqPlaying = true;
+        currentStep = 0;
+        nextStepTime = audioCtx.currentTime;
+        // In song mode, load first pattern of chain
+        if (songMode && songChain.length > 0) {
+            songChainIndex = 0;
+            loadSongPattern(0);
+            updateSongDisplay();
+        }
+        btn.textContent = 'STOP';
+        btn.classList.add('active');
+        const modeLabel = songMode && songChain.length > 0 ? ' [SONG 1/' + songChain.length + ']' : '';
+        document.getElementById('statusText').textContent = 'Playing — ' + bpm + ' BPM' + modeLabel;
+        midiBus.postMessage({ type: 'bpm-change', bpm: bpm });
+        scheduler();
+    }
+}
+
+// ============ Controls ============
+document.getElementById('playBtn').addEventListener('click', togglePlay);
+
+document.getElementById('bpmInput').addEventListener('input', (e) => {
+    const v = parseInt(e.target.value);
+    if (v >= 20 && v <= 400) {
+        bpm = v;
+        if (seqPlaying) document.getElementById('statusText').textContent = 'Playing — ' + bpm + ' BPM';
+        midiBus.postMessage({ type: 'bpm-change', bpm: bpm });
+    }
+});
+
+document.getElementById('gateSlider').addEventListener('input', (e) => {
+    gate = parseInt(e.target.value);
+    document.getElementById('gateVal').textContent = gate + '%';
+});
+
+document.getElementById('stepsSelect').addEventListener('change', (e) => {
+    const newCount = parseInt(e.target.value);
+    ensureSteps(newCount);
+    stepCount = newCount;
+    if (currentStep >= stepCount) currentStep = 0;
+    buildGrid();
+});
+
+document.getElementById('octDown').addEventListener('click', () => {
+    if (octave > 0) {
+        octave--;
+        document.getElementById('octDisplay').textContent = octave + '-' + (octave + 1);
+        buildGrid();
+    }
+});
+document.getElementById('octUp').addEventListener('click', () => {
+    if (octave < 6) {
+        octave++;
+        document.getElementById('octDisplay').textContent = octave + '-' + (octave + 1);
+        buildGrid();
+    }
+});
+
+document.getElementById('channelSelect').addEventListener('change', (e) => {
+    const val = parseInt(e.target.value);
+    if (val === 0) {
+        viewAll = true;
+    } else {
+        viewAll = false;
+        midiChannel = val;
+    }
+    buildGrid(); // rebuild to show correct channel's pattern
+});
+
+document.getElementById('clearBtn').addEventListener('click', () => {
+    initPattern();
+    buildGrid();
+    document.getElementById('statusText').textContent = viewAll ? 'Cleared ALL channels' : 'Cleared CH' + midiChannel;
+});
+
+// Keyboard: Space = play/stop
+document.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+    if (e.code === 'Space') {
+        e.preventDefault();
+        togglePlay();
+        // Notify parent studio so it can relay transport to drums
+        if (window.parent !== window) {
+            window.parent.postMessage({ type: 'studio-space', source: 'sequencer' }, '*');
+        }
+    }
+});
+
+// ============ Pattern Save/Load ============
+const STORAGE_KEY = 'sammy-seq-patterns';
+
+function getPatterns() {
+    try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {}; } catch(e) { return {}; }
+}
+
+function refreshPatchList() {
+    const sel = document.getElementById('patchSelect');
+    sel.innerHTML = '<option value="" disabled selected>Load...</option>';
+    const patterns = getPatterns();
+    Object.keys(patterns).sort().forEach(name => {
+        const opt = document.createElement('option');
+        opt.value = name;
+        opt.textContent = name;
+        sel.appendChild(opt);
+    });
+}
+
+document.getElementById('saveBtn').addEventListener('click', () => {
+    const name = document.getElementById('patchName').value.trim();
+    if (!name) {
+        document.getElementById('statusText').textContent = 'Type a name first!';
+        document.getElementById('patchName').focus();
+        return;
+    }
+    const patterns = getPatterns();
+    // Save all 16 channel patterns (Sets -> arrays for JSON)
+    const allChannels = {};
+    for (let ch = 1; ch <= 16; ch++) {
+        allChannels[ch] = [];
+        for (let s = 0; s < stepCount; s++) {
+            allChannels[ch].push(Array.from(channelPatterns[ch][s] || []));
+        }
+    }
+    patterns[name] = {
+        channelPatterns: allChannels,
+        format: 'midi-notes', // distinguishes from old row-boolean format
+        stepCount: stepCount,
+        octave: octave,
+        bpm: bpm,
+        gate: gate
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(patterns));
+    refreshPatchList();
+    document.getElementById('statusText').textContent = 'Saved: ' + name;
+});
+
+function loadSelectedPattern() {
+    const name = document.getElementById('patchSelect').value;
+    if (!name) return;
+    const patterns = getPatterns();
+    const p = patterns[name];
+    if (!p) return;
+    stepCount = p.stepCount || 16;
+    octave = p.octave || 4;
+    bpm = p.bpm || 120;
+    gate = p.gate || 80;
+    if (p.format === 'midi-notes' && p.channelPatterns) {
+        for (let ch = 1; ch <= 16; ch++) {
+            channelPatterns[ch] = [];
+            if (p.channelPatterns[ch]) {
+                for (let s = 0; s < p.channelPatterns[ch].length; s++) {
+                    channelPatterns[ch].push(new Set(p.channelPatterns[ch][s]));
+                }
+            }
+        }
+    } else if (p.channelPatterns) {
+        for (let ch = 1; ch <= 16; ch++) {
+            channelPatterns[ch] = [];
+            const chPat = p.channelPatterns[ch];
+            if (chPat) {
+                for (let s = 0; s < chPat.length; s++) {
+                    const noteSet = new Set();
+                    if (Array.isArray(chPat[s])) {
+                        for (let r = 0; r < chPat[s].length; r++) {
+                            if (chPat[s][r]) noteSet.add((octave + 1) * 12 + SEQ_OFFSETS[r]);
+                        }
+                    }
+                    channelPatterns[ch].push(noteSet);
+                }
+            }
+        }
+    } else if (p.pattern) {
+        channelPatterns[midiChannel] = [];
+        for (let s = 0; s < p.pattern.length; s++) {
+            const noteSet = new Set();
+            for (let r = 0; r < p.pattern[s].length; r++) {
+                if (p.pattern[s][r]) noteSet.add((octave + 1) * 12 + SEQ_OFFSETS[r]);
+            }
+            channelPatterns[midiChannel].push(noteSet);
+        }
+        for (let ch = 1; ch <= 16; ch++) {
+            if (ch !== midiChannel) {
+                channelPatterns[ch] = [];
+                for (let s = 0; s < stepCount; s++) channelPatterns[ch].push(new Set());
+            }
+        }
+    }
+    ensureSteps(stepCount);
+    document.getElementById('stepsSelect').value = stepCount;
+    document.getElementById('octDisplay').textContent = octave + '-' + (octave + 1);
+    document.getElementById('bpmInput').value = bpm;
+    document.getElementById('gateSlider').value = gate;
+    document.getElementById('gateVal').textContent = gate + '%';
+    document.getElementById('patchName').value = name;
+    buildGrid();
+    document.getElementById('statusText').textContent = 'Loaded: ' + name;
+}
+document.getElementById('patchSelect').addEventListener('change', loadSelectedPattern);
+
+document.getElementById('deleteBtn').addEventListener('click', () => {
+    const name = document.getElementById('patchSelect').value;
+    if (!name) return;
+    const patterns = getPatterns();
+    delete patterns[name];
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(patterns));
+    refreshPatchList();
+    document.getElementById('statusText').textContent = 'Deleted: ' + name;
+});
+
+// ============ Song Mode ============
+let songMode = false;
+let songChain = [];       // Array of pattern names
+let songChainIndex = 0;
+const SONG_STORAGE_KEY = 'sammy-seq-song';
+
+function getSavedSong() {
+    try { return JSON.parse(localStorage.getItem(SONG_STORAGE_KEY)) || []; } catch(e) { return []; }
+}
+
+function saveSong() {
+    localStorage.setItem(SONG_STORAGE_KEY, JSON.stringify(songChain));
+}
+
+function loadSongPattern(index) {
+    if (index < 0 || index >= songChain.length) return;
+    const name = songChain[index];
+    const patterns = getPatterns();
+    const p = patterns[name];
+    if (!p) return;
+
+    // Load pattern data without rebuilding UI (for seamless transitions)
+    stepCount = p.stepCount || 16;
+    octave = p.octave || 4;
+    if (p.bpm) { bpm = p.bpm; document.getElementById('bpmInput').value = bpm; }
+    if (p.gate) { gate = p.gate; document.getElementById('gateSlider').value = gate; document.getElementById('gateVal').textContent = gate + '%'; }
+
+    if (p.format === 'midi-notes' && p.channelPatterns) {
+        for (let ch = 1; ch <= 16; ch++) {
+            channelPatterns[ch] = [];
+            if (p.channelPatterns[ch]) {
+                for (let s = 0; s < p.channelPatterns[ch].length; s++) {
+                    channelPatterns[ch].push(new Set(p.channelPatterns[ch][s]));
+                }
+            }
+        }
+    }
+    ensureSteps(stepCount);
+    document.getElementById('stepsSelect').value = stepCount;
+    document.getElementById('octDisplay').textContent = octave + '-' + (octave + 1);
+    document.getElementById('patchName').value = name;
+    buildGrid();
+}
+
+function renderSongChain() {
+    const container = document.getElementById('songChain');
+    container.innerHTML = '';
+    if (songChain.length === 0) {
+        container.innerHTML = '<span style="color:#aa8;font-size:0.6rem;">Click + to add patterns</span>';
+        document.getElementById('songPos').textContent = '';
+        return;
+    }
+    songChain.forEach((name, i) => {
+        if (i > 0) {
+            const arrow = document.createElement('span');
+            arrow.className = 'song-arrow';
+            arrow.textContent = '\u25B6';
+            container.appendChild(arrow);
+        }
+        const chip = document.createElement('span');
+        chip.className = 'song-chip';
+        if (songMode && seqPlaying && i === songChainIndex) chip.classList.add('active-pattern');
+        chip.innerHTML = name + '<span class="chip-x" data-idx="' + i + '">\u00D7</span>';
+        chip.querySelector('.chip-x').addEventListener('click', (e) => {
+            e.stopPropagation();
+            songChain.splice(parseInt(e.target.dataset.idx), 1);
+            if (songChainIndex >= songChain.length) songChainIndex = 0;
+            saveSong();
+            renderSongChain();
+        });
+        container.appendChild(chip);
+    });
+    updateSongDisplay();
+}
+
+function updateSongDisplay() {
+    if (songChain.length > 0 && songMode) {
+        document.getElementById('songPos').textContent = (songChainIndex + 1) + '/' + songChain.length;
+    } else {
+        document.getElementById('songPos').textContent = '';
+    }
+    // Update active chip highlight
+    document.querySelectorAll('.song-chip').forEach((chip, i) => {
+        chip.classList.toggle('active-pattern', songMode && seqPlaying && i === songChainIndex);
+    });
+}
+
+document.getElementById('songToggleBtn').addEventListener('click', function() {
+    songMode = !songMode;
+    this.classList.toggle('active', songMode);
+    document.getElementById('songBar').classList.toggle('visible', songMode);
+    if (songMode) {
+        songChainIndex = 0;
+        renderSongChain();
+    }
+    updateSongDisplay();
+});
+
+document.getElementById('songAddBtn').addEventListener('click', () => {
+    const name = document.getElementById('patchName').value.trim();
+    if (!name) {
+        document.getElementById('statusText').textContent = 'Save a pattern first, then add it to the song';
+        return;
+    }
+    const patterns = getPatterns();
+    if (!patterns[name]) {
+        document.getElementById('statusText').textContent = 'Pattern "' + name + '" not saved yet -- save it first';
+        return;
+    }
+    songChain.push(name);
+    saveSong();
+    renderSongChain();
+    document.getElementById('statusText').textContent = 'Added "' + name + '" to song (' + songChain.length + ' patterns)';
+});
+
+document.getElementById('songClearBtn').addEventListener('click', () => {
+    songChain = [];
+    songChainIndex = 0;
+    saveSong();
+    renderSongChain();
+    document.getElementById('statusText').textContent = 'Song chain cleared';
+});
+
+// Load saved song chain on startup
+songChain = getSavedSong();
+
+// ============ Init ============
+buildGrid();
+refreshPatchList();
+renderSongChain();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

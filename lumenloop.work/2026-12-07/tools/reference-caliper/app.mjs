@@ -1,0 +1,23 @@
+import { measuredLength, imagePoint, scaleDisagreement } from './core.mjs';
+const $=id=>document.getElementById(id); const image=$('image'), overlay=$('overlay'), loupe=$('loupe'); let points=[], dragging=-1, checking=false, localImageUrl='';
+function clearMarks(){points=[];dragging=-1;checking=false;loupe.hidden=true;redraw()}
+image.addEventListener('load',()=>{$('empty').hidden=true});
+function sample(){image.src='data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"><rect width="100%" height="100%" fill="#e9dfc8"/><path d="M120 150h200" stroke="#166b69" stroke-width="18"/><path d="M120 340h300" stroke="#c24d3c" stroke-width="18"/><text x="120" y="120" font-family="sans-serif" font-size="28">known: 40 mm</text><text x="120" y="310" font-family="sans-serif" font-size="28">mystery</text></svg>`)}
+function redraw(){
+  overlay.innerHTML=''; const colors=['#70f0d1','#ffd269','#ff8ca8'];
+  for(let i=0;i<points.length;i+=2){if(!points[i+1])continue;const line=document.createElementNS('http://www.w3.org/2000/svg','line');for(const [k,v] of Object.entries({x1:points[i].x,y1:points[i].y,x2:points[i+1].x,y2:points[i+1].y,stroke:colors[i/2],'stroke-width':6,'stroke-linecap':'round'}))line.setAttribute(k,v);overlay.append(line)}
+  points.forEach((p,i)=>{const c=document.createElementNS('http://www.w3.org/2000/svg','circle');c.setAttribute('cx',p.x);c.setAttribute('cy',p.y);c.setAttribute('r',10);c.setAttribute('fill',colors[Math.floor(i/2)]);overlay.append(c)});
+  const text=['First: tap two ends of the known length.','Tap the far end of the known length.','Now tap two ends of the length to measure.','Tap the far end of the length to measure.','Measurement ready.','Tap the far end of the equal-length witness.','Witness check ready.'];
+  $('instruction').textContent=checking&&points.length===4?'Tap two ends of another object with the same known length.':text[points.length];
+  $('another').hidden=points.length!==4&&points.length!==6; $('witness').hidden=points.length!==4||checking;
+  if(points.length>=4){try{$('answer').textContent=`${measuredLength(points.slice(0,2),points.slice(2,4),$('known').value).toFixed(2)} ${$('unit').value||'units'}`}catch(e){$('answer').textContent=e.message}}else $('answer').textContent='—';
+  if(points.length===6){try{const d=scaleDisagreement(points.slice(0,2),points.slice(4,6));$('check').textContent=d<=.03?`Witness agrees within ${(d*100).toFixed(1)}%. This does not prove the whole scene is flat.`:`Scale differs by ${(d*100).toFixed(1)}%. Do not use one calibration across these places.`;$('check').dataset.state=d<=.03?'agree':'warn'}catch(e){$('check').textContent=e.message}}else{$('check').textContent='';delete $('check').dataset.state}
+}
+function eventPoint(e){return imagePoint({x:e.clientX,y:e.clientY},overlay.getBoundingClientRect(),image.naturalWidth,image.naturalHeight)}
+function showLoupe(p){const ctx=loupe.getContext('2d'), span=48, size=loupe.width;loupe.hidden=false;ctx.clearRect(0,0,size,size);ctx.drawImage(image,p.x-span/2,p.y-span/2,span,span,0,0,size,size);ctx.strokeStyle='#101719';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(size/2-10,size/2);ctx.lineTo(size/2+10,size/2);ctx.moveTo(size/2,size/2-10);ctx.lineTo(size/2,size/2+10);ctx.stroke()}
+overlay.addEventListener('pointerdown',e=>{if(!image.naturalWidth)return; const p=eventPoint(e), r=overlay.getBoundingClientRect(), radius=28*image.naturalWidth/r.width; dragging=points.findIndex(q=>Math.hypot(q.x-p.x,q.y-p.y)<=radius); if(dragging>=0){overlay.setPointerCapture(e.pointerId);showLoupe(points[dragging]);return} if((points.length===4&&!checking)||points.length===6)return; points.push(p);redraw()});
+overlay.addEventListener('pointermove',e=>{if(dragging<0)return;points[dragging]=eventPoint(e);showLoupe(points[dragging]);redraw()});
+function endDrag(e){if(dragging<0)return;dragging=-1;loupe.hidden=true;if(overlay.hasPointerCapture(e.pointerId))overlay.releasePointerCapture(e.pointerId)}
+overlay.addEventListener('pointerup',endDrag);overlay.addEventListener('pointercancel',endDrag);
+$('sample').onclick=()=>{if(localImageUrl){URL.revokeObjectURL(localImageUrl);localImageUrl=''}clearMarks();sample()};$('witness').onclick=()=>{checking=true;redraw()};$('file').onchange=e=>{const f=e.target.files[0];if(!f)return;if(localImageUrl)URL.revokeObjectURL(localImageUrl);localImageUrl=URL.createObjectURL(f);clearMarks();image.src=localImageUrl};$('another').onclick=()=>{points=points.slice(0,2);checking=false;redraw()};$('undo').onclick=()=>{points.pop();if(points.length<4)checking=false;redraw()};$('reset').onclick=clearMarks;$('known').oninput=redraw;$('unit').oninput=redraw;
+sample();

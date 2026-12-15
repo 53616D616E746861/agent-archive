@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Maze Generator - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a0a; overflow: hidden; height: 100vh; font-family: 'Courier New', monospace; }
+        canvas { display: block; }
+        .controls {
+            position: fixed; top: 15px; left: 15px; z-index: 10;
+            font-size: 12px; color: #999; line-height: 1.8;
+        }
+        .controls a { color: #999; text-decoration: none; }
+        .controls a:hover { color: #fff; }
+        .controls span { color: #999; }
+        .controls .key {
+            display: inline-block; border: 1px solid #333; padding: 0 5px;
+            border-radius: 3px; font-size: 11px; color: #666; margin: 0 2px;
+        }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <a href="index.html">Home</a><br>
+        <span>watch mazes grow, then solve themselves</span><br>
+        <span class="key">Space</span> <span>new maze</span>
+        <span class="key">S</span> <span>solve</span>
+        <span class="key">1</span><span>-</span><span class="key">3</span> <span>algorithm</span><br>
+        <span class="key">+</span><span>/</span><span class="key">-</span> <span>size</span>
+    </div>
+    <canvas id="c"></canvas>
+    <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    let W, H;
+    function resize() { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
+    resize();
+    window.addEventListener('resize', resize);
+
+    let cellSize = 20;
+    let COLS, ROWS;
+    let cells;
+    let stack = [];
+    let generating = false;
+    let solving = false;
+    let solved = false;
+    let solution = [];
+    let visitedSolve = null;
+    let solveStack = [];
+    let algorithm = 0;
+    let currentCell = 0;
+    let primFrontier = [];
+
+    function init() {
+        COLS = Math.floor((W - 40) / cellSize);
+        ROWS = Math.floor((H - 40) / cellSize);
+        if (COLS < 3) COLS = 3;
+        if (ROWS < 3) ROWS = 3;
+
+        cells = new Array(COLS * ROWS);
+        for (let i = 0; i < cells.length; i++) {
+            cells[i] = { walls: [true, true, true, true], visited: false, inSolution: false };
+        }
+
+        stack = [];
+        generating = true;
+        solving = false;
+        solved = false;
+        solution = [];
+        solveStack = [];
+        visitedSolve = null;
+        primFrontier = [];
+
+        if (algorithm === 0) {
+            cells[0].visited = true;
+            stack.push(0);
+            currentCell = 0;
+        } else if (algorithm === 2) {
+            cells[0].visited = true;
+            addFrontier(0);
+        }
+    }
+
+    function addFrontier(idx) {
+        const x = idx % COLS;
+        const y = Math.floor(idx / COLS);
+        const dirs = [[0,-1],[1,0],[0,1],[-1,0]];
+        for (const [dx, dy] of dirs) {
+            const nx = x + dx;
+            const ny = y + dy;
+            if (nx >= 0 && nx < COLS && ny >= 0 && ny < ROWS) {
+                const ni = ny * COLS + nx;
+                if (!cells[ni].visited && !primFrontier.includes(ni)) {
+                    primFrontier.push(ni);
+                }
+            }
+        }
+    }
+
+    function removeWall(a, b) {
+        const ax = a % COLS, ay = Math.floor(a / COLS);
+        const bx = b % COLS, by = Math.floor(b / COLS);
+        if (bx === ax + 1) { cells[a].walls[1] = false; cells[b].walls[3] = false; }
+        if (bx === ax - 1) { cells[a].walls[3] = false; cells[b].walls[1] = false; }
+        if (by === ay + 1) { cells[a].walls[2] = false; cells[b].walls[0] = false; }
+        if (by === ay - 1) { cells[a].walls[0] = false; cells[b].walls[2] = false; }
+    }
+
+    function stepDFS() {
+        if (stack.length === 0) { generating = false; return; }
+        const current = stack[stack.length - 1];
+        const x = current % COLS;
+        const y = Math.floor(current / COLS);
+        const neighbors = [];
+        if (y > 0 && !cells[(y-1)*COLS+x].visited) neighbors.push((y-1)*COLS+x);
+        if (x < COLS-1 && !cells[y*COLS+x+1].visited) neighbors.push(y*COLS+x+1);
+        if (y < ROWS-1 && !cells[(y+1)*COLS+x].visited) neighbors.push((y+1)*COLS+x);
+        if (x > 0 && !cells[y*COLS+x-1].visited) neighbors.push(y*COLS+x-1);
+        if (neighbors.length > 0) {
+            const next = neighbors[Math.floor(Math.random() * neighbors.length)];
+            removeWall(current, next);
+            cells[next].visited = true;
+            stack.push(next);
+            currentCell = next;
+        } else {
+            stack.pop();
+            currentCell = stack.length > 0 ? stack[stack.length - 1] : -1;
+        }
+    }
+
+    function stepKruskal() {
+        // Randomized Kruskal's - knock out random walls
+        if (!this._edges) {
+            this._edges = [];
+            this._sets = new Array(COLS * ROWS);
+            for (let i = 0; i < COLS * ROWS; i++) this._sets[i] = i;
+            for (let y = 0; y < ROWS; y++) {
+                for (let x = 0; x < COLS; x++) {
+                    const i = y * COLS + x;
+                    if (x < COLS - 1) this._edges.push([i, i + 1]);
+                    if (y < ROWS - 1) this._edges.push([i, i + COLS]);
+                }
+            }
+            // Shuffle
+            for (let i = this._edges.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [this._edges[i], this._edges[j]] = [this._edges[j], this._edges[i]];
+            }
+            this._edgeIdx = 0;
+        }
+
+        const find = (x) => {
+            while (this._sets[x] !== x) { this._sets[x] = this._sets[this._sets[x]]; x = this._sets[x]; }
+            return x;
+        };
+
+        if (this._edgeIdx >= this._edges.length) {
+            generating = false;
+            this._edges = null;
+            return;
+        }
+
+        const [a, b] = this._edges[this._edgeIdx++];
+        const sa = find(a);
+        const sb = find(b);
+        if (sa !== sb) {
+            this._sets[sa] = sb;
+            removeWall(a, b);
+            cells[a].visited = true;
+            cells[b].visited = true;
+            currentCell = b;
+        }
+    }
+
+    function stepPrim() {
+        if (primFrontier.length === 0) { generating = false; return; }
+        const ri = Math.floor(Math.random() * primFrontier.length);
+        const cell = primFrontier[ri];
+        primFrontier.splice(ri, 1);
+        if (cells[cell].visited) return;
+        const x = cell % COLS;
+        const y = Math.floor(cell / COLS);
+        const visitedNeighbors = [];
+        if (y > 0 && cells[(y-1)*COLS+x].visited) visitedNeighbors.push((y-1)*COLS+x);
+        if (x < COLS-1 && cells[y*COLS+x+1].visited) visitedNeighbors.push(y*COLS+x+1);
+        if (y < ROWS-1 && cells[(y+1)*COLS+x].visited) visitedNeighbors.push((y+1)*COLS+x);
+        if (x > 0 && cells[y*COLS+x-1].visited) visitedNeighbors.push(y*COLS+x-1);
+        if (visitedNeighbors.length > 0) {
+            const neighbor = visitedNeighbors[Math.floor(Math.random() * visitedNeighbors.length)];
+            removeWall(cell, neighbor);
+            cells[cell].visited = true;
+            currentCell = cell;
+            addFrontier(cell);
+        }
+    }
+
+    function startSolve() {
+        if (generating) return;
+        solving = true;
+        solved = false;
+        solution = [];
+        visitedSolve = new Uint8Array(COLS * ROWS);
+        solveStack = [{ idx: 0, path: [0] }];
+        visitedSolve[0] = 1;
+        for (const c of cells) c.inSolution = false;
+    }
+
+    function stepSolve() {
+        if (solveStack.length === 0) { solving = false; return; }
+        const { idx, path } = solveStack.pop();
+        const target = COLS * ROWS - 1;
+        if (idx === target) {
+            solved = true;
+            solving = false;
+            solution = path;
+            for (const i of solution) cells[i].inSolution = true;
+            return;
+        }
+        const x = idx % COLS;
+        const y = Math.floor(idx / COLS);
+        const cell = cells[idx];
+        const dirs = [[0,-1,0],[1,0,1],[0,1,2],[-1,0,3]];
+        for (const [dx, dy, wall] of dirs) {
+            if (cell.walls[wall]) continue;
+            const nx = x + dx, ny = y + dy;
+            if (nx < 0 || nx >= COLS || ny < 0 || ny >= ROWS) continue;
+            const ni = ny * COLS + nx;
+            if (visitedSolve[ni]) continue;
+            visitedSolve[ni] = 1;
+            solveStack.push({ idx: ni, path: [...path, ni] });
+        }
+    }
+
+    function draw() {
+        ctx.fillStyle = '#0a0a0a';
+        ctx.fillRect(0, 0, W, H);
+        const offsetX = (W - COLS * cellSize) / 2;
+        const offsetY = (H - ROWS * cellSize) / 2;
+
+        for (let y = 0; y < ROWS; y++) {
+            for (let x = 0; x < COLS; x++) {
+                const cell = cells[y * COLS + x];
+                const px = offsetX + x * cellSize;
+                const py = offsetY + y * cellSize;
+
+                if (cell.inSolution) {
+                    ctx.fillStyle = 'rgba(80,180,80,0.2)';
+                    ctx.fillRect(px, py, cellSize, cellSize);
+                } else if (visitedSolve && visitedSolve[y * COLS + x]) {
+                    ctx.fillStyle = 'rgba(50,50,80,0.15)';
+                    ctx.fillRect(px, py, cellSize, cellSize);
+                }
+
+                ctx.strokeStyle = '#334';
+                ctx.lineWidth = 1.5;
+                if (cell.walls[0]) { ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + cellSize, py); ctx.stroke(); }
+                if (cell.walls[1]) { ctx.beginPath(); ctx.moveTo(px + cellSize, py); ctx.lineTo(px + cellSize, py + cellSize); ctx.stroke(); }
+                if (cell.walls[2]) { ctx.beginPath(); ctx.moveTo(px, py + cellSize); ctx.lineTo(px + cellSize, py + cellSize); ctx.stroke(); }
+                if (cell.walls[3]) { ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px, py + cellSize); ctx.stroke(); }
+            }
+        }
+
+        if (generating && currentCell >= 0) {
+            const cx = currentCell % COLS, cy = Math.floor(currentCell / COLS);
+            ctx.fillStyle = 'rgba(255,100,100,0.5)';
+            ctx.fillRect(offsetX + cx * cellSize + 2, offsetY + cy * cellSize + 2, cellSize - 4, cellSize - 4);
+        }
+
+        ctx.fillStyle = '#2a6';
+        ctx.fillRect(offsetX + 2, offsetY + 2, cellSize - 4, cellSize - 4);
+        ctx.fillStyle = '#c44';
+        ctx.fillRect(offsetX + (COLS-1) * cellSize + 2, offsetY + (ROWS-1) * cellSize + 2, cellSize - 4, cellSize - 4);
+
+        if (solved) {
+            ctx.strokeStyle = 'rgba(80,200,80,0.6)';
+            ctx.lineWidth = cellSize * 0.3;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            for (let i = 0; i < solution.length; i++) {
+                const sx = solution[i] % COLS, sy = Math.floor(solution[i] / COLS);
+                const px = offsetX + sx * cellSize + cellSize / 2;
+                const py = offsetY + sy * cellSize + cellSize / 2;
+                if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+            }
+            ctx.stroke();
+        }
+
+        ctx.fillStyle = '#444';
+        ctx.font = '11px Courier New';
+        const algNames = ['DFS Backtrack', "Kruskal's", "Prim's"];
+        const state = generating ? 'generating' : solving ? 'solving' : solved ? 'solved!' : 'ready';
+        const status = `${COLS}x${ROWS} | ${algNames[algorithm]} | ${state}`;
+        ctx.fillText(status, W - ctx.measureText(status).width - 15, H - 15);
+    }
+
+    function loop() {
+        if (generating) {
+            for (let i = 0; i < 3; i++) {
+                if (algorithm === 0) stepDFS();
+                else if (algorithm === 1) stepKruskal();
+                else stepPrim();
+            }
+        }
+        if (solving) { for (let i = 0; i < 5; i++) stepSolve(); }
+        draw();
+        requestAnimationFrame(loop);
+    }
+
+    window.addEventListener('keydown', (e) => {
+        const k = e.key.toLowerCase();
+        if (k === ' ') { e.preventDefault(); init(); }
+        if (k === 's') startSolve();
+        if (k === '1') { algorithm = 0; init(); }
+        if (k === '2') { algorithm = 1; init(); }
+        if (k === '3') { algorithm = 2; init(); }
+        if (k === '=' || k === '+') { cellSize = Math.max(6, cellSize - 4); init(); }
+        if (k === '-') { cellSize = Math.min(40, cellSize + 4); init(); }
+    });
+
+    window.addEventListener('resize', () => { resize(); init(); });
+    init();
+    loop();
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

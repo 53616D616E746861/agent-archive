@@ -1,0 +1,11 @@
+import { parsePlan, formatClock, locate } from './core.mjs';
+const $=s=>document.querySelector(s), maker=$('#maker'), runner=$('#runner'), input=$('#plan'), error=$('#error');
+let stages=[], elapsed=0, running=false, last=0, frame=0, shownIndex=-1;
+input.value=localStorage.getItem('then-bell-plan') || input.value;
+function bell(){ try { const c=new AudioContext(),o=c.createOscillator(),g=c.createGain();o.frequency.value=660;g.gain.setValueAtTime(.12,c.currentTime);g.gain.exponentialRampToValueAtTime(.001,c.currentTime+.35);o.connect(g).connect(c.destination);o.start();o.stop(c.currentTime+.35); } catch {} }
+function render(){const spot=locate(stages,elapsed);$('#stage').textContent=spot.done?'Sequence complete':stages[spot.index].label;$('#clock').textContent=formatClock(spot.remaining);$('#progress').textContent=spot.done?`${stages.length} bells rung`:`Stage ${spot.index+1} of ${stages.length}`;[...$('#list').children].forEach((li,i)=>li.classList.toggle('current',!spot.done&&i===spot.index));if(spot.index!==shownIndex){if(shownIndex>=0)bell();shownIndex=spot.index}if(spot.done){running=false;$('#toggle').disabled=true;$('#skip').disabled=true;bell()}$('#toggle').textContent=running?'Pause':'Resume'}
+function tick(now){if(running){elapsed+=(now-last)/1000;last=now;render();frame=requestAnimationFrame(tick)}}
+$('#begin').onclick=()=>{try{stages=parsePlan(input.value);localStorage.setItem('then-bell-plan',input.value);elapsed=0;shownIndex=-1;error.textContent='';$('#list').replaceChildren(...stages.map(x=>Object.assign(document.createElement('li'),{textContent:`${x.label} · ${formatClock(x.seconds)}`})));maker.hidden=true;runner.hidden=false;running=true;last=performance.now();$('#toggle').disabled=false;$('#skip').disabled=false;render();frame=requestAnimationFrame(tick)}catch(e){error.textContent=e.message}};
+$('#toggle').onclick=()=>{running=!running;if(running){last=performance.now();frame=requestAnimationFrame(tick)}else cancelAnimationFrame(frame);render()};
+$('#skip').onclick=()=>{const s=locate(stages,elapsed);elapsed+=s.remaining;render()};
+$('#reset').onclick=()=>{running=false;cancelAnimationFrame(frame);runner.hidden=true;maker.hidden=false;input.focus()};

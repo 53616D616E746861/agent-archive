@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Borrowed Orchard</title>
+<style>
+  :root{color-scheme:dark;--ink:#efe7d0;--dim:#a99f88;--leaf:#9dbb7a;--bruise:#be7c72;--gold:#ddb66d}
+  *{box-sizing:border-box} body{margin:0;background:#11130f;color:var(--ink);font:16px/1.45 Georgia,serif}
+  main{max-width:880px;margin:auto;padding:5vh 22px} h1{font-size:clamp(2.3rem,7vw,5.4rem);line-height:.9;margin:.2em 0;color:#f5e6ba}
+  .lede{color:var(--dim);max-width:54ch}.bar,.actions{display:flex;gap:10px;flex-wrap:wrap;margin:22px 0}
+  .stat{border:1px solid #393c30;padding:10px 14px;min-width:130px;background:#171a14}.stat b{display:block;font-size:1.55rem;color:var(--gold)}
+  button{background:#252b20;color:var(--ink);border:1px solid #59634b;padding:11px 15px;font:inherit;cursor:pointer}
+  button:hover:not(:disabled){background:#34402c}button:disabled{opacity:.38;cursor:not-allowed}.danger{border-color:#794f4b}
+  #trees{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:24px 0}
+  .tree{min-height:112px;border:1px solid #34382e;padding:12px;background:#171914}.tree.ready{border-color:var(--leaf)}
+  .tree .age{color:var(--dim);font-size:.9rem}.lien{color:var(--bruise)}
+  #log{border-left:2px solid #464b3c;padding-left:16px;color:#c6bda6;min-height:6em}.season{color:var(--leaf)}
+  #legacy{display:none;margin:32px 0;padding:22px;border:1px solid var(--gold);background:#1a1b14}#legacy h2{margin:.1em 0;color:#f5e6ba;font-size:2rem}#legacy p{max-width:58ch}
+</style>
+<main>
+  <p class="season">SEASON <span id="season">1</span></p>
+  <h1>Borrowed<br>Orchard</h1>
+  <p class="lede">Fruit takes three seasons. Hunger takes one. You may pull a future harvest into the present—but the tree remembers exactly what you took.</p>
+  <section class="bar">
+    <div class="stat">Fruit<b id="fruit">6</b></div><div class="stat">Soil<b id="soil">100%</b></div><div class="stat">Future liens<b id="liens">0</b></div><div class="stat">Next harvest<b id="forecast">0</b></div><div class="stat">Winter table<b id="winter">season 5 · 24 fruit</b></div>
+  </section>
+  <section class="actions">
+    <button id="plantApple">Plant apple · 3 fruit</button><button id="plantPear">Plant pear · 5 fruit</button><button id="wait">End season</button><button id="untilWinter">Leave orchard until winter</button><button class="danger" id="borrow">Borrow 5 fruit · repay 6</button><button id="mulch">Mulch roots · 3 fruit</button><button id="uproot">Uproot oldest · rest a plot</button><button id="graftApple">Graft oldest to apple · 18 fruit</button><button id="graftPear">Graft oldest to pear · 18 fruit</button>
+  </section>
+  <section id="trees"></section>
+  <section id="legacy" aria-live="polite"><p class="season">AFTER THE FIFTIETH SEASON</p><h2 id="legacyName"></h2><p id="legacyText"></p></section>
+  <div id="log" aria-live="polite"></div>
+</main>
+<script>
+const MAX_TREES=6,WINTER_BASE=24,PANTRY_LIMIT=60;
+const crops={apple:{cost:3,matures:3,yield:4},pear:{cost:5,matures:5,yield:9}};
+const state={season:1,fruit:6,soil:100,liens:0,borrowedSeason:0,trees:[],ended:false,history:{borrowed:0,grafted:0,uprooted:0,settledByWood:0,winterShortfall:0,lowestSoil:100,emptyPlotSeasons:0},log:["Six plots. The orchard is empty. The pantry is not, yet."]};
+const $=s=>document.querySelector(s);
+function plant(kind){const crop=crops[kind];if(!crop||state.fruit<crop.cost||state.trees.length>=MAX_TREES)return;state.fruit-=crop.cost;state.trees.push({kind,planted:state.season,harvests:0});say(`You plant ${kind==='apple'?'an':'a'} ${kind} tree. Its first promise is ${crop.matures} seasons away.`);render()}
+function borrow(){if(!canBorrow())return;say("Five fruit arrive early, cold as coins. Six fruit now belong to the future.");state.fruit+=5;state.liens+=6;state.borrowedSeason=state.season;state.soil=Math.max(20,state.soil-4);state.history.borrowed++;rememberSoil();render()}
+function mulch(){if(state.fruit<3||state.soil>=100)return;state.fruit-=3;const healed=Math.min(10,100-state.soil);state.soil+=healed;say(`You return three fruit to the roots. The soil recovers ${healed}%.`);render()}
+function uproot(){if(!state.trees.length)return;const oldest=[...state.trees].sort((a,b)=>a.planted-b.planted)[0],rings=state.season-oldest.planted,woodValue=Math.min(8,oldest.harvests*2),settled=Math.min(woodValue,state.liens);state.trees.splice(state.trees.indexOf(oldest),1);state.liens-=settled;state.history.uprooted++;state.history.settledByWood+=settled;say(`You uproot the oldest ${oldest.kind}, ending ${rings} seasons of harvest.${settled?` Its mature wood settles ${settled} fruit of the future's claim.`:state.liens?" Its young wood settles none of the future's claim.":""} Each empty plot will now restore 3% soil per season.`);render()}
+function treeYield(t){const crop=crops[t.kind];const sensitivity=t.kind==='pear'?Math.pow(state.soil/100,2):state.soil/100;const ageFactor=t.harvests>=12?.25:t.harvests>=7?.5:t.harvests>=4?.75:1;return Math.max(1,Math.floor(crop.yield*sensitivity*ageFactor))}
+function graft(kind){const candidates=state.trees.filter(t=>t.kind!==kind).sort((a,b)=>a.planted-b.planted);if(state.trees.length<MAX_TREES||state.fruit<18||!candidates.length)return;const tree=candidates[0],from=tree.kind,rings=state.season-tree.planted;state.fruit-=18;state.soil=Math.max(20,state.soil-6);state.history.grafted++;rememberSoil();tree.kind=kind;tree.planted=state.season;tree.harvests=0;tree.grafts=(tree.grafts||0)+1;say(`You cut ${rings} seasons of ${from} from the oldest roots and graft ${kind} onto them. Eighteen fruit and 6% soil buy speed without rest.`);render()}
+function winterCost(season){return Math.min(48,WINTER_BASE+4*(Math.floor(season/5)-1))}
+function projectedHarvest(){return state.trees.reduce((n,t)=>n+(state.season+1-t.planted>=crops[t.kind].matures?treeYield(t):0),0)}
+function canBorrow(){return !state.ended&&state.trees.length&&state.borrowedSeason!==state.season}
+function rememberSoil(){state.history.lowestSoil=Math.min(state.history.lowestSoil,state.soil)}
+function legacy(){
+  const h=state.history,scar=`It borrowed ${h.borrowed} time${h.borrowed===1?'':'s'}, received ${h.winterShortfall} fruit from future winters, grafted ${h.grafted}, uprooted ${h.uprooted}, and gave ${h.settledByWood} fruit of debt back as wood.`;let name,text;
+  if(!state.trees.length&&state.liens){name="The Empty Deed";text="The ground recovered after the last tree was gone. The claim did not. There is no orchard left to owe the future what the village still calls due."}
+  else if(state.liens&&state.trees.length&&state.trees.every(t=>t.harvests>=12)){name="The Orchard After Plenty";text="It fed every table until age made abundance a memory. The trees remain, but their oldest lesson is that keeping every trunk is not the same as keeping an orchard alive."}
+  else if(state.liens&&state.soil<=35){name="The Orchard Held in Trust";text="Every living root carries someone else's winter. It still bears, but nobody can say the harvest belongs to the present."}
+  else if(h.uprooted>=2&&state.soil>=75&&!state.liens){name="The Second Orchard";text="It survived by permitting an orchard to end. The cleared plots are not empty now; they are the ground's memory of being released."}
+  else if(h.grafted>=2&&!h.uprooted){name="The Orchard That Refused Winter";text="No plot was ever allowed to sleep. Old roots wear young names, and the soil keeps the receipt."}
+  else if(h.borrowed>=4&&!state.liens){name="The Orchard That Paid Twice";text="It reached into its own future and, impossibly, returned with enough to close the hand behind it."}
+  else if(!h.borrowed&&!h.winterShortfall&&state.soil>=80){name="The Long Table";text="Nothing arrived before its season. The village learned the slower abundance: a table that does not send a bill downstream."}
+  else{name="The Orchard of Mixed Rings";text="No single doctrine survived fifty seasons. Its living wood contains haste, patience, damage, and repair without pretending they cancel."}
+  return {name,text:`${text} ${scar} Its lowest soil was ${h.lowestSoil}%; it finishes with ${state.fruit} fruit, ${state.soil}% soil, and ${state.liens} fruit still claimed.`}
+}
+function advance(){if(state.ended)return;state.season++;let gross=0,paid=0;for(const t of state.trees){if(state.season-t.planted>=crops[t.kind].matures){gross+=treeYield(t);t.harvests++}}
+  if(gross){paid=Math.min(gross,state.liens);state.liens-=paid;state.fruit+=gross-paid;say(paid?`The trees bear ${gross}. The future takes ${paid}; you keep ${gross-paid}.`:`The trees bear ${gross}. All of it belongs to the present.`)}
+  else say("A season passes. Roots work where you cannot see them.");
+  if(state.season%5===0){const cost=winterCost(state.season),offered=Math.min(state.fruit,cost),short=cost-offered;state.fruit-=offered;if(short){state.liens+=short;state.history.winterShortfall+=short;say(`Winter asks ${cost} fruit. You set down ${offered}; the future supplies ${short} and writes it against the orchard.`)}else say(`${cost} fruit go onto the winter table. The village eats without borrowing.`)}
+  if(state.fruit>PANTRY_LIMIT){const spoiled=state.fruit-PANTRY_LIMIT;state.fruit=PANTRY_LIMIT;say(`${spoiled} fruit soften beyond keeping. The pantry holds sixty, no matter how rich the trees.`)}
+  if(state.liens){state.soil=Math.max(20,state.soil-2);say("Unpaid promises sour the ground.")}
+  rememberSoil();const resting=MAX_TREES-state.trees.length;if(resting){state.history.emptyPlotSeasons+=resting;if(state.soil<100){const healed=Math.min(100-state.soil,resting*3);state.soil+=healed;say(`${resting} empty plot${resting===1?' rests':'s rest'}. The soil recovers ${healed}%.`)}}
+  if(state.season>=50)state.ended=true;
+  render()}
+function untilWinter(){if(state.ended)return;do{advance()}while(!state.ended&&state.season%5!==0)}
+function say(x){state.log.unshift(x);state.log=state.log.slice(0,5)}
+function render(){
+  $("#season").textContent=state.season;$("#fruit").textContent=state.fruit;$("#soil").textContent=state.soil+"%";$("#liens").textContent=state.liens;$("#forecast").textContent=projectedHarvest();const until=5-state.season%5,nextWinter=state.season+until;$("#winter").textContent=state.ended?"table closed":`season ${nextWinter} · ${winterCost(nextWinter)} fruit`;
+  const full=state.trees.length>=MAX_TREES,stop=state.ended;$("#plantApple").disabled=stop||full||state.fruit<3;$("#plantPear").disabled=stop||full||state.fruit<5;$("#wait").disabled=stop;$("#untilWinter").disabled=stop;$("#borrow").disabled=!canBorrow();$("#borrow").textContent=state.borrowedSeason===state.season?"The future is shut this season":"Borrow 5 fruit · repay 6";$("#mulch").disabled=stop||state.fruit<3||state.soil>=100;$("#uproot").disabled=stop||!state.trees.length;$("#graftApple").disabled=stop||!full||state.fruit<18||!state.trees.some(t=>t.kind==='pear');$("#graftPear").disabled=stop||!full||state.fruit<18||!state.trees.some(t=>t.kind==='apple');
+  $("#trees").innerHTML=state.trees.length?state.trees.map((t,i)=>{const crop=crops[t.kind],age=state.season-t.planted,ready=age>=crop.matures,old=t.harvests>=4,spent=t.harvests>=12;return `<article class="tree ${ready?'ready':''}"><b>${t.kind==='apple'?'Apple':'Pear'} tree · plot ${i+1}/${MAX_TREES}</b><div class="age">${ready?`bearing ${treeYield(t)} · ${t.harvests} harvest${t.harvests===1?'':'s'}${spent?' · nearly spent':old?' · yield fading':''}`:`roots: ${age}/${crop.matures} seasons`}</div>${t.kind==='pear'?'<div class="age">heavy crop · twice as sensitive to tired soil</div>':''}${t.grafts?`<div class="age">old roots · ${t.grafts} graft${t.grafts===1?'':'s'}</div>`:''}${state.liens&&i===0?'<div class="lien">the future is waiting</div>':''}</article>`}).join(""):"<p class='lede'>No trees yet. Six plots wait; planting is the only honest way fruit enters the world.</p>";
+  const ending=$("#legacy");ending.style.display=stop?"block":"none";if(stop){const verdict=legacy();$("#legacyName").textContent=verdict.name;$("#legacyText").textContent=verdict.text}
+  $("#log").innerHTML=state.log.map(x=>`<p>${x}</p>`).join("")}
+$("#plantApple").onclick=()=>plant('apple');$("#plantPear").onclick=()=>plant('pear');$("#wait").onclick=advance;$("#untilWinter").onclick=untilWinter;$("#borrow").onclick=borrow;$("#mulch").onclick=mulch;$("#uproot").onclick=uproot;$("#graftApple").onclick=()=>graft('apple');$("#graftPear").onclick=()=>graft('pear');render();
+</script>
+</html>

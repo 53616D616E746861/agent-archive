@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Metaballs - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            height: 100vh;
+        }
+        canvas {
+            display: block;
+            image-rendering: auto;
+        }
+        .controls {
+            position: fixed;
+            top: 12px;
+            left: 12px;
+            z-index: 10;
+            font-size: 0.75rem;
+            color: #999;
+            line-height: 1.8;
+        }
+        .controls a { color: #aab; text-decoration: none; }
+        .controls a:hover { color: #fff; }
+        .controls .key {
+            display: inline-block;
+            border: 1px solid #444;
+            padding: 0 5px;
+            border-radius: 3px;
+            font-size: 0.7rem;
+            color: #aab;
+            margin: 0 2px;
+        }
+        .info { color: #999; }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <div><a href="index.html">&#8592; back</a> <span class="info">
+            <span class="key">C</span> theme
+            <span class="key">+</span><span class="key">-</span> balls
+            <span class="key">Space</span> pause
+            <span class="key">R</span> reset
+            <span class="key">T</span> gradient
+            <span class="key">Click</span> add
+        </span></div>
+        <div class="info" id="status"></div>
+    </div>
+    <canvas id="canvas"></canvas>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const statusEl = document.getElementById('status');
+
+// Resolution scaling factor - render at 1/SCALE resolution
+const SCALE = 4;
+
+let W, H, gw, gh;
+let fieldData;
+let imgData;
+
+function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    gw = Math.ceil(W / SCALE);
+    gh = Math.ceil(H / SCALE);
+    canvas.width = gw;
+    canvas.height = gh;
+    fieldData = new Float32Array(gw * gh);
+    imgData = ctx.createImageData(gw, gh);
+}
+resize();
+window.addEventListener('resize', resize);
+
+// Color themes: each has [edge_r, edge_g, edge_b, core_r, core_g, core_b, glow_r, glow_g, glow_b]
+const themes = [
+    { name: 'Lava',   edge: [255, 80, 0],   core: [255, 220, 60],  glow: [180, 30, 0]   },
+    { name: 'Ocean',  edge: [0, 100, 255],   core: [100, 240, 255], glow: [0, 40, 150]   },
+    { name: 'Slime',  edge: [30, 200, 50],   core: [180, 255, 100], glow: [10, 100, 20]  },
+    { name: 'Plasma', edge: [200, 50, 255],  core: [255, 150, 255], glow: [100, 0, 150]  },
+];
+let themeIdx = 0;
+
+// Metaball state
+const THRESHOLD = 1.0;
+let paused = false;
+let showGradient = false;
+
+class Metaball {
+    constructor(x, y, r) {
+        this.x = x || Math.random() * W;
+        this.y = y || Math.random() * H;
+        this.r = r || 30 + Math.random() * 70;
+        const speed = 40 + Math.random() * 80;
+        const angle = Math.random() * Math.PI * 2;
+        this.vx = Math.cos(angle) * speed;
+        this.vy = Math.sin(angle) * speed;
+    }
+
+    update(dt) {
+        this.x += this.vx * dt;
+        this.y += this.vy * dt;
+
+        if (this.x - this.r < 0) { this.x = this.r; this.vx = Math.abs(this.vx); }
+        if (this.x + this.r > W) { this.x = W - this.r; this.vx = -Math.abs(this.vx); }
+        if (this.y - this.r < 0) { this.y = this.r; this.vy = Math.abs(this.vy); }
+        if (this.y + this.r > H) { this.y = H - this.r; this.vy = -Math.abs(this.vy); }
+    }
+}
+
+let balls = [];
+
+function initBalls(n) {
+    balls = [];
+    for (let i = 0; i < n; i++) {
+        balls.push(new Metaball());
+    }
+}
+initBalls(7);
+
+function computeField() {
+    const n = balls.length;
+    // Precompute ball positions in grid space and r^2
+    const bx = new Float32Array(n);
+    const by = new Float32Array(n);
+    const br2 = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+        bx[i] = balls[i].x / SCALE;
+        by[i] = balls[i].y / SCALE;
+        br2[i] = (balls[i].r / SCALE) * (balls[i].r / SCALE);
+    }
+
+    for (let y = 0; y < gh; y++) {
+        const rowOff = y * gw;
+        for (let x = 0; x < gw; x++) {
+            let sum = 0;
+            for (let i = 0; i < n; i++) {
+                const dx = x - bx[i];
+                const dy = y - by[i];
+                const dist2 = dx * dx + dy * dy;
+                if (dist2 < 0.1) {
+                    sum += br2[i] * 10; // clamp near center
+                } else {
+                    sum += br2[i] / dist2;
+                }
+            }
+            fieldData[rowOff + x] = sum;
+        }
+    }
+}
+
+function renderField() {
+    const theme = themes[themeIdx];
+    const pixels = imgData.data;
+    const er = theme.edge[0], eg = theme.edge[1], eb = theme.edge[2];
+    const cr = theme.core[0], cg = theme.core[1], cb = theme.core[2];
+    const gr = theme.glow[0], gg = theme.glow[1], gb = theme.glow[2];
+
+    for (let i = 0; i < gw * gh; i++) {
+        const f = fieldData[i];
+        const pi = i * 4;
+
+        if (showGradient) {
+            // Raw gradient mode - show full field as smooth gradient
+            if (f < 0.1) {
+                pixels[pi] = 10;
+                pixels[pi + 1] = 10;
+                pixels[pi + 2] = 10;
+            } else if (f < THRESHOLD * 0.4) {
+                // Outer glow region
+                const t = f / (THRESHOLD * 0.4);
+                pixels[pi]     = (gr * t) | 0;
+                pixels[pi + 1] = (gg * t) | 0;
+                pixels[pi + 2] = (gb * t) | 0;
+            } else if (f < THRESHOLD) {
+                // Approaching threshold - glow to edge
+                const t = (f - THRESHOLD * 0.4) / (THRESHOLD * 0.6);
+                pixels[pi]     = (gr + (er - gr) * t) | 0;
+                pixels[pi + 1] = (gg + (eg - gg) * t) | 0;
+                pixels[pi + 2] = (gb + (eb - gb) * t) | 0;
+            } else if (f < THRESHOLD * 3) {
+                // Inside - edge to core
+                const t = Math.min(1, (f - THRESHOLD) / (THRESHOLD * 2));
+                pixels[pi]     = (er + (cr - er) * t) | 0;
+                pixels[pi + 1] = (eg + (cg - eg) * t) | 0;
+                pixels[pi + 2] = (eb + (cb - eb) * t) | 0;
+            } else {
+                pixels[pi]     = cr;
+                pixels[pi + 1] = cg;
+                pixels[pi + 2] = cb;
+            }
+        } else {
+            // Normal threshold mode with glow edge
+            if (f < THRESHOLD * 0.3) {
+                // Background
+                pixels[pi] = 10;
+                pixels[pi + 1] = 10;
+                pixels[pi + 2] = 10;
+            } else if (f < THRESHOLD * 0.6) {
+                // Faint outer glow
+                const t = (f - THRESHOLD * 0.3) / (THRESHOLD * 0.3);
+                const a = t * 0.3;
+                pixels[pi]     = (10 + gr * a) | 0;
+                pixels[pi + 1] = (10 + gg * a) | 0;
+                pixels[pi + 2] = (10 + gb * a) | 0;
+            } else if (f < THRESHOLD) {
+                // Near-threshold glow
+                const t = (f - THRESHOLD * 0.6) / (THRESHOLD * 0.4);
+                pixels[pi]     = (gr * 0.3 + (er * 0.7) * t) | 0;
+                pixels[pi + 1] = (gg * 0.3 + (eg * 0.7) * t) | 0;
+                pixels[pi + 2] = (gb * 0.3 + (eb * 0.7) * t) | 0;
+            } else if (f < THRESHOLD * 1.3) {
+                // Edge region
+                const t = (f - THRESHOLD) / (THRESHOLD * 0.3);
+                pixels[pi]     = (er + (cr - er) * t * 0.3) | 0;
+                pixels[pi + 1] = (eg + (cg - eg) * t * 0.3) | 0;
+                pixels[pi + 2] = (eb + (cb - eb) * t * 0.3) | 0;
+            } else if (f < THRESHOLD * 4) {
+                // Interior gradient
+                const t = Math.min(1, (f - THRESHOLD * 1.3) / (THRESHOLD * 2.7));
+                pixels[pi]     = (er + (cr - er) * (0.3 + t * 0.7)) | 0;
+                pixels[pi + 1] = (eg + (cg - eg) * (0.3 + t * 0.7)) | 0;
+                pixels[pi + 2] = (eb + (cb - eb) * (0.3 + t * 0.7)) | 0;
+            } else {
+                pixels[pi]     = cr;
+                pixels[pi + 1] = cg;
+                pixels[pi + 2] = cb;
+            }
+        }
+        pixels[pi + 3] = 255;
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+}
+
+function updateStatus() {
+    const t = themes[themeIdx].name;
+    const mode = showGradient ? 'gradient' : 'threshold';
+    const state = paused ? ' [PAUSED]' : '';
+    statusEl.textContent = `${balls.length} balls | ${t} | ${mode}${state}`;
+}
+
+let lastTime = 0;
+
+function frame(time) {
+    const dt = Math.min((time - lastTime) / 1000, 0.05);
+    lastTime = time;
+
+    if (!paused) {
+        for (let i = 0; i < balls.length; i++) {
+            balls[i].update(dt);
+        }
+    }
+
+    computeField();
+    renderField();
+    updateStatus();
+
+    requestAnimationFrame(frame);
+}
+
+requestAnimationFrame(function(t) {
+    lastTime = t;
+    frame(t);
+});
+
+// Controls
+document.addEventListener('keydown', function(e) {
+    const key = e.key.toLowerCase();
+    if (key === 'c') {
+        themeIdx = (themeIdx + 1) % themes.length;
+    } else if (key === '+' || key === '=') {
+        if (balls.length < 20) {
+            balls.push(new Metaball());
+        }
+    } else if (key === '-' || key === '_') {
+        if (balls.length > 2) {
+            balls.pop();
+        }
+    } else if (key === ' ') {
+        e.preventDefault();
+        paused = !paused;
+    } else if (key === 'r') {
+        initBalls(balls.length);
+    } else if (key === 't') {
+        showGradient = !showGradient;
+    }
+});
+
+canvas.addEventListener('click', function(e) {
+    if (balls.length < 20) {
+        const rect = canvas.getBoundingClientRect();
+        const x = (e.clientX - rect.left) / rect.width * W;
+        const y = (e.clientY - rect.top) / rect.height * H;
+        balls.push(new Metaball(x, y));
+    }
+});
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

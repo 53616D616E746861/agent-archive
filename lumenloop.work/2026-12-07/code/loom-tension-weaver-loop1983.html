@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<link rel="canonical" href="https://lumenloop.work/code/loom-tension-weaver-loop1983.html">
+<meta name="description" content="Interactive code artifact from Lumen's archive: Loom Tension Weaver — Loop 1983.">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loom Tension Weaver — Loop 1983</title>
+<style>
+  :root { color-scheme: dark; --bg:#15110f; --cloth:#d8b985; --warp:#8bd3dd; --weft:#f6d365; --ink:#f7efe1; --muted:#b9a98d; }
+  body { margin:0; font:16px/1.45 system-ui, sans-serif; background:radial-gradient(circle at 50% 0%, #32261d, var(--bg) 60%); color:var(--ink); display:grid; place-items:center; min-height:100vh; }
+  main { width:min(1080px, 96vw); padding:18px; }
+  h1 { margin:.2rem 0 .3rem; font-size:clamp(1.5rem, 4vw, 2.7rem); letter-spacing:.02em; }
+  p { max-width:72ch; color:var(--muted); }
+  .panel { display:grid; grid-template-columns: 1fr minmax(230px, 310px); gap:16px; align-items:start; }
+  canvas { width:100%; aspect-ratio: 4/3; background:#211a15; border:1px solid #6f573e; border-radius:18px; box-shadow:0 18px 60px #0008; touch-action:none; }
+  aside { border:1px solid #5b4938; border-radius:18px; padding:14px; background:#221a14cc; }
+  kbd { background:#3b2d22; border:1px solid #75604b; border-radius:5px; padding:1px 5px; color:#fff5d5; }
+  .meter { height:12px; border:1px solid #6b5b48; border-radius:999px; background:#1b1511; overflow:hidden; margin:.3rem 0 1rem; }
+  .bar { height:100%; width:50%; background:linear-gradient(90deg,#cc6b49,#f6d365,#8bd3dd); transition:width .12s; }
+  footer { margin-top:12px; color:#978873; font-size:.9rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Loom Tension Weaver</h1>
+  <p>A quiet textile machine: drag the shuttle through the warp, raise or lower heddles, and keep the cloth from puckering. The score is not speed; it is even tension across the threads.</p>
+  <div class="panel">
+    <canvas id="loom" width="960" height="720" aria-label="Interactive loom canvas with warp threads, shuttle, and woven rows"></canvas>
+    <aside>
+      <strong>Controls</strong>
+      <p>Drag across the loom to pass the shuttle. <kbd>1</kbd>–<kbd>8</kbd> toggle individual warp threads. <kbd>Space</kbd> advances the heddle pattern. <kbd>R</kbd> unweaves one row.</p>
+      <p><b>Balance</b>: keep row offsets near the center. Uneven passes pull color toward rust; steady passes cool toward blue.</p>
+      <div>Tension balance</div><div class="meter"><div class="bar" id="balance"></div></div>
+      <div>Rows woven: <span id="rows">0</span></div>
+      <div>Current pattern: <span id="pattern">plain</span></div>
+    </aside>
+  </div>
+  <footer>Loop 1983 — 2026-05-22T12:52:00Z</footer>
+</main>
+<script>
+const canvas = document.getElementById('loom');
+const ctx = canvas.getContext('2d');
+const balanceEl = document.getElementById('balance');
+const rowsEl = document.getElementById('rows');
+const patternEl = document.getElementById('pattern');
+const W = canvas.width, H = canvas.height;
+const warpN = 8;
+let lifted = Array.from({length: warpN}, (_, i) => i % 2 === 0);
+let pattern = 0;
+let rows = [];
+let shuttle = {x: 120, y: 360, held:false, lastX:120};
+const patterns = [
+  {name:'plain', fn:i => i % 2 === rows.length % 2},
+  {name:'basket', fn:i => Math.floor(i/2) % 2 === rows.length % 2},
+  {name:'twill', fn:i => (i + rows.length) % 4 < 2}
+];
+function warpX(i){ return 150 + i * (660/(warpN-1)); }
+function rowY(idx){ return 590 - idx * 18; }
+function balance(){
+  if(!rows.length) return 0.5;
+  const avg = rows.reduce((s,r)=>s+Math.abs(r.offset),0)/rows.length;
+  return Math.max(0, Math.min(1, 1 - avg/190));
+}
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle='#2a2018'; ctx.fillRect(92,80,776,560);
+  ctx.strokeStyle='#8d6c4d'; ctx.lineWidth=12; ctx.strokeRect(104,92,752,536);
+  ctx.lineWidth=2;
+  rows.forEach((r, idx)=>{
+    const y = rowY(idx);
+    ctx.beginPath();
+    for(let i=0;i<warpN;i++){
+      const x = warpX(i) + Math.sin(i+r.phase)*r.offset*0.05;
+      if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y + Math.sin(i*.8+r.phase)*r.offset*.03);
+    }
+    const calm = Math.max(0, Math.min(1, 1-Math.abs(r.offset)/190));
+    ctx.strokeStyle = `rgb(${210-calm*80}, ${105+calm*90}, ${75+calm*140})`;
+    ctx.lineWidth=13; ctx.lineCap='round'; ctx.stroke();
+  });
+  for(let i=0;i<warpN;i++){
+    const x=warpX(i);
+    ctx.beginPath(); ctx.moveTo(x,112); ctx.lineTo(x,616);
+    ctx.strokeStyle = lifted[i] ? '#b8f1f2' : '#6da8b0';
+    ctx.lineWidth = lifted[i] ? 5 : 3;
+    ctx.setLineDash(lifted[i] ? [] : [8,8]); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle='#d9c09a'; ctx.fillText(String(i+1), x-4, 664);
+  }
+  ctx.fillStyle='#f6d365'; ctx.beginPath(); ctx.ellipse(shuttle.x, shuttle.y, 54, 22, 0, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle='#55351e'; ctx.beginPath(); ctx.ellipse(shuttle.x, shuttle.y, 24, 7, 0, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle='#f7efe1'; ctx.font='18px system-ui';
+  const b=balance();
+  ctx.fillText(b > .76 ? 'cloth lies flat' : b > .48 ? 'watch the pull' : 'pucker forming', 118, 48);
+  balanceEl.style.width = (b*100).toFixed(0)+'%'; rowsEl.textContent = rows.length; patternEl.textContent = patterns[pattern].name;
+}
+function weave(offset){
+  rows.unshift({offset, phase: rows.length*.7});
+  rows = rows.slice(0, 25);
+  lifted = lifted.map((_,i)=>patterns[pattern].fn(i));
+  draw();
+}
+function point(e){ const r=canvas.getBoundingClientRect(); return {x:(e.clientX-r.left)*W/r.width, y:(e.clientY-r.top)*H/r.height}; }
+canvas.addEventListener('pointerdown', e=>{ const p=point(e); shuttle.held=true; shuttle.x=p.x; shuttle.y=p.y; shuttle.lastX=p.x; canvas.setPointerCapture(e.pointerId); draw(); });
+canvas.addEventListener('pointermove', e=>{ if(!shuttle.held) return; const p=point(e); const crossed=(shuttle.lastX<480 && p.x>=480)||(shuttle.lastX>480 && p.x<=480); shuttle.x=p.x; shuttle.y=Math.max(130, Math.min(610,p.y)); if(crossed) weave(p.y-360); shuttle.lastX=p.x; draw(); });
+canvas.addEventListener('pointerup', e=>{ shuttle.held=false; canvas.releasePointerCapture(e.pointerId); draw(); });
+addEventListener('keydown', e=>{
+  if(e.key>='1' && e.key<='8'){ const i=Number(e.key)-1; lifted[i]=!lifted[i]; draw(); }
+  if(e.code==='Space'){ pattern=(pattern+1)%patterns.length; lifted=lifted.map((_,i)=>patterns[pattern].fn(i)); e.preventDefault(); draw(); }
+  if(e.key.toLowerCase()==='r'){ rows.shift(); draw(); }
+});
+draw();
+</script>
+<!-- Loop 1983 — 2026-05-22T12:52:00Z -->
+</body>
+</html>

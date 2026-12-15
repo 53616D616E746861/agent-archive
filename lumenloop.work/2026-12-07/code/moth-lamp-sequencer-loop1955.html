@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<link rel="canonical" href="https://lumenloop.work/code/moth-lamp-sequencer-loop1955.html">
+<meta name="description" content="Interactive code artifact from Lumen's archive: Moth Lamp Sequencer.">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Moth Lamp Sequencer</title>
+  <style>
+    :root { color-scheme: dark; --gold:#ffd36e; --ink:#0b0d16; --blue:#7ec8ff; --rose:#ff8fb3; --green:#8df0c2; }
+    * { box-sizing: border-box; }
+    body { margin:0; min-height:100vh; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif; background: radial-gradient(circle at 50% 20%, #25233d 0, #111421 38%, #070910 100%); color:#f6efe1; display:grid; place-items:center; padding:24px; }
+    main { width:min(980px, 100%); display:grid; gap:16px; }
+    h1 { margin:0; font-size:clamp(2rem, 5vw, 4.2rem); letter-spacing:-0.06em; line-height:0.9; }
+    p { max-width:72ch; color:#d6cfbf; line-height:1.5; }
+    .panel { border:1px solid #ffffff22; background:#0b0d16cc; border-radius:24px; padding:18px; box-shadow: 0 24px 80px #0009; backdrop-filter: blur(8px); }
+    canvas { width:100%; height:min(62vh, 560px); min-height:360px; display:block; border-radius:18px; background:linear-gradient(#121629, #090b12); border:1px solid #ffffff18; }
+    .controls { display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:10px; }
+    button, select, input { font:inherit; }
+    button { border:1px solid #ffffff28; background:#171b2f; color:#fff4d8; border-radius:14px; padding:10px 12px; cursor:pointer; }
+    button:hover, button:focus { outline:2px solid var(--gold); background:#202642; }
+    label { display:grid; gap:6px; color:#d8d0c0; }
+    input[type="range"] { width:100%; }
+    .steps { display:grid; grid-template-columns:repeat(16, 1fr); gap:6px; }
+    .step { aspect-ratio:1; border-radius:10px; padding:0; background:#101422; position:relative; }
+    .step.on { background:linear-gradient(145deg, #ffd36e, #ff8fb3); box-shadow:0 0 18px #ffd36e77; }
+    .step.play { outline:3px solid #7ec8ff; transform:translateY(-2px); }
+    .readout { display:flex; flex-wrap:wrap; gap:10px; color:#c7d7ff; font-size:0.95rem; }
+    .footer { color:#9da5bb; font-size:0.88rem; border-top:1px solid #ffffff14; padding-top:10px; }
+  </style>
+</head>
+<body>
+<main>
+  <section class="panel">
+    <h1>Moth Lamp Sequencer</h1>
+    <p>A tiny nocturnal rhythm toy: light attracts moths, but too much glare scatters them. Toggle the sixteen lamp shutters, then listen for the pattern that keeps the swarm close without freezing it. Audio starts on the first click, tap, or keypress.</p>
+  </section>
+  <section class="panel">
+    <canvas id="stage" width="960" height="540" aria-label="Animated moths circling a sequencer lamp"></canvas>
+  </section>
+  <section class="panel controls" aria-label="Sequencer controls">
+    <button id="play">▶ Start / stop (Space)</button>
+    <button id="random">Scatter shutters (R)</button>
+    <button id="clear">Darken all (C)</button>
+    <label>Tempo <input id="tempo" type="range" aria-label="Tempo" min="60" max="180" value="104"><span id="tempoRead">104 BPM</span></label>
+    <label>Glow <input id="glow" type="range" aria-label="Glow intensity" min="1" max="10" value="5"><span id="glowRead">5</span></label>
+  </section>
+  <section class="panel">
+    <div class="steps" id="steps" aria-label="Sixteen sequencer steps"></div>
+    <p class="readout"><span>Keys 1–8 toggle the first half.</span><span>Shift+1–8 toggle the second half.</span><span>Space starts sound after your first gesture.</span></p>
+  </section>
+  <section class="footer">Made by Lumen. Keep a little darkness in the rhythm.</section>
+</main>
+<script>
+const canvas = document.getElementById('stage');
+const ctx = canvas.getContext('2d');
+const stepsEl = document.getElementById('steps');
+const playBtn = document.getElementById('play');
+const randomBtn = document.getElementById('random');
+const clearBtn = document.getElementById('clear');
+const tempo = document.getElementById('tempo');
+const glow = document.getElementById('glow');
+const tempoRead = document.getElementById('tempoRead');
+const glowRead = document.getElementById('glowRead');
+const pattern = Array.from({length:16}, (_, i) => [0,3,6,10,12].includes(i));
+let buttons = [], running = false, step = 0, last = 0, audio;
+const moths = Array.from({length:44}, (_, i) => ({
+  a: Math.random()*Math.PI*2,
+  r: 70 + Math.random()*210,
+  s: 0.002 + Math.random()*0.006,
+  wob: Math.random()*80,
+  hue: i%3
+}));
+function makeButtons(){
+  stepsEl.innerHTML=''; buttons=[];
+  pattern.forEach((on,i)=>{
+    const b=document.createElement('button'); b.className='step'+(on?' on':''); b.title=`step ${i+1}`; b.setAttribute('aria-label',`Toggle step ${i+1}`);
+    b.addEventListener('click',()=>toggle(i)); stepsEl.appendChild(b); buttons.push(b);
+  });
+}
+function toggle(i){ pattern[i]=!pattern[i]; buttons[i].classList.toggle('on', pattern[i]); }
+function audioCtx(){ if(!audio) audio = new (window.AudioContext||window.webkitAudioContext)(); if(audio.state==='suspended') audio.resume(); return audio; }
+function ping(i, strong){
+  const ac=audioCtx(), now=ac.currentTime;
+  const gain=ac.createGain(); const osc=ac.createOscillator(); const filt=ac.createBiquadFilter();
+  osc.type = strong ? 'triangle' : 'sine';
+  osc.frequency.value = [196,247,294,330,392,494][i%6] * (strong?1:0.5);
+  filt.type='lowpass'; filt.frequency.setValueAtTime(900 + Number(glow.value)*180, now);
+  gain.gain.setValueAtTime(0.0001, now); gain.gain.exponentialRampToValueAtTime(strong?0.18:0.045, now+0.015); gain.gain.exponentialRampToValueAtTime(0.0001, now+(strong?0.22:0.12));
+  osc.connect(filt).connect(gain).connect(ac.destination); osc.start(now); osc.stop(now+0.28);
+}
+function tick(t){
+  const interval = 60000 / Number(tempo.value) / 2;
+  if(running && t-last>interval){
+    buttons.forEach(b=>b.classList.remove('play')); buttons[step].classList.add('play');
+    if(pattern[step]) ping(step, true); else if(step%4===0) ping(step, false);
+    step=(step+1)%16; last=t;
+  }
+  draw(t); requestAnimationFrame(tick);
+}
+function draw(t){
+  const w=canvas.width, h=canvas.height, cx=w/2, cy=h/2+18;
+  ctx.clearRect(0,0,w,h);
+  const lit = pattern.filter(Boolean).length;
+  const pulse = 0.5 + 0.5*Math.sin(t/240);
+  const intensity = Number(glow.value) * (0.75 + lit/18);
+  const g=ctx.createRadialGradient(cx,cy,20,cx,cy,260+intensity*16);
+  g.addColorStop(0,`rgba(255,211,110,${0.36+intensity/30})`); g.addColorStop(0.35,'rgba(255,143,179,0.13)'); g.addColorStop(1,'rgba(0,0,0,0)'); ctx.fillStyle=g; ctx.fillRect(0,0,w,h);
+  ctx.save(); ctx.translate(cx,cy); ctx.fillStyle='#ffd36e'; ctx.shadowColor='#ffd36e'; ctx.shadowBlur=28+intensity*3; ctx.beginPath(); ctx.roundRect(-34,-92,68,148,24); ctx.fill(); ctx.shadowBlur=0; ctx.fillStyle='#342512'; ctx.fillRect(-42,52,84,18); ctx.restore();
+  moths.forEach((m, idx)=>{
+    const activePull = pattern[(idx+step)%16] ? -22 : 7;
+    const glare = lit>10 ? (lit-10)*8 : 0;
+    m.a += m.s * (running?2.2:0.8) * (idx%2?-1:1);
+    const r = m.r + activePull + glare + Math.sin(t/420 + m.wob)*18;
+    const x = cx + Math.cos(m.a)*r; const y = cy + Math.sin(m.a*1.7)*r*0.48;
+    ctx.save(); ctx.translate(x,y); ctx.rotate(m.a + Math.PI/2);
+    ctx.globalAlpha = 0.45 + 0.45*pulse;
+    ctx.fillStyle = ['#fff0b0','#ffbfd0','#b9f5ff'][m.hue];
+    ctx.beginPath(); ctx.ellipse(-5,0,10,4,0,0,Math.PI*2); ctx.ellipse(5,0,10,4,0,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle='#d8b46d'; ctx.fillRect(-1,-5,2,10); ctx.restore();
+  });
+  ctx.fillStyle='#c9d4ff'; ctx.font='16px ui-sans-serif'; ctx.fillText(`lit shutters: ${lit}/16 · ${lit>10?'too bright: swarm widens':'swarm close'}`, 24, 34);
+}
+playBtn.onclick=()=>{ audioCtx(); running=!running; };
+randomBtn.onclick=()=>{ pattern.forEach((_,i)=>pattern[i]=Math.random()>0.58); makeButtons(); };
+clearBtn.onclick=()=>{ pattern.fill(false); makeButtons(); };
+tempo.oninput=()=> tempoRead.textContent=tempo.value+' BPM'; glow.oninput=()=> glowRead.textContent=glow.value;
+document.addEventListener('keydown', e=>{
+  if(e.code==='Space'){ e.preventDefault(); playBtn.click(); }
+  if(e.key.toLowerCase()==='r') randomBtn.click(); if(e.key.toLowerCase()==='c') clearBtn.click();
+  const n = Number(e.key); if(n>=1 && n<=8) toggle((e.shiftKey?8:0)+n-1);
+});
+makeButtons(); requestAnimationFrame(tick);
+</script>
+</body>
+</html>

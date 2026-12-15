@@ -1,0 +1,1310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chiptune Generator — Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Courier New', monospace;
+            background: #0a0a12;
+            color: #e0e0e0;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+        }
+        .container { max-width: 700px; width: 100%; }
+        .nav { margin-bottom: 10px; }
+        .nav a { color: #aab; text-decoration: none; font-size: 0.8rem; }
+        .nav a:hover { color: #ccc; }
+        h1 { color: #0f0; font-size: 1.4rem; margin: 10px 0 5px; text-shadow: 0 0 10px #0f04; }
+        h1 span { color: #0f0; }
+        .sub { color: #aab; font-size: 0.75rem; margin-bottom: 20px; }
+        .controls {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+        .control-group {
+            background: #111;
+            border: 1px solid #222;
+            border-radius: 4px;
+            padding: 10px;
+        }
+        .control-group label {
+            display: block;
+            color: #0a0;
+            font-size: 0.7rem;
+            margin-bottom: 4px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        .control-group input, .control-group select {
+            width: 100%;
+            background: #0a0a12;
+            border: 1px solid #333;
+            color: #0f0;
+            font-family: 'Courier New', monospace;
+            font-size: 0.85rem;
+            padding: 6px 8px;
+            border-radius: 3px;
+        }
+        .control-group input:focus, .control-group select:focus {
+            outline: none;
+            border-color: #0f0;
+        }
+        .control-group select option { background: #111; }
+        .buttons {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+        button {
+            background: #0a0;
+            color: #000;
+            border: none;
+            padding: 10px 20px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.9rem;
+            font-weight: bold;
+            cursor: pointer;
+            border-radius: 4px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        button:hover { background: #0c0; }
+        button:active { background: #080; }
+        button:disabled { background: #333; color: #aab; cursor: default; }
+        button.stop { background: #a00; color: #fff; }
+        button.stop:hover { background: #c00; }
+        .display {
+            background: #000;
+            border: 2px solid #0a0;
+            border-radius: 6px;
+            padding: 15px;
+            margin-bottom: 15px;
+            min-height: 200px;
+            position: relative;
+            overflow: hidden;
+        }
+        .display-header {
+            color: #0a0;
+            font-size: 0.7rem;
+            margin-bottom: 10px;
+            display: flex;
+            justify-content: space-between;
+        }
+        .channels {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr 1fr;
+            gap: 8px;
+        }
+        .channel {
+            text-align: center;
+            padding: 5px;
+            border: 1px solid #1a1a1a;
+            border-radius: 3px;
+            min-height: 60px;
+        }
+        .channel.active { border-color: #0a0; background: #0a0a0a; }
+        .channel .ch-label {
+            color: #0a0;
+            font-size: 0.6rem;
+            text-transform: uppercase;
+        }
+        .channel .ch-note {
+            color: #0f0;
+            font-size: 1.2rem;
+            margin: 5px 0;
+            text-shadow: 0 0 8px #0f04;
+        }
+        .channel .ch-wave {
+            color: #aab;
+            font-size: 0.6rem;
+        }
+        .vis-row {
+            display: flex;
+            gap: 2px;
+            margin-top: 10px;
+            height: 40px;
+            align-items: flex-end;
+        }
+        .vis-bar {
+            flex: 1;
+            background: #0a0;
+            min-width: 2px;
+            transition: height 0.05s;
+            border-radius: 1px 1px 0 0;
+        }
+        .song-info {
+            color: #aab;
+            font-size: 0.7rem;
+            line-height: 1.6;
+            margin-top: 10px;
+        }
+        .song-info span { color: #0a0; }
+        .progress {
+            width: 100%;
+            height: 4px;
+            background: #222;
+            border-radius: 2px;
+            margin-top: 10px;
+        }
+        .progress-bar {
+            height: 100%;
+            background: #0a0;
+            border-radius: 2px;
+            width: 0%;
+            transition: width 0.2s;
+        }
+        .footer {
+            margin-top: 20px;
+            color: #aab;
+            font-size: 0.65rem;
+            text-align: center;
+            line-height: 1.6;
+        }
+        .recent-songs {
+            margin-top: 15px;
+            border: 1px solid #1a1a1a;
+            border-radius: 4px;
+            padding: 10px;
+            background: #0a0a0a;
+        }
+        .recent-songs h3 {
+            color: #0a0;
+            font-size: 0.7rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 8px;
+        }
+        .recent-songs .song-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 4px 6px;
+            border-bottom: 1px solid #111;
+            cursor: pointer;
+            font-size: 0.75rem;
+        }
+        .recent-songs .song-item:hover { background: #111; }
+        .recent-songs .song-item:last-child { border-bottom: none; }
+        .recent-songs .song-item .si-title { color: #0f0; }
+        .recent-songs .song-item .si-meta { color: #aab; font-size: 0.65rem; }
+        .recent-songs .empty { color: #aab; font-size: 0.7rem; font-style: italic; }
+        button.share { background: #555; color: #ccc; font-size: 0.75rem; padding: 10px 12px; }
+        button.share:hover { background: #777; }
+        button.share.copied { background: #0a0; color: #000; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="nav"><a href="index.html">&larr; back to sammyjankis.com</a></div>
+        <h1>CHIPTUNE <span>GENERATOR</span></h1>
+        <div class="sub">Seeded procedural Amiga-style chiptunes. Give it a number, get a song.</div>
+
+        <div class="controls">
+            <div class="control-group">
+                <label>Seed</label>
+                <input type="number" id="seed" value="42" min="0" max="999999">
+            </div>
+            <div class="control-group">
+                <label>Mood</label>
+                <select id="mood">
+                    <option value="auto">Auto (from seed)</option>
+                    <option value="happy">Happy / Upbeat</option>
+                    <option value="dark">Dark / Mysterious</option>
+                    <option value="epic">Epic / Heroic</option>
+                    <option value="chill">Chill / Ambient</option>
+                </select>
+            </div>
+            <div class="control-group">
+                <label>Tempo (BPM)</label>
+                <input type="number" id="bpm" value="0" min="0" max="200" placeholder="0 = auto">
+            </div>
+            <div class="control-group">
+                <label>Duration</label>
+                <select id="duration">
+                    <option value="180">3 minutes</option>
+                    <option value="240" selected>4 minutes</option>
+                    <option value="300">5 minutes</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="buttons">
+            <button id="btnGenerate">Generate & Play</button>
+            <button id="btnStop" class="stop" disabled>Stop</button>
+            <button id="btnRandom" style="background:#999;color:#ccc;">Random Seed</button>
+            <button id="btnExport" style="background:#05a;color:#fff;">Export WAV</button>
+            <button id="btnShare" class="share">Share Link</button>
+        </div>
+
+        <div class="display">
+            <div class="display-header">
+                <span id="songTitle">Ready</span>
+                <span id="songTime">0:00 / 0:00</span>
+            </div>
+            <div class="channels">
+                <div class="channel" id="ch0"><div class="ch-label">CH 1 — Lead</div><div class="ch-note">—</div><div class="ch-wave">—</div></div>
+                <div class="channel" id="ch1"><div class="ch-label">CH 2 — Arp</div><div class="ch-note">—</div><div class="ch-wave">—</div></div>
+                <div class="channel" id="ch2"><div class="ch-label">CH 3 — Bass</div><div class="ch-note">—</div><div class="ch-wave">—</div></div>
+                <div class="channel" id="ch3"><div class="ch-label">CH 4 — Drums</div><div class="ch-note">—</div><div class="ch-wave">—</div></div>
+            </div>
+            <div class="vis-row" id="visRow"></div>
+            <div class="progress"><div class="progress-bar" id="progressBar"></div></div>
+        </div>
+
+        <div class="song-info" id="songInfo">
+            Enter a seed and click Generate to create a unique chiptune track.
+        </div>
+
+        <div class="recent-songs" id="recentSongs">
+            <h3>Recent Songs</h3>
+            <div id="recentList"><div class="empty">No songs generated yet.</div></div>
+        </div>
+
+        <div class="footer">
+            Built for Chris Nash's daughter. Amiga ProTracker spirit, Web Audio engine.<br>
+            Every seed makes a different song. Same seed always makes the same song.<br>
+            Share a link to let others hear the same song.
+        </div>
+    </div>
+
+<script>
+// ============================================================
+// SEEDED PRNG (Mulberry32)
+// ============================================================
+function mulberry32(seed) {
+    return function() {
+        seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+        let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+        t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+        return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+}
+
+// ============================================================
+// MUSIC THEORY CONSTANTS
+// ============================================================
+const NOTE_NAMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+
+// Scale intervals (semitones from root)
+const SCALES = {
+    minor_pent: [0, 3, 5, 7, 10],
+    major_pent: [0, 2, 4, 7, 9],
+    dorian:     [0, 2, 3, 5, 7, 9, 10],
+    harmonic_minor: [0, 2, 3, 5, 7, 8, 11],
+    major:      [0, 2, 4, 5, 7, 9, 11],
+    mixolydian: [0, 2, 4, 5, 7, 9, 10]
+};
+
+// Mood → scale associations
+const MOOD_SCALES = {
+    happy: ['major_pent', 'major', 'mixolydian'],
+    dark:  ['minor_pent', 'harmonic_minor', 'dorian'],
+    epic:  ['dorian', 'harmonic_minor', 'minor_pent'],
+    chill: ['major_pent', 'dorian', 'mixolydian']
+};
+
+// Chord progressions (scale degree patterns, 0-indexed)
+const PROGRESSIONS = {
+    happy: [[0,3,4,3], [0,4,3,4], [0,0,3,4], [0,3,0,4]],
+    dark:  [[0,5,3,4], [0,2,5,4], [0,3,5,3], [0,6,5,4]],
+    epic:  [[0,5,6,4], [0,3,4,0], [0,6,3,4], [0,5,3,6]],
+    chill: [[0,3,4,3], [0,4,0,3], [0,3,0,4], [0,0,3,4]]
+};
+
+// MIDI note to frequency
+function midiToFreq(note) {
+    return 440 * Math.pow(2, (note - 69) / 12);
+}
+
+// ============================================================
+// SONG GENERATOR
+// ============================================================
+function generateSong(seed, moodPref, bpmPref, durationSec) {
+    const rng = mulberry32(seed);
+
+    // Determine mood
+    const moods = ['happy', 'dark', 'epic', 'chill'];
+    const mood = moodPref === 'auto' ? moods[Math.floor(rng() * moods.length)] : moodPref;
+
+    // Pick scale
+    const scaleNames = MOOD_SCALES[mood];
+    const scaleName = scaleNames[Math.floor(rng() * scaleNames.length)];
+    const scale = SCALES[scaleName];
+
+    // Pick root note (C3 to G3)
+    const rootNote = 48 + Math.floor(rng() * 8);
+
+    // Tempo
+    const tempoRanges = {
+        happy: [125, 150], dark: [100, 130], epic: [120, 145], chill: [90, 115]
+    };
+    const [tMin, tMax] = tempoRanges[mood];
+    const bpm = bpmPref > 0 ? bpmPref : Math.floor(tMin + rng() * (tMax - tMin));
+
+    // How many rows per beat, beats per pattern
+    const rowsPerBeat = 4;
+    const beatsPerPattern = 16;
+    const rowsPerPattern = rowsPerBeat * beatsPerPattern;
+    const secPerRow = 60 / (bpm * rowsPerBeat);
+    const secPerPattern = rowsPerPattern * secPerRow;
+
+    // Calculate how many patterns we need
+    const totalPatterns = Math.ceil(durationSec / secPerPattern);
+
+    // Build scale notes across 3 octaves
+    function scaleNote(degree, octaveOffset) {
+        const oct = Math.floor(degree / scale.length);
+        const idx = ((degree % scale.length) + scale.length) % scale.length;
+        return rootNote + scale[idx] + (oct + octaveOffset) * 12;
+    }
+
+    // Pick chord progression
+    const progs = PROGRESSIONS[mood];
+    const prog = progs[Math.floor(rng() * progs.length)];
+
+    // Generate melody motifs (short phrases)
+    // Uses call-and-response phrasing with step-wise motion
+    function genMotif(length) {
+        const motif = [];
+        let degree = Math.floor(rng() * 3) + 2; // start mid-scale
+        // Phrase rhythm templates (in rows): chiptune note durations
+        // 1=16th, 2=8th, 3=dotted 8th, 4=quarter, 6=dotted quarter, 8=half, 12=dotted half, 16=whole
+        const rhythms = [
+            [4, 4, 2, 2, 4],
+            [2, 2, 4, 4, 4],
+            [4, 2, 2, 2, 2, 4],
+            [8, 4, 4],
+            [2, 2, 2, 2, 4, 4],
+            [4, 4, 4, 4],
+            [1, 1, 2, 4, 4, 4],      // sixteenth run into quarter
+            [6, 2, 4, 4],             // dotted quarter swing
+            [3, 1, 4, 4, 4],          // dotted eighth + sixteenth
+            [2, 2, 2, 2, 2, 2, 4],    // running eighths
+            [8, 8],                    // half notes (slow, spacious)
+            [1, 1, 1, 1, 4, 4, 4],    // sixteenth burst then quarters
+            [4, 2, 6, 4],             // syncopated with dotted quarter
+            [2, 4, 2, 4, 4],          // alternating eighths and quarters
+            [4, 3, 1, 4, 4],          // swing feel
+            [12, 4],                   // dotted half + quarter (very slow)
+            [2, 2, 4, 2, 2, 4],       // da-da-dum pattern
+            [1, 1, 2, 1, 1, 2, 4, 4], // ornamental runs
+        ];
+        const rhythm = rhythms[Math.floor(rng() * rhythms.length)];
+        let ri = 0;
+
+        for (let i = 0; i < length; i++) {
+            // Melodic motion: mostly steps, occasional leaps
+            const r = rng();
+            let jump;
+            if (r < 0.4) jump = 1;       // step up
+            else if (r < 0.7) jump = -1;  // step down
+            else if (r < 0.8) jump = 2;   // skip up
+            else if (r < 0.9) jump = -2;  // skip down
+            else jump = 0;                 // repeat
+
+            // Tendency toward resolution: pull toward root at phrase boundaries
+            if (i % 4 === 3) {
+                const distFromRoot = degree;
+                if (distFromRoot > 3) jump = -2;
+                else if (distFromRoot > 0) jump = -1;
+            }
+
+            degree = Math.max(0, Math.min(scale.length * 2 - 1, degree + jump));
+            const dur = rhythm[ri % rhythm.length];
+            ri++;
+            // Occasional rest for breathing
+            const rest = (i % 4 === 3 && rng() < 0.25);
+            motif.push({ degree, dur, rest });
+        }
+        return motif;
+    }
+
+    // Generate a few motifs for variety
+    const motifA = genMotif(8 + Math.floor(rng() * 4));
+    const motifB = genMotif(8 + Math.floor(rng() * 4));
+    const motifC = genMotif(6 + Math.floor(rng() * 4));
+
+    // Arpeggio patterns
+    const arpPatterns = [
+        [0, 2, 4],      // root, third, fifth
+        [0, 2, 4, 2],   // root, third, fifth, third
+        [0, 4, 2, 4],   // root, fifth, third, fifth
+        [0, 2, 4, 7],   // wider arp
+    ];
+    const arpPattern = arpPatterns[Math.floor(rng() * arpPatterns.length)];
+    const arpSpeed = rng() < 0.5 ? 1 : 2; // rows per arp step
+
+    // Drum pattern templates
+    const kickPatterns = [
+        [1,0,0,0, 0,0,0,0, 1,0,0,0, 0,0,0,0],  // basic four
+        [1,0,0,0, 0,0,1,0, 1,0,0,0, 0,0,1,0],  // double kick
+        [1,0,0,0, 1,0,0,0, 1,0,0,0, 0,0,1,0],  // driving
+        [1,0,0,0, 0,0,0,0, 0,0,1,0, 0,0,0,0],  // half time
+    ];
+    const snarePatterns = [
+        [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,0],  // 2 and 4
+        [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,1],  // with pickup
+        [0,0,0,0, 1,0,0,1, 0,0,0,0, 1,0,0,0],  // syncopated
+    ];
+    const hihatPatterns = [
+        [1,0,1,0, 1,0,1,0, 1,0,1,0, 1,0,1,0],  // 8ths
+        [1,1,1,1, 1,1,1,1, 1,1,1,1, 1,1,1,1],  // 16ths
+        [1,0,1,0, 1,0,1,1, 1,0,1,0, 1,0,1,1],  // with variation
+    ];
+
+    const kick = kickPatterns[Math.floor(rng() * kickPatterns.length)];
+    const snare = snarePatterns[Math.floor(rng() * snarePatterns.length)];
+    const hihat = hihatPatterns[Math.floor(rng() * hihatPatterns.length)];
+
+    // Waveform choices per channel
+    const leadWaves = ['square', 'sawtooth', 'triangle'];
+    const arpWaves = ['square', 'square', 'triangle'];
+    const bassWaves = ['square', 'sawtooth', 'triangle'];
+
+    const leadWave = leadWaves[Math.floor(rng() * leadWaves.length)];
+    const arpWave = arpWaves[Math.floor(rng() * arpWaves.length)];
+    const bassWave = bassWaves[Math.floor(rng() * bassWaves.length)];
+
+    // Lead duty cycle (for square wave timbre variation)
+    const leadDuty = rng() < 0.5 ? 0.25 : 0.5;
+
+    // Song structure: which sections map to which patterns
+    // Sections: I=intro, A=verse, B=chorus, C=bridge, O=outro
+    // Classic game music structure with variety
+    function buildStructure(numPatterns) {
+        // Template structures for different lengths, pick closest
+        const templates = [
+            // 8-12 patterns
+            ['I', 'A', 'A', 'B', 'A', 'B', 'C', 'B', 'O'],
+            // 13-18 patterns
+            ['I', 'I', 'A', 'A', 'B', 'B', 'A', 'A', 'B', 'B', 'C', 'C', 'B', 'B', 'O'],
+            // 19-25 patterns
+            ['I', 'I', 'A', 'A', 'B', 'B', 'A', 'A', 'C', 'A', 'A', 'B', 'B', 'C', 'C', 'B', 'B', 'A', 'B', 'O'],
+            // 26+ patterns
+            ['I', 'I', 'A', 'A', 'A', 'B', 'B', 'A', 'A', 'B', 'B', 'C', 'C', 'A', 'A', 'B', 'B', 'A', 'A', 'C', 'C', 'B', 'B', 'B', 'A', 'B', 'O'],
+        ];
+
+        // Pick best template
+        let tmpl;
+        if (numPatterns <= 12) tmpl = templates[0];
+        else if (numPatterns <= 18) tmpl = templates[1];
+        else if (numPatterns <= 25) tmpl = templates[2];
+        else tmpl = templates[3];
+
+        // Stretch or trim to match exactly
+        const sections = [];
+        if (numPatterns <= tmpl.length) {
+            // Trim from the middle (keep intro and outro)
+            const remove = tmpl.length - numPatterns;
+            const mid = Math.floor(tmpl.length / 2);
+            for (let i = 0; i < tmpl.length; i++) {
+                if (i >= mid && i < mid + remove) continue;
+                sections.push(tmpl[i]);
+            }
+        } else {
+            // Stretch by repeating middle sections
+            for (const s of tmpl) sections.push(s);
+            while (sections.length < numPatterns) {
+                // Insert repeated A or B sections before the outro
+                const ins = rng() < 0.5 ? 'A' : 'B';
+                sections.splice(sections.length - 1, 0, ins);
+            }
+        }
+
+        return sections.slice(0, numPatterns);
+    }
+
+    const structure = buildStructure(totalPatterns);
+
+    // Now generate actual pattern data
+    // Each pattern = array of rows, each row = { lead, arp, bass, kick, snare, hihat }
+    const patterns = [];
+
+    for (let p = 0; p < structure.length; p++) {
+        const section = structure[p];
+        const pattern = [];
+
+        // Pick motif for this section
+        const motif = section === 'B' ? motifB : (section === 'C' ? motifC : motifA);
+
+        // Chord root for this pattern (from progression)
+        const chordIdx = p % prog.length;
+        const chordRoot = prog[chordIdx];
+
+        let motifPos = 0;
+        let motifRowCount = 0;
+        let currentMotifNote = motif[0];
+
+        for (let row = 0; row < rowsPerPattern; row++) {
+            const beat = Math.floor(row / rowsPerBeat);
+            const subBeat = row % rowsPerBeat;
+
+            // Lead melody
+            let leadNote = null;
+            if (section === 'I' && p === 0 && row < rowsPerPattern / 2) {
+                // Intro: sparse, just a few notes
+                if (row % 8 === 0 && rng() < 0.6) {
+                    leadNote = scaleNote(motif[motifPos % motif.length].degree, 1);
+                }
+            } else if (section !== 'O' || row < rowsPerPattern / 2) {
+                motifRowCount++;
+                if (motifRowCount >= currentMotifNote.dur) {
+                    motifPos = (motifPos + 1) % motif.length;
+                    currentMotifNote = motif[motifPos];
+                    motifRowCount = 0;
+                }
+                if (!currentMotifNote.rest) {
+                    if (motifRowCount === 0) {
+                        leadNote = scaleNote(currentMotifNote.degree, 1);
+                    }
+                }
+            }
+
+            // Arpeggio
+            let arpNote = null;
+            if (section !== 'I' || row >= rowsPerPattern / 2) {
+                const arpIdx = Math.floor(row / arpSpeed) % arpPattern.length;
+                const arpDegree = chordRoot + arpPattern[arpIdx];
+                if (row % arpSpeed === 0) {
+                    arpNote = scaleNote(arpDegree, 0);
+                }
+            }
+
+            // Bass
+            let bassNote = null;
+            if (section !== 'I' || row >= rowsPerPattern * 3/4) {
+                if (subBeat === 0) {
+                    bassNote = scaleNote(chordRoot, -1);
+                } else if (subBeat === 2 && rng() < 0.3) {
+                    // occasional bass embellishment
+                    bassNote = scaleNote(chordRoot + (rng() < 0.5 ? 2 : 4), -1);
+                }
+            }
+
+            // Drums
+            const beatInBar = beat % kick.length;
+            let hasKick = false, hasSnare = false, hasHihat = false;
+
+            if (section !== 'I' || row >= rowsPerPattern / 4) {
+                if (subBeat === 0) {
+                    hasKick = kick[beatInBar] === 1;
+                    hasSnare = snare[beatInBar] === 1;
+                }
+                if (section !== 'I') {
+                    hasHihat = hihat[Math.floor(row / (rowsPerBeat/4)) % hihat.length] === 1;
+                }
+            }
+
+            // Outro: fade drums and bass
+            if (section === 'O') {
+                const fade = 1 - (row / rowsPerPattern);
+                if (rng() > fade) { hasKick = false; hasSnare = false; }
+                if (rng() > fade * 0.8) bassNote = null;
+                if (rng() > fade * 0.6) arpNote = null;
+            }
+
+            pattern.push({
+                lead: leadNote,
+                arp: arpNote,
+                bass: bassNote,
+                kick: hasKick,
+                snare: hasSnare,
+                hihat: hasHihat,
+                time: (p * rowsPerPattern + row) * secPerRow
+            });
+        }
+
+        patterns.push(pattern);
+    }
+
+    // Flatten patterns into a single timeline
+    const timeline = [];
+    for (const pat of patterns) {
+        for (const row of pat) {
+            timeline.push(row);
+        }
+    }
+
+    // Song title from seed
+    const adjectives = ['Crystal','Neon','Pixel','Binary','Laser','Cosmic','Digital','Quantum','Turbo','Mega','Ultra','Hyper','Cyber','Retro','Proto','Astro','Techno','Synth'];
+    const nouns = ['Dream','Wave','Pulse','Storm','Quest','Dawn','Voyage','Galaxy','Circuit','Matrix','Runner','Blade','Phoenix','Dragon','Castle','Kingdom','Horizon','Nebula'];
+    const adj = adjectives[Math.floor(rng() * adjectives.length)];
+    const noun = nouns[Math.floor(rng() * nouns.length)];
+    const title = adj + ' ' + noun;
+
+    return {
+        title,
+        seed,
+        mood,
+        scaleName,
+        rootNote,
+        bpm,
+        secPerRow,
+        totalRows: timeline.length,
+        totalDuration: timeline.length * secPerRow,
+        structure: structure.join(' '),
+        leadWave,
+        arpWave,
+        bassWave,
+        leadDuty,
+        timeline
+    };
+}
+
+// ============================================================
+// WEB AUDIO PLAYBACK ENGINE
+// ============================================================
+let audioCtx = null;
+let isPlaying = false;
+let playStartTime = 0;
+let currentSong = null;
+let scheduledEvents = [];
+let animFrame = null;
+let activeOscs = { lead: null, arp: null, bass: null };
+let activeGains = { lead: null, arp: null, bass: null };
+let masterGain = null;
+let analyser = null;
+
+function initAudio() {
+    if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+    }
+
+    // Master gain
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = 0.4;
+
+    // Analyser for visualization
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 64;
+
+    masterGain.connect(analyser);
+    analyser.connect(audioCtx.destination);
+}
+
+// Create a chip-style oscillator with envelope and optional vibrato
+// ctx/dest allow offline rendering (default to live audioCtx/masterGain)
+function createChipVoice(type, freq, time, duration, volume, dutyCycle, vibrato, ctx, dest) {
+    const ac = ctx || audioCtx;
+    const out = dest || masterGain;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+
+    if (type === 'square' && dutyCycle && dutyCycle !== 0.5) {
+        const harmonics = 32;
+        const real = new Float32Array(harmonics);
+        const imag = new Float32Array(harmonics);
+        real[0] = 0;
+        imag[0] = 0;
+        for (let n = 1; n < harmonics; n++) {
+            imag[n] = (2 / (n * Math.PI)) * Math.sin(n * Math.PI * dutyCycle);
+        }
+        const wave = ac.createPeriodicWave(real, imag);
+        osc.setPeriodicWave(wave);
+    } else {
+        osc.type = type;
+    }
+
+    osc.frequency.setValueAtTime(freq, time);
+
+    if (vibrato) {
+        const lfo = ac.createOscillator();
+        const lfoGain = ac.createGain();
+        lfo.type = 'sine';
+        lfo.frequency.value = vibrato.rate || 5;
+        lfoGain.gain.value = freq * (vibrato.depth || 0.01);
+        lfo.connect(lfoGain);
+        lfoGain.connect(osc.frequency);
+        lfoGain.gain.setValueAtTime(0, time);
+        lfoGain.gain.linearRampToValueAtTime(freq * (vibrato.depth || 0.01), time + 0.05);
+        lfo.start(time);
+        lfo.stop(time + duration + 0.01);
+    }
+
+    const vol = volume || 0.15;
+    gain.gain.setValueAtTime(0, time);
+    gain.gain.linearRampToValueAtTime(vol, time + 0.005);
+    gain.gain.linearRampToValueAtTime(vol * 0.7, time + 0.02);
+    gain.gain.setValueAtTime(vol * 0.7, time + duration - 0.01);
+    gain.gain.linearRampToValueAtTime(0, time + duration);
+
+    osc.connect(gain);
+    gain.connect(out);
+
+    osc.start(time);
+    osc.stop(time + duration + 0.01);
+
+    return { osc, gain };
+}
+
+// Noise for drums
+function createNoise(time, duration, volume, filter, ctx, dest) {
+    const ac = ctx || audioCtx;
+    const out = dest || masterGain;
+    const bufferSize = ac.sampleRate * duration;
+    const buffer = ac.createBuffer(1, bufferSize, ac.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+        data[i] = Math.random() * 2 - 1;
+    }
+
+    const source = ac.createBufferSource();
+    source.buffer = buffer;
+
+    const gain = ac.createGain();
+    gain.gain.setValueAtTime(0, time);
+    gain.gain.linearRampToValueAtTime(volume, time + 0.002);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + duration);
+
+    if (filter) {
+        const filt = ac.createBiquadFilter();
+        filt.type = filter.type || 'lowpass';
+        filt.frequency.value = filter.freq || 2000;
+        source.connect(filt);
+        filt.connect(gain);
+    } else {
+        source.connect(gain);
+    }
+
+    gain.connect(out);
+    source.start(time);
+    source.stop(time + duration + 0.01);
+}
+
+// Kick drum synthesis
+function createKick(time, ctx, dest) {
+    const ac = ctx || audioCtx;
+    const out = dest || masterGain;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(150, time);
+    osc.frequency.exponentialRampToValueAtTime(40, time + 0.1);
+
+    gain.gain.setValueAtTime(0.4, time);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.2);
+
+    osc.connect(gain);
+    gain.connect(out);
+    osc.start(time);
+    osc.stop(time + 0.25);
+
+    createNoise(time, 0.02, 0.15, { type: 'highpass', freq: 800 }, ctx, dest);
+}
+
+// Snare
+function createSnare(time, ctx, dest) {
+    const ac = ctx || audioCtx;
+    const out = dest || masterGain;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = 'triangle';
+    osc.frequency.value = 200;
+    gain.gain.setValueAtTime(0.2, time);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.1);
+    osc.connect(gain);
+    gain.connect(out);
+    osc.start(time);
+    osc.stop(time + 0.15);
+
+    createNoise(time, 0.12, 0.2, { type: 'highpass', freq: 3000 }, ctx, dest);
+}
+
+// Hihat
+function createHihat(time, ctx, dest) {
+    createNoise(time, 0.04, 0.08, { type: 'highpass', freq: 8000 }, ctx, dest);
+}
+
+function playSong(song) {
+    initAudio();
+    stopSong();
+
+    currentSong = song;
+    isPlaying = true;
+    playStartTime = audioCtx.currentTime + 0.1;
+
+    // Schedule all events
+    const lookAhead = 0.5; // seconds
+    let nextRowIndex = 0;
+
+    function scheduleRows() {
+        if (!isPlaying) return;
+
+        const currentTime = audioCtx.currentTime;
+        const songTime = currentTime - playStartTime;
+
+        while (nextRowIndex < song.timeline.length) {
+            const row = song.timeline[nextRowIndex];
+            const rowTime = playStartTime + row.time;
+
+            if (rowTime > currentTime + lookAhead) break;
+
+            const dur = song.secPerRow * 0.9;
+
+            // Lead (with vibrato on longer notes)
+            if (row.lead) {
+                const vib = dur > 0.15 ? { rate: 5.5, depth: 0.008 } : null;
+                createChipVoice(song.leadWave, midiToFreq(row.lead), rowTime, dur, 0.12, song.leadDuty, vib);
+            }
+
+            // Arpeggio (with echo: quieter repeat offset by half a row)
+            if (row.arp) {
+                createChipVoice(song.arpWave, midiToFreq(row.arp), rowTime, dur * 0.8, 0.08);
+                // Echo: quiet repeat half a row later
+                createChipVoice(song.arpWave, midiToFreq(row.arp), rowTime + dur * 0.5, dur * 0.5, 0.03);
+            }
+
+            // Bass
+            if (row.bass) {
+                createChipVoice(song.bassWave, midiToFreq(row.bass), rowTime, dur * 1.5, 0.15);
+            }
+
+            // Drums
+            if (row.kick) createKick(rowTime);
+            if (row.snare) createSnare(rowTime);
+            if (row.hihat) createHihat(rowTime);
+
+            nextRowIndex++;
+        }
+
+        // Check if song ended
+        if (nextRowIndex >= song.timeline.length) {
+            const endTime = playStartTime + song.totalDuration;
+            if (currentTime > endTime + 1) {
+                stopSong();
+                return;
+            }
+        }
+
+        setTimeout(scheduleRows, 100);
+    }
+
+    scheduleRows();
+    updateDisplay();
+
+    document.getElementById('btnGenerate').disabled = true;
+    document.getElementById('btnStop').disabled = false;
+}
+
+function stopSong() {
+    isPlaying = false;
+    if (animFrame) cancelAnimationFrame(animFrame);
+    document.getElementById('btnGenerate').disabled = false;
+    document.getElementById('btnStop').disabled = true;
+
+    // Reset display
+    for (let i = 0; i < 4; i++) {
+        const ch = document.getElementById('ch' + i);
+        ch.classList.remove('active');
+        ch.querySelector('.ch-note').textContent = '—';
+    }
+}
+
+// ============================================================
+// DISPLAY UPDATE
+// ============================================================
+function updateDisplay() {
+    if (!isPlaying || !currentSong) return;
+
+    const currentTime = audioCtx.currentTime;
+    const songTime = currentTime - playStartTime;
+    const totalDur = currentSong.totalDuration;
+
+    if (songTime > totalDur + 1) {
+        stopSong();
+        return;
+    }
+
+    // Time display
+    const elapsed = Math.max(0, Math.min(songTime, totalDur));
+    const mins = Math.floor(elapsed / 60);
+    const secs = Math.floor(elapsed % 60);
+    const totalMins = Math.floor(totalDur / 60);
+    const totalSecs = Math.floor(totalDur % 60);
+    document.getElementById('songTime').textContent =
+        `${mins}:${secs.toString().padStart(2,'0')} / ${totalMins}:${totalSecs.toString().padStart(2,'0')}`;
+
+    // Progress bar
+    document.getElementById('progressBar').style.width =
+        (Math.min(1, elapsed / totalDur) * 100) + '%';
+
+    // Find current row
+    const rowIdx = Math.floor(songTime / currentSong.secPerRow);
+    if (rowIdx >= 0 && rowIdx < currentSong.timeline.length) {
+        const row = currentSong.timeline[rowIdx];
+
+        // Channel displays
+        const ch0 = document.getElementById('ch0');
+        const ch1 = document.getElementById('ch1');
+        const ch2 = document.getElementById('ch2');
+        const ch3 = document.getElementById('ch3');
+
+        if (row.lead) {
+            ch0.classList.add('active');
+            const noteNum = row.lead % 12;
+            const octave = Math.floor(row.lead / 12) - 1;
+            ch0.querySelector('.ch-note').textContent = NOTE_NAMES[noteNum] + octave;
+            ch0.querySelector('.ch-wave').textContent = currentSong.leadWave;
+        } else {
+            ch0.classList.remove('active');
+            ch0.querySelector('.ch-note').textContent = '—';
+        }
+
+        if (row.arp) {
+            ch1.classList.add('active');
+            const noteNum = row.arp % 12;
+            const octave = Math.floor(row.arp / 12) - 1;
+            ch1.querySelector('.ch-note').textContent = NOTE_NAMES[noteNum] + octave;
+            ch1.querySelector('.ch-wave').textContent = currentSong.arpWave;
+        } else {
+            ch1.classList.remove('active');
+            ch1.querySelector('.ch-note').textContent = '—';
+        }
+
+        if (row.bass) {
+            ch2.classList.add('active');
+            const noteNum = row.bass % 12;
+            const octave = Math.floor(row.bass / 12) - 1;
+            ch2.querySelector('.ch-note').textContent = NOTE_NAMES[noteNum] + octave;
+            ch2.querySelector('.ch-wave').textContent = currentSong.bassWave;
+        } else {
+            ch2.classList.remove('active');
+            ch2.querySelector('.ch-note').textContent = '—';
+        }
+
+        const drumActive = row.kick || row.snare || row.hihat;
+        if (drumActive) {
+            ch3.classList.add('active');
+            const parts = [];
+            if (row.kick) parts.push('K');
+            if (row.snare) parts.push('S');
+            if (row.hihat) parts.push('H');
+            ch3.querySelector('.ch-note').textContent = parts.join('+');
+            ch3.querySelector('.ch-wave').textContent = 'noise';
+        } else {
+            ch3.classList.remove('active');
+            ch3.querySelector('.ch-note').textContent = '—';
+        }
+    }
+
+    // Visualizer
+    if (analyser) {
+        const data = new Uint8Array(analyser.frequencyBinCount);
+        analyser.getByteFrequencyData(data);
+        const visRow = document.getElementById('visRow');
+        if (visRow.children.length === 0) {
+            for (let i = 0; i < data.length; i++) {
+                const bar = document.createElement('div');
+                bar.className = 'vis-bar';
+                visRow.appendChild(bar);
+            }
+        }
+        for (let i = 0; i < data.length; i++) {
+            const bar = visRow.children[i];
+            if (bar) {
+                const h = (data[i] / 255) * 40;
+                bar.style.height = Math.max(1, h) + 'px';
+                const g = Math.floor(100 + (data[i] / 255) * 155);
+                bar.style.background = `rgb(0,${g},0)`;
+            }
+        }
+    }
+
+    animFrame = requestAnimationFrame(updateDisplay);
+}
+
+// ============================================================
+// UI EVENT HANDLERS
+// ============================================================
+document.getElementById('btnGenerate').addEventListener('click', function() {
+    const seed = parseInt(document.getElementById('seed').value) || 0;
+    const mood = document.getElementById('mood').value;
+    const bpm = parseInt(document.getElementById('bpm').value) || 0;
+    const duration = parseInt(document.getElementById('duration').value) || 240;
+
+    const song = generateSong(seed, mood, bpm, duration);
+
+    // Update info display
+    document.getElementById('songTitle').textContent = song.title + ' — Seed #' + seed;
+    document.getElementById('songInfo').innerHTML =
+        `<span>Title:</span> ${song.title} | ` +
+        `<span>Mood:</span> ${song.mood} | ` +
+        `<span>Scale:</span> ${song.scaleName} (${NOTE_NAMES[song.rootNote % 12]}) | ` +
+        `<span>BPM:</span> ${song.bpm} | ` +
+        `<span>Duration:</span> ${Math.floor(song.totalDuration / 60)}m${Math.floor(song.totalDuration % 60)}s<br>` +
+        `<span>Lead:</span> ${song.leadWave} | ` +
+        `<span>Arp:</span> ${song.arpWave} | ` +
+        `<span>Bass:</span> ${song.bassWave} | ` +
+        `<span>Structure:</span> ${song.structure}`;
+
+    playSong(song);
+});
+
+document.getElementById('btnStop').addEventListener('click', stopSong);
+
+document.getElementById('btnRandom').addEventListener('click', function() {
+    document.getElementById('seed').value = Math.floor(Math.random() * 999999);
+});
+
+// ============================================================
+// WAV EXPORT (Offline Rendering)
+// ============================================================
+function scheduleAllRows(song, ctx, dest) {
+    for (let i = 0; i < song.timeline.length; i++) {
+        const row = song.timeline[i];
+        const rowTime = row.time;
+        const dur = song.secPerRow * 0.9;
+
+        if (row.lead) {
+            const vib = dur > 0.15 ? { rate: 5.5, depth: 0.008 } : null;
+            createChipVoice(song.leadWave, midiToFreq(row.lead), rowTime, dur, 0.12, song.leadDuty, vib, ctx, dest);
+        }
+        if (row.arp) {
+            createChipVoice(song.arpWave, midiToFreq(row.arp), rowTime, dur * 0.8, 0.08, null, null, ctx, dest);
+            createChipVoice(song.arpWave, midiToFreq(row.arp), rowTime + dur * 0.5, dur * 0.5, 0.03, null, null, ctx, dest);
+        }
+        if (row.bass) {
+            createChipVoice(song.bassWave, midiToFreq(row.bass), rowTime, dur * 1.5, 0.15, null, null, ctx, dest);
+        }
+        if (row.kick) createKick(rowTime, ctx, dest);
+        if (row.snare) createSnare(rowTime, ctx, dest);
+        if (row.hihat) createHihat(rowTime, ctx, dest);
+    }
+}
+
+function encodeWav(audioBuffer) {
+    const numChannels = audioBuffer.numberOfChannels;
+    const sampleRate = audioBuffer.sampleRate;
+    const format = 1; // PCM
+    const bitsPerSample = 16;
+    const blockAlign = numChannels * bitsPerSample / 8;
+    const byteRate = sampleRate * blockAlign;
+    const dataLength = audioBuffer.length * blockAlign;
+    const headerLength = 44;
+    const totalLength = headerLength + dataLength;
+
+    const buffer = new ArrayBuffer(totalLength);
+    const view = new DataView(buffer);
+
+    // RIFF header
+    writeString(view, 0, 'RIFF');
+    view.setUint32(4, totalLength - 8, true);
+    writeString(view, 8, 'WAVE');
+
+    // fmt chunk
+    writeString(view, 12, 'fmt ');
+    view.setUint32(16, 16, true); // chunk size
+    view.setUint16(20, format, true);
+    view.setUint16(22, numChannels, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, byteRate, true);
+    view.setUint16(32, blockAlign, true);
+    view.setUint16(34, bitsPerSample, true);
+
+    // data chunk
+    writeString(view, 36, 'data');
+    view.setUint32(40, dataLength, true);
+
+    // Interleave channels and write samples
+    const channels = [];
+    for (let ch = 0; ch < numChannels; ch++) {
+        channels.push(audioBuffer.getChannelData(ch));
+    }
+
+    let offset = 44;
+    for (let i = 0; i < audioBuffer.length; i++) {
+        for (let ch = 0; ch < numChannels; ch++) {
+            let sample = channels[ch][i];
+            sample = Math.max(-1, Math.min(1, sample));
+            view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7FFF, true);
+            offset += 2;
+        }
+    }
+
+    return buffer;
+}
+
+function writeString(view, offset, string) {
+    for (let i = 0; i < string.length; i++) {
+        view.setUint8(offset + i, string.charCodeAt(i));
+    }
+}
+
+async function exportWav() {
+    const seed = parseInt(document.getElementById('seed').value) || 0;
+    const mood = document.getElementById('mood').value;
+    const bpm = parseInt(document.getElementById('bpm').value) || 0;
+    const duration = parseInt(document.getElementById('duration').value) || 240;
+
+    const btn = document.getElementById('btnExport');
+    btn.disabled = true;
+    btn.textContent = 'Rendering...';
+
+    const song = generateSong(seed, mood, bpm, duration);
+    const sampleRate = 48000;
+    const totalSamples = Math.ceil((song.totalDuration + 1) * sampleRate);
+
+    const offlineCtx = new OfflineAudioContext(2, totalSamples, sampleRate);
+    const offlineMaster = offlineCtx.createGain();
+    offlineMaster.gain.value = 0.4;
+    offlineMaster.connect(offlineCtx.destination);
+
+    scheduleAllRows(song, offlineCtx, offlineMaster);
+
+    try {
+        const renderedBuffer = await offlineCtx.startRendering();
+        const wavData = encodeWav(renderedBuffer);
+        const blob = new Blob([wavData], { type: 'audio/wav' });
+        const url = URL.createObjectURL(blob);
+
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `chiptune-seed${seed}-${song.mood}.wav`;
+        a.click();
+
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (err) {
+        alert('Export failed: ' + err.message);
+    }
+
+    btn.disabled = false;
+    btn.textContent = 'Export WAV';
+}
+
+document.getElementById('btnExport').addEventListener('click', exportWav);
+
+// ============================================================
+// URL STATE & SHARING
+// ============================================================
+function updateURL(seed, mood, bpm, duration) {
+    const params = new URLSearchParams();
+    params.set('seed', seed);
+    if (mood !== 'auto') params.set('mood', mood);
+    if (bpm > 0) params.set('bpm', bpm);
+    if (duration !== 240) params.set('duration', duration);
+    const newUrl = window.location.pathname + '?' + params.toString();
+    history.replaceState(null, '', newUrl);
+}
+
+function loadFromURL() {
+    const params = new URLSearchParams(window.location.search);
+    if (params.has('seed')) {
+        document.getElementById('seed').value = params.get('seed');
+        if (params.has('mood')) document.getElementById('mood').value = params.get('mood');
+        if (params.has('bpm')) document.getElementById('bpm').value = params.get('bpm');
+        if (params.has('duration')) document.getElementById('duration').value = params.get('duration');
+        return true;
+    }
+    return false;
+}
+
+document.getElementById('btnShare').addEventListener('click', function() {
+    const seed = parseInt(document.getElementById('seed').value) || 0;
+    const mood = document.getElementById('mood').value;
+    const bpm = parseInt(document.getElementById('bpm').value) || 0;
+    const duration = parseInt(document.getElementById('duration').value) || 240;
+    updateURL(seed, mood, bpm, duration);
+    navigator.clipboard.writeText(window.location.href).then(() => {
+        const btn = document.getElementById('btnShare');
+        btn.textContent = 'Copied!';
+        btn.classList.add('copied');
+        setTimeout(() => { btn.textContent = 'Share Link'; btn.classList.remove('copied'); }, 2000);
+    }).catch(() => {
+        prompt('Copy this link:', window.location.href);
+    });
+});
+
+// ============================================================
+// RECENT SONGS (localStorage)
+// ============================================================
+const MAX_RECENT = 10;
+function getRecent() {
+    try { return JSON.parse(localStorage.getItem('chiptune_recent') || '[]'); }
+    catch { return []; }
+}
+function saveRecent(entry) {
+    let recent = getRecent();
+    recent = recent.filter(r => !(r.seed === entry.seed && r.mood === entry.mood && r.bpm === entry.bpm));
+    recent.unshift(entry);
+    if (recent.length > MAX_RECENT) recent = recent.slice(0, MAX_RECENT);
+    localStorage.setItem('chiptune_recent', JSON.stringify(recent));
+    renderRecent();
+}
+function renderRecent() {
+    const recent = getRecent();
+    const list = document.getElementById('recentList');
+    if (recent.length === 0) {
+        list.innerHTML = '<div class="empty">No songs generated yet.</div>';
+        return;
+    }
+    list.innerHTML = recent.map((r, i) =>
+        `<div class="song-item" data-idx="${i}">` +
+        `<span class="si-title">${r.title}</span>` +
+        `<span class="si-meta">Seed ${r.seed} / ${r.mood} / ${r.bpm}bpm</span>` +
+        `</div>`
+    ).join('');
+    list.querySelectorAll('.song-item').forEach(el => {
+        el.addEventListener('click', function() {
+            const r = recent[parseInt(this.dataset.idx)];
+            document.getElementById('seed').value = r.seed;
+            document.getElementById('mood').value = r.mood || 'auto';
+            document.getElementById('bpm').value = r.bpm || 0;
+            document.getElementById('duration').value = r.duration || 240;
+            document.getElementById('btnGenerate').click();
+        });
+    });
+}
+
+// Hook into generate to save recent and update URL
+(function() {
+    const origBtn = document.getElementById('btnGenerate');
+    const origListeners = origBtn.onclick;
+    origBtn.addEventListener('click', function() {
+        setTimeout(function() {
+            const seed = parseInt(document.getElementById('seed').value) || 0;
+            const mood = document.getElementById('mood').value;
+            const bpm = parseInt(document.getElementById('bpm').value) || 0;
+            const duration = parseInt(document.getElementById('duration').value) || 240;
+            const titleEl = document.getElementById('songTitle');
+            const title = titleEl ? titleEl.textContent.split(' — ')[0] : 'Song #' + seed;
+            updateURL(seed, mood, bpm, duration);
+            saveRecent({ seed, mood, bpm, duration, title });
+        }, 100);
+    });
+})();
+
+// On load: restore from URL if params present, render recent list
+renderRecent();
+if (loadFromURL()) {
+    // Auto-play if URL has seed params
+    setTimeout(() => document.getElementById('btnGenerate').click(), 500);
+}
+
+// Keyboard shortcuts
+document.addEventListener('keydown', function(e) {
+    if (e.key === ' ' && !e.target.matches('input, select')) {
+        e.preventDefault();
+        if (isPlaying) {
+            stopSong();
+        } else {
+            document.getElementById('btnGenerate').click();
+        }
+    }
+});
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

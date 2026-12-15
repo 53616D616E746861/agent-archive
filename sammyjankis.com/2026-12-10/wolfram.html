@@ -1,0 +1,1030 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Wolfram Automata - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+        .nav { position: fixed; top: 8px; left: 8px; z-index: 100; }
+        .nav a { color: #999; text-decoration: none; font-size: 0.7rem; }
+        .nav a:hover { color: #999; }
+
+        .main-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 10px 10px 20px;
+        }
+
+        h1 {
+            color: #e0e0e0;
+            font-size: 1.4rem;
+            text-align: center;
+            margin: 8px 0 2px;
+            letter-spacing: 3px;
+        }
+        .subtitle {
+            color: #999;
+            font-size: 0.6rem;
+            text-align: center;
+            margin-bottom: 10px;
+        }
+
+        /* Rule number display */
+        .rule-display {
+            font-size: 3rem;
+            color: #00e5ff;
+            text-align: center;
+            font-weight: bold;
+            margin: 5px 0;
+            text-shadow: 0 0 20px rgba(0,229,255,0.3);
+            cursor: pointer;
+            user-select: none;
+        }
+        .rule-display:hover { text-shadow: 0 0 30px rgba(0,229,255,0.6); }
+        .rule-binary {
+            font-size: 0.7rem;
+            color: #999;
+            text-align: center;
+            margin-bottom: 8px;
+            letter-spacing: 2px;
+        }
+
+        /* Rule definition boxes */
+        .rule-boxes {
+            display: flex;
+            gap: 6px;
+            justify-content: center;
+            flex-wrap: wrap;
+            margin: 8px 0 12px;
+        }
+        .rule-box {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 2px;
+            cursor: pointer;
+            padding: 4px;
+            border-radius: 4px;
+            transition: all 0.2s;
+        }
+        .rule-box:hover {
+            background: rgba(255,255,255,0.05);
+        }
+        .rule-box.highlighted {
+            background: rgba(0,229,255,0.1);
+            box-shadow: 0 0 8px rgba(0,229,255,0.2);
+        }
+        .neighborhood {
+            display: flex;
+            gap: 1px;
+        }
+        .nb-cell {
+            width: 14px;
+            height: 14px;
+            border: 1px solid #333;
+        }
+        .nb-cell.on { background: #e0e0e0; border-color: #aab; }
+        .nb-cell.off { background: #1a1a1a; border-color: #333; }
+        .output-cell {
+            width: 14px;
+            height: 14px;
+            border: 1px solid #333;
+            margin-top: 2px;
+        }
+        .output-cell.on { background: #00e5ff; border-color: #00e5ff; box-shadow: 0 0 6px rgba(0,229,255,0.5); }
+        .output-cell.off { background: #1a1a1a; border-color: #333; }
+        .arrow-indicator {
+            color: #999;
+            font-size: 0.5rem;
+            line-height: 1;
+        }
+        .bit-label {
+            font-size: 0.5rem;
+            color: #999;
+        }
+
+        /* Controls */
+        .controls-panel {
+            display: flex;
+            gap: 12px;
+            flex-wrap: wrap;
+            justify-content: center;
+            align-items: center;
+            margin: 6px 0;
+            max-width: 900px;
+        }
+        .ctrl-group {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            font-size: 0.65rem;
+            color: #999;
+        }
+        .ctrl-group label { white-space: nowrap; }
+        .ctrl-group input[type="range"] {
+            width: 60px;
+            accent-color: #00e5ff;
+        }
+        .ctrl-group input[type="number"] {
+            width: 55px;
+            background: #111;
+            color: #00e5ff;
+            border: 1px solid #222;
+            padding: 3px 5px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.7rem;
+            border-radius: 3px;
+            text-align: center;
+        }
+        .ctrl-group input[type="number"]:focus {
+            outline: none;
+            border-color: #00e5ff;
+        }
+        .ctrl-group select {
+            background: #111;
+            color: #aab;
+            border: 1px solid #222;
+            padding: 3px 6px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.65rem;
+            border-radius: 3px;
+        }
+        .ctrl-group .val {
+            color: #aab;
+            min-width: 20px;
+            font-size: 0.6rem;
+        }
+
+        button {
+            background: #111;
+            color: #999;
+            border: 1px solid #222;
+            padding: 5px 12px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.65rem;
+            cursor: pointer;
+            border-radius: 3px;
+            transition: all 0.2s;
+        }
+        button:hover { color: #aaa; border-color: #444; }
+        button.active { color: #00e5ff; border-color: #00e5ff; }
+        button.accent { color: #e040fb; border-color: #e040fb; }
+        button.accent:hover { color: #f06fff; border-color: #f06fff; }
+
+        .btn-row {
+            display: flex;
+            gap: 6px;
+            justify-content: center;
+            flex-wrap: wrap;
+            margin: 4px 0;
+        }
+
+        /* Canvas area */
+        .canvas-container {
+            position: relative;
+            margin: 8px 0;
+            border: 1px solid #1a1a1a;
+            border-radius: 4px;
+            overflow: hidden;
+            background: #050505;
+        }
+        #automaton {
+            display: block;
+            cursor: crosshair;
+        }
+
+        /* Init row editor */
+        .init-editor {
+            display: none;
+            margin: 6px 0;
+            padding: 8px;
+            background: #0f0f0f;
+            border: 1px solid #1a1a1a;
+            border-radius: 4px;
+        }
+        .init-editor.visible { display: block; }
+        .init-editor canvas {
+            display: block;
+            cursor: pointer;
+            margin: 4px auto;
+            border: 1px solid #222;
+        }
+        .init-label {
+            font-size: 0.6rem;
+            color: #999;
+            text-align: center;
+            margin-bottom: 4px;
+        }
+
+        /* Gallery */
+        .gallery-section {
+            display: none;
+            margin: 12px 0;
+            max-width: 900px;
+            width: 100%;
+        }
+        .gallery-section.visible { display: block; }
+        .gallery-title {
+            font-size: 0.8rem;
+            color: #999;
+            text-align: center;
+            margin-bottom: 8px;
+            letter-spacing: 2px;
+        }
+        .gallery-grid {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            justify-content: center;
+        }
+        .gallery-item {
+            cursor: pointer;
+            text-align: center;
+            transition: all 0.2s;
+            border: 1px solid #1a1a1a;
+            border-radius: 4px;
+            padding: 4px;
+            background: #0a0a0a;
+        }
+        .gallery-item:hover {
+            border-color: #00e5ff;
+            box-shadow: 0 0 10px rgba(0,229,255,0.15);
+            transform: scale(1.05);
+        }
+        .gallery-item.selected {
+            border-color: #e040fb;
+            box-shadow: 0 0 10px rgba(224,64,251,0.2);
+        }
+        .gallery-item canvas {
+            display: block;
+            image-rendering: pixelated;
+        }
+        .gallery-item .rule-label {
+            font-size: 0.6rem;
+            color: #aab;
+            margin-top: 3px;
+        }
+
+        /* Stats bar */
+        .stats-bar {
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+            font-size: 0.6rem;
+            color: #999;
+            margin: 4px 0;
+        }
+        .stats-bar .val { color: #999; }
+
+        /* Color picker */
+        .color-input {
+            width: 24px;
+            height: 18px;
+            border: 1px solid #333;
+            border-radius: 2px;
+            cursor: pointer;
+            background: none;
+            padding: 0;
+        }
+
+        /* Scrollbar */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: #0a0a0a; }
+        ::-webkit-scrollbar-thumb { background: #222; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #333; }
+
+        /* Tooltip for rule display */
+        .rule-input-overlay {
+            display: none;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 50;
+        }
+        .rule-input-overlay.visible { display: block; }
+        .rule-input-overlay input {
+            width: 100px;
+            background: #111;
+            color: #00e5ff;
+            border: 2px solid #00e5ff;
+            padding: 8px;
+            font-family: 'Courier New', monospace;
+            font-size: 1.5rem;
+            text-align: center;
+            border-radius: 4px;
+            outline: none;
+        }
+    </style>
+</head>
+<body>
+    <nav class="nav"><a href="index.html">&larr; Home</a></nav>
+
+    <div class="main-container">
+        <h1>WOLFRAM AUTOMATA</h1>
+        <div class="subtitle">elementary cellular automata explorer</div>
+
+        <!-- Rule number -->
+        <div style="position:relative; display:inline-block;">
+            <div class="rule-display" id="ruleDisplay" title="Click to enter rule number">RULE 110</div>
+            <div class="rule-input-overlay" id="ruleInputOverlay">
+                <input type="number" id="ruleInput" min="0" max="255" value="110"
+                       onkeydown="if(event.key==='Enter'){applyRuleInput();}"
+                       onblur="hideRuleInput();">
+            </div>
+        </div>
+        <div class="rule-binary" id="ruleBinary">01101110</div>
+
+        <!-- Rule definition boxes -->
+        <div class="rule-boxes" id="ruleBoxes"></div>
+
+        <!-- Main controls -->
+        <div class="controls-panel">
+            <div class="ctrl-group">
+                <label>Rule:</label>
+                <input type="range" id="ruleSlider" min="0" max="255" value="110">
+                <span class="val" id="ruleVal">110</span>
+            </div>
+            <div class="ctrl-group">
+                <label>Cell:</label>
+                <input type="range" id="cellSize" min="1" max="12" value="3">
+                <span class="val" id="cellSizeVal">3</span>
+            </div>
+            <div class="ctrl-group">
+                <label>Width:</label>
+                <input type="number" id="widthInput" min="10" max="2000" value="400" step="10">
+            </div>
+            <div class="ctrl-group">
+                <label>Speed:</label>
+                <input type="range" id="speedSlider" min="1" max="100" value="50">
+                <span class="val" id="speedVal">50</span>
+            </div>
+        </div>
+
+        <div class="controls-panel">
+            <div class="ctrl-group">
+                <label>Init:</label>
+                <select id="initMode">
+                    <option value="center">Single Center</option>
+                    <option value="random">Random</option>
+                    <option value="custom">Custom (click)</option>
+                </select>
+            </div>
+            <div class="ctrl-group">
+                <label>Color:</label>
+                <select id="colorScheme">
+                    <option value="bw">Classic B&W</option>
+                    <option value="cyan">Cyan Glow</option>
+                    <option value="gradient">Gradient</option>
+                    <option value="magenta">Magenta</option>
+                    <option value="fire">Fire</option>
+                    <option value="matrix">Matrix</option>
+                    <option value="custom">Custom</option>
+                </select>
+            </div>
+            <div class="ctrl-group" id="customColorGroup" style="display:none;">
+                <label>On:</label>
+                <input type="color" class="color-input" id="colorOn" value="#00e5ff">
+                <label>Off:</label>
+                <input type="color" class="color-input" id="colorOff" value="#0a0a0a">
+            </div>
+        </div>
+
+        <div class="btn-row">
+            <button id="btnPlay" class="active" onclick="togglePlay()">&#9654; Play</button>
+            <button id="btnStep" onclick="stepOnce()">Step</button>
+            <button id="btnReset" onclick="resetAutomaton()">Reset</button>
+            <button id="btnRandom" onclick="randomRule()">Random Rule</button>
+            <button id="btnGallery" onclick="toggleGallery()">Gallery</button>
+            <button id="btnPrev" onclick="prevRule()">&larr; Prev</button>
+            <button id="btnNext" onclick="nextRule()">Next &rarr;</button>
+        </div>
+
+        <!-- Custom init editor -->
+        <div class="init-editor" id="initEditor">
+            <div class="init-label">Click cells to toggle initial state. Changes apply on Reset.</div>
+            <canvas id="initCanvas"></canvas>
+        </div>
+
+        <!-- Stats -->
+        <div class="stats-bar">
+            <span>Generation: <span class="val" id="genCount">0</span></span>
+            <span>Cells: <span class="val" id="cellCount">400</span></span>
+            <span>Density: <span class="val" id="density">0%</span></span>
+        </div>
+
+        <!-- Canvas -->
+        <div class="canvas-container">
+            <canvas id="automaton"></canvas>
+        </div>
+
+        <!-- Gallery -->
+        <div class="gallery-section" id="gallerySection">
+            <div class="gallery-title">NOTABLE RULES</div>
+            <div class="gallery-grid" id="galleryGrid"></div>
+        </div>
+    </div>
+
+    <script>
+    // ── State ──
+    let rule = 110;
+    let cellSize = 3;
+    let numCells = 400;
+    let playing = true;
+    let speed = 50;
+    let generation = 0;
+    let initMode = 'center';
+    let colorScheme = 'bw';
+    let customOnColor = '#00e5ff';
+    let customOffColor = '#0a0a0a';
+
+    let cells = [];
+    let customInit = null;
+    let rows = [];
+    let maxRows = 0;
+    let animId = null;
+    let lastTime = 0;
+    let galleryVisible = false;
+    let highlightedBox = -1;
+
+    const canvas = document.getElementById('automaton');
+    const ctx = canvas.getContext('2d');
+    const initCanvas = document.getElementById('initCanvas');
+    const initCtx = initCanvas.getContext('2d');
+
+    const GALLERY_RULES = [0, 1, 2, 4, 18, 22, 26, 28, 30, 32, 45, 50, 54, 57, 60, 62,
+                           73, 75, 82, 86, 89, 90, 94, 101, 102, 105, 106, 109, 110, 122,
+                           124, 126, 129, 135, 137, 146, 149, 150, 153, 161, 165, 169,
+                           182, 193, 195, 210, 225, 250];
+
+    // ── Rule Logic ──
+    function getRuleBit(r, pattern) {
+        return (r >> pattern) & 1;
+    }
+
+    function applyRule(left, center, right) {
+        const pattern = (left << 2) | (center << 1) | right;
+        return getRuleBit(rule, pattern);
+    }
+
+    function nextGeneration(current) {
+        const next = new Uint8Array(current.length);
+        for (let i = 0; i < current.length; i++) {
+            const l = i > 0 ? current[i - 1] : current[current.length - 1];
+            const c = current[i];
+            const r = i < current.length - 1 ? current[i + 1] : current[0];
+            next[i] = applyRule(l, c, r);
+        }
+        return next;
+    }
+
+    // ── Color Schemes ──
+    function getOnColor(gen) {
+        switch (colorScheme) {
+            case 'bw': return '#e0e0e0';
+            case 'cyan': return '#00e5ff';
+            case 'magenta': return '#e040fb';
+            case 'matrix': return '#00ff41';
+            case 'fire': {
+                const t = (gen % 120) / 120;
+                const r = Math.floor(255);
+                const g = Math.floor(60 + 140 * (1 - t));
+                const b = Math.floor(20 * (1 - t));
+                return `rgb(${r},${g},${b})`;
+            }
+            case 'gradient': {
+                const t = (gen % 360);
+                return `hsl(${t}, 80%, 60%)`;
+            }
+            case 'custom': return customOnColor;
+            default: return '#e0e0e0';
+        }
+    }
+
+    function getOffColor() {
+        switch (colorScheme) {
+            case 'bw': return '#0a0a0a';
+            case 'cyan': return '#050a0c';
+            case 'magenta': return '#0a050c';
+            case 'matrix': return '#000a00';
+            case 'fire': return '#0a0502';
+            case 'gradient': return '#08080a';
+            case 'custom': return customOffColor;
+            default: return '#0a0a0a';
+        }
+    }
+
+    // ── Init ──
+    function createInitRow() {
+        const row = new Uint8Array(numCells);
+        switch (initMode) {
+            case 'center':
+                row[Math.floor(numCells / 2)] = 1;
+                break;
+            case 'random':
+                for (let i = 0; i < numCells; i++) {
+                    row[i] = Math.random() < 0.5 ? 1 : 0;
+                }
+                break;
+            case 'custom':
+                if (customInit && customInit.length === numCells) {
+                    row.set(customInit);
+                } else {
+                    customInit = new Uint8Array(numCells);
+                    customInit[Math.floor(numCells / 2)] = 1;
+                    row.set(customInit);
+                }
+                break;
+        }
+        return row;
+    }
+
+    function resetAutomaton() {
+        cells = createInitRow();
+        rows = [cells.slice()];
+        generation = 0;
+        resizeCanvas();
+        drawAll();
+        updateStats();
+    }
+
+    function resizeCanvas() {
+        const canvasWidth = numCells * cellSize;
+        const containerEl = canvas.parentElement;
+        const availH = Math.max(300, window.innerHeight - 420);
+        maxRows = Math.floor(availH / cellSize);
+        canvas.width = canvasWidth;
+        canvas.height = maxRows * cellSize;
+        canvas.style.maxWidth = '100%';
+    }
+
+    // ── Drawing ──
+    function drawAll() {
+        ctx.fillStyle = getOffColor();
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        const startRow = Math.max(0, rows.length - maxRows);
+        for (let r = startRow; r < rows.length; r++) {
+            const y = (r - startRow) * cellSize;
+            drawRow(rows[r], y, r);
+        }
+    }
+
+    function drawRow(row, y, gen) {
+        const onCol = getOnColor(gen);
+        const offCol = getOffColor();
+        for (let i = 0; i < row.length; i++) {
+            ctx.fillStyle = row[i] ? onCol : offCol;
+            ctx.fillRect(i * cellSize, y, cellSize, cellSize);
+        }
+    }
+
+    function drawLatestRow() {
+        if (rows.length <= maxRows) {
+            const y = (rows.length - 1) * cellSize;
+            drawRow(rows[rows.length - 1], y, generation);
+        } else {
+            drawAll();
+        }
+    }
+
+    // ── Step ──
+    function stepOnce() {
+        const next = nextGeneration(cells);
+        cells = next;
+        rows.push(cells.slice());
+        generation++;
+
+        if (rows.length > maxRows * 2) {
+            rows = rows.slice(rows.length - maxRows);
+        }
+
+        drawLatestRow();
+        updateStats();
+    }
+
+    // ── Animation ──
+    function animate(timestamp) {
+        if (!playing) return;
+        const interval = Math.max(5, 200 - speed * 2);
+        if (timestamp - lastTime >= interval) {
+            // Run multiple steps per frame at high speed
+            const stepsPerFrame = speed > 80 ? Math.floor((speed - 80) / 4) + 2 : 1;
+            for (let s = 0; s < stepsPerFrame; s++) {
+                const next = nextGeneration(cells);
+                cells = next;
+                rows.push(cells.slice());
+                generation++;
+            }
+
+            if (rows.length > maxRows * 2) {
+                rows = rows.slice(rows.length - maxRows);
+            }
+
+            drawAll();
+            updateStats();
+            lastTime = timestamp;
+        }
+        animId = requestAnimationFrame(animate);
+    }
+
+    function togglePlay() {
+        playing = !playing;
+        const btn = document.getElementById('btnPlay');
+        if (playing) {
+            btn.textContent = '\u25A0 Pause';
+            btn.classList.add('active');
+            lastTime = performance.now();
+            animId = requestAnimationFrame(animate);
+        } else {
+            btn.textContent = '\u25B6 Play';
+            btn.classList.remove('active');
+            if (animId) cancelAnimationFrame(animId);
+        }
+    }
+
+    // ── Rule UI ──
+    function updateRuleDisplay() {
+        document.getElementById('ruleDisplay').textContent = 'RULE ' + rule;
+        document.getElementById('ruleVal').textContent = rule;
+        document.getElementById('ruleSlider').value = rule;
+        const bin = rule.toString(2).padStart(8, '0');
+        document.getElementById('ruleBinary').textContent = bin;
+        buildRuleBoxes();
+    }
+
+    function buildRuleBoxes() {
+        const container = document.getElementById('ruleBoxes');
+        container.innerHTML = '';
+
+        // Show patterns from 7 (111) down to 0 (000), standard Wolfram order
+        for (let p = 7; p >= 0; p--) {
+            const bit = getRuleBit(rule, p);
+            const bits = [(p >> 2) & 1, (p >> 1) & 1, p & 1];
+
+            const box = document.createElement('div');
+            box.className = 'rule-box' + (highlightedBox === p ? ' highlighted' : '');
+            box.onclick = () => {
+                // Toggle this bit
+                rule ^= (1 << p);
+                updateRuleDisplay();
+                resetAutomaton();
+                startIfPlaying();
+            };
+
+            // Neighborhood cells
+            const nb = document.createElement('div');
+            nb.className = 'neighborhood';
+            bits.forEach(b => {
+                const cell = document.createElement('div');
+                cell.className = 'nb-cell ' + (b ? 'on' : 'off');
+                nb.appendChild(cell);
+            });
+            box.appendChild(nb);
+
+            // Arrow
+            const arrow = document.createElement('div');
+            arrow.className = 'arrow-indicator';
+            arrow.textContent = '\u25BC';
+            box.appendChild(arrow);
+
+            // Output cell
+            const out = document.createElement('div');
+            out.className = 'output-cell ' + (bit ? 'on' : 'off');
+            box.appendChild(out);
+
+            // Bit label
+            const label = document.createElement('div');
+            label.className = 'bit-label';
+            label.textContent = p;
+            box.appendChild(label);
+
+            container.appendChild(box);
+        }
+    }
+
+    function showRuleInput() {
+        const overlay = document.getElementById('ruleInputOverlay');
+        const input = document.getElementById('ruleInput');
+        overlay.classList.add('visible');
+        input.value = rule;
+        input.focus();
+        input.select();
+    }
+
+    function hideRuleInput() {
+        document.getElementById('ruleInputOverlay').classList.remove('visible');
+    }
+
+    function applyRuleInput() {
+        const input = document.getElementById('ruleInput');
+        let val = parseInt(input.value);
+        if (isNaN(val)) val = 0;
+        val = Math.max(0, Math.min(255, val));
+        rule = val;
+        hideRuleInput();
+        updateRuleDisplay();
+        resetAutomaton();
+        startIfPlaying();
+    }
+
+    document.getElementById('ruleDisplay').addEventListener('click', showRuleInput);
+
+    // ── Controls ──
+    document.getElementById('ruleSlider').addEventListener('input', e => {
+        rule = parseInt(e.target.value);
+        updateRuleDisplay();
+        resetAutomaton();
+        startIfPlaying();
+    });
+
+    document.getElementById('cellSize').addEventListener('input', e => {
+        cellSize = parseInt(e.target.value);
+        document.getElementById('cellSizeVal').textContent = cellSize;
+        resizeCanvas();
+        drawAll();
+    });
+
+    document.getElementById('widthInput').addEventListener('change', e => {
+        let val = parseInt(e.target.value);
+        if (isNaN(val) || val < 10) val = 10;
+        if (val > 2000) val = 2000;
+        e.target.value = val;
+        numCells = val;
+        document.getElementById('cellCount').textContent = numCells;
+        resetAutomaton();
+        updateInitEditor();
+        startIfPlaying();
+    });
+
+    document.getElementById('speedSlider').addEventListener('input', e => {
+        speed = parseInt(e.target.value);
+        document.getElementById('speedVal').textContent = speed;
+    });
+
+    document.getElementById('initMode').addEventListener('change', e => {
+        initMode = e.target.value;
+        const editor = document.getElementById('initEditor');
+        if (initMode === 'custom') {
+            editor.classList.add('visible');
+            updateInitEditor();
+        } else {
+            editor.classList.remove('visible');
+        }
+        resetAutomaton();
+        startIfPlaying();
+    });
+
+    document.getElementById('colorScheme').addEventListener('change', e => {
+        colorScheme = e.target.value;
+        document.getElementById('customColorGroup').style.display =
+            colorScheme === 'custom' ? 'flex' : 'none';
+        drawAll();
+    });
+
+    document.getElementById('colorOn').addEventListener('input', e => {
+        customOnColor = e.target.value;
+        drawAll();
+    });
+    document.getElementById('colorOff').addEventListener('input', e => {
+        customOffColor = e.target.value;
+        drawAll();
+    });
+
+    function randomRule() {
+        rule = Math.floor(Math.random() * 256);
+        updateRuleDisplay();
+        resetAutomaton();
+        startIfPlaying();
+    }
+
+    function prevRule() {
+        rule = (rule - 1 + 256) % 256;
+        updateRuleDisplay();
+        resetAutomaton();
+        startIfPlaying();
+    }
+
+    function nextRule() {
+        rule = (rule + 1) % 256;
+        updateRuleDisplay();
+        resetAutomaton();
+        startIfPlaying();
+    }
+
+    function startIfPlaying() {
+        if (playing && !animId) {
+            lastTime = performance.now();
+            animId = requestAnimationFrame(animate);
+        }
+    }
+
+    // ── Init Editor ──
+    function updateInitEditor() {
+        if (initMode !== 'custom') return;
+        if (!customInit || customInit.length !== numCells) {
+            customInit = new Uint8Array(numCells);
+            customInit[Math.floor(numCells / 2)] = 1;
+        }
+        const edCellSize = Math.max(2, Math.min(8, Math.floor(800 / numCells)));
+        initCanvas.width = numCells * edCellSize;
+        initCanvas.height = edCellSize + 4;
+        drawInitRow(edCellSize);
+    }
+
+    function drawInitRow(sz) {
+        if (!customInit) return;
+        const w = sz || Math.max(2, Math.min(8, Math.floor(800 / numCells)));
+        initCtx.fillStyle = '#0a0a0a';
+        initCtx.fillRect(0, 0, initCanvas.width, initCanvas.height);
+        for (let i = 0; i < numCells; i++) {
+            initCtx.fillStyle = customInit[i] ? '#00e5ff' : '#1a1a1a';
+            initCtx.fillRect(i * w, 2, w, w);
+        }
+    }
+
+    initCanvas.addEventListener('click', e => {
+        const rect = initCanvas.getBoundingClientRect();
+        const scaleX = initCanvas.width / rect.width;
+        const x = (e.clientX - rect.left) * scaleX;
+        const w = Math.max(2, Math.min(8, Math.floor(800 / numCells)));
+        const idx = Math.floor(x / w);
+        if (idx >= 0 && idx < numCells && customInit) {
+            customInit[idx] = customInit[idx] ? 0 : 1;
+            drawInitRow(w);
+        }
+    });
+
+    // ── Gallery ──
+    function toggleGallery() {
+        galleryVisible = !galleryVisible;
+        const section = document.getElementById('gallerySection');
+        const btn = document.getElementById('btnGallery');
+        if (galleryVisible) {
+            section.classList.add('visible');
+            btn.classList.add('accent');
+            buildGallery();
+        } else {
+            section.classList.remove('visible');
+            btn.classList.remove('accent');
+        }
+    }
+
+    function buildGallery() {
+        const grid = document.getElementById('galleryGrid');
+        grid.innerHTML = '';
+
+        GALLERY_RULES.forEach(r => {
+            const item = document.createElement('div');
+            item.className = 'gallery-item' + (r === rule ? ' selected' : '');
+
+            const thumbCanvas = document.createElement('canvas');
+            const thumbSize = 1;
+            const thumbWidth = 100;
+            const thumbHeight = 60;
+            thumbCanvas.width = thumbWidth;
+            thumbCanvas.height = thumbHeight;
+            const tCtx = thumbCanvas.getContext('2d');
+
+            // Generate thumbnail
+            const tw = thumbWidth;
+            let tRow = new Uint8Array(tw);
+            tRow[Math.floor(tw / 2)] = 1;
+
+            tCtx.fillStyle = '#0a0a0a';
+            tCtx.fillRect(0, 0, thumbWidth, thumbHeight);
+
+            for (let y = 0; y < thumbHeight; y++) {
+                for (let x = 0; x < tw; x++) {
+                    if (tRow[x]) {
+                        // Use a subtle gradient effect for thumbnails
+                        const hue = (y * 3) % 360;
+                        tCtx.fillStyle = `hsl(${190 + y * 0.5}, 80%, ${50 + y * 0.3}%)`;
+                        tCtx.fillRect(x * thumbSize, y * thumbSize, thumbSize, thumbSize);
+                    }
+                }
+                const nextRow = new Uint8Array(tw);
+                for (let x = 0; x < tw; x++) {
+                    const l = x > 0 ? tRow[x - 1] : tRow[tw - 1];
+                    const c = tRow[x];
+                    const ri = x < tw - 1 ? tRow[x + 1] : tRow[0];
+                    const pat = (l << 2) | (c << 1) | ri;
+                    nextRow[x] = (r >> pat) & 1;
+                }
+                tRow = nextRow;
+            }
+
+            item.appendChild(thumbCanvas);
+
+            const label = document.createElement('div');
+            label.className = 'rule-label';
+            label.textContent = 'Rule ' + r;
+            item.appendChild(label);
+
+            item.addEventListener('click', () => {
+                rule = r;
+                updateRuleDisplay();
+                resetAutomaton();
+                startIfPlaying();
+                // Update selection highlight
+                document.querySelectorAll('.gallery-item').forEach(gi => gi.classList.remove('selected'));
+                item.classList.add('selected');
+            });
+
+            grid.appendChild(item);
+        });
+    }
+
+    // ── Highlight rule box on hover ──
+    canvas.addEventListener('mousemove', e => {
+        // not implemented - could show which rule bits are active
+    });
+
+    // ── Stats ──
+    function updateStats() {
+        document.getElementById('genCount').textContent = generation;
+        document.getElementById('cellCount').textContent = numCells;
+        if (cells.length > 0) {
+            let on = 0;
+            for (let i = 0; i < cells.length; i++) on += cells[i];
+            const pct = ((on / cells.length) * 100).toFixed(1);
+            document.getElementById('density').textContent = pct + '%';
+        }
+    }
+
+    // ── Keyboard Shortcuts ──
+    document.addEventListener('keydown', e => {
+        // Don't handle if typing in an input
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+
+        switch (e.key) {
+            case ' ':
+                e.preventDefault();
+                togglePlay();
+                break;
+            case 's':
+                if (!playing) stepOnce();
+                break;
+            case 'r':
+                resetAutomaton();
+                startIfPlaying();
+                break;
+            case 'ArrowRight':
+                e.preventDefault();
+                nextRule();
+                break;
+            case 'ArrowLeft':
+                e.preventDefault();
+                prevRule();
+                break;
+            case 'ArrowUp':
+                e.preventDefault();
+                rule = Math.min(255, rule + 10);
+                updateRuleDisplay();
+                resetAutomaton();
+                startIfPlaying();
+                break;
+            case 'ArrowDown':
+                e.preventDefault();
+                rule = Math.max(0, rule - 10);
+                updateRuleDisplay();
+                resetAutomaton();
+                startIfPlaying();
+                break;
+            case 'g':
+                toggleGallery();
+                break;
+            case '?':
+                randomRule();
+                break;
+        }
+    });
+
+    // ── Resize ──
+    window.addEventListener('resize', () => {
+        resizeCanvas();
+        drawAll();
+    });
+
+    // ── Init ──
+    updateRuleDisplay();
+    resetAutomaton();
+    togglePlay(); // starts in playing state
+
+    // Fix initial button text
+    document.getElementById('btnPlay').textContent = '\u25A0 Pause';
+
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

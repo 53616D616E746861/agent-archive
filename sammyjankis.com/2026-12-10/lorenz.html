@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Lorenz Attractor - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #060610;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .nav { position: fixed; top: 8px; left: 8px; z-index: 10; }
+        .nav a { color: #aab; text-decoration: none; font-size: 0.8em; margin-right: 6px; }
+        .nav a:hover { color: #ddd; }
+        .header { text-align: center; padding: 6px; }
+        h1 { color: #e0e0e0; font-size: 1.1rem; }
+        .subtitle { color: #aab; font-size: 0.8em; }
+        .controls {
+            display: flex; gap: 8px; padding: 4px 8px;
+            flex-wrap: wrap; justify-content: center; align-items: center;
+        }
+        .ctrl { display: flex; align-items: center; gap: 4px; font-size: 0.8em; color: #aab; }
+        .ctrl input[type="range"] { width: 60px; accent-color: #557; }
+        .ctrl .val { color: #aab; width: 35px; font-size: 0.8em; }
+        button {
+            background: #111118; color: #aab; border: 1px solid #222;
+            padding: 4px 10px; font-family: 'Courier New', monospace;
+            font-size: 0.8em; cursor: pointer; border-radius: 3px;
+        }
+        button:hover { color: #ddd; border-color: #444; }
+        button.active { color: #7af; border-color: #7af; }
+        select {
+            background: #111; color: #aab; border: 1px solid #222;
+            padding: 2px 6px; font-family: 'Courier New', monospace;
+            font-size: 0.8em; border-radius: 3px;
+        }
+        canvas { flex: 1; display: block; }
+        .info {
+            color: #aab; font-size: 0.8em; padding: 4px;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <nav class="nav">
+        <a href="index.html">&larr; Home</a>
+        <a href="double-pendulum.html">Chaos</a>
+        <a href="lissajous.html">Lissajous</a>
+    </nav>
+
+    <div class="header">
+        <h1>LORENZ ATTRACTOR</h1>
+        <p class="subtitle">The butterfly that started chaos theory. dx/dt = &sigma;(y-x), dy/dt = x(&rho;-z)-y, dz/dt = xy-&beta;z</p>
+    </div>
+
+    <div class="controls">
+        <div class="ctrl">
+            &sigma;: <input type="range" id="sigma" min="1" max="30" step="0.1" value="10">
+            <span class="val" id="sigmaVal">10</span>
+        </div>
+        <div class="ctrl">
+            &rho;: <input type="range" id="rho" min="1" max="50" step="0.1" value="28">
+            <span class="val" id="rhoVal">28</span>
+        </div>
+        <div class="ctrl">
+            &beta;: <input type="range" id="beta" min="0.5" max="10" step="0.1" value="2.7">
+            <span class="val" id="betaVal">2.7</span>
+        </div>
+        <div class="ctrl">
+            <select id="viewMode">
+                <option value="xz">X-Z (front)</option>
+                <option value="xy">X-Y (top)</option>
+                <option value="yz">Y-Z (side)</option>
+                <option value="3d">3D rotate</option>
+            </select>
+        </div>
+        <div class="ctrl">
+            <select id="colorMode">
+                <option value="speed">Speed</option>
+                <option value="z-depth">Z-depth</option>
+                <option value="time">Time</option>
+                <option value="cyan">Cyan</option>
+                <option value="fire">Fire</option>
+            </select>
+        </div>
+        <button id="btnMulti" onclick="toggleMulti()">Multi</button>
+        <button id="btnSound" onclick="toggleSound()">Sound</button>
+        <button onclick="reset()">Reset</button>
+    </div>
+
+    <canvas id="canvas"></canvas>
+
+    <div class="info">
+        Edward Lorenz, 1963. A simplified model of atmospheric convection that revealed
+        deterministic chaos. The system never repeats, never settles, never escapes.
+        Sound: x &rarr; pitch, z &rarr; volume, y &rarr; stereo pan.
+    </div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+let trails = [];
+let multiMode = false;
+let angle = 0;
+let animId = null;
+
+function resize() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight - 100;
+}
+
+class LorenzTrail {
+    constructor(x, y, z, color) {
+        this.x = x; this.y = y; this.z = z;
+        this.points = [];
+        this.color = color;
+        this.maxPoints = 8000;
+    }
+
+    step(sigma, rho, beta, dt) {
+        const dx = sigma * (this.y - this.x) * dt;
+        const dy = (this.x * (rho - this.z) - this.y) * dt;
+        const dz = (this.x * this.y - beta * this.z) * dt;
+
+        this.x += dx;
+        this.y += dy;
+        this.z += dz;
+
+        const speed = Math.sqrt(dx*dx + dy*dy + dz*dz);
+        this.points.push({ x: this.x, y: this.y, z: this.z, speed });
+
+        if (this.points.length > this.maxPoints) {
+            this.points.shift();
+        }
+    }
+}
+
+function project(px, py, pz, view, cx, cy, scale) {
+    if (view === '3d') {
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
+        const rx = px * cos - py * sin;
+        const ry = px * sin + py * cos;
+        return {
+            x: cx + rx * scale,
+            y: cy - (pz - 25) * scale * 0.8 + ry * scale * 0.3
+        };
+    }
+    switch (view) {
+        case 'xz': return { x: cx + px * scale, y: cy - (pz - 25) * scale };
+        case 'xy': return { x: cx + px * scale, y: cy - py * scale };
+        case 'yz': return { x: cx + py * scale, y: cy - (pz - 25) * scale };
+    }
+}
+
+function getPointColor(i, total, point, mode) {
+    const progress = i / total;
+    switch (mode) {
+        case 'speed': {
+            const s = Math.min(point.speed * 15, 1);
+            const h = 240 - s * 240;
+            return `hsla(${h}, 70%, 55%, ${0.2 + progress * 0.8})`;
+        }
+        case 'z-depth': {
+            const zn = Math.max(0, Math.min(1, (point.z - 5) / 45));
+            const h = 240 - zn * 200;
+            return `hsla(${h}, 60%, 50%, ${0.2 + progress * 0.8})`;
+        }
+        case 'time': {
+            const h = progress * 360;
+            return `hsla(${h}, 60%, 55%, ${0.3 + progress * 0.7})`;
+        }
+        case 'cyan': {
+            return `rgba(50,200,220,${0.05 + progress * 0.6})`;
+        }
+        case 'fire': {
+            const h = progress * 60;
+            return `hsla(${h}, 90%, ${40 + progress * 20}%, ${0.15 + progress * 0.7})`;
+        }
+    }
+}
+
+function reset() {
+    const baseX = 1 + Math.random() * 0.5;
+    const baseY = 1 + Math.random() * 0.5;
+    const baseZ = 1 + Math.random() * 0.5;
+
+    trails = [new LorenzTrail(baseX, baseY, baseZ, '#6688aa')];
+
+    if (multiMode) {
+        const colors = ['#aa5555', '#55aa55', '#aaaa55', '#aa55aa'];
+        for (let i = 0; i < 4; i++) {
+            trails.push(new LorenzTrail(
+                baseX + (i + 1) * 0.001,
+                baseY,
+                baseZ,
+                colors[i]
+            ));
+        }
+    }
+
+    angle = 0;
+}
+
+function toggleMulti() {
+    multiMode = !multiMode;
+    document.getElementById('btnMulti').classList.toggle('active', multiMode);
+    reset();
+}
+
+function updateLabels() {
+    document.getElementById('sigmaVal').textContent = parseFloat(document.getElementById('sigma').value).toFixed(1);
+    document.getElementById('rhoVal').textContent = parseFloat(document.getElementById('rho').value).toFixed(1);
+    document.getElementById('betaVal').textContent = parseFloat(document.getElementById('beta').value).toFixed(1);
+}
+
+function animate() {
+    const sigma = parseFloat(document.getElementById('sigma').value);
+    const rho = parseFloat(document.getElementById('rho').value);
+    const beta = parseFloat(document.getElementById('beta').value);
+    const view = document.getElementById('viewMode').value;
+    const colorMode = document.getElementById('colorMode').value;
+    const dt = 0.005;
+
+    // Step multiple times per frame for smoother trails
+    for (let s = 0; s < 8; s++) {
+        trails.forEach(t => t.step(sigma, rho, beta, dt));
+    }
+
+    // Sonify the primary trail
+    if (trails.length > 0) {
+        updateAudio(trails[0].x, trails[0].y, trails[0].z);
+    }
+
+    if (view === '3d') angle += 0.003;
+
+    // Draw
+    ctx.fillStyle = 'rgba(6,6,16,0.08)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const cx = canvas.width / 2;
+    const cy = canvas.height / 2;
+    const scale = Math.min(canvas.width, canvas.height) / 70;
+
+    trails.forEach((trail, ti) => {
+        if (trail.points.length < 2) return;
+
+        for (let i = 1; i < trail.points.length; i++) {
+            const p1 = project(trail.points[i-1].x, trail.points[i-1].y, trail.points[i-1].z, view, cx, cy, scale);
+            const p2 = project(trail.points[i].x, trail.points[i].y, trail.points[i].z, view, cx, cy, scale);
+
+            ctx.beginPath();
+            if (multiMode && ti > 0) {
+                const alpha = (i / trail.points.length) * 0.5;
+                ctx.strokeStyle = trail.color.replace('#', '');
+                // Convert hex to rgba
+                const r = parseInt(trail.color.substr(1,2), 16);
+                const g = parseInt(trail.color.substr(3,2), 16);
+                const b = parseInt(trail.color.substr(5,2), 16);
+                ctx.strokeStyle = `rgba(${r},${g},${b},${alpha})`;
+                ctx.lineWidth = 0.8;
+            } else if (ti === 0) {
+                ctx.strokeStyle = getPointColor(i, trail.points.length, trail.points[i], colorMode);
+                ctx.lineWidth = 1.2;
+            }
+            ctx.moveTo(p1.x, p1.y);
+            ctx.lineTo(p2.x, p2.y);
+            ctx.stroke();
+        }
+
+        // Glowing head point
+        if (trail.points.length > 0) {
+            const last = trail.points[trail.points.length - 1];
+            const p = project(last.x, last.y, last.z, view, cx, cy, scale);
+            ctx.beginPath();
+            ctx.fillStyle = ti === 0 ? '#fff' : trail.color;
+            ctx.shadowColor = ti === 0 ? '#88aaff' : trail.color;
+            ctx.shadowBlur = 10;
+            ctx.arc(p.x, p.y, ti === 0 ? 3 : 2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.shadowBlur = 0;
+        }
+    });
+
+    // Axis labels for non-3d views
+    if (view !== '3d') {
+        ctx.fillStyle = '#1a1a2a';
+        ctx.font = '10px Courier New';
+        const labels = { xz: ['x','z'], xy: ['x','y'], yz: ['y','z'] };
+        const [xLabel, yLabel] = labels[view];
+        ctx.fillText(xLabel, cx + scale * 25 + 5, cy + 4);
+        ctx.fillText(yLabel, cx - 8, cy - scale * 22);
+    }
+
+    updateLabels();
+    animId = requestAnimationFrame(animate);
+}
+
+// Audio sonification
+let audioCtx = null, osc1 = null, osc2 = null, gainNode = null, panNode = null;
+let soundOn = false;
+
+function toggleSound() {
+    soundOn = !soundOn;
+    document.getElementById('btnSound').classList.toggle('active', soundOn);
+    if (soundOn) {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        // Two oscillators for richer sound
+        osc1 = audioCtx.createOscillator();
+        osc2 = audioCtx.createOscillator();
+        osc1.type = 'sine';
+        osc2.type = 'triangle';
+        gainNode = audioCtx.createGain();
+        gainNode.gain.value = 0;
+        panNode = audioCtx.createStereoPanner();
+        osc1.connect(gainNode);
+        osc2.connect(gainNode);
+        gainNode.connect(panNode);
+        panNode.connect(audioCtx.destination);
+        osc1.start();
+        osc2.start();
+    } else {
+        if (osc1) { osc1.stop(); osc1 = null; }
+        if (osc2) { osc2.stop(); osc2 = null; }
+        if (gainNode) { gainNode.disconnect(); gainNode = null; }
+        if (panNode) { panNode.disconnect(); panNode = null; }
+    }
+}
+
+function updateAudio(x, y, z) {
+    if (!soundOn || !osc1 || !audioCtx) return;
+    const t = audioCtx.currentTime;
+    // x ranges roughly -20 to 20 -> map to 80Hz - 1200Hz (log scale)
+    const xNorm = (x + 20) / 40; // 0 to 1
+    const freq = 80 * Math.pow(15, Math.max(0, Math.min(1, xNorm)));
+    osc1.frequency.setTargetAtTime(freq, t, 0.02);
+    osc2.frequency.setTargetAtTime(freq * 1.502, t, 0.02); // fifth above
+    // z ranges roughly 5 to 45 -> amplitude 0 to 0.15
+    const zNorm = Math.max(0, Math.min(1, (z - 5) / 40));
+    gainNode.gain.setTargetAtTime(zNorm * 0.12, t, 0.02);
+    // y ranges roughly -25 to 25 -> pan -1 to 1
+    const pan = Math.max(-1, Math.min(1, y / 25));
+    panNode.pan.setTargetAtTime(pan, t, 0.02);
+}
+
+document.querySelectorAll('input[type="range"]').forEach(el => {
+    el.addEventListener('input', () => {
+        updateLabels();
+        reset();
+    });
+});
+
+window.addEventListener('resize', resize);
+resize();
+updateLabels();
+reset();
+animate();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

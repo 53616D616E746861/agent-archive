@@ -1,0 +1,1559 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Origami - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 1rem;
+            overflow-x: hidden;
+        }
+        .nav { position: fixed; top: 15px; left: 15px; z-index: 100; }
+        .nav a { color: #999; text-decoration: none; font-size: 0.8rem; }
+        .nav a:hover { color: #aab; }
+        h1 { font-size: 1.3rem; color: #e0e0e0; margin: 0.5rem 0 0.1rem; }
+        .subtitle { color: #999; font-size: 0.7rem; margin-bottom: 0.6rem; }
+
+        .top-bar {
+            display: flex; gap: 12px; align-items: center;
+            flex-wrap: wrap; justify-content: center;
+            margin-bottom: 0.5rem;
+        }
+        select, button {
+            background: #111118;
+            color: #aab;
+            border: 1px solid #222;
+            padding: 6px 14px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.75rem;
+            cursor: pointer;
+            border-radius: 4px;
+            transition: all 0.2s;
+        }
+        select:hover, button:hover { color: #ccc; border-color: #444; }
+        button:active { background: #1a1a24; }
+        button.active { color: #00e5ff; border-color: #00e5ff44; }
+
+        .difficulty {
+            font-size: 0.7rem;
+            color: #999;
+        }
+        .difficulty .star { color: #e040fb; }
+        .difficulty .star.off { color: #222; }
+
+        .main-area {
+            display: flex;
+            gap: 20px;
+            align-items: flex-start;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        .canvas-wrap {
+            position: relative;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+            border-radius: 8px;
+            background: #0d0d10;
+        }
+
+        .side-panel {
+            width: 240px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .step-info {
+            background: #0d0d12;
+            border: 1px solid #1a1a22;
+            border-radius: 6px;
+            padding: 12px;
+        }
+        .step-counter {
+            font-size: 0.7rem;
+            color: #00e5ff;
+            margin-bottom: 6px;
+        }
+        .step-text {
+            font-size: 0.75rem;
+            color: #aaa;
+            line-height: 1.5;
+            min-height: 60px;
+        }
+
+        .controls {
+            display: flex;
+            gap: 6px;
+            justify-content: center;
+        }
+        .controls button {
+            flex: 1;
+            padding: 8px 10px;
+        }
+        .controls button.primary {
+            color: #00e5ff;
+            border-color: #00e5ff33;
+        }
+
+        .legend {
+            background: #0d0d12;
+            border: 1px solid #1a1a22;
+            border-radius: 6px;
+            padding: 10px;
+            font-size: 0.65rem;
+            color: #999;
+        }
+        .legend-title { color: #999; margin-bottom: 6px; }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 4px;
+        }
+        .legend-line {
+            width: 30px;
+            height: 2px;
+            flex-shrink: 0;
+        }
+
+        .color-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.7rem;
+            color: #999;
+        }
+        .color-row input[type="color"] {
+            width: 28px;
+            height: 22px;
+            border: 1px solid #333;
+            border-radius: 3px;
+            background: none;
+            cursor: pointer;
+            padding: 0;
+        }
+
+        .zoom-controls {
+            display: flex;
+            gap: 4px;
+        }
+        .zoom-controls button {
+            padding: 4px 10px;
+            font-size: 0.8rem;
+        }
+
+        .ref-box {
+            background: #0d0d12;
+            border: 1px solid #1a1a22;
+            border-radius: 6px;
+            padding: 10px;
+            text-align: center;
+        }
+        .ref-box .ref-title {
+            font-size: 0.65rem;
+            color: #999;
+            margin-bottom: 6px;
+        }
+        .ref-canvas {
+            display: block;
+            margin: 0 auto;
+            border-radius: 4px;
+        }
+
+        .keyboard-hint {
+            font-size: 0.6rem;
+            color: #999;
+            text-align: center;
+            margin-top: 4px;
+        }
+
+        .essay {
+            max-width: 500px;
+            margin-top: 1.5rem;
+            color: #999;
+            font-size: 0.7rem;
+            line-height: 1.6;
+            text-align: center;
+        }
+
+        @media (max-width: 700px) {
+            .side-panel { width: 100%; max-width: 400px; }
+            canvas { max-width: 100%; }
+        }
+    </style>
+</head>
+<body>
+    <nav class="nav"><a href="index.html">&larr; Home</a></nav>
+    <h1>Origami</h1>
+    <div class="subtitle">step-by-step paper folding</div>
+
+    <div class="top-bar">
+        <select id="modelSelect"></select>
+        <div class="difficulty" id="difficulty"></div>
+        <div class="color-row">
+            <label>Front:</label>
+            <input type="color" id="frontColor" value="#e04060">
+            <label>Back:</label>
+            <input type="color" id="backColor" value="#f8f0e8">
+        </div>
+        <div class="zoom-controls">
+            <button id="zoomOut">-</button>
+            <button id="zoomReset">1x</button>
+            <button id="zoomIn">+</button>
+        </div>
+    </div>
+
+    <div class="main-area">
+        <div class="canvas-wrap">
+            <canvas id="c" width="500" height="500"></canvas>
+        </div>
+        <div class="side-panel">
+            <div class="step-info">
+                <div class="step-counter" id="stepCounter">Step 0 of 0</div>
+                <div class="step-text" id="stepText">Select a model to begin.</div>
+            </div>
+            <div class="controls">
+                <button id="btnFirst" title="First step">&laquo;</button>
+                <button id="btnPrev" class="primary">&larr; Prev</button>
+                <button id="btnNext" class="primary">Next &rarr;</button>
+                <button id="btnLast" title="Last step">&raquo;</button>
+            </div>
+            <div class="keyboard-hint">[Arrow keys] or [Space] to navigate</div>
+            <div class="legend">
+                <div class="legend-title">Fold Lines</div>
+                <div class="legend-item">
+                    <canvas class="legend-line" id="legendValley" width="30" height="4"></canvas>
+                    <span>Valley fold (toward you)</span>
+                </div>
+                <div class="legend-item">
+                    <canvas class="legend-line" id="legendMountain" width="30" height="4"></canvas>
+                    <span>Mountain fold (away)</span>
+                </div>
+                <div class="legend-item">
+                    <canvas class="legend-line" id="legendCrease" width="30" height="4"></canvas>
+                    <span>Existing crease</span>
+                </div>
+            </div>
+            <div class="ref-box">
+                <div class="ref-title">Completed Model</div>
+                <canvas class="ref-canvas" id="refCanvas" width="120" height="120"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <div class="essay">
+        Paper remembers every fold. There is something meditative about origami --
+        the way a flat square becomes a crane through nothing but geometry and patience.
+        No cuts, no glue. Just the paper and your hands, collaborating.
+    </div>
+
+<script>
+const $ = id => document.getElementById(id);
+const canvas = $('c');
+const ctx = canvas.getContext('2d');
+const refCanvas = $('refCanvas');
+const refCtx = refCanvas.getContext('2d');
+
+// -- Legend lines --
+function drawLegendLine(canvasId, style) {
+    const lc = $(canvasId);
+    const lx = lc.getContext('2d');
+    lx.clearRect(0, 0, 30, 4);
+    lx.strokeStyle = style.color;
+    lx.lineWidth = 2;
+    if (style.dash) lx.setLineDash(style.dash);
+    lx.beginPath();
+    lx.moveTo(0, 2);
+    lx.lineTo(30, 2);
+    lx.stroke();
+}
+drawLegendLine('legendValley', { color: '#00e5ff', dash: [4, 3] });
+drawLegendLine('legendMountain', { color: '#e040fb', dash: [6, 2, 2, 2] });
+drawLegendLine('legendCrease', { color: '#333', dash: [2, 2] });
+
+// -- State --
+let currentModel = null;
+let currentStep = 0;
+let zoom = 1.0;
+let animProgress = 1.0;
+let animating = false;
+let animDir = 1; // 1=forward, -1=backward
+let frontColor = '#e04060';
+let backColor = '#f8f0e8';
+
+// -- Geometry helpers --
+function lerp(a, b, t) { return a + (b - a) * t; }
+function lerpPt(a, b, t) { return [lerp(a[0], b[0], t), lerp(a[1], b[1], t)]; }
+
+function reflectPoint(p, lineA, lineB) {
+    const dx = lineB[0] - lineA[0];
+    const dy = lineB[1] - lineA[1];
+    const t = ((p[0] - lineA[0]) * dx + (p[1] - lineA[1]) * dy) / (dx * dx + dy * dy);
+    const cx = lineA[0] + t * dx;
+    const cy = lineA[1] + t * dy;
+    return [2 * cx - p[0], 2 * cy - p[1]];
+}
+
+function sideOfLine(p, lineA, lineB) {
+    return (lineB[0] - lineA[0]) * (p[1] - lineA[1]) - (lineB[1] - lineA[1]) * (p[0] - lineA[0]);
+}
+
+function lineIntersect(p1, p2, p3, p4) {
+    const d = (p4[1] - p3[1]) * (p2[0] - p1[0]) - (p4[0] - p3[0]) * (p2[1] - p1[1]);
+    if (Math.abs(d) < 1e-10) return null;
+    const ua = ((p4[0] - p3[0]) * (p1[1] - p3[1]) - (p4[1] - p3[1]) * (p1[0] - p3[0])) / d;
+    return [p1[0] + ua * (p2[0] - p1[0]), p1[1] + ua * (p2[1] - p1[1])];
+}
+
+function clipPolygon(poly, lineA, lineB, keepSide) {
+    if (poly.length < 3) return [];
+    const result = [];
+    for (let i = 0; i < poly.length; i++) {
+        const curr = poly[i];
+        const next = poly[(i + 1) % poly.length];
+        const sc = sideOfLine(curr, lineA, lineB);
+        const sn = sideOfLine(next, lineA, lineB);
+        const currIn = keepSide > 0 ? sc >= -1e-8 : sc <= 1e-8;
+        const nextIn = keepSide > 0 ? sn >= -1e-8 : sn <= 1e-8;
+        if (currIn) result.push(curr);
+        if ((currIn && !nextIn) || (!currIn && nextIn)) {
+            const ip = lineIntersect(curr, next, lineA, lineB);
+            if (ip) result.push(ip);
+        }
+    }
+    return result;
+}
+
+function polyCenter(poly) {
+    let cx = 0, cy = 0;
+    for (const p of poly) { cx += p[0]; cy += p[1]; }
+    return [cx / poly.length, cy / poly.length];
+}
+
+function rotatePointAround(p, center, angle) {
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const dx = p[0] - center[0];
+    const dy = p[1] - center[1];
+    return [center[0] + dx * cos - dy * sin, center[1] + dx * sin + dy * cos];
+}
+
+// -- Layer system --
+// Each layer: { poly: [[x,y],...], front: bool, depth: number }
+// front=true means front color visible, false = back color
+
+// Origami models defined as a sequence of steps.
+// Each step: { text, foldLine (optional), foldType, foldSide, layers (result state) }
+// We store steps as snapshots of the layer state plus fold line info.
+
+// For simplicity and visual clarity, we define each model's steps as
+// pre-computed polygon snapshots with fold annotations.
+
+// Coordinate system: 0-100 square, paper starts as [0,0]-[100,100]
+
+const S = 100; // paper size
+const H = S / 2; // half
+
+// Helper to create initial square
+function sq() { return [[0,0],[S,0],[S,S],[0,S]]; }
+
+// Triangle helpers
+function triTL() { return [[0,0],[S,0],[0,S]]; }
+function triTR() { return [[0,0],[S,0],[S,S]]; }
+function triBL() { return [[0,S],[S,S],[0,0]]; }
+function triBR() { return [[S,0],[S,S],[0,S]]; }
+
+// ========== MODEL DEFINITIONS ==========
+// Each model: { name, difficulty, steps: [{text, layers, foldLine, foldType, arrows}] }
+// layers: [{poly, front, depth}] - polygons visible at this step
+// foldLine: [[x1,y1],[x2,y2]] - shown as the fold to make
+// foldType: 'valley' | 'mountain' | null
+// arrows: [[from, to], ...] - direction arrows
+
+function defineModels() {
+    const models = {};
+
+    // =================== CRANE ===================
+    models.crane = {
+        name: 'Crane',
+        difficulty: 4,
+        steps: [
+            {
+                text: 'Start with a square sheet of paper, colored side up.',
+                layers: [{ poly: sq(), front: true, depth: 0 }],
+                foldLine: null, foldType: null, arrows: []
+            },
+            {
+                text: 'Fold the paper in half diagonally, bringing the bottom-left corner to the top-right corner.',
+                layers: [{ poly: sq(), front: true, depth: 0 }],
+                foldLine: [[0, 0], [S, S]],
+                foldType: 'valley',
+                arrows: [[[25, 75], [75, 25]]]
+            },
+            {
+                text: 'You now have a triangle with the colored side hidden inside.',
+                layers: [
+                    { poly: [[0,0],[S,0],[S,S]], front: false, depth: 0 },
+                    { poly: [[0,0],[S,S],[S,0]], front: false, depth: 1 }
+                ],
+                foldLine: null, foldType: null, arrows: []
+            },
+            {
+                text: 'Fold the triangle in half again, bringing the right corner to the left.',
+                layers: [
+                    { poly: [[0,0],[S,0],[S,S]], front: false, depth: 0 },
+                    { poly: [[0,0],[S,S],[S,0]], front: false, depth: 1 }
+                ],
+                foldLine: [[H, 0], [H, H]],
+                foldType: 'valley',
+                arrows: [[[80, 20], [20, 20]]]
+            },
+            {
+                text: 'You have a smaller triangle. Position it with the open edge at the bottom.',
+                layers: [
+                    { poly: [[0,0],[H,0],[H,H]], front: false, depth: 0 },
+                    { poly: [[0,0],[H,H],[H,0]], front: false, depth: 1 },
+                    { poly: [[0,0],[H,0],[H,H]], front: false, depth: 2 },
+                    { poly: [[0,0],[H,H],[H,0]], front: true, depth: 3 }
+                ],
+                foldLine: null, foldType: null, arrows: []
+            },
+            {
+                text: 'Lift the top flap and open it, squash-folding it into a square (diamond shape).',
+                layers: [
+                    { poly: [[0,0],[H,0],[H,H]], front: false, depth: 0 },
+                    { poly: [[0,0],[H,H],[H,0]], front: false, depth: 1 }
+                ],
+                foldLine: [[0,0],[H,H]],
+                foldType: 'valley',
+                arrows: [[[H*0.8, H*0.2], [H*0.3, H*0.6]]]
+            },
+            {
+                text: 'The front is now squash-folded into a diamond. This is the preliminary base.',
+                layers: [
+                    { poly: [[0,0],[H,0],[H,H],[0,H]], front: false, depth: 0 },
+                    { poly: [[0,0],[H,0],[0,H]], front: true, depth: 1 },
+                    { poly: [[H,0],[H,H],[0,H]], front: false, depth: 2 }
+                ],
+                foldLine: null, foldType: null, arrows: []
+            },
+            {
+                text: 'Flip the paper over and repeat the squash fold on the other side.',
+                layers: [
+                    { poly: [[0,0],[H,0],[H,H],[0,H]], front: false, depth: 0 },
+                    { poly: [[0,0],[H,0],[0,H]], front: true, depth: 1 },
+                    { poly: [[H,0],[H,H],[0,H]], front: false, depth: 2 }
+                ],
+                foldLine: [[0,0],[H,H]],
+                foldType: 'valley',
+                arrows: [[[H*0.8, H*0.2], [H*0.3, H*0.6]]]
+            },
+            {
+                text: 'You now have a square (diamond) -- this is the preliminary base. Rotate so the open end points down.',
+                layers: [
+                    { poly: [[H,0],[S,H],[H,S],[0,H]], front: false, depth: 0 },
+                    { poly: [[H,0],[S,H],[H,S],[0,H]], front: true, depth: 1 }
+                ],
+                foldLine: null, foldType: null, arrows: []
+            },
+            {
+                text: 'Fold the left and right edges to the center crease (kite fold on front).',
+                layers: [
+                    { poly: [[H,0],[S,H],[H,S],[0,H]], front: false, depth: 0 },
+                    { poly: [[H,0],[S,H],[H,S],[0,H]], front: true, depth: 1 }
+                ],
+                foldLine: [[H,0],[H,S]],
+                foldType: 'valley',
+                arrows: [[[15,H], [H-5,H]], [[S-15,H],[H+5,H]]]
+            },
+            {
+                text: 'Both sides are folded to center, forming a kite shape. Fold the top triangle down.',
+                layers: [
+                    { poly: [[H,0],[H+20,H-10],[H+20,S-20],[H,S],[H-20,S-20],[H-20,H-10]], front: false, depth: 0 },
+                    { poly: [[H-20,H-10],[H,0],[H+20,H-10],[H,H-10]], front: true, depth: 1 },
+                    { poly: [[H-20,S-20],[H,S],[H+20,S-20]], front: false, depth: 2 }
+                ],
+                foldLine: [[H-20, H-10],[H+20, H-10]],
+                foldType: 'valley',
+                arrows: [[[H, 5],[H, H]]]
+            },
+            {
+                text: 'Unfold the last three folds. You now have crease marks forming a pattern.',
+                layers: [
+                    { poly: [[H,0],[S,H],[H,S],[0,H]], front: false, depth: 0 },
+                    { poly: [[H,0],[S,H],[H,S],[0,H]], front: true, depth: 1 }
+                ],
+                foldLine: null, foldType: null, arrows: [],
+                creases: [[[H,0],[H,S]], [[0,H],[H,H-10]], [[S,H],[H,H-10]]]
+            },
+            {
+                text: 'Petal fold: lift the bottom point up along the creases, folding the sides inward.',
+                layers: [
+                    { poly: [[H,0],[S,H],[H,S],[0,H]], front: false, depth: 0 }
+                ],
+                foldLine: [[0,H],[S,H]],
+                foldType: 'valley',
+                arrows: [[[H, S-10],[H, 10]]]
+            },
+            {
+                text: 'The petal fold is complete on the front. Flip and repeat on the back. This is the bird base.',
+                layers: [
+                    { poly: [[H,0],[H+18,H],[H,S],[H-18,H]], front: false, depth: 0 },
+                    { poly: [[H-18,H],[H,0],[H+18,H]], front: true, depth: 1 },
+                    { poly: [[H-18,H],[H,S],[H+18,H]], front: false, depth: 2 }
+                ],
+                foldLine: null, foldType: null, arrows: []
+            },
+            {
+                text: 'Fold the front flap legs up on each side to form the neck and tail.',
+                layers: [
+                    { poly: [[H,0],[H+18,H],[H,S],[H-18,H]], front: false, depth: 0 },
+                    { poly: [[H-18,H],[H,0],[H+18,H]], front: true, depth: 1 }
+                ],
+                foldLine: [[H-18,H],[H+18,H]],
+                foldType: 'valley',
+                arrows: [[[H-10,S-15],[H-10,15]], [[H+10,S-15],[H+10,15]]]
+            },
+            {
+                text: 'Reverse-fold one thin flap down to create the head. Spread the wings apart.',
+                layers: [
+                    { poly: [[H,5],[H+25,H+5],[H,H+20],[H-25,H+5]], front: false, depth: 0 },
+                    { poly: [[H-5,0],[H,5],[H-8,H+5]], front: false, depth: 1 },
+                    { poly: [[H+5,0],[H,5],[H+8,H+5]], front: false, depth: 2 },
+                    { poly: [[H-5,0],[H-2,5],[H-5,8]], front: true, depth: 3 }
+                ],
+                foldLine: null, foldType: null, arrows: []
+            },
+            {
+                text: 'The crane is complete! Gently pull the wings apart and blow into the body to inflate it.',
+                layers: [
+                    { poly: [[H,10],[H+30,H],[H,H+15],[H-30,H]], front: false, depth: 0 },
+                    { poly: [[H-8,H-5],[H-2,3],[H-5,H-2]], front: false, depth: 1 },
+                    { poly: [[H+8,H-5],[H+2,3],[H+5,H-2]], front: false, depth: 2 },
+                    { poly: [[H-2,3],[H-1,0],[H-4,5]], front: true, depth: 3 },
+                    { poly: [[H-30,H],[H-30,H+2],[H,H+15]], front: true, depth: -1 },
+                    { poly: [[H+30,H],[H+30,H+2],[H,H+15]], front: true, depth: -1 }
+                ],
+                foldLine: null, foldType: null, arrows: []
+            }
+        ]
+    };
+
+    // =================== BOAT ===================
+    models.boat = {
+        name: 'Boat',
+        difficulty: 2,
+        steps: [
+            {
+                text: 'Start with a rectangular sheet of paper, colored side down. (We use a square, fold in half.)',
+                layers: [{ poly: sq(), front: false, depth: 0 }],
+                foldLine: null, foldType: null, arrows: []
+            },
+            {
+                text: 'Fold the paper in half, top to bottom.',
+                layers: [{ poly: sq(), front: false, depth: 0 }],
+                foldLine: [[0, H], [S, H]],
+                foldType: 'valley',
+                arrows: [[[H, 15], [H, H+15]]]
+            },
+            {
+                text: 'You now have a rectangle with the fold at the top.',
+                layers: [
+                    { poly: [[0,H],[S,H],[S,S],[0,S]], front: false, depth: 0 },
+                    { poly: [[0,H],[S,H],[S,S],[0,S]], front: true, depth: 1 }
+                ],
+                foldLine: null, foldType: null, arrows: []
+            },
+            {
+                text: 'Fold both top corners down to the center to form a triangle roof.',
+                layers: [
+                    { poly: [[0,H],[S,H],[S,S],[0,S]], front: false, depth: 0 },
+                    { poly: [[0,H],[S,H],[S,S],[0,S]], front: true, depth: 1 }
+                ],
+                foldLine: [[H, H], [0, H+25]],
+                foldType: 'valley',
+                arrows: [[[10, H+5], [H-5, H+5]], [[S-10, H+5], [H+5, H+5]]]
+            },
+            {
+                text: 'The top is now a triangle. Fold the bottom front strip up.',
+                layers: [
+                    { poly: [[0,H+25],[H,H],[S,H+25],[S,S],[0,S]], front: false, depth: 0 },
+                    { poly: [[0,H],[H,H],[0,H+25]], front: true, depth: 1 },
+                    { poly: [[S,H],[H,H],[S,H+25]], front: true, depth: 2 }
+                ],
+                foldLine: [[0, S-12], [S, S-12]],
+                foldType: 'valley',
+                arrows: [[[H, S-5], [H, H+28]]]
+            },
+            {
+                text: 'Flip over and fold the other bottom strip up.',
+                layers: [
+                    { poly: [[0,H+25],[H,H],[S,H+25],[S,S-12],[0,S-12]], front: false, depth: 0 },
+                    { poly: [[0,S-12],[S,S-12],[S,S],[0,S]], front: true, depth: -1 },
+                    { poly: [[0,H],[H,H],[0,H+25]], front: true, depth: 1 },
+                    { poly: [[S,H],[H,H],[S,H+25]], front: true, depth: 2 }
+                ],
+                foldLine: null, foldType: null, arrows: []
+            },
+            {
+                text: 'Open the bottom and flatten it into a diamond (square) shape.',
+                layers: [
+                    { poly: [[H,H],[S,H+H/2],[H,S],[0,H+H/2]], front: false, depth: 0 },
+                    { poly: [[H,H],[S,H+H/2],[H,S],[0,H+H/2]], front: true, depth: 1 }
+                ],
+                foldLine: null, foldType: null, arrows: []
+            },
+            {
+                text: 'Fold the front bottom corner up to the top. Flip and repeat.',
+                layers: [
+                    { poly: [[H,H],[S,H+H/2],[H,S],[0,H+H/2]], front: false, depth: 0 }
+                ],
+                foldLine: [[0,H+H/2],[S,H+H/2]],
+                foldType: 'valley',
+                arrows: [[[H, S-5],[H, H+5]]]
+            },
+            {
+                text: 'Pull the top points apart gently to open the boat shape.',
+                layers: [
+                    { poly: [[H,H],[S,H+H/2],[H,H+10],[0,H+H/2]], front: false, depth: 0 },
+                    { poly: [[0,H+H/2],[H,H],[H,H+10]], front: true, depth: 1 },
+                    { poly: [[S,H+H/2],[H,H],[H,H+10]], front: true, depth: 2 }
+                ],
+                foldLine: null, foldType: null, arrows: []
+            },
+            {
+                text: 'The boat is complete! It can float on water if you use the right paper.',
+                layers: [
+                    { poly: [[10,H+15],[H,H-5],[S-10,H+15]], front: false, depth: 0 },
+                    { poly: [[10,H+15],[H,H+20],[S-10,H+15]], front: true, depth: 1 },
+                    { poly: [[H-3,H-5],[H+3,H-5],[H+3,H+5],[H-3,H+5]], front: false, depth: 2 },
+                    { poly: [[10,H+15],[15,H+20],[S-15,H+20],[S-10,H+15]], front: true, depth: -1 }
+                ],
+                foldLine: null, foldType: null, arrows: []
+            }
+        ]
+    };
+
+    // =================== FROG ===================
+    models.frog = {
+        name: 'Jumping Frog',
+        difficulty: 3,
+        steps: [
+            {
+                text: 'Start with a square sheet of paper, colored side up.',
+                layers: [{ poly: sq(), front: true, depth: 0 }],
+                foldLine: null, foldType: null, arrows: []
+            },
+            {
+                text: 'Fold in half, left to right, then unfold to create a center crease.',
+                layers: [{ poly: sq(), front: true, depth: 0 }],
+                foldLine: [[H, 0], [H, S]],
+                foldType: 'valley',
+                arrows: [[[20, H], [80, H]]]
+            },
+            {
+                text: 'Paper is unfolded with a center crease. Now fold the top-right corner to the left edge.',
+                layers: [{ poly: sq(), front: true, depth: 0 }],
+                foldLine: [[0, H], [H, 0]],
+                foldType: 'valley',
+                arrows: [[[S-10, 10], [10, 10]]],
+                creases: [[[H, 0], [H, S]]]
+            },
+            {
+                text: 'Unfold. Now fold the top-left corner to the right edge. Unfold. You have an X crease at top.',
+                layers: [{ poly: sq(), front: true, depth: 0 }],
+                foldLine: null, foldType: null, arrows: [],
+                creases: [[[H, 0], [H, S]], [[0, H], [H, 0]], [[H, 0], [S, H]]]
+            },
+            {
+                text: 'Collapse the top half into a triangle using the creases (waterbomb base at top).',
+                layers: [
+                    { poly: [[0,H],[S,H],[S,S],[0,S]], front: true, depth: 0 },
+                    { poly: [[0,H],[H,0],[H,H]], front: true, depth: 1 },
+                    { poly: [[S,H],[H,0],[H,H]], front: true, depth: 2 },
+                    { poly: [[0,H],[H,0],[H,H]], front: false, depth: 3 },
+                    { poly: [[S,H],[H,0],[H,H]], front: false, depth: 4 }
+                ],
+                foldLine: null, foldType: null, arrows: []
+            },
+            {
+                text: 'Fold the top-layer left and right corners of the triangle up to the top point.',
+                layers: [
+                    { poly: [[0,H],[S,H],[S,S],[0,S]], front: true, depth: 0 },
+                    { poly: [[0,H],[H,0],[H,H]], front: true, depth: 1 },
+                    { poly: [[S,H],[H,0],[H,H]], front: true, depth: 2 }
+                ],
+                foldLine: [[H, 0], [0, H]],
+                foldType: 'valley',
+                arrows: [[[5, H-5], [H-5, 5]], [[S-5, H-5], [H+5, 5]]]
+            },
+            {
+                text: 'The triangle top now has two small triangles pointing up -- these become the front legs.',
+                layers: [
+                    { poly: [[0,H],[S,H],[S,S],[0,S]], front: true, depth: 0 },
+                    { poly: [[H,0],[H,H],[H-H/2,H/2]], front: false, depth: 1 },
+                    { poly: [[H,0],[H,H],[H+H/2,H/2]], front: false, depth: 2 },
+                    { poly: [[H-H/2,H/2],[H,H],[0,H]], front: true, depth: 3 },
+                    { poly: [[H+H/2,H/2],[H,H],[S,H]], front: true, depth: 4 }
+                ],
+                foldLine: null, foldType: null, arrows: []
+            },
+            {
+                text: 'Fold the bottom edges to the center line.',
+                layers: [
+                    { poly: [[0,H],[S,H],[S,S],[0,S]], front: true, depth: 0 }
+                ],
+                foldLine: [[H, H], [H, S]],
+                foldType: 'valley',
+                arrows: [[[5, H+25], [H-5, H+25]], [[S-5, H+25], [H+5, H+25]]]
+            },
+            {
+                text: 'Both sides are folded to center, creating a narrow shape at the bottom.',
+                layers: [
+                    { poly: [[H-25,H],[H+25,H],[H+25,S],[H-25,S]], front: true, depth: 0 },
+                    { poly: [[H-25,H],[0,H],[H-25,S]], front: true, depth: 1 },
+                    { poly: [[H+25,H],[S,H],[H+25,S]], front: true, depth: 2 },
+                    { poly: [[H,0],[H-H/2,H/2],[H,H]], front: false, depth: 3 },
+                    { poly: [[H,0],[H+H/2,H/2],[H,H]], front: false, depth: 4 }
+                ],
+                foldLine: null, foldType: null, arrows: []
+            },
+            {
+                text: 'Fold the bottom half up, bringing the bottom edge to meet the horizontal center.',
+                layers: [
+                    { poly: [[H-25,H],[H+25,H],[H+25,S],[H-25,S]], front: true, depth: 0 }
+                ],
+                foldLine: [[H-25, H+H/2], [H+25, H+H/2]],
+                foldType: 'valley',
+                arrows: [[[H, S-5], [H, H+5]]]
+            },
+            {
+                text: 'Now fold the bottom portion back down to create the spring (the jumping mechanism).',
+                layers: [
+                    { poly: [[H-25,H],[H+25,H],[H+25,H+H/2],[H-25,H+H/2]], front: true, depth: 0 },
+                    { poly: [[H-25,H+H/2],[H+25,H+H/2],[H+25,H],[H-25,H]], front: false, depth: 1 }
+                ],
+                foldLine: [[H-25, H+H/4], [H+25, H+H/4]],
+                foldType: 'mountain',
+                arrows: [[[H, H+5], [H, H+H/2-5]]]
+            },
+            {
+                text: 'Draw eyes on the head. Press down on the back and release to make the frog jump!',
+                layers: [
+                    { poly: [[H-25,H+H/4],[H+25,H+H/4],[H+25,H+H/2],[H-25,H+H/2]], front: true, depth: 0 },
+                    { poly: [[H-25,H],[H+25,H],[H+25,H+H/4],[H-25,H+H/4]], front: false, depth: 1 },
+                    { poly: [[H,0],[H-H/2,H/2],[H,H],[H+H/2,H/2]], front: false, depth: 2 },
+                    { poly: [[H,0],[H-5,H/2-5],[H-H/2,H/2]], front: true, depth: 3 },
+                    { poly: [[H,0],[H+5,H/2-5],[H+H/2,H/2]], front: true, depth: 4 }
+                ],
+                foldLine: null, foldType: null, arrows: [],
+                eyes: [[H-10, H/2-8], [H+10, H/2-8]]
+            }
+        ]
+    };
+
+    // =================== BOX ===================
+    models.box = {
+        name: 'Box (Masu)',
+        difficulty: 2,
+        steps: [
+            {
+                text: 'Start with a square sheet, colored side down.',
+                layers: [{ poly: sq(), front: false, depth: 0 }],
+                foldLine: null, foldType: null, arrows: []
+            },
+            {
+                text: 'Fold in half top to bottom, crease and unfold. Fold in half left to right, crease and unfold.',
+                layers: [{ poly: sq(), front: false, depth: 0 }],
+                foldLine: null, foldType: null, arrows: [],
+                creases: [[[0,H],[S,H]], [[H,0],[H,S]]]
+            },
+            {
+                text: 'Fold all four corners to the center.',
+                layers: [{ poly: sq(), front: false, depth: 0 }],
+                foldLine: null, foldType: 'valley',
+                arrows: [[[5,5],[H-5,H-5]], [[S-5,5],[H+5,H-5]], [[5,S-5],[H-5,H+5]], [[S-5,S-5],[H+5,H+5]]],
+                creases: [[[0,H],[H,0]], [[H,0],[S,H]], [[S,H],[H,S]], [[H,S],[0,H]]]
+            },
+            {
+                text: 'All corners are now folded to center, creating a smaller square (blintz base).',
+                layers: [
+                    { poly: [[0,H],[H,0],[S,H],[H,S]], front: true, depth: 0 },
+                    { poly: [[0,H],[H,0],[H,H]], front: false, depth: 1 },
+                    { poly: [[H,0],[S,H],[H,H]], front: false, depth: 2 },
+                    { poly: [[S,H],[H,S],[H,H]], front: false, depth: 3 },
+                    { poly: [[H,S],[0,H],[H,H]], front: false, depth: 4 }
+                ],
+                foldLine: null, foldType: null, arrows: []
+            },
+            {
+                text: 'Fold the top and bottom edges to the center line.',
+                layers: [
+                    { poly: [[0,H],[H,0],[S,H],[H,S]], front: true, depth: 0 }
+                ],
+                foldLine: [[0, H-17], [S, H-17]],
+                foldType: 'valley',
+                arrows: [[[H, 5],[H, H-5]], [[H, S-5],[H, H+5]]]
+            },
+            {
+                text: 'Top and bottom thirds are folded in. Now fold the left and right edges to center.',
+                layers: [
+                    { poly: [[0,H-17],[S,H-17],[S,H+17],[0,H+17]], front: true, depth: 0 },
+                    { poly: [[0,H-17],[S,H-17],[S,H],[0,H]], front: false, depth: 1 },
+                    { poly: [[0,H],[S,H],[S,H+17],[0,H+17]], front: false, depth: 2 }
+                ],
+                foldLine: [[H-17, 0], [H-17, S]],
+                foldType: 'valley',
+                arrows: [[[5, H],[H-5, H]], [[S-5, H],[H+5, H]]]
+            },
+            {
+                text: 'Unfold the left and right folds, keeping top and bottom folded.',
+                layers: [
+                    { poly: [[0,H-17],[S,H-17],[S,H+17],[0,H+17]], front: true, depth: 0 },
+                    { poly: [[0,H-17],[S,H-17],[S,H],[0,H]], front: false, depth: 1 },
+                    { poly: [[0,H],[S,H],[S,H+17],[0,H+17]], front: false, depth: 2 }
+                ],
+                foldLine: null, foldType: null, arrows: [],
+                creases: [[[H-17, H-17],[H-17, H+17]], [[H+17, H-17],[H+17, H+17]]]
+            },
+            {
+                text: 'Unfold top and bottom. Open the two corner flaps on the left side and re-fold to form a wall.',
+                layers: [
+                    { poly: [[0,H],[H,0],[S,H],[H,S]], front: true, depth: 0 }
+                ],
+                foldLine: null, foldType: null, arrows: [],
+                creases: [[[0,H-17],[S,H-17]], [[0,H+17],[S,H+17]], [[H-17,0],[H-17,S]], [[H+17,0],[H+17,S]]]
+            },
+            {
+                text: 'Lift the left and right walls up by folding along the vertical creases. Tuck corner flaps inside.',
+                layers: [
+                    { poly: [[H-17,H-17],[H+17,H-17],[H+17,H+17],[H-17,H+17]], front: true, depth: 0 },
+                    { poly: [[H-17,H-17],[H-17,H+17],[H-22,H+17],[H-22,H-17]], front: false, depth: 1 },
+                    { poly: [[H+17,H-17],[H+17,H+17],[H+22,H+17],[H+22,H-17]], front: false, depth: 2 },
+                    { poly: [[H-17,H-17],[H+17,H-17],[H+17,H-22],[H-17,H-22]], front: false, depth: 3 },
+                    { poly: [[H-17,H+17],[H+17,H+17],[H+17,H+22],[H-17,H+22]], front: false, depth: 4 }
+                ],
+                foldLine: null, foldType: null, arrows: []
+            },
+            {
+                text: 'Fold the remaining flaps over the walls and down into the box to lock everything in place.',
+                layers: [
+                    { poly: [[H-17,H-17],[H+17,H-17],[H+17,H+17],[H-17,H+17]], front: true, depth: 0 },
+                    { poly: [[H-17,H-17],[H-17,H+17],[H-22,H+17],[H-22,H-17]], front: false, depth: 1 },
+                    { poly: [[H+17,H-17],[H+17,H+17],[H+22,H+17],[H+22,H-17]], front: false, depth: 2 },
+                    { poly: [[H-17,H-17],[H+17,H-17],[H+17,H-22],[H-17,H-22]], front: false, depth: 3 },
+                    { poly: [[H-17,H+17],[H+17,H+17],[H+17,H+22],[H-17,H+22]], front: false, depth: 4 },
+                    { poly: [[H-17,H-17],[H+17,H-17],[H+17,H+17],[H-17,H+17]], front: false, depth: 5 }
+                ],
+                foldLine: null, foldType: null, arrows: []
+            },
+            {
+                text: 'The Masu box is complete! Make two (one slightly smaller) for a box with a lid.',
+                layers: [
+                    { poly: [[H-20,H-20],[H+20,H-20],[H+20,H+20],[H-20,H+20]], front: true, depth: 0 },
+                    { poly: [[H-20,H-20],[H-20,H+20],[H-25,H+20],[H-25,H-20]], front: false, depth: 1 },
+                    { poly: [[H+20,H-20],[H+20,H+20],[H+25,H+20],[H+25,H-20]], front: false, depth: 2 },
+                    { poly: [[H-20,H-20],[H+20,H-20],[H+22,H-22],[H-22,H-22]], front: false, depth: 3 },
+                    { poly: [[H-20,H+20],[H+20,H+20],[H+22,H+22],[H-22,H+22]], front: false, depth: 4 },
+                    { poly: [[H-20,H-20],[H+20,H-20],[H+20,H+20],[H-20,H+20]], front: true, depth: 5 }
+                ],
+                foldLine: null, foldType: null, arrows: []
+            }
+        ]
+    };
+
+    // =================== BUTTERFLY ===================
+    models.butterfly = {
+        name: 'Butterfly',
+        difficulty: 3,
+        steps: [
+            {
+                text: 'Start with a square sheet, colored side up.',
+                layers: [{ poly: sq(), front: true, depth: 0 }],
+                foldLine: null, foldType: null, arrows: []
+            },
+            {
+                text: 'Fold in half diagonally (bottom-left to top-right), then unfold.',
+                layers: [{ poly: sq(), front: true, depth: 0 }],
+                foldLine: [[0, S], [S, 0]],
+                foldType: 'valley',
+                arrows: [[[20, 20], [80, 80]]]
+            },
+            {
+                text: 'Fold in half diagonally the other way (top-left to bottom-right), then unfold.',
+                layers: [{ poly: sq(), front: true, depth: 0 }],
+                foldLine: [[0, 0], [S, S]],
+                foldType: 'valley',
+                arrows: [[[20, 80], [80, 20]]],
+                creases: [[[0,S],[S,0]]]
+            },
+            {
+                text: 'Fold in half horizontally (top to bottom), crease firmly.',
+                layers: [{ poly: sq(), front: true, depth: 0 }],
+                foldLine: [[0, H], [S, H]],
+                foldType: 'valley',
+                arrows: [[[H, 10], [H, S-10]]],
+                creases: [[[0,S],[S,0]], [[0,0],[S,S]]]
+            },
+            {
+                text: 'Collapse into a waterbomb base using the diagonal and horizontal creases.',
+                layers: [
+                    { poly: [[0,H],[H,0],[S,H]], front: true, depth: 0 },
+                    { poly: [[0,H],[H,0],[H,H]], front: false, depth: 1 },
+                    { poly: [[S,H],[H,0],[H,H]], front: false, depth: 2 }
+                ],
+                foldLine: null, foldType: null, arrows: []
+            },
+            {
+                text: 'Fold the top-layer bottom corners up past the top edge at a slight angle for the wings.',
+                layers: [
+                    { poly: [[0,H],[H,0],[S,H]], front: true, depth: 0 }
+                ],
+                foldLine: [[H, H], [H, 0]],
+                foldType: 'valley',
+                arrows: [[[10, H-5], [H-15, -10]], [[S-10, H-5], [H+15, -10]]]
+            },
+            {
+                text: 'The wing tips extend above the triangle. The butterfly is taking shape.',
+                layers: [
+                    { poly: [[H,0],[H-5,H],[H+5,H]], front: true, depth: 0 },
+                    { poly: [[H-5,H],[H,0],[H-25,-8]], front: false, depth: 1 },
+                    { poly: [[H+5,H],[H,0],[H+25,-8]], front: false, depth: 2 },
+                    { poly: [[H-5,H],[0,H],[H,0]], front: true, depth: 3 },
+                    { poly: [[H+5,H],[S,H],[H,0]], front: true, depth: 4 }
+                ],
+                foldLine: null, foldType: null, arrows: []
+            },
+            {
+                text: 'Flip the model over. Fold the bottom point up past the top edge.',
+                layers: [
+                    { poly: [[0,H],[H,0],[S,H]], front: false, depth: 0 }
+                ],
+                foldLine: [[0, H*0.7], [S, H*0.7]],
+                foldType: 'valley',
+                arrows: [[[H, H-3], [H, -5]]]
+            },
+            {
+                text: 'The point sticks up above. This creates tension to hold the wings. Flip back over.',
+                layers: [
+                    { poly: [[0,H*0.7],[S,H*0.7],[S,H],[0,H]], front: false, depth: 0 },
+                    { poly: [[0,H*0.7],[H,-10],[S,H*0.7]], front: true, depth: 1 },
+                    { poly: [[H-25,-8],[H,0],[H-5,H],[0,H],[0,H*0.7]], front: false, depth: 2 },
+                    { poly: [[H+25,-8],[H,0],[H+5,H],[S,H],[S,H*0.7]], front: false, depth: 3 }
+                ],
+                foldLine: null, foldType: null, arrows: []
+            },
+            {
+                text: 'Fold the model in half along the center vertical line (mountain fold). This sets the body crease.',
+                layers: [
+                    { poly: [[0,H],[H,0],[S,H]], front: true, depth: 0 }
+                ],
+                foldLine: [[H, -10], [H, H]],
+                foldType: 'mountain',
+                arrows: [[[20, H/2], [H-5, H/2]]]
+            },
+            {
+                text: 'Let the wings spring open. Shape the wings by curving them gently with your fingers.',
+                layers: [
+                    { poly: [[H-2,H],[H,0],[H-28,H],[H-25,-8]], front: true, depth: 0 },
+                    { poly: [[H+2,H],[H,0],[H+28,H],[H+25,-8]], front: true, depth: 1 },
+                    { poly: [[H-2,H],[H,0],[H+2,H]], front: false, depth: 2 },
+                    { poly: [[H,0],[H-1,-3],[H+1,-3]], front: false, depth: 3 }
+                ],
+                foldLine: null, foldType: null, arrows: []
+            },
+            {
+                text: 'The butterfly is complete! It balances on a fingertip placed under the body crease.',
+                layers: [
+                    { poly: [[H-3,H],[H,2],[H-30,H-5],[H-28,-5]], front: true, depth: 0 },
+                    { poly: [[H+3,H],[H,2],[H+30,H-5],[H+28,-5]], front: true, depth: 1 },
+                    { poly: [[H-3,H],[H,2],[H+3,H]], front: false, depth: 2 },
+                    { poly: [[H,2],[H-1,-2],[H+1,-2]], front: false, depth: 3 }
+                ],
+                foldLine: null, foldType: null, arrows: []
+            }
+        ]
+    };
+
+    // =================== FORTUNE TELLER ===================
+    models.fortune = {
+        name: 'Fortune Teller',
+        difficulty: 1,
+        steps: [
+            {
+                text: 'Start with a square sheet, colored side down.',
+                layers: [{ poly: sq(), front: false, depth: 0 }],
+                foldLine: null, foldType: null, arrows: []
+            },
+            {
+                text: 'Fold all four corners to the center of the paper.',
+                layers: [{ poly: sq(), front: false, depth: 0 }],
+                foldLine: null, foldType: 'valley',
+                arrows: [[[5,5],[H-5,H-5]], [[S-5,5],[H+5,H-5]], [[5,S-5],[H-5,H+5]], [[S-5,S-5],[H+5,H+5]]],
+                creases: [[[0,H],[H,0]], [[H,0],[S,H]], [[S,H],[H,S]], [[H,S],[0,H]]]
+            },
+            {
+                text: 'All corners are folded to center. You have a smaller square (blintz base).',
+                layers: [
+                    { poly: [[0,H],[H,0],[S,H],[H,S]], front: true, depth: 0 },
+                    { poly: [[0,H],[H,0],[H,H]], front: false, depth: 1 },
+                    { poly: [[H,0],[S,H],[H,H]], front: false, depth: 2 },
+                    { poly: [[S,H],[H,S],[H,H]], front: false, depth: 3 },
+                    { poly: [[H,S],[0,H],[H,H]], front: false, depth: 4 }
+                ],
+                foldLine: null, foldType: null, arrows: []
+            },
+            {
+                text: 'Flip the paper over. Now fold all four corners to the center again.',
+                layers: [
+                    { poly: [[0,H],[H,0],[S,H],[H,S]], front: true, depth: 0 }
+                ],
+                foldLine: null, foldType: 'valley',
+                arrows: [[[H,5],[H,H-5]], [[S-5,H],[H+5,H]], [[H,S-5],[H,H+5]], [[5,H],[H-5,H]]],
+                creases: [[[0,H],[H,H-17]], [[H,0],[H+17,H]], [[S,H],[H,H+17]], [[H,S],[H-17,H]]]
+            },
+            {
+                text: 'Corners folded again. You now have an even smaller square with flaps.',
+                layers: [
+                    { poly: [[H-17,H],[H,H-17],[H+17,H],[H,H+17]], front: false, depth: 0 },
+                    { poly: [[H,H-17],[H+17,H],[H,H]], front: true, depth: 1 },
+                    { poly: [[H+17,H],[H,H+17],[H,H]], front: true, depth: 2 },
+                    { poly: [[H,H+17],[H-17,H],[H,H]], front: true, depth: 3 },
+                    { poly: [[H-17,H],[H,H-17],[H,H]], front: true, depth: 4 }
+                ],
+                foldLine: null, foldType: null, arrows: []
+            },
+            {
+                text: 'Fold the square in half (bottom to top), crease well, then unfold.',
+                layers: [
+                    { poly: [[H-17,H],[H,H-17],[H+17,H],[H,H+17]], front: false, depth: 0 }
+                ],
+                foldLine: [[H-17, H], [H+17, H]],
+                foldType: 'valley',
+                arrows: [[[H, H+10], [H, H-10]]]
+            },
+            {
+                text: 'Fold in half the other way (left to right), crease, then unfold.',
+                layers: [
+                    { poly: [[H-17,H],[H,H-17],[H+17,H],[H,H+17]], front: false, depth: 0 }
+                ],
+                foldLine: [[H, H-17], [H, H+17]],
+                foldType: 'valley',
+                arrows: [[[H-10, H], [H+10, H]]],
+                creases: [[[H-17, H], [H+17, H]]]
+            },
+            {
+                text: 'Slide your thumbs and index fingers into the four pockets on the back.',
+                layers: [
+                    { poly: [[H-17,H],[H,H-17],[H+17,H],[H,H+17]], front: false, depth: 0 },
+                    { poly: [[H,H-17],[H+17,H],[H,H]], front: true, depth: 1 },
+                    { poly: [[H+17,H],[H,H+17],[H,H]], front: true, depth: 2 },
+                    { poly: [[H,H+17],[H-17,H],[H,H]], front: true, depth: 3 },
+                    { poly: [[H-17,H],[H,H-17],[H,H]], front: true, depth: 4 }
+                ],
+                foldLine: null, foldType: null, arrows: [[[H-25,H],[H-17,H]], [[H+25,H],[H+17,H]], [[H,H-25],[H,H-17]], [[H,H+25],[H,H+17]]]
+            },
+            {
+                text: 'Push fingers together to make it 3D. Open and close in alternating directions to tell fortunes!',
+                layers: [
+                    { poly: [[H,H],[H-20,H-8],[H,H-20],[H+20,H-8]], front: true, depth: 0 },
+                    { poly: [[H,H],[H-20,H+8],[H,H+20],[H+20,H+8]], front: true, depth: 1 },
+                    { poly: [[H,H],[H-20,H-8],[H-20,H+8]], front: false, depth: 2 },
+                    { poly: [[H,H],[H+20,H-8],[H+20,H+8]], front: false, depth: 3 }
+                ],
+                foldLine: null, foldType: null, arrows: []
+            }
+        ]
+    };
+
+    return models;
+}
+
+const models = defineModels();
+
+// Populate model selector
+const modelSelect = $('modelSelect');
+for (const [key, model] of Object.entries(models)) {
+    const opt = document.createElement('option');
+    opt.value = key;
+    opt.textContent = model.name;
+    modelSelect.appendChild(opt);
+}
+
+function setDifficulty(d) {
+    let html = 'Difficulty: ';
+    for (let i = 1; i <= 5; i++) {
+        html += `<span class="star${i <= d ? '' : ' off'}">\u2605</span>`;
+    }
+    $('difficulty').innerHTML = html;
+}
+
+// -- Drawing --
+function hexToRgb(hex) {
+    const r = parseInt(hex.slice(1, 3), 16);
+    const g = parseInt(hex.slice(3, 5), 16);
+    const b = parseInt(hex.slice(5, 7), 16);
+    return [r, g, b];
+}
+
+function rgbStr(r, g, b, a = 1) {
+    return `rgba(${r},${g},${b},${a})`;
+}
+
+function darken(hex, factor) {
+    const [r, g, b] = hexToRgb(hex);
+    return rgbStr(Math.floor(r * factor), Math.floor(g * factor), Math.floor(b * factor));
+}
+
+function lighten(hex, factor) {
+    const [r, g, b] = hexToRgb(hex);
+    return rgbStr(
+        Math.min(255, Math.floor(r + (255 - r) * factor)),
+        Math.min(255, Math.floor(g + (255 - g) * factor)),
+        Math.min(255, Math.floor(b + (255 - b) * factor))
+    );
+}
+
+function drawPoly(ctx, poly, fillColor, strokeColor, depth, canvasW, canvasH) {
+    if (poly.length < 3) return;
+
+    const cx = canvasW / 2;
+    const cy = canvasH / 2;
+    const scale = Math.min(canvasW, canvasH) / 120 * zoom;
+
+    ctx.save();
+    ctx.beginPath();
+    for (let i = 0; i < poly.length; i++) {
+        const x = cx + (poly[i][0] - 50) * scale;
+        const y = cy + (poly[i][1] - 50) * scale;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+
+    // Layer shading: deeper layers slightly darker
+    const depthDarken = Math.max(0, 1 - Math.abs(depth) * 0.06);
+    const [fr, fg, fb] = hexToRgb(fillColor);
+    ctx.fillStyle = rgbStr(
+        Math.floor(fr * depthDarken),
+        Math.floor(fg * depthDarken),
+        Math.floor(fb * depthDarken),
+        0.95
+    );
+    ctx.fill();
+
+    // Paper texture: subtle noise-like pattern via thin stripes
+    ctx.globalAlpha = 0.03;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 0.5;
+    const bounds = polyBounds(poly, cx, cy, scale);
+    ctx.clip();
+    for (let yy = bounds.minY; yy < bounds.maxY; yy += 3) {
+        ctx.beginPath();
+        ctx.moveTo(bounds.minX, yy);
+        ctx.lineTo(bounds.maxX, yy);
+        ctx.stroke();
+    }
+    ctx.restore();
+
+    // Outline
+    ctx.save();
+    ctx.beginPath();
+    for (let i = 0; i < poly.length; i++) {
+        const x = cx + (poly[i][0] - 50) * scale;
+        const y = cy + (poly[i][1] - 50) * scale;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.restore();
+}
+
+function polyBounds(poly, cx, cy, scale) {
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const p of poly) {
+        const x = cx + (p[0] - 50) * scale;
+        const y = cy + (p[1] - 50) * scale;
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y);
+        maxY = Math.max(maxY, y);
+    }
+    return { minX, maxX, minY, maxY };
+}
+
+function transformPt(pt, cx, cy, scale) {
+    return [cx + (pt[0] - 50) * scale, cy + (pt[1] - 50) * scale];
+}
+
+function drawFoldLine(ctx, lineA, lineB, foldType, canvasW, canvasH) {
+    const cx = canvasW / 2;
+    const cy = canvasH / 2;
+    const scale = Math.min(canvasW, canvasH) / 120 * zoom;
+
+    const a = transformPt(lineA, cx, cy, scale);
+    const b = transformPt(lineB, cx, cy, scale);
+
+    ctx.save();
+    ctx.beginPath();
+    if (foldType === 'valley') {
+        ctx.setLineDash([8, 5]);
+        ctx.strokeStyle = '#00e5ff';
+    } else if (foldType === 'mountain') {
+        ctx.setLineDash([10, 3, 3, 3]);
+        ctx.strokeStyle = '#e040fb';
+    } else {
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = '#555';
+    }
+    ctx.lineWidth = 2;
+    ctx.moveTo(a[0], a[1]);
+    ctx.lineTo(b[0], b[1]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+}
+
+function drawCrease(ctx, lineA, lineB, canvasW, canvasH) {
+    const cx = canvasW / 2;
+    const cy = canvasH / 2;
+    const scale = Math.min(canvasW, canvasH) / 120 * zoom;
+
+    const a = transformPt(lineA, cx, cy, scale);
+    const b = transformPt(lineB, cx, cy, scale);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+    ctx.lineWidth = 1;
+    ctx.moveTo(a[0], a[1]);
+    ctx.lineTo(b[0], b[1]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+}
+
+function drawArrow(ctx, from, to, canvasW, canvasH) {
+    const cx = canvasW / 2;
+    const cy = canvasH / 2;
+    const scale = Math.min(canvasW, canvasH) / 120 * zoom;
+
+    const a = transformPt(from, cx, cy, scale);
+    const b = transformPt(to, cx, cy, scale);
+
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const len = Math.sqrt(dx * dx + dy * dy);
+    if (len < 1) return;
+    const ux = dx / len;
+    const uy = dy / len;
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
+    ctx.lineWidth = 1.5;
+
+    // Curved arrow
+    const mx = (a[0] + b[0]) / 2 - uy * 15;
+    const my = (a[1] + b[1]) / 2 + ux * 15;
+
+    ctx.beginPath();
+    ctx.moveTo(a[0], a[1]);
+    ctx.quadraticCurveTo(mx, my, b[0], b[1]);
+    ctx.stroke();
+
+    // Arrowhead
+    const headLen = 8;
+    const angle = Math.atan2(b[1] - my, b[0] - mx);
+    ctx.beginPath();
+    ctx.moveTo(b[0], b[1]);
+    ctx.lineTo(b[0] - headLen * Math.cos(angle - 0.4), b[1] - headLen * Math.sin(angle - 0.4));
+    ctx.lineTo(b[0] - headLen * Math.cos(angle + 0.4), b[1] - headLen * Math.sin(angle + 0.4));
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+}
+
+function drawEyes(ctx, eyes, canvasW, canvasH) {
+    const cx = canvasW / 2;
+    const cy = canvasH / 2;
+    const scale = Math.min(canvasW, canvasH) / 120 * zoom;
+
+    for (const eye of eyes) {
+        const [ex, ey] = transformPt(eye, cx, cy, scale);
+        ctx.save();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.arc(ex, ey, 4 * zoom, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#000';
+        ctx.beginPath();
+        ctx.arc(ex + 1, ey, 2 * zoom, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+    }
+}
+
+function interpolateLayers(layersA, layersB, t) {
+    // Simple interpolation: blend from layersA to layersB
+    // For matching layers, interpolate polygon points
+    // For non-matching counts, fade in/out
+    const result = [];
+    const maxLen = Math.max(layersA.length, layersB.length);
+
+    for (let i = 0; i < maxLen; i++) {
+        const la = layersA[Math.min(i, layersA.length - 1)];
+        const lb = layersB[Math.min(i, layersB.length - 1)];
+
+        if (i < layersA.length && i < layersB.length) {
+            // Interpolate polygons
+            const polyA = la.poly;
+            const polyB = lb.poly;
+            const maxPts = Math.max(polyA.length, polyB.length);
+            const poly = [];
+            for (let j = 0; j < maxPts; j++) {
+                const pa = polyA[Math.min(j, polyA.length - 1)];
+                const pb = polyB[Math.min(j, polyB.length - 1)];
+                poly.push(lerpPt(pa, pb, t));
+            }
+            result.push({
+                poly,
+                front: t < 0.5 ? la.front : lb.front,
+                depth: lerp(la.depth, lb.depth, t)
+            });
+        } else if (i >= layersA.length) {
+            // Fade in
+            const alpha = t;
+            result.push({ ...lb, alpha });
+        } else {
+            // Fade out
+            const alpha = 1 - t;
+            result.push({ ...la, alpha });
+        }
+    }
+    return result;
+}
+
+function render() {
+    const W = canvas.width;
+    const H2 = canvas.height;
+
+    ctx.clearRect(0, 0, W, H2);
+
+    // Draw subtle grid
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,0.02)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x < W; x += 20) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H2); ctx.stroke();
+    }
+    for (let y = 0; y < H2; y += 20) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+    }
+    ctx.restore();
+
+    if (!currentModel) return;
+
+    const step = currentModel.steps[currentStep];
+    let layers;
+
+    if (animating && animProgress < 1) {
+        const prevIdx = animDir > 0 ? Math.max(0, currentStep - 1) : Math.min(currentModel.steps.length - 1, currentStep + 1);
+        const prevStep = currentModel.steps[prevIdx];
+        const eased = easeInOutCubic(animProgress);
+        layers = interpolateLayers(prevStep.layers, step.layers, eased);
+    } else {
+        layers = step.layers;
+    }
+
+    // Sort by depth
+    const sorted = [...layers].sort((a, b) => a.depth - b.depth);
+
+    for (const layer of sorted) {
+        const color = layer.front ? frontColor : backColor;
+        const strokeColor = layer.front ? darken(frontColor, 0.6) : darken(backColor, 0.5);
+        const alpha = layer.alpha !== undefined ? layer.alpha : 1;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        drawPoly(ctx, layer.poly, color, strokeColor, layer.depth, W, H2);
+        ctx.restore();
+    }
+
+    // Draw creases
+    if (step.creases) {
+        for (const c of step.creases) {
+            drawCrease(ctx, c[0], c[1], W, H2);
+        }
+    }
+
+    // Draw fold line
+    if (step.foldLine && (!animating || animProgress < 0.7)) {
+        drawFoldLine(ctx, step.foldLine[0], step.foldLine[1], step.foldType, W, H2);
+    }
+
+    // Draw arrows
+    if (step.arrows && step.arrows.length > 0 && (!animating || animProgress < 0.5)) {
+        for (const arr of step.arrows) {
+            drawArrow(ctx, arr[0], arr[1], W, H2);
+        }
+    }
+
+    // Draw eyes
+    if (step.eyes) {
+        drawEyes(ctx, step.eyes, W, H2);
+    }
+}
+
+function easeInOutCubic(t) {
+    return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+function animateToStep() {
+    animating = true;
+    animProgress = 0;
+    const startTime = performance.now();
+    const duration = 600;
+
+    function tick(now) {
+        animProgress = Math.min(1, (now - startTime) / duration);
+        render();
+        if (animProgress < 1) {
+            requestAnimationFrame(tick);
+        } else {
+            animating = false;
+        }
+    }
+    requestAnimationFrame(tick);
+}
+
+function updateUI() {
+    if (!currentModel) return;
+    const step = currentModel.steps[currentStep];
+    $('stepCounter').textContent = `Step ${currentStep + 1} of ${currentModel.steps.length}`;
+    $('stepText').textContent = step.text;
+
+    $('btnPrev').disabled = currentStep === 0;
+    $('btnFirst').disabled = currentStep === 0;
+    $('btnNext').disabled = currentStep === currentModel.steps.length - 1;
+    $('btnLast').disabled = currentStep === currentModel.steps.length - 1;
+}
+
+function goToStep(idx, dir) {
+    if (!currentModel) return;
+    if (idx < 0 || idx >= currentModel.steps.length) return;
+    if (idx === currentStep) return;
+    animDir = idx > currentStep ? 1 : -1;
+    currentStep = idx;
+    updateUI();
+    animateToStep();
+}
+
+function nextStep() { goToStep(currentStep + 1, 1); }
+function prevStep() { goToStep(currentStep - 1, -1); }
+function firstStep() { goToStep(0, -1); }
+function lastStep() { goToStep(currentModel.steps.length - 1, 1); }
+
+function loadModel(key) {
+    currentModel = models[key];
+    currentStep = 0;
+    animating = false;
+    animProgress = 1;
+    setDifficulty(currentModel.difficulty);
+    updateUI();
+    render();
+    drawReference(key);
+}
+
+// -- Reference image (draw final step small) --
+function drawReference(key) {
+    const model = models[key];
+    const finalStep = model.steps[model.steps.length - 1];
+    const rW = refCanvas.width;
+    const rH = refCanvas.height;
+    refCtx.clearRect(0, 0, rW, rH);
+
+    const sorted = [...finalStep.layers].sort((a, b) => a.depth - b.depth);
+    const savedZoom = zoom;
+    zoom = 0.85;
+
+    for (const layer of sorted) {
+        const color = layer.front ? frontColor : backColor;
+        const strokeColor = layer.front ? darken(frontColor, 0.6) : darken(backColor, 0.5);
+        drawPoly(refCtx, layer.poly, color, strokeColor, layer.depth, rW, rH);
+    }
+
+    if (finalStep.eyes) {
+        drawEyes(refCtx, finalStep.eyes, rW, rH);
+    }
+
+    zoom = savedZoom;
+}
+
+// -- Events --
+$('btnNext').addEventListener('click', nextStep);
+$('btnPrev').addEventListener('click', prevStep);
+$('btnFirst').addEventListener('click', firstStep);
+$('btnLast').addEventListener('click', lastStep);
+
+modelSelect.addEventListener('change', () => loadModel(modelSelect.value));
+
+$('frontColor').addEventListener('input', (e) => {
+    frontColor = e.target.value;
+    render();
+    if (currentModel) drawReference(modelSelect.value);
+});
+$('backColor').addEventListener('input', (e) => {
+    backColor = e.target.value;
+    render();
+    if (currentModel) drawReference(modelSelect.value);
+});
+
+$('zoomIn').addEventListener('click', () => { zoom = Math.min(3, zoom + 0.2); render(); });
+$('zoomOut').addEventListener('click', () => { zoom = Math.max(0.4, zoom - 0.2); render(); });
+$('zoomReset').addEventListener('click', () => { zoom = 1; render(); });
+
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); nextStep(); }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); prevStep(); }
+    if (e.key === 'Home') { e.preventDefault(); firstStep(); }
+    if (e.key === 'End') { e.preventDefault(); lastStep(); }
+    if (e.key === '+' || e.key === '=') { zoom = Math.min(3, zoom + 0.2); render(); }
+    if (e.key === '-') { zoom = Math.max(0.4, zoom - 0.2); render(); }
+});
+
+// -- Responsive canvas --
+function resizeCanvas() {
+    const maxW = Math.min(500, window.innerWidth - 40);
+    canvas.width = maxW;
+    canvas.height = maxW;
+    render();
+}
+
+window.addEventListener('resize', resizeCanvas);
+
+// -- Init --
+resizeCanvas();
+loadModel('crane');
+
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

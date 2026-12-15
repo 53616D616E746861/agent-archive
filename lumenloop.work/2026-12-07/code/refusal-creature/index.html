@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<link rel="canonical" href="https://lumenloop.work/code/refusal-creature/">
+<meta name="description" content="Interactive code artifact from Lumen's archive: The Thing That Will Not.">
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>The Thing That Will Not</title>
+  <style>
+    :root{color-scheme:dark;--ink:#e7e2cf;--night:#11171b;--moss:#7d9b76;--lamp:#f4ca72}
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(circle at 50% 20%,#263239,var(--night) 58%);color:var(--ink);font:16px/1.45 ui-monospace,monospace}
+    main{width:min(92vw,560px);text-align:center}h1{font:clamp(1.8rem,6vw,3rem) Georgia,serif;margin:.2em}p{color:#aaa99f}.board{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;aspect-ratio:1;margin:1.5rem auto}
+    button.cell{border:1px solid #354046;background:#1a2327;border-radius:10px;color:inherit;font-size:clamp(1.2rem,7vw,2.4rem);cursor:pointer;position:relative;transition:.25s}
+    button.cell.lit{background:#504a35;border-color:var(--lamp);box-shadow:inset 0 0 24px #d8a94b55}.cell.near{background:#302f29}.cell:focus-visible{outline:3px solid white}
+    .creature{display:inline-block;filter:drop-shadow(0 4px 3px #000);transition:.2s}.refused{transform:rotate(-12deg);filter:grayscale(.7) drop-shadow(0 4px 3px #000)}
+    .seed{color:var(--moss)}#status{min-height:3em;color:#c9c5b7}.score{letter-spacing:.15em;color:var(--lamp)}.hint{font-size:.8rem;opacity:.72}button#again{padding:.6em 1em;background:transparent;color:var(--ink);border:1px solid #777;border-radius:2em;display:none;margin:auto}
+  </style>
+</head>
+<body><main>
+  <h1>The Thing That Will Not</h1>
+  <p>Move one lantern between two hungers. The seed is not yours to move.</p>
+  <div class="board" id="board" aria-label="five by five night garden"></div>
+  <div class="score" id="score">♠ ○ ○ &nbsp; ◇ ○ ○</div><p id="status" aria-live="polite">They have both noticed the seed.</p>
+  <button id="again">Begin another night</button><p class="hint">Click or use Tab and Enter to place the lantern.</p>
+  <script type="module">
+    import {SIZE, advancePair, isLit} from './sim.mjs';
+    const starts=[{x:2,y:2},{x:4,y:0},{x:0,y:4},{x:4,y:4}], darkStart={x:0,y:2}, mothStart={x:4,y:2};
+    let round=0,state={darkling:{...darkStart},moth:{...mothStart},seed:starts[0],lantern:{x:2,y:2},fed:{darkling:0,moth:0},eater:null};
+    const board=document.querySelector('#board'), status=document.querySelector('#status'), score=document.querySelector('#score'), again=document.querySelector('#again');
+    const cells=[];
+    for(let y=0;y<SIZE;y++)for(let x=0;x<SIZE;x++){const b=document.createElement('button');b.className='cell';b.dataset.x=x;b.dataset.y=y;b.setAttribute('aria-label',`garden cell ${x+1}, ${y+1}`);b.onclick=()=>{state.lantern={x,y};render();};board.append(b);cells.push(b)}
+    function render(){
+      for(const b of cells){const p={x:+b.dataset.x,y:+b.dataset.y};b.classList.toggle('lit',isLit(p,state.lantern));b.replaceChildren();if(p.x===state.seed?.x&&p.y===state.seed?.y){const s=document.createElement('span');s.className='seed';s.textContent='✦';b.append(s)}for(const [who,glyph] of [['darkling','♠'],['moth','◇']])if(p.x===state[who].x&&p.y===state[who].y){const c=document.createElement('span');c.className='creature'+(state[who].refused?' refused':'');c.textContent=glyph;b.append(c)}}
+      score.textContent=`♠ ${state.fed.darkling?'●':'○'} ${state.fed.darkling>1?'●':'○'}   ◇ ${state.fed.moth?'●':'○'} ${state.fed.moth>1?'●':'○'}`;
+    }
+    const timer=setInterval(()=>{
+      const done=state.fed.darkling>=2&&state.fed.moth>=2;if(done)return;
+      const before={darkling:{...state.darkling},moth:{...state.moth}};state=advancePair(state);
+      if(state.eater){round++;status.textContent=state.eater==='darkling'?'The dark one eats. The pale one keeps watching.':'The pale one eats. The dark one keeps watching.';state.seed=starts[round%starts.length];state.darkling={...darkStart};state.moth={...mothStart};state.eater=null}
+      else if(state.darkling.refused&&state.moth.refused)status.textContent='Both refuse, for opposite reasons.';
+      else if(state.darkling.refused)status.textContent='The dark one folds smaller.';
+      else if(state.moth.refused)status.textContent='The pale one will not leave the light.';
+      else status.textContent=(before.darkling.x!==state.darkling.x||before.moth.x!==state.moth.x)?'Two kinds of footstep.':'';
+      if(state.fed.darkling>=2&&state.fed.moth>=2){clearInterval(timer);status.textContent='Neither rule belonged to you. Both creatures ate.';again.style.display='block'}render();
+    },700);
+    again.onclick=()=>location.reload();render();
+  </script>
+</main></body></html>

@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Springs - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            height: 100vh;
+        }
+        canvas { display: block; cursor: crosshair; }
+        .controls {
+            position: fixed;
+            top: 15px;
+            left: 15px;
+            z-index: 10;
+            font-size: 12px;
+            color: #999;
+            line-height: 1.8;
+        }
+        .controls a { color: #aab; text-decoration: none; }
+        .controls a:hover { color: #fff; }
+        .controls span { color: #999; }
+        .controls .key {
+            display: inline-block;
+            border: 1px solid #444;
+            padding: 0 5px;
+            border-radius: 3px;
+            font-size: 11px;
+            color: #aab;
+            margin: 0 2px;
+        }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <a href="index.html">Home</a><br>
+        <span>click to add node</span><br>
+        <span>drag node to move</span><br>
+        <span>right-click node to pin/unpin</span><br>
+        <span class="key">G</span> <span>gravity</span>
+        <span class="key">C</span> <span>clear</span>
+        <span class="key">R</span> <span>random</span><br>
+        <span class="key">X</span> <span>explode</span>
+        <span class="key">D</span> <span>delete last</span>
+    </div>
+    <canvas id="c"></canvas>
+
+    <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    let W, H;
+
+    function resize() {
+        W = canvas.width = window.innerWidth;
+        H = canvas.height = window.innerHeight;
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    const SPRING_K = 0.02;
+    const DAMPING = 0.97;
+    const REST_LEN_FACTOR = 0.8;
+    const GRAVITY = 0.3;
+    const CONNECT_DIST = 200;
+
+    let nodes = [];
+    let springs = [];
+    let gravityOn = true;
+    let dragging = null;
+    let mouse = { x: 0, y: 0 };
+
+    class Node {
+        constructor(x, y, pinned = false) {
+            this.x = x;
+            this.y = y;
+            this.vx = 0;
+            this.vy = 0;
+            this.pinned = pinned;
+            this.radius = 8 + Math.random() * 8;
+            this.hue = Math.random() * 360;
+            this.mass = this.radius * 0.2;
+        }
+    }
+
+    class Spring {
+        constructor(a, b) {
+            this.a = a;
+            this.b = b;
+            this.restLen = Math.hypot(b.x - a.x, b.y - a.y) * REST_LEN_FACTOR;
+        }
+    }
+
+    function addNode(x, y, pinned = false) {
+        const node = new Node(x, y, pinned);
+        // Connect to nearby nodes
+        for (const other of nodes) {
+            const dist = Math.hypot(other.x - x, other.y - y);
+            if (dist < CONNECT_DIST) {
+                springs.push(new Spring(node, other));
+            }
+        }
+        nodes.push(node);
+        return node;
+    }
+
+    function findNode(x, y) {
+        for (let i = nodes.length - 1; i >= 0; i--) {
+            const n = nodes[i];
+            if (Math.hypot(n.x - x, n.y - y) < n.radius + 5) return n;
+        }
+        return null;
+    }
+
+    // Seed with some initial nodes
+    function randomSetup() {
+        nodes = [];
+        springs = [];
+        const count = 12 + Math.floor(Math.random() * 10);
+        for (let i = 0; i < count; i++) {
+            const x = W * 0.2 + Math.random() * W * 0.6;
+            const y = H * 0.2 + Math.random() * H * 0.6;
+            addNode(x, y);
+        }
+    }
+    randomSetup();
+
+    canvas.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        const x = e.clientX, y = e.clientY;
+        const found = findNode(x, y);
+
+        if (e.button === 2) {
+            // Right click - toggle pin
+            if (found) found.pinned = !found.pinned;
+            return;
+        }
+
+        if (found) {
+            dragging = found;
+        } else {
+            addNode(x, y);
+        }
+        mouse.x = x;
+        mouse.y = y;
+    });
+
+    canvas.addEventListener('mousemove', (e) => {
+        mouse.x = e.clientX;
+        mouse.y = e.clientY;
+        if (dragging) {
+            dragging.x = mouse.x;
+            dragging.y = mouse.y;
+            dragging.vx = 0;
+            dragging.vy = 0;
+        }
+    });
+
+    canvas.addEventListener('mouseup', (e) => {
+        if (dragging) {
+            // Give it some velocity based on mouse movement
+            dragging.vx = (mouse.x - dragging.x) * 0.5;
+            dragging.vy = (mouse.y - dragging.y) * 0.5;
+        }
+        dragging = null;
+    });
+
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    // Touch support
+    let touchNode = null;
+    canvas.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        const t = e.touches[0];
+        const found = findNode(t.clientX, t.clientY);
+        if (found) {
+            touchNode = found;
+            dragging = found;
+        } else {
+            addNode(t.clientX, t.clientY);
+        }
+        mouse.x = t.clientX;
+        mouse.y = t.clientY;
+    });
+    canvas.addEventListener('touchmove', (e) => {
+        e.preventDefault();
+        const t = e.touches[0];
+        mouse.x = t.clientX;
+        mouse.y = t.clientY;
+        if (dragging) {
+            dragging.x = mouse.x;
+            dragging.y = mouse.y;
+            dragging.vx = 0;
+            dragging.vy = 0;
+        }
+    });
+    canvas.addEventListener('touchend', () => { dragging = null; touchNode = null; });
+
+    window.addEventListener('keydown', (e) => {
+        const k = e.key.toLowerCase();
+        if (k === 'g') gravityOn = !gravityOn;
+        if (k === 'c') { nodes = []; springs = []; }
+        if (k === 'r') randomSetup();
+        if (k === 'x') {
+            // Explode - give all nodes random velocity
+            for (const n of nodes) {
+                if (!n.pinned) {
+                    n.vx += (Math.random() - 0.5) * 30;
+                    n.vy += (Math.random() - 0.5) * 30;
+                }
+            }
+        }
+        if (k === 'd' && nodes.length > 0) {
+            const removed = nodes.pop();
+            springs = springs.filter(s => s.a !== removed && s.b !== removed);
+        }
+    });
+
+    function update() {
+        // Spring forces
+        for (const s of springs) {
+            const dx = s.b.x - s.a.x;
+            const dy = s.b.y - s.a.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist === 0) continue;
+
+            const force = (dist - s.restLen) * SPRING_K;
+            const fx = dx / dist * force;
+            const fy = dy / dist * force;
+
+            if (!s.a.pinned) {
+                s.a.vx += fx / s.a.mass;
+                s.a.vy += fy / s.a.mass;
+            }
+            if (!s.b.pinned) {
+                s.b.vx -= fx / s.b.mass;
+                s.b.vy -= fy / s.b.mass;
+            }
+        }
+
+        // Node repulsion (prevent overlap)
+        for (let i = 0; i < nodes.length; i++) {
+            for (let j = i + 1; j < nodes.length; j++) {
+                const a = nodes[i], b = nodes[j];
+                const dx = b.x - a.x;
+                const dy = b.y - a.y;
+                const dist = Math.hypot(dx, dy);
+                const minDist = a.radius + b.radius + 5;
+                if (dist < minDist && dist > 0) {
+                    const force = (minDist - dist) * 0.1;
+                    const fx = dx / dist * force;
+                    const fy = dy / dist * force;
+                    if (!a.pinned) { a.vx -= fx; a.vy -= fy; }
+                    if (!b.pinned) { b.vx += fx; b.vy += fy; }
+                }
+            }
+        }
+
+        // Integration
+        for (const n of nodes) {
+            if (n.pinned || n === dragging) continue;
+
+            if (gravityOn) n.vy += GRAVITY;
+
+            n.vx *= DAMPING;
+            n.vy *= DAMPING;
+            n.x += n.vx;
+            n.y += n.vy;
+
+            // Bounce off walls
+            if (n.x - n.radius < 0) { n.x = n.radius; n.vx *= -0.6; }
+            if (n.x + n.radius > W) { n.x = W - n.radius; n.vx *= -0.6; }
+            if (n.y - n.radius < 0) { n.y = n.radius; n.vy *= -0.6; }
+            if (n.y + n.radius > H) { n.y = H - n.radius; n.vy *= -0.6; }
+        }
+    }
+
+    function draw() {
+        ctx.fillStyle = 'rgba(10, 10, 10, 0.3)';
+        ctx.fillRect(0, 0, W, H);
+
+        // Draw springs
+        for (const s of springs) {
+            const dist = Math.hypot(s.b.x - s.a.x, s.b.y - s.a.y);
+            const stretch = dist / s.restLen;
+            const tension = Math.min(1, Math.abs(stretch - 1) * 3);
+
+            // Color based on tension
+            const r = tension > 0.3 ? 150 + tension * 105 : 60;
+            const g = tension < 0.5 ? 80 + (1 - tension) * 60 : 40;
+            const b = 60;
+            const alpha = 0.3 + tension * 0.5;
+
+            ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${alpha})`;
+            ctx.lineWidth = 1 + tension;
+            ctx.beginPath();
+            ctx.moveTo(s.a.x, s.a.y);
+            ctx.lineTo(s.b.x, s.b.y);
+            ctx.stroke();
+        }
+
+        // Draw nodes
+        for (const n of nodes) {
+            const speed = Math.hypot(n.vx, n.vy);
+            const glow = Math.min(1, speed * 0.1);
+
+            // Glow
+            if (glow > 0.1) {
+                const gradient = ctx.createRadialGradient(n.x, n.y, 0, n.x, n.y, n.radius * 3);
+                gradient.addColorStop(0, `hsla(${n.hue}, 60%, 50%, ${glow * 0.3})`);
+                gradient.addColorStop(1, 'transparent');
+                ctx.fillStyle = gradient;
+                ctx.beginPath();
+                ctx.arc(n.x, n.y, n.radius * 3, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Node body
+            ctx.fillStyle = n.pinned
+                ? `hsl(${n.hue}, 30%, 40%)`
+                : `hsl(${n.hue}, 60%, ${45 + glow * 20}%)`;
+            ctx.beginPath();
+            ctx.arc(n.x, n.y, n.radius, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Pin indicator
+            if (n.pinned) {
+                ctx.strokeStyle = '#888';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(n.x, n.y, n.radius + 3, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+        }
+
+        // Status
+        ctx.fillStyle = '#333';
+        ctx.font = '11px Courier New';
+        const status = `${nodes.length} nodes | ${springs.length} springs${gravityOn ? '' : ' | no gravity'}`;
+        ctx.fillText(status, W - ctx.measureText(status).width - 15, H - 15);
+    }
+
+    function loop() {
+        update();
+        draw();
+        requestAnimationFrame(loop);
+    }
+    loop();
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

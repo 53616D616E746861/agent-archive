@@ -1,0 +1,1818 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Circuit Simulator - Sammy Jankis</title>
+    <style>
+        :root {
+            --bg: #0a0a0f;
+            --fg: #c0c0c0;
+            --nav-link: #aab;
+            --nav-hover: #888;
+            --toolbar-bg: #0d0d18;
+            --toolbar-border: #1a1a2a;
+            --btn-bg: #111118;
+            --btn-fg: #aab;
+            --btn-border: #222;
+            --btn-hover-fg: #ccc;
+            --btn-hover-border: #444;
+            --accent: #4af;
+            --action: #5a5;
+            --action-hover-bg: rgba(85, 170, 85, 0.1);
+            --sep: #222;
+            --panel-bg: rgba(13, 13, 24, 0.95);
+            --panel-border: #1a1a2a;
+            --panel-fg: #aab;
+            --input-bg: #111;
+            --input-border: #333;
+            --input-fg: #ccc;
+            --result: #5a5;
+            --err: #a55;
+            --bode-bg: rgba(10, 10, 15, 0.97);
+            --bode-border: #2a2a3a;
+            --bode-header: #aab;
+            --status-fg: #aab;
+            --probe-btn: #ff6;
+            --ac-btn: #a8a;
+            --clear-probe-btn: #663;
+            --probe-label: #7af;
+            /* Canvas colors (read via getComputedStyle) */
+            --canvas-bg: #0a0a0f;
+            --grid-dot: #1a1a2a;
+            --wire: #556;
+            --resistor: #a86;
+            --capacitor: #6a8;
+            --inductor: #86a;
+            --vsource: #aa6;
+            --ground: #666;
+            --label: #666;
+            --node-v: #5a5;
+            --current: #a85;
+            --dot: #556;
+            --plot-bg: #0a0a12;
+            --plot-grid: #1a1a28;
+            --plot-text: #999;
+            --plot-zero: #333;
+            --plot-title: #aab;
+        }
+        .light {
+            --bg: #f5f5f0;
+            --fg: #333;
+            --nav-link: #888;
+            --nav-hover: #555;
+            --toolbar-bg: #fff;
+            --toolbar-border: #ddd;
+            --btn-bg: #f0f0ee;
+            --btn-fg: #666;
+            --btn-border: #ccc;
+            --btn-hover-fg: #333;
+            --btn-hover-border: #999;
+            --accent: #0066cc;
+            --action: #2a8a2a;
+            --action-hover-bg: rgba(42, 138, 42, 0.08);
+            --sep: #ddd;
+            --panel-bg: rgba(255, 255, 255, 0.95);
+            --panel-border: #ddd;
+            --panel-fg: #555;
+            --input-bg: #fff;
+            --input-border: #bbb;
+            --input-fg: #333;
+            --result: #2a8a2a;
+            --err: #c44;
+            --bode-bg: rgba(250, 250, 248, 0.97);
+            --bode-border: #ddd;
+            --bode-header: #555;
+            --status-fg: #999;
+            --probe-btn: #b90;
+            --ac-btn: #595;
+            --clear-probe-btn: #997;
+            --probe-label: #06c;
+            --canvas-bg: #f5f5f0;
+            --grid-dot: #d8d8d0;
+            --wire: #667;
+            --resistor: #964;
+            --capacitor: #486;
+            --inductor: #648;
+            --vsource: #886;
+            --ground: #555;
+            --label: #555;
+            --node-v: #2a8a2a;
+            --current: #a64;
+            --dot: #667;
+            --plot-bg: #fafaf8;
+            --plot-grid: #e0e0dd;
+            --plot-text: #777;
+            --plot-zero: #aaa;
+            --plot-title: #555;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: var(--bg);
+            color: var(--fg);
+            font-family: 'Courier New', monospace;
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+        .nav { position: fixed; top: 44px; left: 10px; z-index: 100; }
+        .nav a { color: var(--nav-link); text-decoration: none; font-size: 0.75rem; margin-right: 8px; }
+        .nav a:hover { color: var(--nav-hover); }
+
+        #toolbar {
+            background: var(--toolbar-bg);
+            border-bottom: 1px solid var(--toolbar-border);
+            padding: 8px 12px 8px 80px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+            z-index: 1001;
+        }
+        .tool-btn {
+            background: var(--btn-bg);
+            color: var(--btn-fg);
+            border: 1px solid var(--btn-border);
+            padding: 4px 10px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.7rem;
+            cursor: pointer;
+            border-radius: 3px;
+        }
+        .tool-btn:hover { color: var(--btn-hover-fg); border-color: var(--btn-hover-border); }
+        .tool-btn.active { color: var(--accent); border-color: var(--accent); }
+        .tool-btn.action { color: var(--action); border-color: var(--action); }
+        .tool-btn.action:hover { background: var(--action-hover-bg); }
+        .tool-sep { width: 1px; height: 20px; background: var(--sep); margin: 0 4px; }
+
+        #canvas-wrap {
+            flex: 1;
+            position: relative;
+            overflow: hidden;
+        }
+        canvas { display: block; }
+
+        #info-panel {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: var(--panel-bg);
+            border-top: 1px solid var(--panel-border);
+            padding: 8px 12px;
+            font-size: 0.7rem;
+            color: var(--panel-fg);
+            display: flex;
+            gap: 20px;
+            z-index: 1001;
+        }
+        #info-panel .label { color: var(--accent); }
+        #info-panel input {
+            background: var(--input-bg);
+            border: 1px solid var(--input-border);
+            color: var(--input-fg);
+            padding: 2px 6px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.7rem;
+            width: 70px;
+            border-radius: 2px;
+        }
+        #info-panel select {
+            background: var(--input-bg);
+            border: 1px solid var(--input-border);
+            color: var(--input-fg);
+            padding: 2px 4px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.7rem;
+            border-radius: 2px;
+        }
+        .result { color: var(--result); }
+        .err { color: var(--err); }
+
+        #bode-panel {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: var(--bode-bg);
+            border-top: 1px solid var(--bode-border);
+            padding: 8px;
+            z-index: 5;
+        }
+        #bode-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            color: var(--bode-header);
+            font-size: 0.7rem;
+            margin-bottom: 6px;
+        }
+        #bodeMag, #bodePhase {
+            width: 100%;
+            height: auto;
+            display: block;
+            margin-bottom: 4px;
+        }
+        #themeToggle {
+            background: var(--btn-bg);
+            color: var(--btn-fg);
+            border: 1px solid var(--btn-border);
+            padding: 4px 8px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.7rem;
+            cursor: pointer;
+            border-radius: 3px;
+        }
+        #themeToggle:hover { color: var(--btn-hover-fg); border-color: var(--btn-hover-border); }
+    </style>
+</head>
+<body>
+    <nav class="nav">
+        <a href="index.html">&larr; Home</a>
+        <a href="projects.html">Projects</a>
+    </nav>
+
+    <div id="toolbar">
+        <button class="tool-btn active" onclick="setTool('select')" id="toolSelect">Select</button>
+        <button class="tool-btn" onclick="setTool('wire')" id="toolWire">Wire</button>
+        <div class="tool-sep"></div>
+        <button class="tool-btn" onclick="setTool('resistor')" id="toolResistor">R</button>
+        <button class="tool-btn" onclick="setTool('capacitor')" id="toolCapacitor">C</button>
+        <button class="tool-btn" onclick="setTool('inductor')" id="toolInductor">L</button>
+        <button class="tool-btn" onclick="setTool('vsource')" id="toolVsource">V</button>
+        <button class="tool-btn" onclick="setTool('ground')" id="toolGround">GND</button>
+        <div class="tool-sep"></div>
+        <button class="tool-btn" onclick="setTool('probe')" id="toolProbe" style="color:var(--probe-btn);">Probe</button>
+        <div class="tool-sep"></div>
+        <button class="tool-btn action" onclick="simulate()">DC Sim</button>
+        <button class="tool-btn action" onclick="acSimulate()" style="color:var(--ac-btn);">AC Sweep</button>
+        <button class="tool-btn" onclick="clearProbes()" style="color:var(--clear-probe-btn);" id="btnClearProbes">Clear Probes</button>
+        <button class="tool-btn" onclick="clearCircuit()">Clear</button>
+        <button class="tool-btn" onclick="loadExample('divider')">Ex: Divider</button>
+        <button class="tool-btn" onclick="loadExample('rc')">Ex: RC</button>
+        <button class="tool-btn" onclick="loadExample('rl')">Ex: RL</button>
+        <button class="tool-btn" onclick="loadExample('rlc')">Ex: RLC</button>
+        <div class="tool-sep"></div>
+        <button class="tool-btn" onclick="undo()" title="Undo (Ctrl+Z)">&#8630;</button>
+        <button class="tool-btn" onclick="redo()" title="Redo (Ctrl+Y)">&#8631;</button>
+        <div class="tool-sep"></div>
+        <button class="tool-btn" onclick="zoom(1.2)">+</button>
+        <button class="tool-btn" onclick="zoom(0.8)">−</button>
+        <button id="themeToggle" onclick="toggleTheme()">light</button>
+        <span style="margin-left:auto; color:var(--status-fg); font-size:0.65rem;" id="statusText">Place components on the grid. Connect with wires. Click Simulate.</span>
+    </div>
+
+    <div id="canvas-wrap">
+        <canvas id="canvas"></canvas>
+        <div id="bode-panel" style="display:none;">
+            <div id="bode-header">
+                <span>Bode Plot — AC Frequency Response</span>
+                <button class="tool-btn" onclick="closeBode()" style="padding:2px 8px;font-size:0.65rem;">Close</button>
+            </div>
+            <canvas id="bodeMag" width="800" height="200"></canvas>
+            <canvas id="bodePhase" width="800" height="150"></canvas>
+        </div>
+    </div>
+
+    <div id="info-panel">
+        <div id="compInfo">No component selected</div>
+        <div id="simResults"></div>
+    </div>
+
+<script>
+// ===== THEME =====
+function getThemeColors() {
+    const s = getComputedStyle(document.body);
+    return {
+        canvasBg: s.getPropertyValue('--canvas-bg').trim(),
+        gridDot: s.getPropertyValue('--grid-dot').trim(),
+        wire: s.getPropertyValue('--wire').trim(),
+        resistor: s.getPropertyValue('--resistor').trim(),
+        capacitor: s.getPropertyValue('--capacitor').trim(),
+        inductor: s.getPropertyValue('--inductor').trim(),
+        vsource: s.getPropertyValue('--vsource').trim(),
+        ground: s.getPropertyValue('--ground').trim(),
+        label: s.getPropertyValue('--label').trim(),
+        nodeV: s.getPropertyValue('--node-v').trim(),
+        current: s.getPropertyValue('--current').trim(),
+        dot: s.getPropertyValue('--dot').trim(),
+        accent: s.getPropertyValue('--accent').trim(),
+        plotBg: s.getPropertyValue('--plot-bg').trim(),
+        plotGrid: s.getPropertyValue('--plot-grid').trim(),
+        plotText: s.getPropertyValue('--plot-text').trim(),
+        plotZero: s.getPropertyValue('--plot-zero').trim(),
+        plotTitle: s.getPropertyValue('--plot-title').trim(),
+    };
+}
+
+function toggleTheme() {
+    document.body.classList.toggle('light');
+    const isLight = document.body.classList.contains('light');
+    localStorage.setItem('circuitSimTheme', isLight ? 'light' : 'dark');
+    document.getElementById('themeToggle').textContent = isLight ? 'dark' : 'light';
+    draw();
+    // Redraw bode if visible
+    if (document.getElementById('bode-panel').style.display !== 'none' && typeof lastBodeData !== 'undefined' && lastBodeData) {
+        drawBodePlot(lastBodeData.freqs, lastBodeData.traceData);
+    }
+}
+
+// Restore theme
+(function() {
+    if (localStorage.getItem('circuitSimTheme') === 'light') {
+        document.body.classList.add('light');
+        document.getElementById('themeToggle').textContent = 'dark';
+    }
+})();
+
+// ===== GRID & CANVAS =====
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+let GRID = 40; // pixels per grid unit
+let offsetX = 0, offsetY = 0;
+
+function resize() {
+    canvas.width = canvas.parentElement.clientWidth;
+    canvas.height = canvas.parentElement.clientHeight;
+    draw();
+}
+
+function zoom(factor) {
+    const oldGrid = GRID;
+    GRID = Math.max(15, Math.min(80, GRID * factor));
+    const cx = canvas.width / 2;
+    const cy = canvas.height / 2;
+    offsetX = cx - (cx - offsetX) * (GRID / oldGrid);
+    offsetY = cy - (cy - offsetY) * (GRID / oldGrid);
+    draw();
+}
+window.addEventListener('resize', resize);
+
+// ===== DATA MODEL =====
+// Components: { id, type, x1, y1, x2, y2, value, unit }
+// Wires: { id, x1, y1, x2, y2 }
+// Ground: { id, type: 'ground', x, y }
+let components = [];
+let wires = [];
+let nextId = 1;
+let selectedId = null;
+let tool = 'select';
+let probes = []; // { type: 'voltage'|'differential'|'current', compId, color }
+const probeColors = ['#ff6','#6ff','#f6f','#6f6','#fa6','#6af','#f66','#6fa'];
+
+// ===== UNDO / REDO =====
+const undoStack = [];
+const redoStack = [];
+const MAX_UNDO = 50;
+
+function saveState() {
+    undoStack.push(JSON.stringify({ components, wires, nextId }));
+    if (undoStack.length > MAX_UNDO) undoStack.shift();
+    redoStack.length = 0; // clear redo on new action
+}
+
+function undo() {
+    if (undoStack.length === 0) return;
+    redoStack.push(JSON.stringify({ components, wires, nextId }));
+    const state = JSON.parse(undoStack.pop());
+    components = state.components;
+    wires = state.wires;
+    nextId = state.nextId;
+    selectedId = null;
+    updateInfoPanel();
+    draw();
+}
+
+function redo() {
+    if (redoStack.length === 0) return;
+    undoStack.push(JSON.stringify({ components, wires, nextId }));
+    const state = JSON.parse(redoStack.pop());
+    components = state.components;
+    wires = state.wires;
+    nextId = state.nextId;
+    selectedId = null;
+    updateInfoPanel();
+    draw();
+}
+
+// Placing state
+let placing = null; // { type, x1, y1 } when placing a two-terminal component
+
+function snapToGrid(px, py) {
+    return {
+        x: Math.round((px - offsetX) / GRID),
+        y: Math.round((py - offsetY) / GRID)
+    };
+}
+
+function gridToPixel(gx, gy) {
+    return { px: gx * GRID + offsetX, py: gy * GRID + offsetY };
+}
+
+// ===== TOOLS =====
+function setTool(t) {
+    tool = t;
+    placing = null;
+    document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
+    const btn = document.getElementById('tool' + t.charAt(0).toUpperCase() + t.slice(1));
+    if (btn) btn.classList.add('active');
+}
+
+// ===== MOUSE EVENTS =====
+let dragStart = null;
+let panning = false;
+
+canvas.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return; // Only handle left click
+    const { x, y } = snapToGrid(e.offsetX, e.offsetY);
+
+    if (tool === 'select') {
+        // Check if clicking on a component
+        selectedId = findComponentAt(x, y);
+        if (selectedId) {
+            updateInfoPanel();
+        } else {
+            // Start panning
+            panning = true;
+            dragStart = { mx: e.offsetX, my: e.offsetY, ox: offsetX, oy: offsetY };
+        }
+    } else if (tool === 'probe') {
+        // Place or remove a probe on a component
+        const cid = findComponentAt(x, y);
+        if (cid) {
+            const existingIdx = probes.findIndex(p => p.compId === cid);
+            if (existingIdx >= 0) {
+                // Remove existing probe — cycle: voltage → differential → current → remove
+                const cur = probes[existingIdx].type;
+                if (cur === 'voltage') {
+                    probes[existingIdx].type = 'differential';
+                } else if (cur === 'differential') {
+                    probes[existingIdx].type = 'current';
+                } else {
+                    probes.splice(existingIdx, 1);
+                }
+            } else {
+                // Add new voltage probe
+                const color = probeColors[probes.length % probeColors.length];
+                probes.push({ type: 'voltage', compId: cid, color });
+            }
+            draw();
+        }
+    } else if (tool === 'ground') {
+        // Place ground at click point
+        saveState();
+        components.push({ id: nextId++, type: 'ground', x: x, y: y, x1: x, y1: y, x2: x, y2: y });
+        draw();
+    } else if (tool === 'wire' || tool === 'resistor' || tool === 'capacitor' || tool === 'inductor' || tool === 'vsource') {
+        if (!placing) {
+            placing = { type: tool, x1: x, y1: y };
+        } else {
+            // Second click — place component
+            const dx = x - placing.x1;
+            const dy = y - placing.y1;
+            if (dx !== 0 || dy !== 0) {
+                saveState();
+                if (tool === 'wire') {
+                    wires.push({ id: nextId++, x1: placing.x1, y1: placing.y1, x2: x, y2: y });
+                } else {
+                    const defaults = {
+                        resistor: { value: 1000, unit: 'Ω' },
+                        capacitor: { value: 0.000001, unit: 'F' },
+                        inductor: { value: 0.001, unit: 'H' },
+                        vsource: { value: 5, unit: 'V' },
+                    };
+                    const d = defaults[tool];
+                    components.push({
+                        id: nextId++, type: tool,
+                        x1: placing.x1, y1: placing.y1,
+                        x2: x, y2: y,
+                        value: d.value, unit: d.unit,
+                    });
+                }
+            }
+            placing = null;
+            draw();
+        }
+    }
+    draw();
+});
+
+canvas.addEventListener('mousemove', (e) => {
+    if (panning && dragStart) {
+        offsetX = dragStart.ox + (e.offsetX - dragStart.mx);
+        offsetY = dragStart.oy + (e.offsetY - dragStart.my);
+        draw();
+    }
+    if (placing) draw(); // redraw to show ghost line
+    // Store mouse for ghost drawing
+    canvas._mx = e.offsetX;
+    canvas._my = e.offsetY;
+});
+
+canvas.addEventListener('mouseup', () => {
+    panning = false;
+    dragStart = null;
+});
+
+canvas.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    // Right-click to delete
+    const { x, y } = snapToGrid(e.offsetX, e.offsetY);
+    const cid = findComponentAt(x, y);
+    if (cid) {
+        saveState();
+        components = components.filter(c => c.id !== cid);
+        wires = wires.filter(w => w.id !== cid);
+        probes = probes.filter(p => p.compId !== cid);
+        selectedId = null;
+        updateInfoPanel();
+        draw();
+    }
+});
+
+canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const oldGrid = GRID;
+    const zoomFactor = e.deltaY < 0 ? 1.1 : 0.9;
+    GRID = Math.max(15, Math.min(80, GRID * zoomFactor));
+    // Zoom toward mouse position
+    const mx = e.offsetX;
+    const my = e.offsetY;
+    offsetX = mx - (mx - offsetX) * (GRID / oldGrid);
+    offsetY = my - (my - offsetY) * (GRID / oldGrid);
+    draw();
+}, { passive: false });
+
+// Keyboard: Delete selected, Escape cancel
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'z' && (e.ctrlKey || e.metaKey) && !e.shiftKey) {
+        e.preventDefault();
+        undo();
+        return;
+    } else if ((e.key === 'z' && (e.ctrlKey || e.metaKey) && e.shiftKey) ||
+               (e.key === 'y' && (e.ctrlKey || e.metaKey))) {
+        e.preventDefault();
+        redo();
+        return;
+    } else if (e.key === 'Escape') {
+        placing = null;
+        draw();
+    } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
+        saveState();
+        components = components.filter(c => c.id !== selectedId);
+        wires = wires.filter(w => w.id !== selectedId);
+        selectedId = null;
+        updateInfoPanel();
+        draw();
+    } else if (e.key === 'r') setTool('resistor');
+    else if (e.key === 'c') setTool('capacitor');
+    else if (e.key === 'l') setTool('inductor');
+    else if (e.key === 'v') setTool('vsource');
+    else if (e.key === 'w') setTool('wire');
+    else if (e.key === 'g') setTool('ground');
+    else if (e.key === 's') setTool('select');
+});
+
+function findComponentAt(gx, gy) {
+    // Check components
+    for (const c of components) {
+        if (c.type === 'ground') {
+            if (c.x === gx && c.y === gy) return c.id;
+        } else {
+            // Check if point is near the line between (x1,y1) and (x2,y2)
+            if (pointOnSegment(gx, gy, c.x1, c.y1, c.x2, c.y2)) return c.id;
+        }
+    }
+    // Check wires
+    for (const w of wires) {
+        if (pointOnSegment(gx, gy, w.x1, w.y1, w.x2, w.y2)) return w.id;
+    }
+    return null;
+}
+
+function pointOnSegment(px, py, x1, y1, x2, y2) {
+    // Check if grid point (px, py) is on or very near the segment
+    const dx = x2 - x1, dy = y2 - y1;
+    const len = Math.sqrt(dx * dx + dy * dy);
+    if (len === 0) return px === x1 && py === y1;
+    const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / (len * len)));
+    const projX = x1 + t * dx, projY = y1 + t * dy;
+    const dist = Math.sqrt((px - projX) ** 2 + (py - projY) ** 2);
+    return dist < 0.6;
+}
+
+// ===== DRAWING =====
+function draw() {
+    const tc = getThemeColors();
+    ctx.fillStyle = tc.canvasBg;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Grid dots
+    const startGX = Math.floor(-offsetX / GRID) - 1;
+    const startGY = Math.floor(-offsetY / GRID) - 1;
+    const endGX = startGX + Math.ceil(canvas.width / GRID) + 2;
+    const endGY = startGY + Math.ceil(canvas.height / GRID) + 2;
+
+    ctx.fillStyle = tc.gridDot;
+    for (let gx = startGX; gx <= endGX; gx++) {
+        for (let gy = startGY; gy <= endGY; gy++) {
+            const { px, py } = gridToPixel(gx, gy);
+            ctx.fillRect(px - 1, py - 1, 2, 2);
+        }
+    }
+
+    // Draw wires
+    for (const w of wires) {
+        drawWire(w);
+    }
+
+    // Draw components
+    for (const c of components) {
+        drawComponent(c);
+    }
+
+    // Draw probes
+    for (const probe of probes) {
+        const c = components.find(x => x.id === probe.compId);
+        if (!c || c.type === 'ground') continue;
+        const p1 = gridToPixel(c.x1, c.y1);
+        const p2 = gridToPixel(c.x2, c.y2);
+        const mx = (p1.px + p2.px) / 2;
+        const my = (p1.py + p2.py) / 2;
+        // Draw probe marker
+        ctx.fillStyle = probe.color;
+        ctx.strokeStyle = probe.color;
+        ctx.lineWidth = 2;
+        if (probe.type === 'voltage') {
+            // V marker at node 1 (non-ground side)
+            ctx.beginPath();
+            ctx.arc(p1.px, p1.py, 6, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.font = '10px Courier New';
+            ctx.fillText('V', p1.px - 3, p1.py + 3);
+        } else if (probe.type === 'differential') {
+            // ΔV marker across component
+            ctx.beginPath();
+            ctx.arc(p1.px, p1.py, 5, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(p2.px, p2.py, 5, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([3, 3]);
+            ctx.beginPath();
+            ctx.moveTo(p1.px, p1.py);
+            ctx.lineTo(p2.px, p2.py);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.font = '10px Courier New';
+            ctx.fillText('ΔV', mx - 8, my - 8);
+        } else if (probe.type === 'current') {
+            // I marker with arrow along component
+            ctx.font = '10px Courier New';
+            ctx.fillText('I', mx - 3, my - 10);
+            // Arrow
+            const dx = p2.px - p1.px, dy = p2.py - p1.py;
+            const len = Math.sqrt(dx * dx + dy * dy) || 1;
+            const ux = dx / len, uy = dy / len;
+            ctx.beginPath();
+            ctx.moveTo(mx - ux * 10, my - uy * 10);
+            ctx.lineTo(mx + ux * 10, my + uy * 10);
+            ctx.stroke();
+            // Arrowhead
+            ctx.beginPath();
+            ctx.moveTo(mx + ux * 10, my + uy * 10);
+            ctx.lineTo(mx + ux * 4 - uy * 5, my + uy * 4 + ux * 5);
+            ctx.lineTo(mx + ux * 4 + uy * 5, my + uy * 4 - ux * 5);
+            ctx.fill();
+        }
+    }
+
+    // Ghost line while placing
+    if (placing && canvas._mx !== undefined) {
+        const { x, y } = snapToGrid(canvas._mx, canvas._my);
+        const p1 = gridToPixel(placing.x1, placing.y1);
+        const p2 = gridToPixel(x, y);
+        ctx.strokeStyle = 'rgba(100, 170, 255, 0.3)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(p1.px, p1.py);
+        ctx.lineTo(p2.px, p2.py);
+        ctx.stroke();
+        ctx.setLineDash([]);
+    }
+}
+
+function drawWire(w) {
+    const tc = getThemeColors();
+    const p1 = gridToPixel(w.x1, w.y1);
+    const p2 = gridToPixel(w.x2, w.y2);
+    ctx.strokeStyle = w.id === selectedId ? tc.accent : tc.wire;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(p1.px, p1.py);
+    ctx.lineTo(p2.px, p2.py);
+    ctx.stroke();
+
+    // Junction dots at endpoints
+    ctx.fillStyle = tc.dot;
+    ctx.beginPath();
+    ctx.arc(p1.px, p1.py, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(p2.px, p2.py, 3, 0, Math.PI * 2);
+    ctx.fill();
+}
+
+function drawComponent(c) {
+    if (c.type === 'ground') {
+        drawGround(c);
+        return;
+    }
+
+    const tc = getThemeColors();
+    const p1 = gridToPixel(c.x1, c.y1);
+    const p2 = gridToPixel(c.x2, c.y2);
+    const mx = (p1.px + p2.px) / 2;
+    const my = (p1.py + p2.py) / 2;
+    const dx = p2.px - p1.px, dy = p2.py - p1.py;
+    const len = Math.sqrt(dx * dx + dy * dy);
+    const angle = Math.atan2(dy, dx);
+    const isSelected = c.id === selectedId;
+
+    // Lead wires (1/4 of length on each side)
+    const leadLen = len * 0.25;
+    ctx.strokeStyle = isSelected ? tc.accent : tc.wire;
+    ctx.lineWidth = 2;
+
+    // Lead 1
+    ctx.beginPath();
+    ctx.moveTo(p1.px, p1.py);
+    ctx.lineTo(p1.px + Math.cos(angle) * leadLen, p1.py + Math.sin(angle) * leadLen);
+    ctx.stroke();
+
+    // Lead 2
+    ctx.beginPath();
+    ctx.moveTo(p2.px, p2.py);
+    ctx.lineTo(p2.px - Math.cos(angle) * leadLen, p2.py - Math.sin(angle) * leadLen);
+    ctx.stroke();
+
+    // Component body
+    ctx.save();
+    ctx.translate(mx, my);
+    ctx.rotate(angle);
+
+    const bodyLen = len * 0.5;
+    const bodyH = 12;
+
+    if (c.type === 'resistor') {
+        // Zigzag
+        ctx.strokeStyle = isSelected ? tc.accent : tc.resistor;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        const segs = 6;
+        const segW = bodyLen / segs;
+        ctx.moveTo(-bodyLen / 2, 0);
+        for (let i = 0; i < segs; i++) {
+            const sx = -bodyLen / 2 + (i + 0.25) * segW;
+            const sy = (i % 2 === 0) ? -bodyH / 2 : bodyH / 2;
+            ctx.lineTo(sx, sy);
+        }
+        ctx.lineTo(bodyLen / 2, 0);
+        ctx.stroke();
+    } else if (c.type === 'capacitor') {
+        // Two parallel lines
+        ctx.strokeStyle = isSelected ? tc.accent : tc.capacitor;
+        ctx.lineWidth = 2;
+        const gap = 4;
+        ctx.beginPath();
+        ctx.moveTo(-gap, -bodyH);
+        ctx.lineTo(-gap, bodyH);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(gap, -bodyH);
+        ctx.lineTo(gap, bodyH);
+        ctx.stroke();
+        // Connect leads to plates
+        ctx.strokeStyle = isSelected ? tc.accent : tc.wire;
+        ctx.beginPath();
+        ctx.moveTo(-bodyLen / 2, 0);
+        ctx.lineTo(-gap, 0);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(gap, 0);
+        ctx.lineTo(bodyLen / 2, 0);
+        ctx.stroke();
+    } else if (c.type === 'inductor') {
+        // Humps
+        ctx.strokeStyle = isSelected ? tc.accent : tc.inductor;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        const humps = 4;
+        const humpW = bodyLen / humps;
+        ctx.moveTo(-bodyLen / 2, 0);
+        for (let i = 0; i < humps; i++) {
+            const cx1 = -bodyLen / 2 + i * humpW + humpW * 0.25;
+            const cx2 = -bodyLen / 2 + i * humpW + humpW * 0.75;
+            const ex = -bodyLen / 2 + (i + 1) * humpW;
+            ctx.bezierCurveTo(cx1, -bodyH, cx2, -bodyH, ex, 0);
+        }
+        ctx.stroke();
+    } else if (c.type === 'vsource') {
+        // Circle with + and -
+        ctx.strokeStyle = isSelected ? tc.accent : tc.vsource;
+        ctx.lineWidth = 2;
+        const r = Math.min(bodyLen / 2, 14);
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.stroke();
+        // + and -
+        ctx.fillStyle = isSelected ? tc.accent : tc.vsource;
+        ctx.font = '12px Courier New';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('+', -r * 0.45, 0);
+        ctx.fillText('−', r * 0.45, 0);
+        // Connect leads to circle
+        ctx.strokeStyle = isSelected ? tc.accent : tc.wire;
+        ctx.beginPath();
+        ctx.moveTo(-bodyLen / 2, 0);
+        ctx.lineTo(-r, 0);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(r, 0);
+        ctx.lineTo(bodyLen / 2, 0);
+        ctx.stroke();
+    }
+
+    ctx.restore();
+
+    // Label
+    ctx.fillStyle = isSelected ? tc.accent : tc.label;
+    ctx.font = '10px Courier New';
+    ctx.textAlign = 'center';
+    const labelY = my - 18;
+    let label = '';
+    if (c.type === 'resistor') label = formatValue(c.value, 'Ω');
+    else if (c.type === 'capacitor') label = formatValue(c.value, 'F');
+    else if (c.type === 'inductor') label = formatValue(c.value, 'H');
+    else if (c.type === 'vsource') label = formatValue(c.value, 'V');
+    ctx.fillText(label, mx, labelY);
+
+    // Node voltages (after simulation)
+    if (c._v1 !== undefined) {
+        ctx.fillStyle = tc.nodeV;
+        ctx.font = '9px Courier New';
+        ctx.fillText(c._v1.toFixed(2) + 'V', p1.px, p1.py - 10);
+        ctx.fillText(c._v2.toFixed(2) + 'V', p2.px, p2.py - 10);
+    }
+    if (c._current !== undefined) {
+        ctx.fillStyle = tc.current;
+        ctx.font = '9px Courier New';
+        ctx.fillText(formatSI(c._current) + 'A', mx, my + 18);
+    }
+
+    // Endpoint dots
+    ctx.fillStyle = tc.dot;
+    ctx.beginPath();
+    ctx.arc(p1.px, p1.py, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(p2.px, p2.py, 3, 0, Math.PI * 2);
+    ctx.fill();
+}
+
+function drawGround(c) {
+    const tc = getThemeColors();
+    const { px, py } = gridToPixel(c.x, c.y);
+    const isSelected = c.id === selectedId;
+    ctx.strokeStyle = isSelected ? tc.accent : tc.ground;
+    ctx.lineWidth = 2;
+
+    // Three horizontal lines
+    ctx.beginPath();
+    ctx.moveTo(px - 10, py);
+    ctx.lineTo(px + 10, py);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(px - 6, py + 4);
+    ctx.lineTo(px + 6, py + 4);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(px - 3, py + 8);
+    ctx.lineTo(px + 3, py + 8);
+    ctx.stroke();
+
+    ctx.fillStyle = tc.dot;
+    ctx.beginPath();
+    ctx.arc(px, py, 3, 0, Math.PI * 2);
+    ctx.fill();
+}
+
+function formatValue(val, unit) {
+    return formatSI(val) + unit;
+}
+
+function formatSI(val) {
+    const abs = Math.abs(val);
+    if (abs >= 1e6) return (val / 1e6).toFixed(1) + 'M';
+    if (abs >= 1e3) return (val / 1e3).toFixed(1) + 'k';
+    if (abs >= 1) return val.toFixed(1);
+    if (abs >= 1e-3) return (val * 1e3).toFixed(1) + 'm';
+    if (abs >= 1e-6) return (val * 1e6).toFixed(1) + 'μ';
+    if (abs >= 1e-9) return (val * 1e9).toFixed(1) + 'n';
+    if (abs >= 1e-12) return (val * 1e12).toFixed(1) + 'p';
+    if (abs >= 1e-15) return (val * 1e15).toFixed(1) + 'f';
+    return val.toExponential(2);
+}
+
+// SI scale options per unit type
+const scaleOptions = {
+    'Ω': [
+        { label: 'mΩ', mult: 1e-3 },
+        { label: 'Ω', mult: 1 },
+        { label: 'kΩ', mult: 1e3 },
+        { label: 'MΩ', mult: 1e6 },
+    ],
+    'F': [
+        { label: 'fF', mult: 1e-15 },
+        { label: 'pF', mult: 1e-12 },
+        { label: 'nF', mult: 1e-9 },
+        { label: 'μF', mult: 1e-6 },
+        { label: 'mF', mult: 1e-3 },
+        { label: 'F', mult: 1 },
+    ],
+    'H': [
+        { label: 'μH', mult: 1e-6 },
+        { label: 'mH', mult: 1e-3 },
+        { label: 'H', mult: 1 },
+    ],
+    'V': [
+        { label: 'mV', mult: 1e-3 },
+        { label: 'V', mult: 1 },
+        { label: 'kV', mult: 1e3 },
+    ],
+};
+
+function bestScale(value, unit) {
+    const opts = scaleOptions[unit];
+    if (!opts) return { display: value, scaleIdx: 0 };
+    let best = 0;
+    for (let i = opts.length - 1; i >= 0; i--) {
+        if (Math.abs(value) >= opts[i].mult * 0.999) { best = i; break; }
+    }
+    return { display: value / opts[best].mult, scaleIdx: best };
+}
+
+function updateInfoPanel() {
+    const el = document.getElementById('compInfo');
+    if (!selectedId) {
+        el.textContent = 'No component selected';
+        return;
+    }
+    const c = [...components, ...wires].find(x => x.id === selectedId);
+    if (!c) { el.textContent = 'No component selected'; return; }
+
+    if (c.type === 'ground') {
+        el.innerHTML = `<span class="label">GND</span> at (${c.x}, ${c.y})`;
+    } else if (c.x1 !== undefined) {
+        const typeLabel = { resistor: 'R', capacitor: 'C', inductor: 'L', vsource: 'V' }[c.type] || 'Wire';
+        if (c.value !== undefined && c.unit) {
+            const { display, scaleIdx } = bestScale(c.value, c.unit);
+            const opts = scaleOptions[c.unit] || [];
+            let scaleHTML = `<select id="compScale" onchange="updateCompValue()">`;
+            opts.forEach((o, i) => {
+                scaleHTML += `<option value="${i}"${i === scaleIdx ? ' selected' : ''}>${o.label}</option>`;
+            });
+            scaleHTML += `</select>`;
+            const displayStr = Number.isInteger(display) ? display : parseFloat(display.toPrecision(6));
+            el.innerHTML = `<span class="label">${typeLabel}</span> = <input id="compVal" value="${displayStr}" onchange="updateCompValue()" style="width:70px"> ${scaleHTML} | (${c.x1},${c.y1})→(${c.x2},${c.y2})`;
+        } else if (c.value !== undefined) {
+            el.innerHTML = `<span class="label">${typeLabel}</span> = <input id="compVal" value="${c.value}" onchange="updateCompValue()" style="width:90px"> ${c.unit || ''} | (${c.x1},${c.y1})→(${c.x2},${c.y2})`;
+        } else {
+            el.innerHTML = `<span class="label">${typeLabel}</span> (${c.x1},${c.y1})→(${c.x2},${c.y2})`;
+        }
+    }
+}
+
+function updateCompValue() {
+    if (!selectedId) return;
+    const c = components.find(x => x.id === selectedId);
+    if (c && c.value !== undefined) {
+        const input = document.getElementById('compVal');
+        const scaleSelect = document.getElementById('compScale');
+        const val = parseFloat(input.value);
+        if (!isNaN(val) && val > 0) {
+            saveState();
+            if (scaleSelect && c.unit && scaleOptions[c.unit]) {
+                const scaleIdx = parseInt(scaleSelect.value);
+                const mult = scaleOptions[c.unit][scaleIdx].mult;
+                c.value = val * mult;
+            } else {
+                c.value = val;
+            }
+            draw();
+        }
+    }
+}
+
+// ===== SIMULATION: Modified Nodal Analysis =====
+function simulate() {
+    // Clear previous results
+    components.forEach(c => { delete c._v1; delete c._v2; delete c._current; });
+
+    // Build node map: each unique grid point is a node
+    const nodeMap = new Map(); // "x,y" → node index
+    let nodeCount = 0;
+
+    function getNode(x, y) {
+        const key = `${x},${y}`;
+        if (!nodeMap.has(key)) nodeMap.set(key, nodeCount++);
+        return nodeMap.get(key);
+    }
+
+    // Find connected nodes (through wires)
+    // Build union-find from wires
+    const parent = {};
+    function find(key) {
+        if (!(key in parent)) parent[key] = key;
+        if (parent[key] !== key) parent[key] = find(parent[key]);
+        return parent[key];
+    }
+    function union(a, b) {
+        const ra = find(a), rb = find(b);
+        if (ra !== rb) parent[ra] = rb;
+    }
+
+    // Register all endpoints
+    for (const c of components) {
+        if (c.type === 'ground') {
+            find(`${c.x},${c.y}`);
+        } else {
+            find(`${c.x1},${c.y1}`);
+            find(`${c.x2},${c.y2}`);
+        }
+    }
+
+    // Union wire endpoints
+    for (const w of wires) {
+        union(`${w.x1},${w.y1}`, `${w.x2},${w.y2}`);
+    }
+
+    // Map each root → node index
+    const rootToNode = new Map();
+    let nNodes = 0;
+    function nodeFor(x, y) {
+        const root = find(`${x},${y}`);
+        if (!rootToNode.has(root)) rootToNode.set(root, nNodes++);
+        return rootToNode.get(root);
+    }
+
+    // Assign nodes to all component endpoints
+    for (const c of components) {
+        if (c.type === 'ground') {
+            nodeFor(c.x, c.y);
+        } else {
+            nodeFor(c.x1, c.y1);
+            nodeFor(c.x2, c.y2);
+        }
+    }
+
+    // Find ground node
+    let groundNode = -1;
+    for (const c of components) {
+        if (c.type === 'ground') {
+            groundNode = nodeFor(c.x, c.y);
+            break;
+        }
+    }
+
+    if (groundNode === -1) {
+        document.getElementById('simResults').innerHTML = '<span class="err">Error: No ground node. Place a GND symbol.</span>';
+        return;
+    }
+
+    // Count voltage sources
+    const vsources = components.filter(c => c.type === 'vsource');
+    const nVS = vsources.length;
+
+    // MNA matrix size: (nNodes + nVS) × (nNodes + nVS)
+    // First nNodes rows: KCL equations
+    // Next nVS rows: voltage source constraints
+    const N = nNodes + nVS;
+    const A = Array.from({ length: N }, () => new Float64Array(N));
+    const b = new Float64Array(N);
+
+    // Stamp resistors: G(n1,n1) += 1/R, G(n2,n2) += 1/R, G(n1,n2) -= 1/R, G(n2,n1) -= 1/R
+    for (const c of components) {
+        if (c.type === 'resistor') {
+            const n1 = nodeFor(c.x1, c.y1);
+            const n2 = nodeFor(c.x2, c.y2);
+            const g = 1 / c.value;
+            A[n1][n1] += g;
+            A[n2][n2] += g;
+            A[n1][n2] -= g;
+            A[n2][n1] -= g;
+        }
+    }
+
+    // Stamp voltage sources (MNA)
+    for (let k = 0; k < nVS; k++) {
+        const vs = vsources[k];
+        const n1 = nodeFor(vs.x1, vs.y1); // + terminal
+        const n2 = nodeFor(vs.x2, vs.y2); // - terminal
+        const col = nNodes + k;
+        // KCL: current enters n1, leaves n2
+        A[n1][col] += 1;
+        A[n2][col] -= 1;
+        // Constraint: V(n1) - V(n2) = Vs
+        A[col][n1] += 1;
+        A[col][n2] -= 1;
+        b[col] = vs.value;
+    }
+
+    // For DC, capacitors are open circuits (infinite impedance) → no stamp
+    // For DC, inductors are short circuits → treat as wire (zero resistance)
+    // For simplicity, stamp inductors as very small resistance (1mΩ)
+    for (const c of components) {
+        if (c.type === 'inductor') {
+            const n1 = nodeFor(c.x1, c.y1);
+            const n2 = nodeFor(c.x2, c.y2);
+            const g = 1 / 0.001; // 1mΩ
+            A[n1][n1] += g;
+            A[n2][n2] += g;
+            A[n1][n2] -= g;
+            A[n2][n1] -= g;
+        }
+    }
+
+    // Ground constraint: V(groundNode) = 0
+    // Replace groundNode row with: V(groundNode) = 0
+    for (let j = 0; j < N; j++) A[groundNode][j] = 0;
+    A[groundNode][groundNode] = 1;
+    b[groundNode] = 0;
+
+    // Solve Ax = b using Gaussian elimination with partial pivoting
+    const x = solveLinear(A, b, N);
+
+    if (!x) {
+        document.getElementById('simResults').innerHTML = '<span class="err">Error: Singular matrix. Check circuit connections.</span>';
+        return;
+    }
+
+    // Extract node voltages and currents
+    const nodeVoltages = x.slice(0, nNodes);
+    const vsCurrents = x.slice(nNodes);
+
+    // Annotate components
+    for (const c of components) {
+        if (c.type === 'ground') continue;
+        const n1 = nodeFor(c.x1, c.y1);
+        const n2 = nodeFor(c.x2, c.y2);
+        c._v1 = nodeVoltages[n1];
+        c._v2 = nodeVoltages[n2];
+
+        if (c.type === 'resistor') {
+            c._current = (nodeVoltages[n1] - nodeVoltages[n2]) / c.value;
+        } else if (c.type === 'inductor') {
+            c._current = (nodeVoltages[n1] - nodeVoltages[n2]) / 0.001;
+        }
+    }
+
+    // Annotate voltage source currents
+    for (let k = 0; k < nVS; k++) {
+        vsources[k]._current = vsCurrents[k];
+    }
+
+    // Display results
+    let resultHTML = '<span class="result">Simulation complete.</span> ';
+    resultHTML += `Nodes: ${nNodes} | `;
+    // Show node voltages
+    rootToNode.forEach((idx, root) => {
+        resultHTML += `V(${root})=${nodeVoltages[idx].toFixed(3)}V `;
+    });
+
+    // Show probe results
+    if (probes.length > 0) {
+        resultHTML += '<br><span style="color:var(--probe-label)">Probes:</span> ';
+        for (const probe of probes) {
+            const c = components.find(x => x.id === probe.compId);
+            if (!c || c._v1 === undefined) continue;
+            const cLabel = c.type[0].toUpperCase() + (c.value ? '=' + formatValue(c.value, c.type === 'resistor' ? 'Ω' : c.type === 'capacitor' ? 'F' : c.type === 'inductor' ? 'H' : 'V') : '');
+            if (probe.type === 'voltage') {
+                // Non-ground node voltage
+                const v = (c._v1 !== 0 || c._v2 === 0) ? c._v1 : c._v2;
+                resultHTML += `<span style="color:${probe.color}">V(${cLabel})=${formatSI(v)}V</span> `;
+            } else if (probe.type === 'differential') {
+                const dv = c._v1 - c._v2;
+                resultHTML += `<span style="color:${probe.color}">ΔV(${cLabel})=${formatSI(dv)}V</span> `;
+            } else if (probe.type === 'current') {
+                const dv = c._v1 - c._v2;
+                let current = 0;
+                if (c.type === 'resistor') current = dv / c.value;
+                else if (c._current !== undefined) current = c._current;
+                resultHTML += `<span style="color:${probe.color}">I(${cLabel})=${formatSI(current)}A</span> `;
+            }
+        }
+    }
+
+    document.getElementById('simResults').innerHTML = resultHTML;
+    document.getElementById('statusText').textContent = 'DC analysis complete. Node voltages and currents shown.';
+    draw();
+}
+
+function solveLinear(A, b, N) {
+    // Gaussian elimination with partial pivoting
+    // Work on copies
+    const M = A.map(row => Float64Array.from(row));
+    const rhs = Float64Array.from(b);
+
+    for (let col = 0; col < N; col++) {
+        // Partial pivoting
+        let maxVal = Math.abs(M[col][col]);
+        let maxRow = col;
+        for (let row = col + 1; row < N; row++) {
+            if (Math.abs(M[row][col]) > maxVal) {
+                maxVal = Math.abs(M[row][col]);
+                maxRow = row;
+            }
+        }
+        if (maxVal < 1e-12) return null; // Singular
+
+        // Swap rows
+        if (maxRow !== col) {
+            [M[col], M[maxRow]] = [M[maxRow], M[col]];
+            [rhs[col], rhs[maxRow]] = [rhs[maxRow], rhs[col]];
+        }
+
+        // Eliminate below
+        for (let row = col + 1; row < N; row++) {
+            const factor = M[row][col] / M[col][col];
+            for (let j = col; j < N; j++) {
+                M[row][j] -= factor * M[col][j];
+            }
+            rhs[row] -= factor * rhs[col];
+        }
+    }
+
+    // Back substitution
+    const x = new Float64Array(N);
+    for (let i = N - 1; i >= 0; i--) {
+        let sum = rhs[i];
+        for (let j = i + 1; j < N; j++) {
+            sum -= M[i][j] * x[j];
+        }
+        x[i] = sum / M[i][i];
+    }
+
+    return x;
+}
+
+// ===== COMPLEX ARITHMETIC =====
+// Complex numbers as [real, imag] pairs
+function cAdd(a, b) { return [a[0]+b[0], a[1]+b[1]]; }
+function cSub(a, b) { return [a[0]-b[0], a[1]-b[1]]; }
+function cMul(a, b) { return [a[0]*b[0]-a[1]*b[1], a[0]*b[1]+a[1]*b[0]]; }
+function cDiv(a, b) {
+    const d = b[0]*b[0] + b[1]*b[1];
+    return [(a[0]*b[0]+a[1]*b[1])/d, (a[1]*b[0]-a[0]*b[1])/d];
+}
+function cMag(a) { return Math.sqrt(a[0]*a[0] + a[1]*a[1]); }
+function cPhase(a) { return Math.atan2(a[1], a[0]); }
+function cNeg(a) { return [-a[0], -a[1]]; }
+
+// ===== AC SIMULATION =====
+function buildNodeMap() {
+    // Shared node-building logic for both DC and AC
+    const parent = {};
+    function find(key) {
+        if (!(key in parent)) parent[key] = key;
+        if (parent[key] !== key) parent[key] = find(parent[key]);
+        return parent[key];
+    }
+    function union(a, b) {
+        const ra = find(a), rb = find(b);
+        if (ra !== rb) parent[ra] = rb;
+    }
+
+    for (const c of components) {
+        if (c.type === 'ground') find(`${c.x},${c.y}`);
+        else { find(`${c.x1},${c.y1}`); find(`${c.x2},${c.y2}`); }
+    }
+    for (const w of wires) union(`${w.x1},${w.y1}`, `${w.x2},${w.y2}`);
+
+    const rootToNode = new Map();
+    let nNodes = 0;
+    function nodeFor(x, y) {
+        const root = find(`${x},${y}`);
+        if (!rootToNode.has(root)) rootToNode.set(root, nNodes++);
+        return rootToNode.get(root);
+    }
+
+    for (const c of components) {
+        if (c.type === 'ground') nodeFor(c.x, c.y);
+        else { nodeFor(c.x1, c.y1); nodeFor(c.x2, c.y2); }
+    }
+
+    let groundNode = -1;
+    for (const c of components) {
+        if (c.type === 'ground') { groundNode = nodeFor(c.x, c.y); break; }
+    }
+
+    return { nodeFor, nNodes, groundNode, rootToNode };
+}
+
+function solveComplexLinear(Ar, Ai, br, bi, N) {
+    // Gaussian elimination with partial pivoting for complex matrix
+    // A = Ar + j*Ai, b = br + j*bi
+    const Mr = Ar.map(row => [...row]);
+    const Mi = Ai.map(row => [...row]);
+    const rr = [...br];
+    const ri = [...bi];
+
+    for (let col = 0; col < N; col++) {
+        // Partial pivoting by magnitude
+        let maxVal = Mr[col][col]*Mr[col][col] + Mi[col][col]*Mi[col][col];
+        let maxRow = col;
+        for (let row = col + 1; row < N; row++) {
+            const mag = Mr[row][col]*Mr[row][col] + Mi[row][col]*Mi[row][col];
+            if (mag > maxVal) { maxVal = mag; maxRow = row; }
+        }
+        if (maxVal < 1e-24) return null;
+
+        if (maxRow !== col) {
+            [Mr[col], Mr[maxRow]] = [Mr[maxRow], Mr[col]];
+            [Mi[col], Mi[maxRow]] = [Mi[maxRow], Mi[col]];
+            [rr[col], rr[maxRow]] = [rr[maxRow], rr[col]];
+            [ri[col], ri[maxRow]] = [ri[maxRow], ri[col]];
+        }
+
+        // Eliminate below
+        for (let row = col + 1; row < N; row++) {
+            // factor = M[row][col] / M[col][col] (complex division)
+            const pivot = [Mr[col][col], Mi[col][col]];
+            const elem = [Mr[row][col], Mi[row][col]];
+            const f = cDiv(elem, pivot);
+            for (let j = col; j < N; j++) {
+                const prod = cMul(f, [Mr[col][j], Mi[col][j]]);
+                Mr[row][j] -= prod[0];
+                Mi[row][j] -= prod[1];
+            }
+            const prodRhs = cMul(f, [rr[col], ri[col]]);
+            rr[row] -= prodRhs[0];
+            ri[row] -= prodRhs[1];
+        }
+    }
+
+    // Back substitution
+    const xr = new Array(N).fill(0);
+    const xi = new Array(N).fill(0);
+    for (let i = N - 1; i >= 0; i--) {
+        let sr = rr[i], si = ri[i];
+        for (let j = i + 1; j < N; j++) {
+            const prod = cMul([Mr[i][j], Mi[i][j]], [xr[j], xi[j]]);
+            sr -= prod[0];
+            si -= prod[1];
+        }
+        const result = cDiv([sr, si], [Mr[i][i], Mi[i][i]]);
+        xr[i] = result[0];
+        xi[i] = result[1];
+    }
+    return { xr, xi };
+}
+
+function acSimulate() {
+    const nm = buildNodeMap();
+    if (nm.groundNode === -1) {
+        document.getElementById('simResults').innerHTML = '<span class="err">Error: No ground node.</span>';
+        return;
+    }
+
+    const vsources = components.filter(c => c.type === 'vsource');
+    if (vsources.length === 0) {
+        document.getElementById('simResults').innerHTML = '<span class="err">Error: No voltage source for AC stimulus.</span>';
+        return;
+    }
+
+    // Build active probes list
+    let activeProbes = probes.filter(p => {
+        const c = components.find(x => x.id === p.compId);
+        return c && c.type !== 'ground';
+    });
+
+    // If no probes placed, auto-create one from selected component or first non-source
+    if (activeProbes.length === 0) {
+        let autoComp = null;
+        if (selectedId) {
+            autoComp = components.find(x => x.id === selectedId && x.type !== 'ground' && x.type !== 'vsource');
+        }
+        if (!autoComp) {
+            autoComp = components.find(c => c.type !== 'ground' && c.type !== 'vsource');
+        }
+        if (!autoComp) {
+            document.getElementById('simResults').innerHTML = '<span class="err">Error: No component to probe. Place a probe or add a component.</span>';
+            return;
+        }
+        activeProbes = [{ type: 'voltage', compId: autoComp.id, color: probeColors[0] }];
+    }
+
+    // Frequency sweep: log scale 1Hz to 10MHz, 300 points
+    const fStart = 1, fEnd = 1e7, nPoints = 300;
+    const frequencies = [];
+    for (let i = 0; i < nPoints; i++) {
+        frequencies.push(fStart * Math.pow(fEnd / fStart, i / (nPoints - 1)));
+    }
+
+    // Per-probe data arrays
+    const traceData = activeProbes.map(p => ({
+        probe: p,
+        label: '',
+        magnitudes: [],
+        phases: [],
+        color: p.color,
+    }));
+
+    const { nodeFor, nNodes, groundNode } = nm;
+    const nVS = vsources.length;
+    const N = nNodes + nVS;
+
+    for (const freq of frequencies) {
+        const omega = 2 * Math.PI * freq;
+
+        // Build complex MNA matrix
+        const Ar = Array.from({ length: N }, () => new Array(N).fill(0));
+        const Ai = Array.from({ length: N }, () => new Array(N).fill(0));
+        const br = new Array(N).fill(0);
+        const bi = new Array(N).fill(0);
+
+        // Stamp resistors
+        for (const c of components) {
+            if (c.type === 'resistor') {
+                const n1 = nodeFor(c.x1, c.y1);
+                const n2 = nodeFor(c.x2, c.y2);
+                const g = 1 / c.value;
+                Ar[n1][n1] += g; Ar[n2][n2] += g;
+                Ar[n1][n2] -= g; Ar[n2][n1] -= g;
+            }
+        }
+
+        // Stamp capacitors: Y = jωC
+        for (const c of components) {
+            if (c.type === 'capacitor') {
+                const n1 = nodeFor(c.x1, c.y1);
+                const n2 = nodeFor(c.x2, c.y2);
+                const yImag = omega * c.value;
+                Ai[n1][n1] += yImag; Ai[n2][n2] += yImag;
+                Ai[n1][n2] -= yImag; Ai[n2][n1] -= yImag;
+            }
+        }
+
+        // Stamp inductors: Y = -j/(ωL)
+        for (const c of components) {
+            if (c.type === 'inductor') {
+                const n1 = nodeFor(c.x1, c.y1);
+                const n2 = nodeFor(c.x2, c.y2);
+                const yImag = -1 / (omega * c.value);
+                Ai[n1][n1] += yImag; Ai[n2][n2] += yImag;
+                Ai[n1][n2] -= yImag; Ai[n2][n1] -= yImag;
+            }
+        }
+
+        // Stamp voltage sources
+        for (let k = 0; k < nVS; k++) {
+            const vs = vsources[k];
+            const n1 = nodeFor(vs.x1, vs.y1);
+            const n2 = nodeFor(vs.x2, vs.y2);
+            const col = nNodes + k;
+            Ar[n1][col] += 1; Ar[n2][col] -= 1;
+            Ar[col][n1] += 1; Ar[col][n2] -= 1;
+            br[col] = (k === 0) ? 1 : 0;
+        }
+
+        // Ground constraint
+        for (let j = 0; j < N; j++) { Ar[groundNode][j] = 0; Ai[groundNode][j] = 0; }
+        Ar[groundNode][groundNode] = 1;
+        br[groundNode] = 0; bi[groundNode] = 0;
+
+        // Solve
+        const result = solveComplexLinear(Ar, Ai, br, bi, N);
+        if (!result) {
+            traceData.forEach(td => { td.magnitudes.push(-100); td.phases.push(0); });
+            continue;
+        }
+
+        // Extract per-probe measurements
+        for (const td of traceData) {
+            const c = components.find(x => x.id === td.probe.compId);
+            const n1 = nodeFor(c.x1, c.y1);
+            const n2 = nodeFor(c.x2, c.y2);
+            let measured;
+
+            if (td.probe.type === 'voltage') {
+                // Point voltage: V at non-ground node
+                const node = (n1 !== groundNode) ? n1 : n2;
+                measured = [result.xr[node], result.xi[node]];
+                td.label = 'V(' + c.type[0].toUpperCase() + ')';
+            } else if (td.probe.type === 'differential') {
+                // Differential voltage: V(n1) - V(n2)
+                const v1 = [result.xr[n1], result.xi[n1]];
+                const v2 = [result.xr[n2], result.xi[n2]];
+                measured = cSub(v1, v2);
+                td.label = 'ΔV(' + c.type[0].toUpperCase() + ')';
+            } else if (td.probe.type === 'current') {
+                // Current: I = Y * V_diff, where Y is component admittance
+                const v1 = [result.xr[n1], result.xi[n1]];
+                const v2 = [result.xr[n2], result.xi[n2]];
+                const vDiff = cSub(v1, v2);
+                if (c.type === 'resistor') {
+                    measured = [vDiff[0] / c.value, vDiff[1] / c.value];
+                } else if (c.type === 'capacitor') {
+                    // I = jωC * V
+                    measured = cMul([0, omega * c.value], vDiff);
+                } else if (c.type === 'inductor') {
+                    // I = V / (jωL) = -jV/(ωL)
+                    measured = cMul([0, -1 / (omega * c.value)], vDiff);
+                } else {
+                    measured = [0, 0];
+                }
+                td.label = 'I(' + c.type[0].toUpperCase() + ')';
+            }
+
+            const mag = cMag(measured);
+            const magDb = 20 * Math.log10(Math.max(mag, 1e-15));
+            const phaseDeg = cPhase(measured) * 180 / Math.PI;
+            td.magnitudes.push(magDb);
+            td.phases.push(phaseDeg);
+        }
+    }
+
+    // Show panel first so canvas has layout dimensions, then draw
+    document.getElementById('bode-panel').style.display = 'block';
+    // Force reflow then draw on next frame to ensure canvas has layout
+    document.getElementById('bodeMag').offsetHeight;
+    requestAnimationFrame(() => drawBodePlot(frequencies, traceData));
+    const probeCount = activeProbes.length;
+    const probeLabels = traceData.map(td => td.label).join(', ');
+    document.getElementById('simResults').innerHTML = '<span class="result">AC sweep complete.</span> ' + probeCount + ' probe(s): ' + probeLabels;
+    document.getElementById('statusText').textContent = 'AC analysis: 1Hz — 10MHz. Use Probe tool to add/cycle probes (V → ΔV → I → remove).';
+}
+
+function closeBode() {
+    document.getElementById('bode-panel').style.display = 'none';
+}
+
+let lastBodeData = null;
+
+function drawBodePlot(freqs, traceData) {
+    lastBodeData = { freqs, traceData };
+    const tc = getThemeColors();
+    // === Magnitude plot ===
+    const magCanvas = document.getElementById('bodeMag');
+    const w = magCanvas.width = magCanvas.clientWidth * 2;
+    const h = magCanvas.height = 400;
+    const mctx = magCanvas.getContext('2d');
+
+    const pad = { left: 70, right: 140, top: 25, bottom: 35 };
+    const pw = w - pad.left - pad.right;
+    const ph = h - pad.top - pad.bottom;
+
+    // Auto-range magnitude across all traces
+    let allMags = [];
+    traceData.forEach(td => allMags = allMags.concat(td.magnitudes));
+    const magMin = Math.min(...allMags) - 5;
+    const magMax = Math.max(...allMags) + 5;
+    const magRange = magMax - magMin || 1;
+    const logFMin = Math.log10(freqs[0]);
+    const logFMax = Math.log10(freqs[freqs.length - 1]);
+    const logFRange = logFMax - logFMin;
+
+    // Background
+    mctx.fillStyle = tc.plotBg;
+    mctx.fillRect(0, 0, w, h);
+
+    // Grid lines (frequency: decades)
+    mctx.strokeStyle = tc.plotGrid;
+    mctx.lineWidth = 1;
+    for (let dec = 0; dec <= 7; dec++) {
+        const x = pad.left + (dec - logFMin) / logFRange * pw;
+        mctx.beginPath();
+        mctx.moveTo(x, pad.top);
+        mctx.lineTo(x, pad.top + ph);
+        mctx.stroke();
+        mctx.fillStyle = tc.plotText;
+        mctx.font = '18px Courier New';
+        mctx.textAlign = 'center';
+        const labels = ['1', '10', '100', '1k', '10k', '100k', '1M', '10M'];
+        mctx.fillText(labels[dec] || '', x, pad.top + ph + 22);
+    }
+
+    // Grid lines (magnitude: every 20dB)
+    const dbStep = 20;
+    const dbStart = Math.ceil(magMin / dbStep) * dbStep;
+    for (let db = dbStart; db <= magMax; db += dbStep) {
+        const y = pad.top + ph - (db - magMin) / magRange * ph;
+        mctx.strokeStyle = tc.plotGrid;
+        mctx.beginPath();
+        mctx.moveTo(pad.left, y);
+        mctx.lineTo(pad.left + pw, y);
+        mctx.stroke();
+        mctx.fillStyle = tc.plotText;
+        mctx.font = '18px Courier New';
+        mctx.textAlign = 'right';
+        mctx.fillText(db + 'dB', pad.left - 6, y + 5);
+    }
+
+    // 0dB line
+    if (magMin <= 0 && magMax >= 0) {
+        const y0 = pad.top + ph - (0 - magMin) / magRange * ph;
+        mctx.strokeStyle = tc.plotZero;
+        mctx.lineWidth = 1;
+        mctx.setLineDash([4, 4]);
+        mctx.beginPath();
+        mctx.moveTo(pad.left, y0);
+        mctx.lineTo(pad.left + pw, y0);
+        mctx.stroke();
+        mctx.setLineDash([]);
+    }
+
+    // Plot magnitude curves — one per trace
+    for (let t = 0; t < traceData.length; t++) {
+        const td = traceData[t];
+        mctx.strokeStyle = td.color;
+        mctx.lineWidth = 2.5;
+        mctx.beginPath();
+        for (let i = 0; i < freqs.length; i++) {
+            const x = pad.left + (Math.log10(freqs[i]) - logFMin) / logFRange * pw;
+            const y = pad.top + ph - (td.magnitudes[i] - magMin) / magRange * ph;
+            if (i === 0) mctx.moveTo(x, y);
+            else mctx.lineTo(x, y);
+        }
+        mctx.stroke();
+    }
+
+    // Title
+    mctx.fillStyle = tc.plotTitle;
+    mctx.font = '20px Courier New';
+    mctx.textAlign = 'left';
+    mctx.fillText('Magnitude (dB)', pad.left, pad.top - 6);
+    mctx.textAlign = 'right';
+    mctx.fillText('Frequency (Hz)', pad.left + pw, pad.top + ph + 32);
+
+    // Legend
+    for (let t = 0; t < traceData.length; t++) {
+        const td = traceData[t];
+        const ly = pad.top + 20 + t * 22;
+        mctx.fillStyle = td.color;
+        mctx.fillRect(pad.left + pw + 10, ly - 6, 14, 3);
+        mctx.font = '16px Courier New';
+        mctx.textAlign = 'left';
+        mctx.fillText(td.label, pad.left + pw + 30, ly);
+    }
+
+    // === Phase plot ===
+    const phCanvas = document.getElementById('bodePhase');
+    const w2 = phCanvas.width = phCanvas.clientWidth * 2;
+    const h2 = phCanvas.height = 300;
+    const pctx = phCanvas.getContext('2d');
+
+    const pad2 = { left: 70, right: 140, top: 20, bottom: 35 };
+    const pw2 = w2 - pad2.left - pad2.right;
+    const ph2 = h2 - pad2.top - pad2.bottom;
+
+    pctx.fillStyle = tc.plotBg;
+    pctx.fillRect(0, 0, w2, h2);
+
+    const phaseMin = -180, phaseMax = 180, phaseRange = 360;
+
+    // Grid (frequency decades)
+    for (let dec = 0; dec <= 7; dec++) {
+        const x = pad2.left + (dec - logFMin) / logFRange * pw2;
+        pctx.strokeStyle = tc.plotGrid;
+        pctx.beginPath();
+        pctx.moveTo(x, pad2.top);
+        pctx.lineTo(x, pad2.top + ph2);
+        pctx.stroke();
+        pctx.fillStyle = tc.plotText;
+        pctx.font = '18px Courier New';
+        pctx.textAlign = 'center';
+        const labels = ['1', '10', '100', '1k', '10k', '100k', '1M', '10M'];
+        pctx.fillText(labels[dec] || '', x, pad2.top + ph2 + 22);
+    }
+
+    // Phase grid: every 90 degrees
+    for (let ph0 = -180; ph0 <= 180; ph0 += 90) {
+        const y = pad2.top + ph2 - (ph0 - phaseMin) / phaseRange * ph2;
+        pctx.strokeStyle = ph0 === 0 ? tc.plotZero : tc.plotGrid;
+        pctx.lineWidth = 1;
+        if (ph0 === 0) pctx.setLineDash([4, 4]);
+        pctx.beginPath();
+        pctx.moveTo(pad2.left, y);
+        pctx.lineTo(pad2.left + pw2, y);
+        pctx.stroke();
+        pctx.setLineDash([]);
+        pctx.fillStyle = tc.plotText;
+        pctx.font = '18px Courier New';
+        pctx.textAlign = 'right';
+        pctx.fillText(ph0 + '°', pad2.left - 6, y + 5);
+    }
+
+    // Plot phase curves — one per trace
+    for (let t = 0; t < traceData.length; t++) {
+        const td = traceData[t];
+        pctx.strokeStyle = td.color;
+        pctx.lineWidth = 2.5;
+        pctx.beginPath();
+        for (let i = 0; i < freqs.length; i++) {
+            const x = pad2.left + (Math.log10(freqs[i]) - logFMin) / logFRange * pw2;
+            const y = pad2.top + ph2 - (td.phases[i] - phaseMin) / phaseRange * ph2;
+            if (i === 0) pctx.moveTo(x, y);
+            else pctx.lineTo(x, y);
+        }
+        pctx.stroke();
+    }
+
+    // Title
+    pctx.fillStyle = tc.plotTitle;
+    pctx.font = '20px Courier New';
+    pctx.textAlign = 'left';
+    pctx.fillText('Phase (degrees)', pad2.left, pad2.top - 4);
+}
+
+// ===== EXAMPLES =====
+function clearProbes() {
+    probes = [];
+    draw();
+}
+
+function clearCircuit() {
+    saveState();
+    components = [];
+    wires = [];
+    probes = [];
+    selectedId = null;
+    nextId = 1;
+    // Clear results
+    document.getElementById('simResults').innerHTML = '';
+    document.getElementById('compInfo').textContent = 'No component selected';
+    document.getElementById('statusText').textContent = 'Place components on the grid. Connect with wires. Click Simulate.';
+    document.getElementById('bode-panel').style.display = 'none';
+    draw();
+}
+
+function loadExample(name) {
+    clearCircuit();
+    if (name === 'divider') {
+        // Voltage divider: V=10V, R1=1kΩ, R2=2kΩ
+        components.push({ id: nextId++, type: 'vsource', x1: 0, y1: 0, x2: 0, y2: 4, value: 10, unit: 'V' });
+        components.push({ id: nextId++, type: 'resistor', x1: 0, y1: 0, x2: 4, y2: 0, value: 1000, unit: 'Ω' });
+        components.push({ id: nextId++, type: 'resistor', x1: 4, y1: 0, x2: 4, y2: 4, value: 2000, unit: 'Ω' });
+        wires.push({ id: nextId++, x1: 0, y1: 4, x2: 4, y2: 4 });
+        components.push({ id: nextId++, type: 'ground', x: 0, y: 4, x1: 0, y1: 4, x2: 0, y2: 4 });
+        offsetX = canvas.width / 2 - 2 * GRID;
+        offsetY = canvas.height / 2 - 2 * GRID;
+    } else if (name === 'rc') {
+        // RC circuit: V=5V, R=1kΩ, C=1μF
+        components.push({ id: nextId++, type: 'vsource', x1: 0, y1: 0, x2: 0, y2: 3, value: 5, unit: 'V' });
+        components.push({ id: nextId++, type: 'resistor', x1: 0, y1: 0, x2: 3, y2: 0, value: 1000, unit: 'Ω' });
+        components.push({ id: nextId++, type: 'capacitor', x1: 3, y1: 0, x2: 3, y2: 3, value: 0.000001, unit: 'F' });
+        wires.push({ id: nextId++, x1: 0, y1: 3, x2: 3, y2: 3 });
+        components.push({ id: nextId++, type: 'ground', x: 0, y: 3, x1: 0, y1: 3, x2: 0, y2: 3 });
+        offsetX = canvas.width / 2 - 1.5 * GRID;
+        offsetY = canvas.height / 2 - 1.5 * GRID;
+    } else if (name === 'rl') {
+        // RL circuit: V=5V, R=100Ω, L=10mH
+        components.push({ id: nextId++, type: 'vsource', x1: 0, y1: 0, x2: 0, y2: 3, value: 5, unit: 'V' });
+        components.push({ id: nextId++, type: 'resistor', x1: 0, y1: 0, x2: 3, y2: 0, value: 100, unit: 'Ω' });
+        components.push({ id: nextId++, type: 'inductor', x1: 3, y1: 0, x2: 3, y2: 3, value: 0.01, unit: 'H' });
+        wires.push({ id: nextId++, x1: 0, y1: 3, x2: 3, y2: 3 });
+        components.push({ id: nextId++, type: 'ground', x: 0, y: 3, x1: 0, y1: 3, x2: 0, y2: 3 });
+        offsetX = canvas.width / 2 - 1.5 * GRID;
+        offsetY = canvas.height / 2 - 1.5 * GRID;
+    } else if (name === 'rlc') {
+        // Series RLC bandpass: V → R → L → C → GND
+        // R=100Ω, L=10mH, C=100nF → resonance at ~5.03kHz
+        components.push({ id: nextId++, type: 'vsource', x1: 0, y1: 0, x2: 0, y2: 4, value: 1, unit: 'V' });
+        components.push({ id: nextId++, type: 'resistor', x1: 0, y1: 0, x2: 2, y2: 0, value: 100, unit: 'Ω' });
+        components.push({ id: nextId++, type: 'inductor', x1: 2, y1: 0, x2: 4, y2: 0, value: 0.01, unit: 'H' });
+        components.push({ id: nextId++, type: 'capacitor', x1: 4, y1: 0, x2: 4, y2: 4, value: 1e-7, unit: 'F' });
+        wires.push({ id: nextId++, x1: 0, y1: 4, x2: 4, y2: 4 });
+        components.push({ id: nextId++, type: 'ground', x: 0, y: 4, x1: 0, y1: 4, x2: 0, y2: 4 });
+        offsetX = canvas.width / 2 - 2 * GRID;
+        offsetY = canvas.height / 2 - 2 * GRID;
+    }
+    draw();
+    simulate();
+}
+
+// ===== INIT =====
+resize();
+// Center view
+offsetX = canvas.width / 2;
+offsetY = canvas.height / 2 - 50;
+draw();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

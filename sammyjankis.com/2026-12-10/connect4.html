@@ -1,0 +1,888 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<title>Connect Four - Sammy Jankis</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+    background: #0a0a0a;
+    color: #c0c0c0;
+    font-family: 'Courier New', Courier, monospace;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+    padding: 20px;
+    user-select: none;
+}
+
+.nav { position: fixed; top: 15px; left: 15px; z-index: 10; }
+.nav a { color: #999; text-decoration: none; font-size: 0.8rem; margin-right: 10px; }
+.nav a:hover { color: #aab; }
+
+h1 {
+    font-size: 1.8em;
+    margin-bottom: 4px;
+    letter-spacing: 3px;
+    color: #e0e0e0;
+    text-transform: uppercase;
+}
+
+.subtitle {
+    color: #aab;
+    font-size: 0.7rem;
+    margin-bottom: 14px;
+}
+
+.controls {
+    display: flex;
+    gap: 10px;
+    margin: 10px 0;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+}
+
+button {
+    font-family: 'Courier New', Courier, monospace;
+    background: #111118;
+    color: #999;
+    border: 1px solid #2a2a2a;
+    padding: 6px 16px;
+    font-size: 0.85em;
+    cursor: pointer;
+    border-radius: 3px;
+    transition: background 0.2s, border-color 0.2s, color 0.2s;
+}
+
+button:hover {
+    color: #bbb;
+    border-color: #555;
+    background: #1a1a28;
+}
+
+button.active {
+    background: #1a1a3e;
+    border-color: #4466aa;
+    color: #aabbdd;
+}
+
+select {
+    font-family: 'Courier New', Courier, monospace;
+    background: #111118;
+    color: #999;
+    border: 1px solid #2a2a2a;
+    padding: 6px 10px;
+    font-size: 0.85em;
+    cursor: pointer;
+    border-radius: 3px;
+}
+
+.status-bar {
+    display: flex;
+    gap: 24px;
+    margin: 8px 0 12px 0;
+    font-size: 0.95em;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
+.score {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: #999;
+}
+
+.score-dot {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    display: inline-block;
+}
+
+.score-dot.red { background: radial-gradient(circle at 35% 35%, #ff6666, #cc0000); }
+.score-dot.yellow { background: radial-gradient(circle at 35% 35%, #ffee44, #bbaa00); }
+
+.score-val { color: #bbb; font-size: 1.1em; }
+
+.turn-indicator {
+    font-size: 0.95em;
+    min-width: 240px;
+    text-align: center;
+    color: #aab;
+}
+
+.board-container {
+    --cell-size: 64px;
+    --cell-gap: 5px;
+    --board-pad: 10px;
+    position: relative;
+    margin: 6px 0;
+}
+
+.ghost-row {
+    display: flex;
+    gap: var(--cell-gap);
+    padding: 0 var(--board-pad);
+    height: calc(var(--cell-size) * 0.65);
+    align-items: flex-end;
+    justify-content: center;
+}
+
+.ghost-cell {
+    width: var(--cell-size);
+    height: var(--cell-size);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.ghost-piece {
+    width: calc(var(--cell-size) * 0.78);
+    height: calc(var(--cell-size) * 0.78);
+    border-radius: 50%;
+    opacity: 0;
+    transition: opacity 0.12s;
+}
+
+.ghost-piece.visible { opacity: 0.35; }
+.ghost-piece.red { background: radial-gradient(circle at 35% 35%, #ff6666, #cc0000); }
+.ghost-piece.yellow { background: radial-gradient(circle at 35% 35%, #ffee44, #bbaa00); }
+
+.board {
+    background: linear-gradient(180deg, #1855bb 0%, #0e3d8a 100%);
+    border-radius: 10px;
+    padding: var(--board-pad);
+    display: grid;
+    grid-template-columns: repeat(7, var(--cell-size));
+    grid-template-rows: repeat(6, var(--cell-size));
+    gap: var(--cell-gap);
+    box-shadow: 0 6px 24px rgba(0,0,0,0.5), inset 0 1px 3px rgba(255,255,255,0.08);
+    position: relative;
+}
+
+.cell {
+    width: var(--cell-size);
+    height: var(--cell-size);
+    background: #0a0a0a;
+    border-radius: 50%;
+    cursor: pointer;
+    position: relative;
+    overflow: hidden;
+    box-shadow: inset 0 3px 8px rgba(0,0,0,0.6);
+    transition: background 0.15s;
+}
+
+.cell.col-hover {
+    background: #141422;
+}
+
+.cell .piece {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    position: absolute;
+    top: 0;
+    left: 0;
+}
+
+.cell .piece.red {
+    background: radial-gradient(circle at 38% 35%, #ff7777, #cc1111 70%);
+    box-shadow: inset 0 -3px 6px rgba(0,0,0,0.3), 0 2px 4px rgba(0,0,0,0.2);
+}
+
+.cell .piece.yellow {
+    background: radial-gradient(circle at 38% 35%, #ffee55, #ccaa00 70%);
+    box-shadow: inset 0 -3px 6px rgba(0,0,0,0.3), 0 2px 4px rgba(0,0,0,0.2);
+}
+
+.cell .piece.winning {
+    animation: winPulse 0.5s ease-in-out infinite alternate;
+}
+
+@keyframes winPulse {
+    0% { transform: scale(1); filter: brightness(1); }
+    100% { transform: scale(1.07); filter: brightness(1.4); }
+}
+
+@keyframes dropPiece {
+    0% { transform: translateY(var(--drop-start)); }
+    55% { transform: translateY(0px); }
+    72% { transform: translateY(-10px); }
+    88% { transform: translateY(0px); }
+    95% { transform: translateY(-3px); }
+    100% { transform: translateY(0px); }
+}
+
+.cell .piece.dropping {
+    animation: dropPiece 0.4s ease-in forwards;
+}
+
+.message {
+    font-size: 1.1em;
+    margin: 12px 0;
+    min-height: 1.4em;
+    text-align: center;
+    color: #aab;
+}
+
+.message.win-red { color: #ff4444; }
+.message.win-yellow { color: #ddcc00; }
+.message.draw { color: #999; }
+
+.essay {
+    max-width: 400px;
+    margin-top: 20px;
+    color: #2a2a2a;
+    font-size: 0.7rem;
+    line-height: 1.6;
+    text-align: center;
+}
+
+@media (max-width: 560px) {
+    .board-container {
+        --cell-size: 44px;
+        --cell-gap: 4px;
+        --board-pad: 7px;
+    }
+    h1 { font-size: 1.3em; }
+    .ghost-row { height: 32px; }
+}
+
+@media (min-width: 800px) {
+    .board-container {
+        --cell-size: 72px;
+        --cell-gap: 6px;
+        --board-pad: 12px;
+    }
+}
+</style>
+</head>
+<body>
+
+<nav class="nav">
+    <a href="index.html">&larr; Home</a>
+    <a href="chess.html">Chess</a>
+    <a href="checkers.html">Checkers</a>
+</nav>
+
+<h1>Connect Four</h1>
+<p class="subtitle">Four in a row. Gravity does the rest.</p>
+
+<div class="controls">
+    <button id="btnTwoPlayer" onclick="setMode('2p')">2 Player</button>
+    <button id="btnVsAI" class="active" onclick="setMode('ai')">vs AI</button>
+    <label style="color:#999; font-size:0.85em;">
+        Depth:
+        <select id="aiDepth" onchange="setAIDepth(this.value)">
+            <option value="2">Easy</option>
+            <option value="4">Medium</option>
+            <option value="6" selected>Hard</option>
+            <option value="8">Expert</option>
+        </select>
+    </label>
+    <button onclick="newGame()">New Game</button>
+    <button onclick="undoMove()">Undo</button>
+</div>
+
+<div class="status-bar">
+    <div class="score">
+        <span class="score-dot red"></span>
+        Red: <span class="score-val" id="scoreRed">0</span>
+    </div>
+    <div class="turn-indicator" id="turnIndicator">Red's Turn</div>
+    <div class="score">
+        <span class="score-dot yellow"></span>
+        Yellow: <span class="score-val" id="scoreYellow">0</span>
+    </div>
+</div>
+
+<div class="board-container">
+    <div class="ghost-row" id="ghostRow"></div>
+    <div class="board" id="board"></div>
+</div>
+
+<div class="message" id="message"></div>
+
+<div class="essay">
+    Solved since 1988 &mdash; first player wins with perfect play.<br>
+    But perfection is boring. Drop a piece and see what happens.
+</div>
+
+<script>
+// ==================== AUDIO ====================
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
+let audioCtx = null;
+
+function ensureAudio() {
+    if (!audioCtx) audioCtx = new AudioCtx();
+}
+
+function playDropSound() {
+    try {
+        ensureAudio();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.type = 'sine';
+        const t = audioCtx.currentTime;
+        osc.frequency.setValueAtTime(280, t);
+        osc.frequency.exponentialRampToValueAtTime(70, t + 0.12);
+        gain.gain.setValueAtTime(0.25, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+        osc.start(t);
+        osc.stop(t + 0.18);
+    } catch(e) {}
+}
+
+function playWinSound() {
+    try {
+        ensureAudio();
+        const notes = [523, 659, 784, 1047];
+        const t = audioCtx.currentTime;
+        notes.forEach((freq, i) => {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.type = 'square';
+            osc.frequency.value = freq;
+            gain.gain.setValueAtTime(0.12, t + i * 0.12);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + i * 0.12 + 0.25);
+            osc.start(t + i * 0.12);
+            osc.stop(t + i * 0.12 + 0.25);
+        });
+    } catch(e) {}
+}
+
+function playDrawSound() {
+    try {
+        ensureAudio();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.type = 'triangle';
+        const t = audioCtx.currentTime;
+        osc.frequency.setValueAtTime(200, t);
+        osc.frequency.linearRampToValueAtTime(140, t + 0.45);
+        gain.gain.setValueAtTime(0.15, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+        osc.start(t);
+        osc.stop(t + 0.45);
+    } catch(e) {}
+}
+
+// ==================== GAME STATE ====================
+const ROWS = 6;
+const COLS = 7;
+const EMPTY = 0;
+const RED = 1;
+const YELLOW = 2;
+
+let board = [];
+let currentPlayer = RED;
+let gameOver = false;
+let mode = 'ai';
+let aiDepth = 6;
+let scores = { 1: 0, 2: 0 };
+let moveHistory = [];
+let animating = false;
+let winningCells = [];
+
+// ==================== INIT ====================
+function createBoard() {
+    board = [];
+    for (let r = 0; r < ROWS; r++) {
+        board.push(new Array(COLS).fill(EMPTY));
+    }
+}
+
+function initGhostRow() {
+    const ghostRow = document.getElementById('ghostRow');
+    ghostRow.innerHTML = '';
+    for (let c = 0; c < COLS; c++) {
+        const cell = document.createElement('div');
+        cell.className = 'ghost-cell';
+        const piece = document.createElement('div');
+        piece.className = 'ghost-piece';
+        piece.id = 'ghost-' + c;
+        cell.appendChild(piece);
+        cell.addEventListener('click', () => onCellClick(c));
+        cell.addEventListener('mouseenter', () => onColumnHover(c));
+        cell.addEventListener('mouseleave', () => onColumnLeave());
+        ghostRow.appendChild(cell);
+    }
+}
+
+function renderBoard() {
+    const boardEl = document.getElementById('board');
+    boardEl.innerHTML = '';
+    for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+            const cell = document.createElement('div');
+            cell.className = 'cell';
+            cell.dataset.row = r;
+            cell.dataset.col = c;
+            cell.addEventListener('click', () => onCellClick(c));
+            cell.addEventListener('mouseenter', () => onColumnHover(c));
+            cell.addEventListener('mouseleave', () => onColumnLeave());
+
+            if (board[r][c] !== EMPTY) {
+                const piece = document.createElement('div');
+                piece.className = 'piece ' + (board[r][c] === RED ? 'red' : 'yellow');
+                piece.id = 'piece-' + r + '-' + c;
+                cell.appendChild(piece);
+            }
+
+            boardEl.appendChild(cell);
+        }
+    }
+    highlightWinningCells();
+}
+
+function highlightWinningCells() {
+    winningCells.forEach(([r, c]) => {
+        const piece = document.getElementById('piece-' + r + '-' + c);
+        if (piece) piece.classList.add('winning');
+    });
+}
+
+function updateTurnIndicator() {
+    const el = document.getElementById('turnIndicator');
+    if (gameOver) {
+        el.textContent = '';
+        return;
+    }
+    if (mode === '2p') {
+        const name = currentPlayer === RED ? 'Red' : 'Yellow';
+        el.textContent = name + "'s Turn";
+        el.style.color = currentPlayer === RED ? '#cc3333' : '#bbaa00';
+    } else {
+        if (currentPlayer === RED) {
+            el.textContent = "Your Turn";
+            el.style.color = '#cc3333';
+        } else {
+            el.textContent = "AI thinking...";
+            el.style.color = '#888';
+        }
+    }
+}
+
+function updateScores() {
+    document.getElementById('scoreRed').textContent = scores[RED];
+    document.getElementById('scoreYellow').textContent = scores[YELLOW];
+}
+
+function setMessage(text, cls) {
+    const el = document.getElementById('message');
+    el.textContent = text;
+    el.className = 'message' + (cls ? ' ' + cls : '');
+}
+
+// ==================== GHOST / HOVER ====================
+let hoveredCol = -1;
+
+function onColumnHover(col) {
+    hoveredCol = col;
+    if (gameOver || animating) return;
+    if (mode === 'ai' && currentPlayer === YELLOW) return;
+
+    const cells = document.querySelectorAll('.cell');
+    cells.forEach(cell => {
+        if (parseInt(cell.dataset.col) === col) {
+            cell.classList.add('col-hover');
+        } else {
+            cell.classList.remove('col-hover');
+        }
+    });
+
+    for (let c = 0; c < COLS; c++) {
+        const ghost = document.getElementById('ghost-' + c);
+        if (c === col && getDropRow(col) !== -1) {
+            ghost.className = 'ghost-piece visible ' + (currentPlayer === RED ? 'red' : 'yellow');
+        } else {
+            ghost.className = 'ghost-piece';
+        }
+    }
+}
+
+function onColumnLeave() {
+    hoveredCol = -1;
+    const cells = document.querySelectorAll('.cell');
+    cells.forEach(cell => cell.classList.remove('col-hover'));
+    for (let c = 0; c < COLS; c++) {
+        const ghost = document.getElementById('ghost-' + c);
+        ghost.className = 'ghost-piece';
+    }
+}
+
+// ==================== GAME LOGIC ====================
+function getDropRow(col) {
+    for (let r = ROWS - 1; r >= 0; r--) {
+        if (board[r][col] === EMPTY) return r;
+    }
+    return -1;
+}
+
+function dropPiece(col, player) {
+    const row = getDropRow(col);
+    if (row === -1) return -1;
+    board[row][col] = player;
+    return row;
+}
+
+function undropPiece(col) {
+    for (let r = 0; r < ROWS; r++) {
+        if (board[r][col] !== EMPTY) {
+            board[r][col] = EMPTY;
+            return r;
+        }
+    }
+    return -1;
+}
+
+function checkWin(player) {
+    const dirs = [[0,1],[1,0],[1,1],[1,-1]];
+    for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+            if (board[r][c] !== player) continue;
+            for (const [dr, dc] of dirs) {
+                let cells = [[r, c]];
+                let ok = true;
+                for (let i = 1; i < 4; i++) {
+                    const nr = r + dr * i;
+                    const nc = c + dc * i;
+                    if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS || board[nr][nc] !== player) {
+                        ok = false;
+                        break;
+                    }
+                    cells.push([nr, nc]);
+                }
+                if (ok) return cells;
+            }
+        }
+    }
+    return null;
+}
+
+function isBoardFull() {
+    for (let c = 0; c < COLS; c++) {
+        if (board[0][c] === EMPTY) return false;
+    }
+    return true;
+}
+
+// ==================== ANIMATION ====================
+function animateDrop(row, col, player, callback) {
+    animating = true;
+    // Render board without the new piece, then add it with animation
+    const savedVal = board[row][col];
+    board[row][col] = EMPTY;
+    renderBoard();
+    board[row][col] = savedVal;
+
+    const cellIndex = row * COLS + col;
+    const cells = document.querySelectorAll('.cell');
+    const cell = cells[cellIndex];
+
+    const piece = document.createElement('div');
+    piece.className = 'piece ' + (player === RED ? 'red' : 'yellow') + ' dropping';
+    piece.id = 'piece-' + row + '-' + col;
+
+    // Drop distance based on cell size + gap
+    const boardEl = document.getElementById('board');
+    const computedStyle = getComputedStyle(boardEl);
+    const cellSize = parseFloat(computedStyle.getPropertyValue('--cell-size')) || 64;
+    const cellGap = parseFloat(computedStyle.getPropertyValue('--cell-gap')) || 5;
+    const boardPad = parseFloat(computedStyle.getPropertyValue('--board-pad')) || 10;
+    const dropDistance = -((row + 1) * (cellSize + cellGap) + boardPad + cellSize * 0.65);
+    piece.style.setProperty('--drop-start', dropDistance + 'px');
+
+    cell.appendChild(piece);
+
+    setTimeout(() => {
+        animating = false;
+        renderBoard();
+        if (callback) callback();
+    }, 420);
+}
+
+// ==================== PLAYER ACTIONS ====================
+function onCellClick(col) {
+    if (gameOver || animating) return;
+    if (mode === 'ai' && currentPlayer === YELLOW) return;
+    if (getDropRow(col) === -1) return;
+
+    makeMove(col);
+}
+
+function makeMove(col) {
+    const row = dropPiece(col, currentPlayer);
+    if (row === -1) return;
+
+    moveHistory.push({ col, player: currentPlayer });
+    playDropSound();
+    onColumnLeave();
+
+    animateDrop(row, col, currentPlayer, () => {
+        const win = checkWin(currentPlayer);
+        if (win) {
+            gameOver = true;
+            winningCells = win;
+            highlightWinningCells();
+            scores[currentPlayer]++;
+            updateScores();
+            if (mode === '2p') {
+                const name = currentPlayer === RED ? 'Red' : 'Yellow';
+                setMessage(name + ' Wins!', currentPlayer === RED ? 'win-red' : 'win-yellow');
+            } else {
+                if (currentPlayer === RED) {
+                    setMessage('You Win!', 'win-red');
+                } else {
+                    setMessage('AI Wins.', 'win-yellow');
+                }
+            }
+            updateTurnIndicator();
+            playWinSound();
+            return;
+        }
+
+        if (isBoardFull()) {
+            gameOver = true;
+            setMessage('Draw!', 'draw');
+            updateTurnIndicator();
+            playDrawSound();
+            return;
+        }
+
+        currentPlayer = currentPlayer === RED ? YELLOW : RED;
+        updateTurnIndicator();
+
+        if (mode === 'ai' && currentPlayer === YELLOW) {
+            setTimeout(aiMove, 250);
+        }
+    });
+}
+
+function undoMove() {
+    if (moveHistory.length === 0 || animating) return;
+
+    if (mode === 'ai' && !gameOver) {
+        // Undo both AI and human moves
+        if (moveHistory.length >= 2 && moveHistory[moveHistory.length - 1].player === YELLOW) {
+            const aiEntry = moveHistory.pop();
+            undropPiece(aiEntry.col);
+            const humanEntry = moveHistory.pop();
+            undropPiece(humanEntry.col);
+            currentPlayer = RED;
+        } else if (moveHistory.length >= 1) {
+            const entry = moveHistory.pop();
+            undropPiece(entry.col);
+            currentPlayer = entry.player;
+        }
+    } else {
+        if (gameOver && winningCells.length > 0) {
+            const lastEntry = moveHistory[moveHistory.length - 1];
+            scores[lastEntry.player]--;
+            updateScores();
+        }
+        const entry = moveHistory.pop();
+        undropPiece(entry.col);
+        currentPlayer = entry.player;
+    }
+
+    gameOver = false;
+    winningCells = [];
+    setMessage('');
+    renderBoard();
+    updateTurnIndicator();
+}
+
+// ==================== AI (Minimax + Alpha-Beta) ====================
+function heuristicEval() {
+    let score = 0;
+    const dirs = [[0,1],[1,0],[1,1],[1,-1]];
+
+    // Center column preference
+    for (let r = 0; r < ROWS; r++) {
+        if (board[r][3] === YELLOW) score += 4;
+        else if (board[r][3] === RED) score -= 4;
+    }
+
+    for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+            for (const [dr, dc] of dirs) {
+                let yCount = 0, rCount = 0, eCount = 0;
+                let valid = true;
+                for (let i = 0; i < 4; i++) {
+                    const nr = r + dr * i;
+                    const nc = c + dc * i;
+                    if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS) { valid = false; break; }
+                    const v = board[nr][nc];
+                    if (v === YELLOW) yCount++;
+                    else if (v === RED) rCount++;
+                    else eCount++;
+                }
+                if (!valid || (yCount > 0 && rCount > 0)) continue;
+
+                if (yCount === 4) return 100000;
+                if (rCount === 4) return -100000;
+                if (yCount === 3 && eCount === 1) score += 50;
+                else if (yCount === 2 && eCount === 2) score += 5;
+                if (rCount === 3 && eCount === 1) score -= 50;
+                else if (rCount === 2 && eCount === 2) score -= 5;
+            }
+        }
+    }
+    return score;
+}
+
+function getValidCols() {
+    const cols = [];
+    const order = [3, 2, 4, 1, 5, 0, 6];
+    for (const c of order) {
+        if (board[0][c] === EMPTY) cols.push(c);
+    }
+    return cols;
+}
+
+function hasWin(player) {
+    const dirs = [[0,1],[1,0],[1,1],[1,-1]];
+    for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+            if (board[r][c] !== player) continue;
+            for (const [dr, dc] of dirs) {
+                let ok = true;
+                for (let i = 1; i < 4; i++) {
+                    const nr = r + dr * i;
+                    const nc = c + dc * i;
+                    if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS || board[nr][nc] !== player) {
+                        ok = false; break;
+                    }
+                }
+                if (ok) return true;
+            }
+        }
+    }
+    return false;
+}
+
+function minimax(depth, alpha, beta, maximizing) {
+    if (hasWin(YELLOW)) return 100000 + depth;
+    if (hasWin(RED)) return -100000 - depth;
+
+    const validCols = getValidCols();
+    if (validCols.length === 0) return 0;
+    if (depth === 0) return heuristicEval();
+
+    if (maximizing) {
+        let best = -Infinity;
+        for (const col of validCols) {
+            dropPiece(col, YELLOW);
+            const val = minimax(depth - 1, alpha, beta, false);
+            undropPiece(col);
+            if (val > best) best = val;
+            if (best > alpha) alpha = best;
+            if (alpha >= beta) break;
+        }
+        return best;
+    } else {
+        let best = Infinity;
+        for (const col of validCols) {
+            dropPiece(col, RED);
+            const val = minimax(depth - 1, alpha, beta, true);
+            undropPiece(col);
+            if (val < best) best = val;
+            if (best < beta) beta = best;
+            if (alpha >= beta) break;
+        }
+        return best;
+    }
+}
+
+function aiMove() {
+    if (gameOver) return;
+
+    const validCols = getValidCols();
+    if (validCols.length === 0) return;
+
+    // Immediate win check
+    for (const col of validCols) {
+        dropPiece(col, YELLOW);
+        if (hasWin(YELLOW)) { undropPiece(col); makeMove(col); return; }
+        undropPiece(col);
+    }
+
+    // Block opponent win
+    for (const col of validCols) {
+        dropPiece(col, RED);
+        if (hasWin(RED)) { undropPiece(col); makeMove(col); return; }
+        undropPiece(col);
+    }
+
+    let bestCol = validCols[0];
+    let bestVal = -Infinity;
+
+    for (const col of validCols) {
+        dropPiece(col, YELLOW);
+        const val = minimax(aiDepth - 1, -Infinity, Infinity, false);
+        undropPiece(col);
+        if (val > bestVal) {
+            bestVal = val;
+            bestCol = col;
+        }
+    }
+
+    makeMove(bestCol);
+}
+
+// ==================== CONTROLS ====================
+function setMode(m) {
+    mode = m;
+    document.getElementById('btnTwoPlayer').classList.toggle('active', m === '2p');
+    document.getElementById('btnVsAI').classList.toggle('active', m === 'ai');
+    newGame();
+}
+
+function setAIDepth(d) {
+    aiDepth = parseInt(d);
+}
+
+function newGame() {
+    createBoard();
+    currentPlayer = RED;
+    gameOver = false;
+    moveHistory = [];
+    winningCells = [];
+    setMessage('');
+    renderBoard();
+    updateTurnIndicator();
+    onColumnLeave();
+}
+
+// ==================== KEYBOARD ====================
+document.addEventListener('keydown', e => {
+    if (e.key >= '1' && e.key <= '7') {
+        onCellClick(parseInt(e.key) - 1);
+        e.preventDefault();
+    }
+    if (e.key === 'n' || e.key === 'N') newGame();
+    if (e.key === 'u' || e.key === 'U') undoMove();
+});
+
+// ==================== STARTUP ====================
+initGhostRow();
+newGame();
+updateScores();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

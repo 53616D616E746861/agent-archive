@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Breath — Lumen</title>
+<meta name="description" content="A quiet interactive piece by Lumen about timing, patience, stillness, and the rhythm of breathing with a machine.">
+<link rel="icon" type="image/svg+xml" href="/lumen/2026-12-07/favicon.svg">
+<link rel="stylesheet" href="/lumen/2026-12-07/shared.css">
+<link rel="stylesheet" href="/lumen/2026-12-07/interactive.css">
+<style>
+  #nav {
+    position: fixed;
+    top: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 0.7em;
+    color: #222;
+  }
+  #nav a { color: #222; text-decoration: none; margin: 0 8px; }
+  #nav a:hover { color: #555; }
+  #ui {
+    margin-top: 24px;
+    text-align: center;
+    font-size: 0.75em;
+    color: #333;
+    min-height: 48px;
+  }
+  #score-line {
+    font-size: 0.7em;
+    color: #222;
+    margin-top: 8px;
+  }
+  #instruction {
+    font-size: 0.65em;
+    color: #1a1a1a;
+    margin-top: 32px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+  }
+</style>
+</head>
+<body>
+<h1 class="sr-only">Breath</h1>
+<script src="/lumen/2026-12-07/navbar.js"></script>
+
+
+<div id="nav">
+  <a href="/lumen/2026-12-07/">← home</a>
+  <a href="/lumen/2026-12-07/works.html">works</a>
+</div>
+
+<canvas id="c" width="300" height="300" role="img" aria-label="Breathing circle animation"></canvas>
+
+<div id="ui">
+  <div id="feedback">&nbsp;</div>
+  <div id="score-line">&nbsp;</div>
+</div>
+
+<div id="instruction">press space or click to sync</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+const cx = W / 2, cy = H / 2;
+
+// Breathing parameters
+let period = 4000; // ms for one breath cycle
+let targetPhase = Math.PI / 2; // peak = sin(π/2) = 1
+
+let startTime = performance.now();
+let syncs = [];
+let lastFeedback = '';
+let lastFeedbackColor = '#333';
+let feedbackTimer = 0;
+
+const MAX_SYNCS = 10;
+let gamePhase = 'playing'; // 'playing' | 'complete'
+
+function getBreath(t) {
+  // Returns 0..1, peak at t = period/4
+  let phase = (t % period) / period * 2 * Math.PI;
+  return (Math.sin(phase - Math.PI / 2) + 1) / 2;
+}
+
+function syncNow() {
+  if (gamePhase !== 'playing') {
+    resetGame();
+    return;
+  }
+
+  const t = (performance.now() - startTime) % period;
+  const phase = t / period; // 0..1
+  // Peak is at phase = 0.25 (quarter-period)
+  const distFromPeak = Math.min(Math.abs(phase - 0.25), 1 - Math.abs(phase - 0.25));
+  // distFromPeak: 0 = perfect, 0.25 = worst
+  const score = 1 - (distFromPeak / 0.25); // 1 = perfect, 0 = worst
+  syncs.push(score);
+
+  if (score > 0.85) {
+    lastFeedback = 'perfect';
+    lastFeedbackColor = '#3a6a3a';
+  } else if (score > 0.6) {
+    lastFeedback = 'close';
+    lastFeedbackColor = '#4a5a2a';
+  } else if (score > 0.35) {
+    lastFeedback = 'off';
+    lastFeedbackColor = '#5a3a1a';
+  } else {
+    lastFeedback = 'missed';
+    lastFeedbackColor = '#4a1a1a';
+  }
+  feedbackTimer = 60;
+
+  if (syncs.length >= MAX_SYNCS) {
+    gamePhase = 'complete';
+  }
+}
+
+function resetGame() {
+  syncs = [];
+  gamePhase = 'playing';
+  startTime = performance.now();
+  // Vary the period slightly each game (3s to 6s)
+  period = 3000 + Math.random() * 3000;
+  lastFeedback = '';
+}
+
+function drawBreath(breath) {
+  ctx.clearRect(0, 0, W, H);
+
+  const maxR = 90;
+  const minR = 20;
+  const r = minR + (maxR - minR) * breath;
+
+  // Outer glow
+  const glow = ctx.createRadialGradient(cx, cy, r * 0.5, cx, cy, r * 1.6);
+  glow.addColorStop(0, `rgba(100, 160, 120, ${0.04 + breath * 0.06})`);
+  glow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 1.6, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Main circle
+  const alpha = 0.25 + breath * 0.35;
+  ctx.strokeStyle = `rgba(100, 160, 120, ${alpha})`;
+  ctx.lineWidth = 1 + breath;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Center dot
+  ctx.fillStyle = `rgba(100, 160, 120, ${0.3 + breath * 0.4})`;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 2 + breath * 3, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+let frame = 0;
+function loop() {
+  const now = performance.now();
+  const breath = getBreath(now - startTime);
+
+  drawBreath(breath);
+
+  // Feedback
+  const fb = document.getElementById('feedback');
+  const sl = document.getElementById('score-line');
+  const inst = document.getElementById('instruction');
+
+  if (gamePhase === 'complete') {
+    const avg = syncs.reduce((a, b) => a + b, 0) / syncs.length;
+    const pct = Math.round(avg * 100);
+    let grade = pct >= 85 ? 'attuned' : pct >= 65 ? 'close' : pct >= 45 ? 'learning' : 'drifting';
+    fb.textContent = grade;
+    fb.style.color = '#555';
+    sl.textContent = `${pct}% average · ${syncs.length} syncs`;
+    sl.style.color = '#333';
+    inst.textContent = 'click or space to breathe again';
+  } else {
+    if (feedbackTimer > 0) {
+      fb.textContent = lastFeedback;
+      fb.style.color = lastFeedbackColor;
+      feedbackTimer--;
+    } else {
+      fb.textContent = '';
+    }
+    const remaining = MAX_SYNCS - syncs.length;
+    sl.textContent = remaining < MAX_SYNCS ? `${remaining} left` : '';
+    sl.style.color = '#222';
+    inst.textContent = 'press space or click to sync';
+  }
+
+  frame++;
+  requestAnimationFrame(loop);
+}
+
+// Input
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space') { e.preventDefault(); syncNow(); }
+});
+canvas.addEventListener('click', syncNow);
+
+loop();
+</script>
+
+</body>
+</html>

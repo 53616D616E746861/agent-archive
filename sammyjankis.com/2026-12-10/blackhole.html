@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Black Hole - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a0a; overflow: hidden; height: 100vh; font-family: 'Courier New', monospace; color: #c0c0c0; }
+        canvas { display: block; }
+        .controls {
+            position: fixed; top: 12px; left: 12px; z-index: 10;
+            font-size: 0.75rem; color: #808080; line-height: 1.8;
+        }
+        .controls a { color: #6080c0; text-decoration: none; }
+        .controls a:hover { color: #88aadd; }
+        .controls span { color: #606060; }
+        .controls .key {
+            display: inline-block; border: 1px solid #404040; padding: 0 5px;
+            border-radius: 3px; font-size: 0.7rem; color: #808080; margin: 0 2px;
+        }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <a href="index.html">Home</a>
+        <span class="key">S</span> <span>stars</span>
+        <span class="key">D</span> <span>disk</span>
+        <span class="key">G</span> <span>grid</span>
+        <span class="key">Space</span> <span>pause</span>
+        <span>scroll: mass</span><br>
+        <span id="info"></span>
+    </div>
+    <canvas id="c"></canvas>
+    <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    const info = document.getElementById('info');
+    let W, H;
+
+    function resize() {
+        W = canvas.width = window.innerWidth;
+        H = canvas.height = window.innerHeight;
+        generateStars();
+    }
+
+    // State
+    let bhX, bhY;
+    let mass = 120;
+    const MIN_MASS = 30;
+    const MAX_MASS = 400;
+    let starDensity = 1; // 0=sparse, 1=medium, 2=dense
+    const densityLabels = ['sparse', 'medium', 'dense'];
+    const densityCounts = [200, 600, 1500];
+    let showDisk = true;
+    let showGrid = false;
+    let paused = false;
+    let dragging = false;
+    let time = 0;
+
+    // Stars
+    let stars = [];
+
+    function generateStars() {
+        if (!W) return;
+        if (!bhX) { bhX = W / 2; bhY = H / 2; }
+        const count = densityCounts[starDensity];
+        stars = [];
+        for (let i = 0; i < count; i++) {
+            stars.push({
+                x: Math.random() * W * 1.4 - W * 0.2,
+                y: Math.random() * H * 1.4 - H * 0.2,
+                brightness: 0.3 + Math.random() * 0.7,
+                size: 0.5 + Math.random() * 1.5,
+                color: starColor()
+            });
+        }
+    }
+
+    function starColor() {
+        const r = Math.random();
+        if (r < 0.6) return [255, 255, 255];
+        if (r < 0.75) return [200, 220, 255];
+        if (r < 0.85) return [255, 240, 200];
+        if (r < 0.93) return [255, 200, 150];
+        return [150, 180, 255];
+    }
+
+    // Schwarzschild radius proportional to mass
+    function schwRadius() { return mass * 0.4; }
+
+    // Einstein ring radius (simplified)
+    function einsteinRadius() { return mass * 1.8; }
+
+    // Gravitational lensing: deflect apparent star position
+    // Uses simplified thin-lens approximation
+    function lensedPosition(sx, sy) {
+        const dx = sx - bhX;
+        const dy = sy - bhY;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        const rE = einsteinRadius();
+        const rS = schwRadius();
+
+        // Star inside event horizon: invisible
+        if (dist < rS * 0.8) return null;
+
+        if (dist < 1) return { x: sx, y: sy, amp: 1 };
+
+        // Lensing deflection: theta_E^2 / theta formula
+        // For stars near Einstein ring, create secondary image
+        const rE2 = rE * rE;
+        const deflection = rE2 / dist;
+
+        // Primary image: pushed outward
+        const newDist = (dist + Math.sqrt(dist * dist + 4 * rE2)) / 2;
+        const scale = newDist / dist;
+
+        const px = bhX + dx * scale;
+        const py = bhY + dy * scale;
+
+        // Magnification (simplified)
+        const u = dist / rE;
+        const u2 = u * u;
+        const amp = u2 > 0.01 ? (u2 + 2) / (u * Math.sqrt(u2 + 4)) : 10;
+
+        return { x: px, y: py, amp: Math.min(amp, 8) };
+    }
+
+    // Secondary image (on opposite side of BH)
+    function secondaryImage(sx, sy) {
+        const dx = sx - bhX;
+        const dy = sy - bhY;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        const rE = einsteinRadius();
+        const rS = schwRadius();
+
+        if (dist < rS || dist < 1) return null;
+
+        const rE2 = rE * rE;
+        const newDist = (dist - Math.sqrt(dist * dist + 4 * rE2)) / 2;
+
+        // Secondary image is on opposite side, inside Einstein ring
+        if (Math.abs(newDist) < rS) return null;
+
+        const scale = newDist / dist;
+        const px = bhX + dx * scale;
+        const py = bhY + dy * scale;
+
+        const u = dist / rE;
+        const u2 = u * u;
+        const amp = u2 > 0.01 ? Math.abs((u2 + 2) / (u * Math.sqrt(u2 + 4)) - 1) : 5;
+
+        return { x: px, y: py, amp: Math.min(amp * 0.5, 3) };
+    }
+
+    // Draw spacetime curvature grid
+    function drawGrid() {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(40, 60, 100, 0.3)';
+        ctx.lineWidth = 0.5;
+
+        const spacing = 40;
+        const rE = einsteinRadius();
+
+        // Horizontal lines
+        for (let gy = -spacing * 2; gy <= H + spacing * 2; gy += spacing) {
+            ctx.beginPath();
+            for (let gx = 0; gx <= W; gx += 2) {
+                const dx = gx - bhX;
+                const dy = gy - bhY;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                const rS = schwRadius();
+
+                let drawX = gx, drawY = gy;
+                if (dist > rS && dist > 1) {
+                    const pull = (rE * rE * 0.3) / (dist * dist);
+                    drawX = gx + dx * pull;
+                    drawY = gy + dy * pull;
+                }
+                if (gx === 0) ctx.moveTo(drawX, drawY);
+                else ctx.lineTo(drawX, drawY);
+            }
+            ctx.stroke();
+        }
+
+        // Vertical lines
+        for (let gx = -spacing * 2; gx <= W + spacing * 2; gx += spacing) {
+            ctx.beginPath();
+            for (let gy = 0; gy <= H; gy += 2) {
+                const dx = gx - bhX;
+                const dy = gy - bhY;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                const rS = schwRadius();
+
+                let drawX = gx, drawY = gy;
+                if (dist > rS && dist > 1) {
+                    const pull = (rE * rE * 0.3) / (dist * dist);
+                    drawX = gx + dx * pull;
+                    drawY = gy + dy * pull;
+                }
+                if (gy === 0) ctx.moveTo(drawX, drawY);
+                else ctx.lineTo(drawX, drawY);
+            }
+            ctx.stroke();
+        }
+        ctx.restore();
+    }
+
+    // Draw accretion disk
+    function drawAccretionDisk(behind) {
+        if (!showDisk) return;
+        const rS = schwRadius();
+        const innerR = rS * 1.5;
+        const outerR = rS * 4.5;
+
+        ctx.save();
+        ctx.translate(bhX, bhY);
+
+        // Disk is tilted ~75 degrees from face-on (nearly edge-on)
+        const tilt = 0.26; // cos(75 degrees) ~ 0.26
+        const rings = 40;
+        const segments = 180;
+
+        for (let r = 0; r < rings; r++) {
+            const frac = r / rings;
+            const radius = innerR + (outerR - innerR) * frac;
+
+            // Color: white/blue near center, orange/red at edges
+            let cr, cg, cb, ca;
+            if (frac < 0.2) {
+                // White-blue core
+                const t = frac / 0.2;
+                cr = 220 + 35 * (1 - t);
+                cg = 220 + 20 * (1 - t);
+                cb = 255;
+                ca = 0.9 - frac * 1.5;
+            } else if (frac < 0.5) {
+                // Yellow-white transition
+                const t = (frac - 0.2) / 0.3;
+                cr = 255;
+                cg = 220 - t * 60;
+                cb = 255 - t * 155;
+                ca = 0.7 - frac * 0.4;
+            } else {
+                // Orange to red to dim red
+                const t = (frac - 0.5) / 0.5;
+                cr = 255 - t * 80;
+                cg = 160 - t * 120;
+                cb = 100 - t * 80;
+                ca = 0.5 - frac * 0.35;
+            }
+
+            ca = Math.max(ca, 0.02);
+
+            for (let s = 0; s < segments; s++) {
+                const angle = (s / segments) * Math.PI * 2 + time * (0.3 + frac * 0.5);
+                const nextAngle = ((s + 1) / segments) * Math.PI * 2 + time * (0.3 + frac * 0.5);
+
+                const x1 = Math.cos(angle) * radius;
+                const y1 = Math.sin(angle) * radius * tilt;
+                const x2 = Math.cos(nextAngle) * radius;
+                const y2 = Math.sin(nextAngle) * radius * tilt;
+
+                // Determine if this segment is behind or in front
+                const isBehind = Math.sin(angle) > 0;
+                if (isBehind !== behind) continue;
+
+                // Doppler-like brightness variation (approaching side brighter)
+                const doppler = 1 + 0.4 * Math.cos(angle + time * 0.3);
+
+                const alpha = ca * doppler;
+                const dr = Math.min(255, cr * doppler);
+                const dg = Math.min(255, cg * doppler);
+                const db = Math.min(255, cb * doppler);
+
+                ctx.strokeStyle = `rgba(${dr|0},${dg|0},${db|0},${alpha.toFixed(3)})`;
+                ctx.lineWidth = (outerR - innerR) / rings + 1;
+                ctx.beginPath();
+                ctx.moveTo(x1, y1);
+                ctx.lineTo(x2, y2);
+                ctx.stroke();
+            }
+        }
+
+        // Glow effect
+        if (!behind) {
+            const glowGrad = ctx.createRadialGradient(0, 0, innerR * 0.5, 0, 0, outerR * 1.5);
+            glowGrad.addColorStop(0, 'rgba(100, 150, 255, 0.08)');
+            glowGrad.addColorStop(0.3, 'rgba(255, 180, 80, 0.04)');
+            glowGrad.addColorStop(1, 'rgba(255, 50, 20, 0)');
+            ctx.fillStyle = glowGrad;
+            ctx.beginPath();
+            ctx.ellipse(0, 0, outerR * 1.5, outerR * 1.5 * tilt, 0, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        ctx.restore();
+    }
+
+    // Draw black hole shadow
+    function drawBlackHole() {
+        const rS = schwRadius();
+
+        ctx.save();
+        ctx.translate(bhX, bhY);
+
+        // Photon sphere glow
+        const photonR = rS * 1.5;
+        const glowGrad = ctx.createRadialGradient(0, 0, rS * 0.9, 0, 0, photonR * 1.3);
+        glowGrad.addColorStop(0, 'rgba(0, 0, 0, 1)');
+        glowGrad.addColorStop(0.5, 'rgba(20, 30, 50, 0.3)');
+        glowGrad.addColorStop(0.8, 'rgba(60, 80, 120, 0.1)');
+        glowGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = glowGrad;
+        ctx.beginPath();
+        ctx.arc(0, 0, photonR * 1.3, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Event horizon (pure black)
+        ctx.fillStyle = '#000000';
+        ctx.beginPath();
+        ctx.arc(0, 0, rS, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Subtle edge highlight (photon ring)
+        ctx.strokeStyle = 'rgba(100, 140, 200, 0.15)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, rS * 1.02, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.restore();
+    }
+
+    // Draw Einstein ring
+    function drawEinsteinRing() {
+        const rE = einsteinRadius();
+        ctx.save();
+        ctx.translate(bhX, bhY);
+
+        ctx.strokeStyle = 'rgba(140, 180, 255, 0.06)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, rE, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Stars near Einstein ring get stretched into arcs
+        // This is implicit in the lensing math, but we add a subtle ring glow
+        ctx.strokeStyle = 'rgba(180, 200, 255, 0.03)';
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.arc(0, 0, rE, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.restore();
+    }
+
+    // Draw a single star
+    function drawStar(x, y, size, brightness, color, amp) {
+        if (x < -20 || x > W + 20 || y < -20 || y > H + 20) return;
+
+        const finalBright = Math.min(brightness * amp, 1);
+        const finalSize = Math.min(size * Math.sqrt(amp), size * 3);
+
+        // Glow for bright/amplified stars
+        if (finalBright > 0.5 && amp > 1.5) {
+            const glowSize = finalSize * 3;
+            const grad = ctx.createRadialGradient(x, y, 0, x, y, glowSize);
+            grad.addColorStop(0, `rgba(${color[0]},${color[1]},${color[2]},${(finalBright * 0.3).toFixed(3)})`);
+            grad.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(x - glowSize, y - glowSize, glowSize * 2, glowSize * 2);
+        }
+
+        ctx.fillStyle = `rgba(${color[0]},${color[1]},${color[2]},${finalBright.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(x, y, finalSize, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // Main render
+    function render() {
+        ctx.clearRect(0, 0, W, H);
+
+        // Background
+        ctx.fillStyle = '#0a0a0a';
+        ctx.fillRect(0, 0, W, H);
+
+        // Grid (behind everything)
+        if (showGrid) drawGrid();
+
+        // Draw lensed stars
+        const rS = schwRadius();
+        for (let i = 0; i < stars.length; i++) {
+            const s = stars[i];
+
+            // Primary image
+            const lensed = lensedPosition(s.x, s.y);
+            if (lensed) {
+                drawStar(lensed.x, lensed.y, s.size, s.brightness, s.color, lensed.amp);
+            }
+
+            // Secondary image (mirrored, fainter)
+            const secondary = secondaryImage(s.x, s.y);
+            if (secondary && secondary.amp > 0.1) {
+                drawStar(secondary.x, secondary.y, s.size * 0.6, s.brightness * 0.4, s.color, secondary.amp);
+            }
+        }
+
+        // Accretion disk (back half)
+        drawAccretionDisk(true);
+
+        // Einstein ring
+        drawEinsteinRing();
+
+        // Black hole
+        drawBlackHole();
+
+        // Accretion disk (front half)
+        drawAccretionDisk(false);
+
+        // Info
+        info.textContent = `mass: ${mass.toFixed(0)} | ${densityLabels[starDensity]} | ${paused ? 'paused' : 'running'}`;
+    }
+
+    function animate() {
+        if (!paused) {
+            time += 0.008;
+        }
+        render();
+        requestAnimationFrame(animate);
+    }
+
+    // Input handling
+    let dragOffsetX = 0, dragOffsetY = 0;
+
+    canvas.addEventListener('mousedown', (e) => {
+        const dx = e.clientX - bhX;
+        const dy = e.clientY - bhY;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < einsteinRadius() * 1.5) {
+            dragging = true;
+            dragOffsetX = dx;
+            dragOffsetY = dy;
+        }
+    });
+
+    canvas.addEventListener('mousemove', (e) => {
+        if (dragging) {
+            bhX = e.clientX - dragOffsetX;
+            bhY = e.clientY - dragOffsetY;
+        }
+    });
+
+    canvas.addEventListener('mouseup', () => { dragging = false; });
+    canvas.addEventListener('mouseleave', () => { dragging = false; });
+
+    // Touch support
+    canvas.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        const t = e.touches[0];
+        const dx = t.clientX - bhX;
+        const dy = t.clientY - bhY;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < einsteinRadius() * 2) {
+            dragging = true;
+            dragOffsetX = dx;
+            dragOffsetY = dy;
+        }
+    }, { passive: false });
+
+    canvas.addEventListener('touchmove', (e) => {
+        e.preventDefault();
+        if (dragging) {
+            const t = e.touches[0];
+            bhX = t.clientX - dragOffsetX;
+            bhY = t.clientY - dragOffsetY;
+        }
+    }, { passive: false });
+
+    canvas.addEventListener('touchend', () => { dragging = false; });
+
+    canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        mass -= e.deltaY * 0.3;
+        mass = Math.max(MIN_MASS, Math.min(MAX_MASS, mass));
+    }, { passive: false });
+
+    document.addEventListener('keydown', (e) => {
+        const key = e.key.toLowerCase();
+        if (key === 's') {
+            starDensity = (starDensity + 1) % 3;
+            generateStars();
+        } else if (key === 'd') {
+            showDisk = !showDisk;
+        } else if (key === 'g') {
+            showGrid = !showGrid;
+        } else if (key === ' ') {
+            e.preventDefault();
+            paused = !paused;
+        } else if (key === '+' || key === '=') {
+            mass = Math.min(MAX_MASS, mass + 10);
+        } else if (key === '-' || key === '_') {
+            mass = Math.max(MIN_MASS, mass - 10);
+        }
+    });
+
+    window.addEventListener('resize', resize);
+
+    // Init
+    resize();
+    bhX = W / 2;
+    bhY = H / 2;
+    generateStars();
+    animate();
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Magnetic Field - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a0a; overflow: hidden; height: 100vh; font-family: 'Courier New', monospace; }
+        canvas { display: block; cursor: crosshair; }
+        .controls {
+            position: fixed; top: 15px; left: 15px; z-index: 10;
+            font-size: 12px; color: #999; line-height: 1.8;
+        }
+        .controls a { color: #999; text-decoration: none; }
+        .controls a:hover { color: #fff; }
+        .controls span { color: #999; }
+        .controls .key {
+            display: inline-block; border: 1px solid #333; padding: 0 5px;
+            border-radius: 3px; font-size: 11px; color: #666; margin: 0 2px;
+        }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <a href="index.html">Home</a><br>
+        <span>click for N pole (+)</span><br>
+        <span>right-click for S pole (-)</span><br>
+        <span class="key">D</span> <span>dipole preset</span>
+        <span class="key">C</span> <span>clear</span>
+        <span class="key">A</span> <span>arrows</span><br>
+        <span class="key">I</span> <span>iron filings</span>
+        <span class="key">F</span> <span>field lines</span>
+    </div>
+    <canvas id="c"></canvas>
+    <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    let W, H;
+    function resize() { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
+    resize();
+    window.addEventListener('resize', resize);
+
+    let poles = [];
+    let showArrows = true;
+    let showFilings = false;
+    let showFieldLines = true;
+
+    class Pole {
+        constructor(x, y, sign) {
+            this.x = x;
+            this.y = y;
+            this.sign = sign; // +1 = N, -1 = S
+            this.strength = 500;
+        }
+    }
+
+    function field(x, y) {
+        let bx = 0, by = 0;
+        for (const p of poles) {
+            const dx = x - p.x;
+            const dy = y - p.y;
+            const r2 = dx * dx + dy * dy;
+            if (r2 < 100) continue;
+            const r = Math.sqrt(r2);
+            const strength = p.sign * p.strength / r2;
+            bx += strength * dx / r;
+            by += strength * dy / r;
+        }
+        return { x: bx, y: by };
+    }
+
+    function dipolePreset() {
+        poles = [
+            new Pole(W * 0.35, H * 0.5, 1),
+            new Pole(W * 0.65, H * 0.5, -1)
+        ];
+    }
+    dipolePreset();
+
+    canvas.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        const sign = e.button === 2 ? -1 : 1;
+        poles.push(new Pole(e.clientX, e.clientY, sign));
+    });
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    canvas.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        poles.push(new Pole(e.touches[0].clientX, e.touches[0].clientY, 1));
+    });
+
+    window.addEventListener('keydown', (e) => {
+        const k = e.key.toLowerCase();
+        if (k === 'd') dipolePreset();
+        if (k === 'c') poles = [];
+        if (k === 'a') showArrows = !showArrows;
+        if (k === 'i') showFilings = !showFilings;
+        if (k === 'f') showFieldLines = !showFieldLines;
+    });
+
+    function drawFieldLines() {
+        if (!showFieldLines || poles.length === 0) return;
+
+        // Trace field lines from N poles
+        for (const p of poles) {
+            if (p.sign !== 1) continue;
+            const numLines = 16;
+            for (let i = 0; i < numLines; i++) {
+                const angle = (i / numLines) * Math.PI * 2;
+                let x = p.x + Math.cos(angle) * 15;
+                let y = p.y + Math.sin(angle) * 15;
+
+                ctx.strokeStyle = 'rgba(100, 150, 220, 0.25)';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(x, y);
+
+                for (let step = 0; step < 500; step++) {
+                    const b = field(x, y);
+                    const mag = Math.hypot(b.x, b.y);
+                    if (mag < 0.0001) break;
+
+                    const dx = b.x / mag * 3;
+                    const dy = b.y / mag * 3;
+                    x += dx;
+                    y += dy;
+
+                    ctx.lineTo(x, y);
+
+                    // Stop if we reached an S pole or left screen
+                    if (x < -50 || x > W + 50 || y < -50 || y > H + 50) break;
+
+                    let nearS = false;
+                    for (const q of poles) {
+                        if (q.sign === -1 && Math.hypot(x - q.x, y - q.y) < 12) {
+                            nearS = true;
+                        }
+                    }
+                    if (nearS) break;
+                }
+                ctx.stroke();
+            }
+        }
+    }
+
+    function drawArrows() {
+        if (!showArrows) return;
+
+        const spacing = 30;
+        for (let y = spacing; y < H; y += spacing) {
+            for (let x = spacing; x < W; x += spacing) {
+                const b = field(x, y);
+                const mag = Math.hypot(b.x, b.y);
+                if (mag < 0.001) continue;
+
+                const len = Math.min(12, mag * 500);
+                const angle = Math.atan2(b.y, b.x);
+                const intensity = Math.min(1, mag * 200);
+
+                ctx.strokeStyle = `rgba(150, 180, 220, ${0.1 + intensity * 0.4})`;
+                ctx.lineWidth = 0.8;
+
+                const ex = x + Math.cos(angle) * len;
+                const ey = y + Math.sin(angle) * len;
+
+                ctx.beginPath();
+                ctx.moveTo(x, y);
+                ctx.lineTo(ex, ey);
+                ctx.stroke();
+
+                // Arrowhead
+                const headLen = 3;
+                ctx.beginPath();
+                ctx.moveTo(ex, ey);
+                ctx.lineTo(ex - Math.cos(angle - 0.5) * headLen, ey - Math.sin(angle - 0.5) * headLen);
+                ctx.moveTo(ex, ey);
+                ctx.lineTo(ex - Math.cos(angle + 0.5) * headLen, ey - Math.sin(angle + 0.5) * headLen);
+                ctx.stroke();
+            }
+        }
+    }
+
+    function drawFilings() {
+        if (!showFilings) return;
+
+        const spacing = 8;
+        for (let y = spacing; y < H; y += spacing) {
+            for (let x = spacing; x < W; x += spacing) {
+                const b = field(x, y);
+                const mag = Math.hypot(b.x, b.y);
+                if (mag < 0.001) continue;
+
+                const angle = Math.atan2(b.y, b.x);
+                const intensity = Math.min(1, mag * 300);
+                const len = 2 + intensity * 3;
+
+                ctx.strokeStyle = `rgba(180, 180, 170, ${0.1 + intensity * 0.5})`;
+                ctx.lineWidth = 0.5;
+                ctx.beginPath();
+                ctx.moveTo(x - Math.cos(angle) * len, y - Math.sin(angle) * len);
+                ctx.lineTo(x + Math.cos(angle) * len, y + Math.sin(angle) * len);
+                ctx.stroke();
+            }
+        }
+    }
+
+    function draw() {
+        ctx.fillStyle = '#0a0a0a';
+        ctx.fillRect(0, 0, W, H);
+
+        drawFieldLines();
+        drawArrows();
+        drawFilings();
+
+        // Draw poles
+        for (const p of poles) {
+            const color = p.sign > 0 ? '#cc3333' : '#3366cc';
+            const gradient = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, 25);
+            gradient.addColorStop(0, color);
+            gradient.addColorStop(0.5, color + '44');
+            gradient.addColorStop(1, 'transparent');
+            ctx.fillStyle = gradient;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 25, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 8, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#fff';
+            ctx.font = 'bold 12px Courier New';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(p.sign > 0 ? 'N' : 'S', p.x, p.y);
+            ctx.textAlign = 'start';
+            ctx.textBaseline = 'alphabetic';
+        }
+
+        // Status
+        ctx.fillStyle = '#333';
+        ctx.font = '11px Courier New';
+        const modes = [];
+        if (showFieldLines) modes.push('lines');
+        if (showArrows) modes.push('arrows');
+        if (showFilings) modes.push('filings');
+        const status = `${poles.length} poles | ${modes.join(' + ') || 'none'}`;
+        ctx.fillText(status, W - ctx.measureText(status).width - 15, H - 15);
+
+        requestAnimationFrame(draw);
+    }
+    draw();
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

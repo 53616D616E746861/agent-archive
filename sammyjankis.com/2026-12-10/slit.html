@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Double Slit - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            height: 100vh;
+        }
+        canvas { display: block; }
+        .controls {
+            position: fixed;
+            top: 12px;
+            left: 12px;
+            z-index: 10;
+            font-size: 0.75rem;
+            line-height: 1.8;
+            color: #999;
+            pointer-events: none;
+        }
+        .controls a {
+            color: #999;
+            text-decoration: none;
+            pointer-events: auto;
+        }
+        .controls a:hover { color: #aab; }
+        .controls .key {
+            color: #7a9ec0;
+            font-weight: bold;
+        }
+        .controls .sep { color: #999; margin: 0 4px; }
+        .stats {
+            position: fixed;
+            bottom: 12px;
+            right: 12px;
+            z-index: 10;
+            font-size: 0.65rem;
+            color: #999;
+            text-align: right;
+            line-height: 1.6;
+        }
+        .stats .val { color: #999; }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <div>
+            <a href="index.html">Home</a>
+            <span class="sep">|</span>
+            <span class="key">W</span> mode
+            <span class="sep">|</span>
+            <span class="key">1-4</span> slits
+            <span class="sep">|</span>
+            <span class="key">+/-</span> width
+            <span class="sep">|</span>
+            <span class="key">S/D</span> separation
+            <span class="sep">|</span>
+            <span class="key">R</span> reset
+            <span class="sep">|</span>
+            <span class="key">Space</span> pause
+            <span class="sep">|</span>
+            <span class="key">F</span> faster
+        </div>
+    </div>
+    <div class="stats">
+        <div>mode: <span class="val" id="modeLabel">particle</span></div>
+        <div>slits: <span class="val" id="slitLabel">2</span></div>
+        <div>width: <span class="val" id="widthLabel">12</span></div>
+        <div>sep: <span class="val" id="sepLabel">60</span></div>
+        <div>particles: <span class="val" id="countLabel">0</span></div>
+    </div>
+    <canvas id="c"></canvas>
+    <script>
+    (function() {
+        const canvas = document.getElementById('c');
+        const ctx = canvas.getContext('2d');
+
+        // Labels
+        const modeLabel = document.getElementById('modeLabel');
+        const slitLabel = document.getElementById('slitLabel');
+        const widthLabel = document.getElementById('widthLabel');
+        const sepLabel = document.getElementById('sepLabel');
+        const countLabel = document.getElementById('countLabel');
+
+        // Parameters
+        let mode = 'particle'; // 'particle' or 'wave'
+        let numSlits = 2;
+        let slitWidth = 12;
+        let slitSep = 60;
+        let paused = false;
+        let emissionRate = 3; // particles per frame
+        let particleCount = 0;
+
+        // Layout ratios
+        const gunX = 0.1;
+        const barrierX = 0.4;
+        const screenX = 0.85;
+        const screenDisplayWidth = 8;
+
+        // Particles in flight
+        let particles = [];
+
+        // Detection screen accumulator (vertical bins)
+        let screenBins = [];
+        let screenHeight = 0;
+        let maxBinVal = 0;
+
+        // Wave animation
+        let waveTime = 0;
+
+        // Cached probability distribution (rebuilt when params change)
+        let cachedCDF = null;
+        let cdfDirty = true;
+
+        // Wavelength for calculations (in pixels, relative to canvas height)
+        const wavelengthRatio = 0.04; // wavelength as fraction of canvas height
+
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            initScreen();
+        }
+
+        function initScreen() {
+            screenHeight = canvas.height;
+            screenBins = new Array(screenHeight).fill(0);
+            maxBinVal = 0;
+            particleCount = 0;
+            particles = [];
+            countLabel.textContent = '0';
+            cdfDirty = true;
+        }
+
+        function resetScreen() {
+            screenBins = new Array(screenHeight).fill(0);
+            maxBinVal = 0;
+            particleCount = 0;
+            particles = [];
+            countLabel.textContent = '0';
+            waveTime = 0;
+            cdfDirty = true;
+        }
+
+        window.addEventListener('resize', resize);
+        resize();
+
+        // Get slit positions (y-coordinates of slit centers)
+        function getSlitPositions() {
+            const cy = canvas.height / 2;
+            const positions = [];
+            if (numSlits === 1) {
+                positions.push(cy);
+            } else {
+                const totalSpan = (numSlits - 1) * slitSep;
+                const startY = cy - totalSpan / 2;
+                for (let i = 0; i < numSlits; i++) {
+                    positions.push(startY + i * slitSep);
+                }
+            }
+            return positions;
+        }
+
+        // Calculate interference pattern intensity at a given y position on the screen
+        function calcIntensity(y) {
+            const W = canvas.width;
+            const H = canvas.height;
+            const lambda = H * wavelengthRatio;
+            const bx = W * barrierX;
+            const sx = W * screenX;
+            const dist = sx - bx; // distance from barrier to screen
+
+            const slitPositions = getSlitPositions();
+
+            // Sum complex amplitudes from each slit
+            // Each slit is a finite aperture - integrate across slit width
+            // Using numerical integration with sub-slit points
+            let realSum = 0;
+            let imagSum = 0;
+
+            const subPoints = 8; // integration points per slit
+            const halfW = slitWidth / 2;
+
+            for (let s = 0; s < slitPositions.length; s++) {
+                const slitY = slitPositions[s];
+                for (let p = 0; p < subPoints; p++) {
+                    const frac = (p + 0.5) / subPoints;
+                    const sourceY = slitY - halfW + frac * slitWidth;
+                    const dy = y - sourceY;
+                    const r = Math.sqrt(dist * dist + dy * dy);
+                    const phase = (2 * Math.PI / lambda) * r;
+                    realSum += Math.cos(phase) / Math.sqrt(r);
+                    imagSum += Math.sin(phase) / Math.sqrt(r);
+                }
+            }
+
+            return realSum * realSum + imagSum * imagSum;
+        }
+
+        // Build probability distribution for particle landing
+        function buildProbDist() {
+            const H = canvas.height;
+            const probs = new Float64Array(H);
+            let total = 0;
+            for (let y = 0; y < H; y++) {
+                const intensity = calcIntensity(y);
+                probs[y] = intensity;
+                total += intensity;
+            }
+            // Normalize to cumulative distribution
+            const cdf = new Float64Array(H);
+            let cum = 0;
+            for (let y = 0; y < H; y++) {
+                cum += probs[y] / total;
+                cdf[y] = cum;
+            }
+            return cdf;
+        }
+
+        // Sample from probability distribution
+        function sampleFromDist(cdf) {
+            const r = Math.random();
+            // Binary search
+            let lo = 0, hi = cdf.length - 1;
+            while (lo < hi) {
+                const mid = (lo + hi) >> 1;
+                if (cdf[mid] < r) lo = mid + 1;
+                else hi = mid;
+            }
+            return lo;
+        }
+
+        // Emit a particle
+        function emitParticle() {
+            const W = canvas.width;
+            const H = canvas.height;
+            const bx = W * barrierX;
+            const sx = W * screenX;
+
+            // Start from gun position
+            const gx = W * gunX;
+            const gy = H / 2;
+
+            // Pre-determine landing position based on interference pattern
+            if (cdfDirty || !cachedCDF) {
+                cachedCDF = buildProbDist();
+                cdfDirty = false;
+            }
+            const landingY = sampleFromDist(cachedCDF);
+
+            // Pick a random slit to "go through" (weighted by proximity to landing)
+            const slitPositions = getSlitPositions();
+            const halfW = slitWidth / 2;
+
+            // Find which slit the particle conceptually goes through
+            // Weight by contribution to that landing position
+            let weights = [];
+            let totalW = 0;
+            const lambda = H * wavelengthRatio;
+            const dist = sx - bx;
+
+            for (let s = 0; s < slitPositions.length; s++) {
+                const dy = landingY - slitPositions[s];
+                const r = Math.sqrt(dist * dist + dy * dy);
+                const w = 1 / r;
+                weights.push(w);
+                totalW += w;
+            }
+
+            let r = Math.random() * totalW;
+            let chosenSlit = 0;
+            for (let s = 0; s < weights.length; s++) {
+                r -= weights[s];
+                if (r <= 0) { chosenSlit = s; break; }
+            }
+
+            const transitY = slitPositions[chosenSlit] + (Math.random() - 0.5) * slitWidth * 0.8;
+
+            // Particle path: gun -> slit -> screen
+            // Phase 1: gun to barrier (straight line to transit point)
+            // Phase 2: barrier to screen (from transit to landing)
+            particles.push({
+                phase: 0,
+                // Phase 0: gun to barrier
+                x: gx,
+                y: gy,
+                targetX: bx,
+                targetY: transitY,
+                // Phase 1: barrier to screen
+                landingY: landingY,
+                screenTargetX: sx,
+                speed: 4 + Math.random() * 3,
+                alpha: 0.9
+            });
+        }
+
+        function updateParticles() {
+            const W = canvas.width;
+            const bx = W * barrierX;
+            const sx = W * screenX;
+
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+
+                if (p.phase === 0) {
+                    // Moving toward barrier/slit
+                    const dx = p.targetX - p.x;
+                    const dy = p.targetY - p.y;
+                    const d = Math.sqrt(dx * dx + dy * dy);
+                    if (d < p.speed) {
+                        p.phase = 1;
+                        p.x = p.targetX;
+                        p.y = p.targetY;
+                        // Set up phase 1 target
+                        p.targetX = p.screenTargetX;
+                        p.targetY = p.landingY;
+                    } else {
+                        p.x += (dx / d) * p.speed;
+                        p.y += (dy / d) * p.speed;
+                    }
+                } else if (p.phase === 1) {
+                    // Moving from slit to screen
+                    const dx = p.targetX - p.x;
+                    const dy = p.targetY - p.y;
+                    const d = Math.sqrt(dx * dx + dy * dy);
+                    if (d < p.speed) {
+                        // Landed on screen
+                        const binY = Math.max(0, Math.min(screenBins.length - 1, Math.round(p.landingY)));
+                        screenBins[binY]++;
+                        // Also add to nearby bins for smoothness
+                        for (let spread = -1; spread <= 1; spread++) {
+                            const b = binY + spread;
+                            if (b >= 0 && b < screenBins.length && spread !== 0) {
+                                screenBins[b] += 0.3;
+                            }
+                        }
+                        if (screenBins[binY] > maxBinVal) maxBinVal = screenBins[binY];
+                        particleCount++;
+                        countLabel.textContent = particleCount.toLocaleString();
+                        particles.splice(i, 1);
+                    } else {
+                        p.x += (dx / d) * p.speed;
+                        p.y += (dy / d) * p.speed;
+                    }
+                }
+            }
+        }
+
+        function drawBarrier() {
+            const W = canvas.width;
+            const H = canvas.height;
+            const bx = W * barrierX;
+            const slitPositions = getSlitPositions();
+            const halfW = slitWidth / 2;
+
+            // Draw barrier as a solid wall with slits cut out
+            ctx.fillStyle = '#1a1a2a';
+            ctx.strokeStyle = '#2a2a4a';
+            ctx.lineWidth = 1;
+
+            const barrierWidth = 4;
+
+            // Build list of solid segments
+            let segments = [];
+            let sortedSlits = slitPositions.slice().sort((a, b) => a - b);
+
+            let lastEnd = 0;
+            for (let i = 0; i < sortedSlits.length; i++) {
+                const slitTop = sortedSlits[i] - halfW;
+                const slitBottom = sortedSlits[i] + halfW;
+                if (slitTop > lastEnd) {
+                    segments.push({ y1: lastEnd, y2: slitTop });
+                }
+                lastEnd = slitBottom;
+            }
+            if (lastEnd < H) {
+                segments.push({ y1: lastEnd, y2: H });
+            }
+
+            for (const seg of segments) {
+                ctx.fillRect(bx - barrierWidth / 2, seg.y1, barrierWidth, seg.y2 - seg.y1);
+                ctx.strokeRect(bx - barrierWidth / 2, seg.y1, barrierWidth, seg.y2 - seg.y1);
+            }
+
+            // Draw slit edges with a glow
+            ctx.shadowColor = '#4060a0';
+            ctx.shadowBlur = 6;
+            for (let i = 0; i < sortedSlits.length; i++) {
+                const slitTop = sortedSlits[i] - halfW;
+                const slitBottom = sortedSlits[i] + halfW;
+                ctx.strokeStyle = '#4060a0';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(bx - barrierWidth / 2, slitTop);
+                ctx.lineTo(bx + barrierWidth / 2, slitTop);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(bx - barrierWidth / 2, slitBottom);
+                ctx.lineTo(bx + barrierWidth / 2, slitBottom);
+                ctx.stroke();
+            }
+            ctx.shadowBlur = 0;
+        }
+
+        function drawGun() {
+            const W = canvas.width;
+            const H = canvas.height;
+            const gx = W * gunX;
+            const gy = H / 2;
+
+            // Gun body
+            ctx.fillStyle = '#1a1a2a';
+            ctx.strokeStyle = '#3a3a5a';
+            ctx.lineWidth = 1;
+
+            // Main body
+            ctx.fillRect(gx - 20, gy - 8, 30, 16);
+            ctx.strokeRect(gx - 20, gy - 8, 30, 16);
+
+            // Nozzle
+            ctx.fillRect(gx + 10, gy - 3, 12, 6);
+            ctx.strokeRect(gx + 10, gy - 3, 12, 6);
+
+            // Glow at tip
+            const grad = ctx.createRadialGradient(gx + 22, gy, 0, gx + 22, gy, 8);
+            grad.addColorStop(0, 'rgba(100, 150, 255, 0.5)');
+            grad.addColorStop(1, 'rgba(100, 150, 255, 0)');
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(gx + 22, gy, 8, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Label
+            ctx.fillStyle = '#333';
+            ctx.font = '9px Courier New';
+            ctx.textAlign = 'center';
+            ctx.fillText('emitter', gx, gy + 22);
+        }
+
+        function drawDetectionScreen() {
+            const W = canvas.width;
+            const H = canvas.height;
+            const sx = W * screenX;
+
+            // Draw screen backing
+            ctx.fillStyle = '#0d0d12';
+            ctx.fillRect(sx - 2, 0, screenDisplayWidth + 4, H);
+
+            // Draw border
+            ctx.strokeStyle = '#1a1a2a';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(sx - 2, 0, screenDisplayWidth + 4, H);
+
+            if (maxBinVal === 0) return;
+
+            // Draw accumulated pattern
+            for (let y = 0; y < H; y++) {
+                const val = screenBins[y] / maxBinVal;
+                if (val > 0.01) {
+                    const brightness = Math.pow(val, 0.7);
+                    const r = Math.round(80 + 175 * brightness);
+                    const g = Math.round(100 + 155 * brightness);
+                    const b = Math.round(200 + 55 * brightness);
+                    const a = 0.2 + 0.8 * brightness;
+                    ctx.fillStyle = `rgba(${r},${g},${b},${a})`;
+                    ctx.fillRect(sx, y, screenDisplayWidth * val + 2, 1);
+                }
+            }
+
+            // Also draw intensity graph extending to the right of the screen
+            ctx.strokeStyle = 'rgba(100, 150, 255, 0.3)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            let started = false;
+            const graphWidth = W * 0.1;
+            for (let y = 0; y < H; y++) {
+                const val = screenBins[y] / maxBinVal;
+                const x = sx + screenDisplayWidth + 6 + val * graphWidth;
+                if (!started) {
+                    ctx.moveTo(x, y);
+                    started = true;
+                } else {
+                    ctx.lineTo(x, y);
+                }
+            }
+            ctx.stroke();
+
+            // Label
+            ctx.fillStyle = '#333';
+            ctx.font = '9px Courier New';
+            ctx.textAlign = 'center';
+            ctx.fillText('detector', sx + screenDisplayWidth / 2, H - 8);
+        }
+
+        function drawParticles() {
+            for (const p of particles) {
+                const glowSize = 3;
+                const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, glowSize);
+                grad.addColorStop(0, `rgba(140, 180, 255, ${p.alpha})`);
+                grad.addColorStop(0.5, `rgba(100, 140, 255, ${p.alpha * 0.5})`);
+                grad.addColorStop(1, 'rgba(80, 120, 255, 0)');
+                ctx.fillStyle = grad;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, glowSize, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Core dot
+                ctx.fillStyle = `rgba(200, 220, 255, ${p.alpha})`;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, 1, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        // Offscreen canvas for wave rendering (reused each frame)
+        let waveCanvas = null;
+        let waveCtx = null;
+
+        function drawWaveMode() {
+            const W = canvas.width;
+            const H = canvas.height;
+            const bx = W * barrierX;
+            const sx = W * screenX;
+            const gx = W * gunX;
+            const slitPositions = getSlitPositions();
+            const lambda = H * wavelengthRatio;
+            const k = 2 * Math.PI / lambda;
+            const omega = 0.08; // angular frequency
+
+            // --- Incoming plane wave (gun to barrier) ---
+            const inRes = 4;
+            const inW = Math.ceil((bx - gx - 25) / inRes);
+            const inH = Math.ceil(H / inRes);
+            if (!waveCanvas || waveCanvas.width < Math.max(inW, 1)) {
+                waveCanvas = document.createElement('canvas');
+                waveCtx = waveCanvas.getContext('2d');
+            }
+            waveCanvas.width = inW;
+            waveCanvas.height = inH;
+            let inImg = waveCtx.createImageData(inW, inH);
+            for (let py = 0; py < inH; py++) {
+                for (let px = 0; px < inW; px++) {
+                    const x = gx + 25 + px * inRes;
+                    const phase = k * (x - gx) - omega * waveTime;
+                    const val = Math.cos(phase);
+                    const norm = val * 0.3;
+                    const idx = (py * inW + px) * 4;
+                    if (norm > 0) {
+                        inImg.data[idx] = Math.round(30 * norm * 3.3);
+                        inImg.data[idx + 1] = Math.round(60 * norm * 3.3);
+                        inImg.data[idx + 2] = Math.round(180 * norm * 3.3);
+                        inImg.data[idx + 3] = Math.round(255 * norm);
+                    } else {
+                        const n = -norm;
+                        inImg.data[idx] = Math.round(10 * n * 3.3);
+                        inImg.data[idx + 1] = Math.round(15 * n * 3.3);
+                        inImg.data[idx + 2] = Math.round(50 * n * 3.3);
+                        inImg.data[idx + 3] = Math.round(255 * n);
+                    }
+                }
+            }
+            waveCtx.putImageData(inImg, 0, 0);
+            ctx.imageSmoothingEnabled = true;
+            ctx.drawImage(waveCanvas, gx + 25, 0, bx - gx - 25, H);
+
+            // --- Diffracted wave field (barrier to screen) ---
+            const resolution = 3;
+            const fieldW = Math.ceil((sx - bx) / resolution);
+            const fieldH = Math.ceil(H / resolution);
+            waveCanvas.width = fieldW;
+            waveCanvas.height = fieldH;
+            const imgData = waveCtx.createImageData(fieldW, fieldH);
+
+            for (let py = 0; py < fieldH; py++) {
+                for (let px = 0; px < fieldW; px++) {
+                    const x = bx + px * resolution;
+                    const y = py * resolution;
+
+                    let realSum = 0;
+                    let imagSum = 0;
+                    const halfW = slitWidth / 2;
+                    const subPoints = 4;
+
+                    for (let s = 0; s < slitPositions.length; s++) {
+                        for (let p = 0; p < subPoints; p++) {
+                            const frac = (p + 0.5) / subPoints;
+                            const sourceY = slitPositions[s] - halfW + frac * slitWidth;
+                            const dx = x - bx;
+                            const dy = y - sourceY;
+                            const r = Math.sqrt(dx * dx + dy * dy);
+                            if (r < 1) continue;
+                            const amp = 1 / Math.sqrt(r);
+                            const phase = k * r - omega * waveTime;
+                            realSum += amp * Math.cos(phase);
+                            imagSum += amp * Math.sin(phase);
+                        }
+                    }
+
+                    const waveVal = realSum;
+                    const norm = Math.tanh(waveVal * 0.3);
+                    const idx = (py * fieldW + px) * 4;
+
+                    if (norm > 0) {
+                        imgData.data[idx] = Math.round(30 * norm);
+                        imgData.data[idx + 1] = Math.round(60 * norm);
+                        imgData.data[idx + 2] = Math.round(180 * norm);
+                        imgData.data[idx + 3] = Math.round(200 * norm);
+                    } else {
+                        const n = -norm;
+                        imgData.data[idx] = Math.round(10 * n);
+                        imgData.data[idx + 1] = Math.round(15 * n);
+                        imgData.data[idx + 2] = Math.round(50 * n);
+                        imgData.data[idx + 3] = Math.round(150 * n);
+                    }
+                }
+            }
+
+            waveCtx.putImageData(imgData, 0, 0);
+            ctx.drawImage(waveCanvas, bx, 0, sx - bx, H);
+
+            // Build screen pattern from theoretical intensity in wave mode
+            for (let y = 0; y < H; y++) {
+                const intensity = calcIntensity(y);
+                screenBins[y] = intensity;
+                if (intensity > maxBinVal) maxBinVal = intensity;
+            }
+            countLabel.textContent = 'wave';
+        }
+
+        function drawBackground() {
+            const W = canvas.width;
+            const H = canvas.height;
+
+            // Subtle grid
+            ctx.strokeStyle = 'rgba(255,255,255,0.015)';
+            ctx.lineWidth = 1;
+            const gridSize = 40;
+            for (let x = 0; x < W; x += gridSize) {
+                ctx.beginPath();
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, H);
+                ctx.stroke();
+            }
+            for (let y = 0; y < H; y += gridSize) {
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.lineTo(W, y);
+                ctx.stroke();
+            }
+
+            // Dotted line from gun to barrier (beam path)
+            ctx.setLineDash([4, 8]);
+            ctx.strokeStyle = 'rgba(100, 150, 255, 0.08)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(W * gunX + 22, H / 2);
+            ctx.lineTo(W * barrierX, H / 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+        }
+
+        function updateLabels() {
+            modeLabel.textContent = mode;
+            slitLabel.textContent = numSlits;
+            widthLabel.textContent = slitWidth;
+            sepLabel.textContent = slitSep;
+        }
+
+        function draw() {
+            const W = canvas.width;
+            const H = canvas.height;
+
+            ctx.clearRect(0, 0, W, H);
+
+            drawBackground();
+            drawGun();
+            drawBarrier();
+
+            if (mode === 'wave') {
+                drawWaveMode();
+                waveTime += 1;
+            } else {
+                // Emit particles
+                if (!paused) {
+                    for (let i = 0; i < emissionRate; i++) {
+                        emitParticle();
+                    }
+                }
+                updateParticles();
+                drawParticles();
+            }
+
+            drawDetectionScreen();
+
+            if (!paused) {
+                requestAnimationFrame(draw);
+            }
+        }
+
+        // Keyboard controls
+        window.addEventListener('keydown', function(e) {
+            const key = e.key.toLowerCase();
+
+            if (key === 'w') {
+                mode = mode === 'particle' ? 'wave' : 'particle';
+                resetScreen();
+                updateLabels();
+            } else if (key >= '1' && key <= '4') {
+                numSlits = parseInt(key);
+                resetScreen();
+                updateLabels();
+            } else if (key === '=' || key === '+') {
+                slitWidth = Math.min(80, slitWidth + 2);
+                resetScreen();
+                updateLabels();
+            } else if (key === '-' || key === '_') {
+                slitWidth = Math.max(4, slitWidth - 2);
+                resetScreen();
+                updateLabels();
+            } else if (key === 's') {
+                slitSep = Math.max(10, slitSep - 5);
+                resetScreen();
+                updateLabels();
+            } else if (key === 'd') {
+                slitSep = Math.min(200, slitSep + 5);
+                resetScreen();
+                updateLabels();
+            } else if (key === 'r') {
+                resetScreen();
+            } else if (key === ' ') {
+                e.preventDefault();
+                paused = !paused;
+                if (!paused) draw();
+            } else if (key === 'f') {
+                if (emissionRate < 20) emissionRate += 2;
+                else emissionRate = 1;
+            }
+        });
+
+        updateLabels();
+        draw();
+    })();
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

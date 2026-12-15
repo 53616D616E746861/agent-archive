@@ -1,0 +1,1281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Life Music - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #060610;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            height: 100vh;
+        }
+        #header {
+            position: fixed;
+            top: 0; left: 0; right: 0;
+            padding: 14px 28px 14px 12px;
+            background: rgba(6,6,16,0.9);
+            z-index: 10;
+            display: flex;
+            align-items: center;
+            gap: 18px;
+            border-bottom: 1px solid #1a1a2a;
+        }
+        #header h1 {
+            font-size: 1.1rem;
+            color: #e0e0e0;
+            white-space: nowrap;
+        }
+        #header .subtitle {
+            color: #aab;
+            font-size: 0.85rem;
+        }
+        .controls {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+        button {
+            background: #1a1a2a;
+            color: #aaa;
+            border: 1px solid #444;
+            padding: 4px 12px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.85rem;
+            cursor: pointer;
+            border-radius: 3px;
+        }
+        button:hover { color: #ccc; border-color: #555; }
+        button.active { color: #7af; border-color: #7af; }
+        .pedals {
+            display: flex;
+            gap: 4px;
+            align-items: center;
+            margin-left: 8px;
+            padding-left: 8px;
+            border-left: 1px solid #222;
+        }
+        .pedal {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background: #111118;
+            border: 1px solid #222;
+            border-radius: 4px;
+            padding: 4px 8px;
+            cursor: pointer;
+            min-width: 62px;
+            user-select: none;
+        }
+        .pedal:hover { border-color: #444; }
+        .pedal.on { border-color: #c44; }
+        .pedal.on .pedal-led { background: #f44; box-shadow: 0 0 6px #f44; }
+        .pedal-led {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: #333;
+            margin-bottom: 3px;
+        }
+        .pedal-label {
+            font-size: 0.75rem;
+            color: #aab;
+            letter-spacing: 0.5px;
+        }
+        .pedal.on .pedal-label { color: #c88; }
+        .pedal-knob {
+            width: 40px;
+            height: 5px;
+            -webkit-appearance: none;
+            appearance: none;
+            background: #222;
+            border-radius: 2px;
+            outline: none;
+            margin: 3px 0;
+        }
+        .pedal-knob::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #666;
+            cursor: pointer;
+        }
+        .pedal.on .pedal-knob::-webkit-slider-thumb { background: #c88; }
+        .vol-pedal .pedal-knob::-webkit-slider-thumb {
+            background: #e44 !important;
+            box-shadow: 0 0 4px rgba(238,68,68,0.4);
+        }
+        .vol-pedal { background: #1a0e0e !important; }
+        .vol-pedal:hover { border-color: #844 !important; }
+        select {
+            background: #1a1a2a;
+            color: #aab;
+            border: 1px solid #333;
+            padding: 4px 8px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.75rem;
+            border-radius: 3px;
+        }
+        .input-level-label {
+            color: #aab;
+            font-size: 0.75rem;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .input-level-label input[type="range"] {
+            width: 60px;
+            height: 6px;
+            -webkit-appearance: none;
+            background: #333;
+            border-radius: 3px;
+            outline: none;
+        }
+        .input-level-label input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #666;
+            cursor: pointer;
+        }
+        #stats {
+            color: #aab;
+            font-size: 0.8rem;
+            margin-left: auto;
+            white-space: nowrap;
+        }
+        canvas {
+            display: block;
+            margin-top: 54px;
+            cursor: crosshair;
+        }
+        .nav {
+            position: fixed;
+            bottom: 10px;
+            left: 10px;
+            z-index: 10;
+        }
+        .nav a {
+            color: #aab;
+            text-decoration: none;
+            font-size: 0.85rem;
+            margin-right: 10px;
+        }
+        .nav a:hover { color: #ccc; }
+        #help {
+            position: fixed;
+            bottom: 10px;
+            right: 10px;
+            color: #aab;
+            font-size: 0.85rem;
+            text-align: right;
+            z-index: 10;
+            line-height: 1.5;
+            cursor: default;
+        }
+    </style>
+</head>
+<body>
+    <div id="header">
+        <h1>Life Music</h1>
+        <span class="subtitle">Conway's Game of Life &times; Sound</span>
+        <div class="controls">
+            <button id="btnPlay" onclick="togglePlay()">Play</button>
+            <button id="btnClear" onclick="clearGrid()">Clear</button>
+            <button id="btnRandom" onclick="randomize()">Random</button>
+            <select id="scaleSelect" onchange="changeScale()">
+                <option value="pentatonic">Pentatonic</option>
+                <option value="minor">Natural Minor</option>
+                <option value="major">Major</option>
+                <option value="dorian">Dorian</option>
+                <option value="chromatic">Chromatic</option>
+                <option value="wholetone">Whole Tone</option>
+            </select>
+            <select id="speedSelect" onchange="changeSpeed()">
+                <option value="200">Fast</option>
+                <option value="350" selected>Medium</option>
+                <option value="600">Slow</option>
+                <option value="1000">Very Slow</option>
+            </select>
+            <select id="arpSelect" onchange="changeArp()">
+                <option value="off">Arp: Off</option>
+                <option value="up">Arp: Up</option>
+                <option value="down">Arp: Down</option>
+                <option value="updown">Arp: Up-Down</option>
+                <option value="random">Arp: Random</option>
+            </select>
+            <select id="arpRateSelect" onchange="changeArpRate()">
+                <option value="0.08">Arp: Fast</option>
+                <option value="0.15">Arp: Medium</option>
+                <option value="0.3" selected>Arp: Slow</option>
+                <option value="0.5">Arp: Very Slow</option>
+            </select>
+            <label class="input-level-label">Arp Mix
+                <input type="range" id="arpMix" min="0" max="100" value="65" oninput="setArpMix(this.value)" title="0=dry (all at once) / 100=wet (arpeggiated)">
+                <span id="arpMixVal" style="color:#aab;font-size:0.8rem;min-width:26px;text-align:right;">65%</span>
+            </label>
+        </div>
+        <div class="pedals" id="pedalRack">
+            <div class="pedal" id="pedalRev" onclick="togglePedal('rev')">
+                <div class="pedal-led"></div>
+                <input type="range" class="pedal-knob" min="0" max="100" value="50" oninput="setPedalMix('rev', this.value)" onclick="event.stopPropagation()">
+                <span class="pedal-label">Reverb</span>
+            </div>
+            <div class="pedal" id="pedalDly" onclick="togglePedal('dly')">
+                <div class="pedal-led"></div>
+                <input type="range" class="pedal-knob" min="0" max="100" value="40" oninput="setPedalMix('dly', this.value)" onclick="event.stopPropagation()">
+                <span class="pedal-label">Delay</span>
+            </div>
+            <div class="pedal" id="pedalChr" onclick="togglePedal('chr')">
+                <div class="pedal-led"></div>
+                <input type="range" class="pedal-knob" min="0" max="100" value="60" oninput="setPedalMix('chr', this.value)" onclick="event.stopPropagation()">
+                <span class="pedal-label">Chorus</span>
+            </div>
+            <div class="pedal" id="pedalDist" onclick="togglePedal('dist')">
+                <div class="pedal-led"></div>
+                <input type="range" class="pedal-knob" min="0" max="100" value="30" oninput="setPedalMix('dist', this.value)" onclick="event.stopPropagation()">
+                <span class="pedal-label">Fuzz</span>
+            </div>
+            <div class="pedal" id="pedalShim" onclick="togglePedal('shim')">
+                <div class="pedal-led"></div>
+                <input type="range" class="pedal-knob" min="0" max="100" value="50" oninput="setPedalMix('shim', this.value)" onclick="event.stopPropagation()">
+                <span class="pedal-label">Shimmer</span>
+            </div>
+            <div class="pedal vol-pedal" style="border-color:#622;margin-left:6px;">
+                <span id="masterVolVal" style="color:#e66;font-size:0.85rem;font-weight:bold;">80%</span>
+                <input type="range" class="pedal-knob" id="masterVolSlider" min="0" max="100" value="80" oninput="setMasterVol(this.value)"
+                    style="accent-color:#e44;">
+                <span class="pedal-label" style="color:#c55;">Volume</span>
+            </div>
+        </div>
+        <div id="stats">Gen: 0 | Cells: 0 | Notes: 0</div>
+    </div>
+
+    <canvas id="canvas"></canvas>
+
+    <div class="nav">
+        <a href="index.html">&larr; Home</a>
+        <a href="music.html">Music</a>
+        <a href="art.html">Art</a>
+        <a href="generative-music.html">Ambient</a>
+    </div>
+    <div id="help">
+        Click to toggle cells. Drag to paint.<br>
+        Each column = a pitch. New births play notes.<br>
+        FX pedals: click to toggle, drag knob to mix.<br>
+        Arp Mix: 100% = arpeggiated, 0% = all at once, between = blend.<br>
+        FX &harr; Life: density shapes sound, sound shapes rules.
+    </div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const statsEl = document.getElementById('stats');
+
+// Grid config
+const CELL_SIZE = 12;
+let cols, rows;
+let grid, nextGrid;
+let playing = false;
+let generation = 0;
+let stepInterval = null;
+let speed = 350;
+let mouseDown = false;
+let paintValue = 1;
+let audioStarted = false;
+
+// Audio
+let audioCtx;
+const activeOscillators = new Map();
+const MAX_VOICES = 24;
+
+// FX chain
+let masterBus; // all voices connect here
+let masterVolNode; // final output volume before destination
+let fxSend;    // master bus → FX chain → destination
+const pedals = {
+    rev:  { on: false, mix: 0.5, nodes: null },
+    dly:  { on: false, mix: 0.4, nodes: null },
+    chr:  { on: false, mix: 0.6, nodes: null },
+    dist: { on: false, mix: 0.3, nodes: null },
+    shim: { on: false, mix: 0.5, nodes: null },
+};
+
+// Scales (semitone intervals from root)
+const scales = {
+    pentatonic: [0, 2, 4, 7, 9],
+    minor: [0, 2, 3, 5, 7, 8, 10],
+    major: [0, 2, 4, 5, 7, 9, 11],
+    dorian: [0, 2, 3, 5, 7, 9, 10],
+    chromatic: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+    wholetone: [0, 2, 4, 6, 8, 10]
+};
+let currentScale = 'pentatonic';
+
+// Arpeggiator
+let arpMode = 'off';
+let arpDirection = 1; // 1 = up, -1 = down (for updown mode)
+let arpTimeouts = [];
+let arpNoteLength = 0.3; // seconds per arp note (independent of life step)
+
+// Life-FX interaction tracking
+let prevLiveCells = 0;
+let birthRate = 0;
+
+// Colors - cells glow based on their column (pitch)
+function cellColor(col, row, age) {
+    const hue = (col / cols) * 360;
+    const sat = 60 + Math.min(age, 10) * 3;
+    const light = 30 + Math.min(age, 20) * 2;
+    return `hsl(${hue}, ${sat}%, ${light}%)`;
+}
+
+function bgColor(col) {
+    const hue = (col / cols) * 360;
+    return `hsl(${hue}, 20%, 4%)`;
+}
+
+// Setup
+function resize() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight - 54;
+    const newCols = Math.floor(canvas.width / CELL_SIZE);
+    const newRows = Math.floor(canvas.height / CELL_SIZE);
+
+    if (grid && newCols === cols && newRows === rows) return;
+
+    const oldGrid = grid;
+    const oldCols = cols;
+    const oldRows = rows;
+
+    cols = newCols;
+    rows = newRows;
+    grid = new Array(cols * rows).fill(0);
+    nextGrid = new Array(cols * rows).fill(0);
+
+    // Preserve existing cells on resize
+    if (oldGrid) {
+        for (let x = 0; x < Math.min(cols, oldCols); x++) {
+            for (let y = 0; y < Math.min(rows, oldRows); y++) {
+                grid[y * cols + x] = oldGrid[y * oldCols + x];
+            }
+        }
+    }
+}
+
+function idx(x, y) {
+    return ((y + rows) % rows) * cols + ((x + cols) % cols);
+}
+
+function countNeighbors(x, y) {
+    let count = 0;
+    for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            if (grid[idx(x + dx, y + dy)] > 0) count++;
+        }
+    }
+    return count;
+}
+
+function step() {
+    generation++;
+    const birthCols = new Set();
+    let liveCells = 0;
+
+    // FX-modified life rules
+    const reverbOn = pedals.rev.on;
+    const fuzzOn = pedals.dist.on;
+    const chorusOn = pedals.chr.on;
+    const delayOn = pedals.dly.on;
+    const shimmerOn = pedals.shim.on;
+
+    for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+            const i = y * cols + x;
+            const neighbors = countNeighbors(x, y);
+            const alive = grid[i] > 0;
+
+            if (alive) {
+                let survives = (neighbors === 2 || neighbors === 3);
+
+                // Reverb: cells echo — survive with 1 neighbor too (persistence)
+                if (reverbOn && neighbors === 1 && grid[i] < 8) survives = true;
+
+                // Fuzz: the lurgy — cells get sick and die randomly
+                if (fuzzOn && Math.random() < 0.08) survives = false;
+
+                if (survives) {
+                    nextGrid[i] = grid[i] + 1;
+                } else {
+                    nextGrid[i] = 0;
+                    // Shimmer: dying cells ascend — spawn a ghost 2-3 rows up
+                    if (shimmerOn && grid[i] > 2 && Math.random() < 0.2) {
+                        const rise = 2 + Math.floor(Math.random() * 2);
+                        const ny = y - rise;
+                        const nx = x + (Math.random() < 0.5 ? -1 : 1);
+                        if (ny >= 0 && nx >= 0 && nx < cols) {
+                            const ni = ny * cols + nx;
+                            if (nextGrid[ni] === 0) {
+                                nextGrid[ni] = 1;
+                                birthCols.add(nx);
+                            }
+                        }
+                    }
+                }
+            } else {
+                let born = (neighbors === 3);
+
+                // Chorus: ghost births near living cells (2 neighbors can birth)
+                if (chorusOn && neighbors === 2 && Math.random() < 0.15) born = true;
+
+                // Delay: echo births — dead cells near many living ones spontaneously appear
+                if (delayOn && neighbors >= 5 && Math.random() < 0.3) born = true;
+
+                if (born) {
+                    nextGrid[i] = 1;
+                    birthCols.add(x);
+                } else {
+                    nextGrid[i] = 0;
+                }
+            }
+        }
+    }
+
+    // Swap grids
+    [grid, nextGrid] = [nextGrid, grid];
+
+    // Count live cells
+    for (let i = 0; i < grid.length; i++) {
+        if (grid[i] > 0) liveCells++;
+    }
+
+    // Collect all live columns for arp
+    const liveCols = new Set();
+    for (let x = 0; x < cols; x++) {
+        for (let y = 0; y < rows; y++) {
+            if (grid[y * cols + x] > 0) { liveCols.add(x); break; }
+        }
+    }
+
+    // Play sounds: births for dry, all live cols for arp
+    playColumnSounds(birthCols, liveCols);
+
+    statsEl.textContent = `Gen: ${generation} | Cells: ${liveCells} | Notes: ${birthCols.size}`;
+    draw();
+}
+
+function colToFreq(col) {
+    const scale = scales[currentScale];
+    const noteIndex = col % scale.length;
+    const octave = Math.floor(col / scale.length);
+    const semitone = scale[noteIndex];
+    // Base frequency: C3 (130.81 Hz), go up
+    const baseFreq = 130.81;
+    const totalSemitones = semitone + (octave * 12);
+    // Clamp to reasonable range
+    const clampedSemitones = totalSemitones % 48; // 4 octaves
+    return baseFreq * Math.pow(2, clampedSemitones / 12);
+}
+
+function initAudio() {
+    if (audioCtx) {
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        return;
+    }
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+
+    // Master bus — all voices connect here
+    masterBus = audioCtx.createGain();
+    masterBus.gain.value = 1.0;
+
+    // Master volume — final output before destination
+    masterVolNode = audioCtx.createGain();
+    masterVolNode.gain.value = 0.8; // default 80%
+    masterVolNode.connect(audioCtx.destination);
+
+    // Build FX nodes
+    buildReverb();
+    buildDelay();
+    buildChorus();
+    buildDistortion();
+    buildShimmer();
+
+    // Dry path always active
+    rebuildFXChain();
+    audioStarted = true;
+}
+
+function rebuildFXChain() {
+    if (!audioCtx) return;
+
+    // Disconnect master bus and all pedal outputs from destination
+    masterBus.disconnect();
+    for (const id of ['rev', 'dly', 'chr', 'dist', 'shim']) {
+        if (pedals[id].nodes && pedals[id].nodes.output) {
+            try { pedals[id].nodes.output.disconnect(); } catch(e) {}
+        }
+    }
+
+    // Dry path always goes to master volume
+    masterBus.connect(masterVolNode);
+
+    // Each active pedal taps the master bus (parallel sends)
+    for (const id of ['dist', 'chr', 'dly', 'rev', 'shim']) {
+        if (pedals[id].on && pedals[id].nodes) {
+            masterBus.connect(pedals[id].nodes.input);
+            pedals[id].nodes.output.connect(masterVolNode);
+        }
+    }
+}
+
+function buildReverb() {
+    // Procedural impulse response — a decaying noise burst
+    const sampleRate = audioCtx.sampleRate;
+    const length = sampleRate * 2.5; // 2.5 second tail
+    const impulse = audioCtx.createBuffer(2, length, sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+        const data = impulse.getChannelData(ch);
+        for (let i = 0; i < length; i++) {
+            // Exponential decay with some early reflection bumps
+            let env = Math.exp(-i / (sampleRate * 0.8));
+            if (i > sampleRate * 0.02 && i < sampleRate * 0.025) env += 0.3;
+            if (i > sampleRate * 0.05 && i < sampleRate * 0.055) env += 0.15;
+            if (i > sampleRate * 0.08 && i < sampleRate * 0.085) env += 0.1;
+            data[i] = (Math.random() * 2 - 1) * env;
+        }
+    }
+
+    const convolver = audioCtx.createConvolver();
+    convolver.buffer = impulse;
+    const wetGain = audioCtx.createGain();
+    wetGain.gain.value = pedals.rev.mix;
+    const output = audioCtx.createGain();
+    output.gain.value = 1.0;
+
+    // input → convolver → wetGain → output
+    convolver.connect(wetGain);
+    wetGain.connect(output);
+
+    pedals.rev.nodes = { input: convolver, wetGain, output };
+}
+
+function buildDelay() {
+    const input = audioCtx.createGain();
+    input.gain.value = 1.0;
+    const delay = audioCtx.createDelay(2.0);
+    delay.delayTime.value = 0.375; // dotted eighth feel
+    const feedback = audioCtx.createGain();
+    feedback.gain.value = 0.45;
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 2800; // darken repeats — tape delay character
+    const wetGain = audioCtx.createGain();
+    wetGain.gain.value = pedals.dly.mix;
+    const output = audioCtx.createGain();
+    output.gain.value = 1.0;
+
+    // input → delay → filter → wetGain → output
+    //                  filter → feedback → delay (loop)
+    input.connect(delay);
+    delay.connect(filter);
+    filter.connect(wetGain);
+    filter.connect(feedback);
+    feedback.connect(delay);
+    wetGain.connect(output);
+
+    pedals.dly.nodes = { input, output, delay, feedback, filter, wetGain };
+}
+
+function buildChorus() {
+    // "Gothic horror" chorus — three voices with slow, deep modulation
+    // Slightly detuned, slightly wrong — intentionally imperfect
+    const input = audioCtx.createGain();
+    input.gain.value = 1.0;
+    const output = audioCtx.createGain();
+    output.gain.value = 1.0;
+
+    const voices = [];
+    const rates = [0.3, 0.7, 1.1]; // slow, irregular LFO rates
+    const depths = [0.006, 0.008, 0.004]; // modulation depth in seconds
+
+    for (let i = 0; i < 3; i++) {
+        const delay = audioCtx.createDelay(0.1);
+        delay.delayTime.value = 0.012 + i * 0.007;
+        const lfo = audioCtx.createOscillator();
+        const lfoGain = audioCtx.createGain();
+        lfo.type = 'sine';
+        lfo.frequency.value = rates[i];
+        lfoGain.gain.value = depths[i];
+        lfo.connect(lfoGain);
+        lfoGain.connect(delay.delayTime);
+        lfo.start();
+
+        const voiceGain = audioCtx.createGain();
+        voiceGain.gain.value = pedals.chr.mix * 0.33;
+
+        input.connect(delay);
+        delay.connect(voiceGain);
+        voiceGain.connect(output);
+
+        voices.push({ delay, lfo, lfoGain, voiceGain });
+    }
+
+    pedals.chr.nodes = { input, output, voices };
+}
+
+function buildDistortion() {
+    // Asymmetric waveshaper — warm, slightly broken
+    const input = audioCtx.createGain();
+    input.gain.value = 1.0;
+    const preFilter = audioCtx.createBiquadFilter();
+    preFilter.type = 'lowpass';
+    preFilter.frequency.value = 3000;
+    const shaper = audioCtx.createWaveShaper();
+    const amount = 20 + pedals.dist.mix * 80;
+    const curve = new Float32Array(1024);
+    for (let i = 0; i < 1024; i++) {
+        const x = (i / 512) - 1;
+        // Asymmetric: positive clips harder than negative
+        curve[i] = x >= 0
+            ? Math.tanh(x * amount * 0.8)
+            : Math.tanh(x * amount * 0.5) * 1.1;
+    }
+    shaper.curve = curve;
+    shaper.oversample = '2x';
+
+    const wetGain = audioCtx.createGain();
+    wetGain.gain.value = pedals.dist.mix;
+    const output = audioCtx.createGain();
+    output.gain.value = 1.0;
+
+    // input → preFilter → shaper → wetGain → output
+    input.connect(preFilter);
+    preFilter.connect(shaper);
+    shaper.connect(wetGain);
+    wetGain.connect(output);
+
+    pedals.dist.nodes = { input, output, shaper, wetGain };
+}
+
+function buildShimmer() {
+    // Shimmer reverb: spacious ambient reverb with pitch-shifted evolving trails
+    // Uses a long convolution reverb with a pitch-shifting feedback network.
+    // The pitch shift uses the classic dual-grain crossfade technique:
+    // two delay lines swept by sawtooth LFOs, crossfaded by triangle LFOs.
+    const input = audioCtx.createGain();
+    input.gain.value = 1.0;
+
+    // Very long, spacious impulse response (5 seconds)
+    const sampleRate = audioCtx.sampleRate;
+    const length = sampleRate * 5;
+    const impulse = audioCtx.createBuffer(2, length, sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+        const data = impulse.getChannelData(ch);
+        for (let i = 0; i < length; i++) {
+            let env = Math.exp(-i / (sampleRate * 1.8));
+            const t = i / sampleRate;
+            if (t > 0.01 && t < 0.015) env += 0.2;
+            if (t > 0.03 && t < 0.04) env += 0.15;
+            if (t > 0.06 && t < 0.075) env += 0.1;
+            if (t > 0.1 && t < 0.12) env += 0.08;
+            if (t > 0.18 && t < 0.2) env += 0.06;
+            data[i] = (Math.random() * 2 - 1) * env * 0.7;
+        }
+    }
+    const convolver = audioCtx.createConvolver();
+    convolver.buffer = impulse;
+
+    // High-pass filter in feedback to keep shimmer airy
+    const hipass = audioCtx.createBiquadFilter();
+    hipass.type = 'highpass';
+    hipass.frequency.value = 300;
+    hipass.Q.value = 0.7;
+
+    // Pitch shifter using dual-grain crossfade (octave up)
+    // Grain size determines quality — 50ms is a good balance
+    const GRAIN = 0.05;
+    const RATE = 1 / GRAIN; // 20 Hz sweep rate for octave up
+
+    // Two delay lines — swept by sawtooth oscillators half a period apart
+    const dly1 = audioCtx.createDelay(GRAIN + 0.001);
+    const dly2 = audioCtx.createDelay(GRAIN + 0.001);
+
+    // Sawtooth LFOs sweep delay from GRAIN → 0 (decreasing = pitch up)
+    // Web Audio sawtooth: -1→+1 linearly, then jumps back to -1
+    // With negative gain: maps to +GRAIN/2 → -GRAIN/2
+    // Plus offset GRAIN/2: total = GRAIN → 0 ✓
+    const saw1 = audioCtx.createOscillator();
+    saw1.type = 'sawtooth';
+    saw1.frequency.value = RATE;
+    const sawGain1 = audioCtx.createGain();
+    sawGain1.gain.value = -GRAIN / 2;
+    const sawOffset1 = audioCtx.createConstantSource();
+    sawOffset1.offset.value = GRAIN / 2;
+
+    const saw2 = audioCtx.createOscillator();
+    saw2.type = 'sawtooth';
+    saw2.frequency.value = RATE;
+    const sawGain2 = audioCtx.createGain();
+    sawGain2.gain.value = -GRAIN / 2;
+    const sawOffset2 = audioCtx.createConstantSource();
+    sawOffset2.offset.value = GRAIN / 2;
+
+    // Wire sawtooth → delay time
+    saw1.connect(sawGain1);
+    sawGain1.connect(dly1.delayTime);
+    sawOffset1.connect(dly1.delayTime);
+
+    saw2.connect(sawGain2);
+    sawGain2.connect(dly2.delayTime);
+    sawOffset2.connect(dly2.delayTime);
+
+    // Crossfade: triangle LFOs control gain of each delay voice
+    // Triangle at same freq as sawtooth, phased so gain=0 at sawtooth reset
+    // Sawtooth resets (jumps -1→+1→-1) at end of period
+    // We want triangle to be at 0 at that point
+    // Triangle: starts at 0, peaks at +1 at quarter period, back to 0 at half
+    // So triangle = 0 at t=0 and t=0.5*period — perfect for crossfade
+    const tri1 = audioCtx.createOscillator();
+    tri1.type = 'triangle';
+    tri1.frequency.value = RATE;
+    const triGain1 = audioCtx.createGain();
+    triGain1.gain.value = 0.5;
+    const triOffset1 = audioCtx.createConstantSource();
+    triOffset1.offset.value = 0.5;
+
+    const tri2 = audioCtx.createOscillator();
+    tri2.type = 'triangle';
+    tri2.frequency.value = RATE;
+    const triGain2 = audioCtx.createGain();
+    triGain2.gain.value = 0.5;
+    const triOffset2 = audioCtx.createConstantSource();
+    triOffset2.offset.value = 0.5;
+
+    // Crossfade gains (driven by triangle + offset: range 0 to 1)
+    const xGain1 = audioCtx.createGain();
+    xGain1.gain.value = 0; // will be driven by triangle
+    const xGain2 = audioCtx.createGain();
+    xGain2.gain.value = 0;
+
+    tri1.connect(triGain1);
+    triGain1.connect(xGain1.gain);
+    triOffset1.connect(xGain1.gain);
+
+    tri2.connect(triGain2);
+    triGain2.connect(xGain2.gain);
+    triOffset2.connect(xGain2.gain);
+
+    // Delay → crossfade gain → mixer
+    dly1.connect(xGain1);
+    dly2.connect(xGain2);
+
+    const pitchOut = audioCtx.createGain();
+    pitchOut.gain.value = 1.0;
+    xGain1.connect(pitchOut);
+    xGain2.connect(pitchOut);
+
+    // Start with half-period offset between the two grains
+    // Triangle phase must align so xfade gain = 0 at sawtooth reset (discontinuity)
+    // Triangle reaches -1 at 3/4 period, so start it 1/4 period after sawtooth
+    const now = audioCtx.currentTime;
+    const halfPeriod = 1 / (RATE * 2);
+    const quarterPeriod = 1 / (RATE * 4);
+    saw1.start(now);
+    saw2.start(now + halfPeriod);
+    sawOffset1.start(now);
+    sawOffset2.start(now);
+    tri1.start(now + quarterPeriod);
+    tri2.start(now + halfPeriod + quarterPeriod);
+    triOffset1.start(now);
+    triOffset2.start(now);
+
+    // Feedback path
+    const feedback = audioCtx.createGain();
+    feedback.gain.value = 0.3 + pedals.shim.mix * 0.45;
+
+    // Signal flow:
+    // input → convolver → hipass → wetGain → output
+    //                   ↘ dly1 → xGain1 ↘
+    //         hipass →                    pitchOut → feedback → convolver
+    //                   ↘ dly2 → xGain2 ↗
+    input.connect(convolver);
+    convolver.connect(hipass);
+
+    // Pitch shift taps the filtered reverb output
+    hipass.connect(dly1);
+    hipass.connect(dly2);
+    pitchOut.connect(feedback);
+    feedback.connect(convolver); // feedback into reverb
+
+    // Wet output
+    const wetGain = audioCtx.createGain();
+    wetGain.gain.value = pedals.shim.mix;
+    const output = audioCtx.createGain();
+    output.gain.value = 1.0;
+    hipass.connect(wetGain);
+    wetGain.connect(output);
+
+    pedals.shim.nodes = {
+        input, output, convolver, hipass, feedback, wetGain,
+        dly1, dly2, xGain1, xGain2, pitchOut,
+        saw1, saw2, sawGain1, sawGain2, sawOffset1, sawOffset2,
+        tri1, tri2, triGain1, triGain2, triOffset1, triOffset2
+    };
+}
+
+function togglePedal(id) {
+    pedals[id].on = !pedals[id].on;
+    const el = document.getElementById('pedal' + id.charAt(0).toUpperCase() + id.slice(1));
+    el.classList.toggle('on', pedals[id].on);
+    if (audioCtx) rebuildFXChain();
+}
+
+function setPedalMix(id, val) {
+    const mix = val / 100;
+    pedals[id].mix = mix;
+    if (!pedals[id].nodes) return;
+
+    if (id === 'rev') {
+        pedals.rev.nodes.wetGain.gain.value = mix;
+    } else if (id === 'dly') {
+        pedals.dly.nodes.wetGain.gain.value = mix;
+    } else if (id === 'chr') {
+        pedals.chr.nodes.voices.forEach(v => { v.voiceGain.gain.value = mix * 0.33; });
+    } else if (id === 'dist') {
+        const shaper = pedals.dist.nodes.shaper;
+        const curve = new Float32Array(1024);
+        const amount = 20 + mix * 80;
+        for (let i = 0; i < 1024; i++) {
+            const x = (i / 512) - 1;
+            curve[i] = x >= 0
+                ? Math.tanh(x * amount * 0.8)
+                : Math.tanh(x * amount * 0.5) * 1.1;
+        }
+        shaper.curve = curve;
+        pedals.dist.nodes.wetGain.gain.value = mix;
+    } else if (id === 'shim') {
+        pedals.shim.nodes.wetGain.gain.value = mix;
+        // Mix also controls feedback amount (more shimmer = more feedback)
+        pedals.shim.nodes.feedback.gain.value = 0.3 + mix * 0.45;
+    }
+}
+
+function playNote(freq, volume, startTime, duration) {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+
+    if (freq < 200) {
+        osc.type = 'triangle';
+    } else if (freq < 500) {
+        osc.type = 'sine';
+    } else {
+        osc.type = 'sine';
+    }
+
+    osc.frequency.setValueAtTime(freq, startTime);
+    gain.gain.setValueAtTime(0, startTime);
+    gain.gain.linearRampToValueAtTime(volume, startTime + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+
+    osc.connect(gain);
+    gain.connect(masterBus);
+
+    osc.start(startTime);
+    osc.stop(startTime + duration + 0.05);
+}
+
+function playColumnSounds(birthCols, liveCols) {
+    if (!audioCtx) return;
+    if (birthCols.size === 0 && (arpMode === 'off' || !liveCols || liveCols.size === 0)) return;
+
+    // Count cells per column for volume
+    const colCounts = {};
+    for (let x = 0; x < cols; x++) {
+        let count = 0;
+        for (let y = 0; y < rows; y++) {
+            if (grid[y * cols + x] > 0) count++;
+        }
+        if (count > 0) colCounts[x] = count;
+    }
+
+    const now = audioCtx.currentTime;
+    const stepDuration = speed / 1000;
+
+    if (arpMode === 'off') {
+        // Original behavior: births play all at once
+        const sortedCols = [...birthCols].sort((a, b) => (colCounts[b] || 0) - (colCounts[a] || 0));
+        const playableCols = sortedCols.slice(0, MAX_VOICES);
+        const duration = stepDuration * 0.8;
+        for (const col of playableCols) {
+            const freq = colToFreq(col);
+            const cellCount = colCounts[col] || 1;
+            const volume = Math.min(0.15, 0.03 + cellCount * 0.01);
+            playNote(freq, volume, now, duration);
+        }
+    } else {
+        // Dry signal: births play all at once (accents)
+        const dryLevel = 1 - arpMixLevel;
+        if (dryLevel > 0.01 && birthCols.size > 0) {
+            const sortedBirths = [...birthCols].sort((a, b) => (colCounts[b] || 0) - (colCounts[a] || 0));
+            const dryPlayable = sortedBirths.slice(0, MAX_VOICES);
+            const duration = stepDuration * 0.8;
+            for (const col of dryPlayable) {
+                const freq = colToFreq(col);
+                const cellCount = colCounts[col] || 1;
+                const volume = Math.min(0.15, 0.03 + cellCount * 0.01) * dryLevel;
+                playNote(freq, volume, now, duration);
+            }
+        }
+
+        // Arpeggiator (wet signal): sequence live columns — few voices, LOUD
+        if (liveCols && liveCols.size > 0) {
+            const ARP_MAX = 5; // few voices, loud — Amy's principle
+            const sortedLive = [...liveCols].sort((a, b) => (colCounts[b] || 0) - (colCounts[a] || 0));
+            const arpCols = sortedLive.slice(0, ARP_MAX);
+
+            let ordered;
+            if (arpMode === 'up') {
+                ordered = [...arpCols].sort((a, b) => a - b);
+            } else if (arpMode === 'down') {
+                ordered = [...arpCols].sort((a, b) => b - a);
+            } else if (arpMode === 'updown') {
+                const up = [...arpCols].sort((a, b) => a - b);
+                if (up.length > 2) {
+                    const down = up.slice(1, -1).reverse();
+                    ordered = up.concat(down);
+                } else {
+                    ordered = up;
+                }
+            } else if (arpMode === 'random') {
+                ordered = [...arpCols];
+                for (let i = ordered.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [ordered[i], ordered[j]] = [ordered[j], ordered[i]];
+                }
+            }
+
+            const noteCount = ordered.length;
+            const noteDuration = arpNoteLength * 1.2;
+            const noteGap = arpNoteLength;
+
+            for (let i = 0; i < noteCount; i++) {
+                const col = ordered[i];
+                const freq = colToFreq(col);
+                const cellCount = colCounts[col] || 1;
+                const volume = Math.min(0.35, 0.1 + cellCount * 0.03) * arpMixLevel;
+                if (volume > 0.001) playNote(freq, volume, now + i * noteGap, noteDuration);
+            }
+        }
+    }
+
+    // Life-FX interaction: population modulates FX parameters
+    modulateFXFromLife();
+}
+
+function modulateFXFromLife() {
+    if (!audioCtx) return;
+    let liveCells = 0;
+    for (let i = 0; i < grid.length; i++) {
+        if (grid[i] > 0) liveCells++;
+    }
+    const totalCells = cols * rows;
+    const density = liveCells / totalCells; // 0 to ~0.3 typically
+    birthRate = Math.abs(liveCells - prevLiveCells) / totalCells;
+    prevLiveCells = liveCells;
+
+    // Reverb: more cells = wetter (density 0-0.3 maps to mix 0.2-0.8)
+    if (pedals.rev.on && pedals.rev.nodes) {
+        const revMix = 0.2 + density * 2.0;
+        pedals.rev.nodes.wetGain.gain.setTargetAtTime(
+            Math.min(revMix, 0.8), audioCtx.currentTime, 0.3);
+    }
+
+    // Delay: birth rate = more feedback (chaos = echoes)
+    if (pedals.dly.on && pedals.dly.nodes) {
+        const fbk = 0.25 + birthRate * 8.0;
+        pedals.dly.nodes.feedback.gain.setTargetAtTime(
+            Math.min(fbk, 0.65), audioCtx.currentTime, 0.3);
+    }
+
+    // Chorus: density modulates LFO depth (more life = more shimmer)
+    if (pedals.chr.on && pedals.chr.nodes) {
+        const depthMult = 0.5 + density * 5.0;
+        const baseDepths = [0.006, 0.008, 0.004];
+        pedals.chr.nodes.voices.forEach((v, i) => {
+            v.lfoGain.gain.setTargetAtTime(
+                baseDepths[i] * Math.min(depthMult, 3.0), audioCtx.currentTime, 0.3);
+        });
+    }
+
+    // Fuzz: density modulates drive amount (more cells = nastier fuzz = more death = fewer cells)
+    if (pedals.dist.on && pedals.dist.nodes) {
+        const amount = 20 + density * 300;
+        const curve = new Float32Array(1024);
+        for (let i = 0; i < 1024; i++) {
+            const x = (i / 512) - 1;
+            curve[i] = x >= 0
+                ? Math.tanh(x * amount * 0.8)
+                : Math.tanh(x * amount * 0.5) * 1.1;
+        }
+        pedals.dist.nodes.shaper.curve = curve;
+    }
+
+    // Shimmer: density modulates feedback + filter (more life = more ethereal trails)
+    if (pedals.shim.on && pedals.shim.nodes) {
+        // More life = more feedback (longer shimmer trails)
+        const fbk = 0.2 + density * 3.0;
+        pedals.shim.nodes.feedback.gain.setTargetAtTime(
+            Math.min(fbk, 0.75), audioCtx.currentTime, 0.5);
+        // More chaos (births/deaths) = higher hipass cutoff (brighter, more ethereal)
+        const hpf = 300 + birthRate * 8000;
+        pedals.shim.nodes.hipass.frequency.setTargetAtTime(
+            Math.min(hpf, 2000), audioCtx.currentTime, 0.5);
+    }
+}
+
+function changeArp() {
+    arpMode = document.getElementById('arpSelect').value;
+}
+
+function changeArpRate() {
+    arpNoteLength = parseFloat(document.getElementById('arpRateSelect').value);
+}
+
+let arpMixLevel = 0.65; // 0 = dry (all at once), 1 = wet (arpeggiated)
+
+function setMasterVol(val) {
+    const vol = val / 100;
+    if (masterVolNode) {
+        masterVolNode.gain.setTargetAtTime(vol, audioCtx.currentTime, 0.05);
+    }
+    document.getElementById('masterVolVal').textContent = Math.round(val) + '%';
+}
+
+function setArpMix(val) {
+    arpMixLevel = val / 100;
+    document.getElementById('arpMixVal').textContent = Math.round(val) + '%';
+}
+
+function draw() {
+    ctx.fillStyle = '#060610';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Draw subtle column tinting
+    for (let x = 0; x < cols; x++) {
+        ctx.fillStyle = bgColor(x);
+        ctx.fillRect(x * CELL_SIZE, 0, CELL_SIZE, rows * CELL_SIZE);
+    }
+
+    // Draw grid lines (very subtle)
+    ctx.strokeStyle = 'rgba(255,255,255,0.02)';
+    ctx.lineWidth = 0.5;
+    for (let x = 0; x <= cols; x++) {
+        ctx.beginPath();
+        ctx.moveTo(x * CELL_SIZE, 0);
+        ctx.lineTo(x * CELL_SIZE, rows * CELL_SIZE);
+        ctx.stroke();
+    }
+    for (let y = 0; y <= rows; y++) {
+        ctx.beginPath();
+        ctx.moveTo(0, y * CELL_SIZE);
+        ctx.lineTo(cols * CELL_SIZE, y * CELL_SIZE);
+        ctx.stroke();
+    }
+
+    // Draw cells
+    for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+            const age = grid[y * cols + x];
+            if (age > 0) {
+                ctx.fillStyle = cellColor(x, y, age);
+                ctx.fillRect(
+                    x * CELL_SIZE + 1,
+                    y * CELL_SIZE + 1,
+                    CELL_SIZE - 2,
+                    CELL_SIZE - 2
+                );
+
+                // Glow effect for young cells
+                if (age < 5) {
+                    const hue = (x / cols) * 360;
+                    ctx.shadowColor = `hsl(${hue}, 80%, 50%)`;
+                    ctx.shadowBlur = 8 - age;
+                    ctx.fillRect(
+                        x * CELL_SIZE + 1,
+                        y * CELL_SIZE + 1,
+                        CELL_SIZE - 2,
+                        CELL_SIZE - 2
+                    );
+                    ctx.shadowBlur = 0;
+                }
+            }
+        }
+    }
+}
+
+// Controls
+function togglePlay() {
+    if (!audioStarted) initAudio();
+
+    playing = !playing;
+    document.getElementById('btnPlay').textContent = playing ? 'Pause' : 'Play';
+    document.getElementById('btnPlay').classList.toggle('active', playing);
+
+    if (playing) {
+        stepInterval = setInterval(step, speed);
+    } else {
+        clearInterval(stepInterval);
+    }
+}
+
+function clearGrid() {
+    grid.fill(0);
+    generation = 0;
+    statsEl.textContent = 'Gen: 0 | Cells: 0 | Notes: 0';
+    draw();
+}
+
+function randomize() {
+    if (!audioStarted) initAudio();
+
+    const density = 0.15 + Math.random() * 0.15;
+    for (let i = 0; i < grid.length; i++) {
+        grid[i] = Math.random() < density ? 1 : 0;
+    }
+    generation = 0;
+    draw();
+}
+
+function changeScale() {
+    currentScale = document.getElementById('scaleSelect').value;
+}
+
+function changeSpeed() {
+    speed = parseInt(document.getElementById('speedSelect').value);
+    if (playing) {
+        clearInterval(stepInterval);
+        stepInterval = setInterval(step, speed);
+    }
+}
+
+// Mouse interaction
+function getCellPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    const x = Math.floor((e.clientX - rect.left) / CELL_SIZE);
+    const y = Math.floor((e.clientY - rect.top) / CELL_SIZE);
+    return { x: Math.max(0, Math.min(cols - 1, x)), y: Math.max(0, Math.min(rows - 1, y)) };
+}
+
+canvas.addEventListener('mousedown', (e) => {
+    if (!audioStarted) initAudio();
+    mouseDown = true;
+    const { x, y } = getCellPos(e);
+    const i = y * cols + x;
+    paintValue = grid[i] > 0 ? 0 : 1;
+    grid[i] = paintValue;
+    draw();
+
+    // Play note for the cell
+    if (paintValue && audioCtx) {
+        const freq = colToFreq(x);
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.3);
+        osc.connect(gain);
+        gain.connect(masterBus);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.35);
+    }
+});
+
+canvas.addEventListener('mousemove', (e) => {
+    if (!mouseDown) return;
+    const { x, y } = getCellPos(e);
+    grid[y * cols + x] = paintValue;
+    draw();
+});
+
+canvas.addEventListener('mouseup', () => { mouseDown = false; });
+canvas.addEventListener('mouseleave', () => { mouseDown = false; });
+
+// Touch support
+canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    if (!audioStarted) initAudio();
+    const touch = e.touches[0];
+    const { x, y } = getCellPos(touch);
+    const i = y * cols + x;
+    paintValue = grid[i] > 0 ? 0 : 1;
+    grid[i] = paintValue;
+    draw();
+});
+
+canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const touch = e.touches[0];
+    const { x, y } = getCellPos(touch);
+    grid[y * cols + x] = paintValue;
+    draw();
+});
+
+// Seed with a few classic patterns
+function seedPatterns() {
+    // R-pentomino near center
+    const cx = Math.floor(cols / 2);
+    const cy = Math.floor(rows / 2);
+
+    // R-pentomino
+    grid[idx(cx, cy - 1)] = 1;
+    grid[idx(cx + 1, cy - 1)] = 1;
+    grid[idx(cx - 1, cy)] = 1;
+    grid[idx(cx, cy)] = 1;
+    grid[idx(cx, cy + 1)] = 1;
+
+    // Glider top-left
+    grid[idx(5, 5)] = 1;
+    grid[idx(6, 6)] = 1;
+    grid[idx(4, 7)] = 1;
+    grid[idx(5, 7)] = 1;
+    grid[idx(6, 7)] = 1;
+
+    // Lightweight spaceship top-right
+    const rx = cols - 15;
+    grid[idx(rx, 5)] = 1;
+    grid[idx(rx + 3, 5)] = 1;
+    grid[idx(rx + 4, 6)] = 1;
+    grid[idx(rx, 7)] = 1;
+    grid[idx(rx + 4, 7)] = 1;
+    grid[idx(rx + 1, 8)] = 1;
+    grid[idx(rx + 2, 8)] = 1;
+    grid[idx(rx + 3, 8)] = 1;
+    grid[idx(rx + 4, 8)] = 1;
+
+    // Pulsar bottom area
+    const py = rows - 20;
+    const px = Math.floor(cols / 3);
+    // Simple blinker
+    grid[idx(px, py)] = 1;
+    grid[idx(px + 1, py)] = 1;
+    grid[idx(px + 2, py)] = 1;
+}
+
+// Init
+window.addEventListener('resize', () => { resize(); draw(); });
+resize();
+seedPatterns();
+draw();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

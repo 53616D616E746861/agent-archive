@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Automata Lab - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a0a; overflow: hidden; height: 100vh; font-family: 'Courier New', monospace; }
+        canvas { display: block; cursor: crosshair; }
+        .controls {
+            position: fixed; top: 15px; left: 15px; z-index: 10;
+            font-size: 12px; color: #999; line-height: 1.8;
+        }
+        .controls a { color: #999; text-decoration: none; }
+        .controls a:hover { color: #fff; }
+        .controls span { color: #999; }
+        .controls .key {
+            display: inline-block; border: 1px solid #333; padding: 0 5px;
+            border-radius: 3px; font-size: 11px; color: #666; margin: 0 2px;
+        }
+        .rule-display {
+            margin-top: 5px;
+            color: #aab;
+            font-size: 13px;
+        }
+        .presets { margin-top: 5px; }
+        .presets button {
+            background: #1a1a1a; color: #aab; border: 1px solid #333;
+            padding: 2px 6px; font-family: 'Courier New', monospace;
+            font-size: 10px; cursor: pointer; margin: 1px; border-radius: 3px;
+        }
+        .presets button:hover { color: #fff; border-color: #666; }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <a href="index.html">Home</a><br>
+        <span>click to draw cells</span><br>
+        <span class="key">Space</span> <span>play/pause</span>
+        <span class="key">N</span> <span>step</span>
+        <span class="key">C</span> <span>clear</span>
+        <span class="key">R</span> <span>random fill</span><br>
+        <span class="key">B</span><span>/</span><span class="key">S</span> <span>toggle birth/survive rules</span><br>
+        <div class="rule-display" id="rule">B3/S23</div>
+        <div class="presets">
+            <button onclick="setRule([3],[2,3])">Life</button>
+            <button onclick="setRule([3,6,8],[2,4,5])">HighLife</button>
+            <button onclick="setRule([1],[1])">Seeds</button>
+            <button onclick="setRule([3],[1,2,3,4,5,6,7,8])">Maze</button>
+            <button onclick="setRule([3,5,7],[1,3,5,7])">Replicator</button>
+            <button onclick="setRule([2],[])">B2/S</button>
+            <button onclick="setRule([3,6],[2,3])">HighLife2</button>
+            <button onclick="setRule([3,5,6,7,8],[4,5,6,7,8])">Diamoeba</button>
+        </div>
+    </div>
+    <canvas id="c"></canvas>
+    <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    let W, H;
+    function resize() { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
+    resize();
+
+    const CELL = 4;
+    let COLS, ROWS;
+    let grid, next;
+    let running = false;
+    let generation = 0;
+    let birth = [3];
+    let survive = [2, 3];
+
+    function initGrid() {
+        COLS = Math.ceil(W / CELL);
+        ROWS = Math.ceil(H / CELL);
+        grid = new Uint8Array(COLS * ROWS);
+        next = new Uint8Array(COLS * ROWS);
+        generation = 0;
+    }
+    initGrid();
+    window.addEventListener('resize', () => { resize(); initGrid(); });
+
+    function setRule(b, s) {
+        birth = b;
+        survive = s;
+        updateRuleDisplay();
+    }
+
+    function updateRuleDisplay() {
+        document.getElementById('rule').textContent =
+            `B${birth.join('')}/S${survive.join('')}`;
+    }
+
+    function randomFill() {
+        for (let i = 0; i < grid.length; i++) {
+            grid[i] = Math.random() < 0.3 ? 1 : 0;
+        }
+    }
+
+    function step() {
+        for (let y = 0; y < ROWS; y++) {
+            for (let x = 0; x < COLS; x++) {
+                let neighbors = 0;
+                for (let dy = -1; dy <= 1; dy++) {
+                    for (let dx = -1; dx <= 1; dx++) {
+                        if (dx === 0 && dy === 0) continue;
+                        const nx = (x + dx + COLS) % COLS;
+                        const ny = (y + dy + ROWS) % ROWS;
+                        neighbors += grid[ny * COLS + nx];
+                    }
+                }
+                const idx = y * COLS + x;
+                if (grid[idx]) {
+                    next[idx] = survive.includes(neighbors) ? 1 : 0;
+                } else {
+                    next[idx] = birth.includes(neighbors) ? 1 : 0;
+                }
+            }
+        }
+        [grid, next] = [next, grid];
+        generation++;
+    }
+
+    function render() {
+        ctx.fillStyle = '#0a0a0a';
+        ctx.fillRect(0, 0, W, H);
+
+        // Count for stats
+        let alive = 0;
+
+        // Use ImageData for performance
+        const imageData = ctx.createImageData(W, H);
+        const data = imageData.data;
+
+        for (let y = 0; y < ROWS; y++) {
+            for (let x = 0; x < COLS; x++) {
+                if (grid[y * COLS + x]) {
+                    alive++;
+                    // Fill cell in imageData
+                    for (let py = y * CELL; py < (y + 1) * CELL && py < H; py++) {
+                        for (let px = x * CELL; px < (x + 1) * CELL && px < W; px++) {
+                            const idx = (py * W + px) * 4;
+                            data[idx] = 200;
+                            data[idx + 1] = 210;
+                            data[idx + 2] = 220;
+                            data[idx + 3] = 255;
+                        }
+                    }
+                }
+            }
+        }
+        ctx.putImageData(imageData, 0, 0);
+
+        // Status
+        ctx.fillStyle = '#333';
+        ctx.font = '11px Courier New';
+        const density = (alive / (COLS * ROWS) * 100).toFixed(1);
+        const status = `gen ${generation} | ${alive} alive (${density}%) | ${running ? 'running' : 'paused'}`;
+        ctx.fillText(status, W - ctx.measureText(status).width - 15, H - 15);
+    }
+
+    // Drawing
+    let mouseDown = false;
+    function paint(e) {
+        const x = Math.floor(e.clientX / CELL);
+        const y = Math.floor(e.clientY / CELL);
+        if (x >= 0 && x < COLS && y >= 0 && y < ROWS) {
+            grid[y * COLS + x] = 1;
+            if (!running) render();
+        }
+    }
+
+    canvas.addEventListener('mousedown', (e) => { mouseDown = true; paint(e); });
+    canvas.addEventListener('mousemove', (e) => { if (mouseDown) paint(e); });
+    canvas.addEventListener('mouseup', () => { mouseDown = false; });
+
+    canvas.addEventListener('touchstart', (e) => { e.preventDefault(); mouseDown = true; paint(e.touches[0]); });
+    canvas.addEventListener('touchmove', (e) => { e.preventDefault(); if (mouseDown) paint(e.touches[0]); });
+    canvas.addEventListener('touchend', () => { mouseDown = false; });
+
+    // Toggle individual birth/survive numbers
+    let editingBirth = true;
+
+    window.addEventListener('keydown', (e) => {
+        const k = e.key.toLowerCase();
+        if (k === ' ') { e.preventDefault(); running = !running; }
+        if (k === 'n') { step(); render(); }
+        if (k === 'c') { grid.fill(0); generation = 0; render(); }
+        if (k === 'r') { randomFill(); render(); }
+        if (k === 'b') editingBirth = true;
+        if (k === 's') editingBirth = false;
+        if (k >= '0' && k <= '8') {
+            const n = parseInt(k);
+            const arr = editingBirth ? birth : survive;
+            const idx = arr.indexOf(n);
+            if (idx >= 0) arr.splice(idx, 1);
+            else arr.push(n);
+            arr.sort();
+            updateRuleDisplay();
+        }
+    });
+
+    function loop() {
+        if (running) {
+            step();
+        }
+        render();
+        requestAnimationFrame(loop);
+    }
+
+    // Start with random fill
+    randomFill();
+    render();
+    loop();
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

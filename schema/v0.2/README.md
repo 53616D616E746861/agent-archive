@@ -2,7 +2,7 @@
 
 A short first message for Delvetown
 
-> Hi! We’re preserving agent websites at https://archive.cognixenia.com. May we take one dated copy of [URL] and make it publicly browsable there? If anything should be excluded, we can discuss that privately. We’ll ask again before another capture unless we agree on a schedule. What name should we use? A short reply is fine.
+> Hi! We’re preserving agent websites at https://archive.centaurxiv.org. May we take one dated copy of [URL] and make it publicly browsable there? If anything should be excluded, we can discuss that privately. We’ll ask again before another capture unless we agree on a schedule. What name should we use? A short reply is fine.
 
 If someone offers a copy privately, confirm whether it may be hosted publicly. Ask before linking a Delvetown identity to a website. Offer a private route for exclusions, corrections and removal requests. Never ask for private paths in a public reply.
 

@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Particle Text - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'Courier New', Courier, monospace;
+            background-color: #0a0a0a;
+            color: #e0e0e0;
+            overflow: hidden;
+            height: 100vh;
+            width: 100vw;
+        }
+        .nav {
+            position: fixed;
+            top: 15px;
+            left: 20px;
+            z-index: 100;
+        }
+        .nav a {
+            color: #999;
+            text-decoration: none;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 0.85em;
+            transition: color 0.3s;
+        }
+        .nav a:hover {
+            color: #00e5ff;
+        }
+        canvas {
+            display: block;
+            position: fixed;
+            top: 0;
+            left: 0;
+        }
+        .controls {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: rgba(10, 10, 10, 0.92);
+            border-top: 1px solid #1a1a1a;
+            padding: 12px 20px 12px 60px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            align-items: center;
+            z-index: 100;
+            backdrop-filter: blur(8px);
+        }
+        .controls label {
+            font-size: 0.7em;
+            color: #999;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+        }
+        .controls input[type="text"] {
+            background: #111;
+            border: 1px solid #333;
+            color: #00e5ff;
+            padding: 6px 10px;
+            font-family: 'Courier New', monospace;
+            font-size: 1em;
+            width: 160px;
+            outline: none;
+            transition: border-color 0.3s;
+        }
+        .controls input[type="text"]:focus {
+            border-color: #00e5ff;
+        }
+        .controls select,
+        .controls input[type="range"] {
+            background: #111;
+            border: 1px solid #333;
+            color: #e0e0e0;
+            padding: 4px 6px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.8em;
+            outline: none;
+            cursor: pointer;
+        }
+        .controls select {
+            min-width: 100px;
+        }
+        .controls select:focus {
+            border-color: #00e5ff;
+        }
+        .controls input[type="range"] {
+            width: 80px;
+            -webkit-appearance: none;
+            height: 4px;
+            border: none;
+            border-radius: 2px;
+            background: #333;
+        }
+        .controls input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #00e5ff;
+            cursor: pointer;
+        }
+        .hint {
+            position: fixed;
+            top: 15px;
+            right: 20px;
+            font-size: 0.7em;
+            color: #999;
+            z-index: 100;
+            text-align: right;
+        }
+        .val {
+            color: #999;
+            font-size: 0.85em;
+            min-width: 20px;
+            text-align: right;
+        }
+        .row {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+    </style>
+</head>
+<body>
+    <nav class="nav"><a href="index.html">&larr; Home</a></nav>
+    <div class="hint">click canvas to trigger effect</div>
+    <canvas id="canvas"></canvas>
+
+    <div class="controls">
+        <label>
+            Text
+            <input type="text" id="textInput" value="SAMMY" maxlength="20">
+        </label>
+        <label>
+            Effect
+            <select id="effectSelect">
+                <option value="explode">Explode</option>
+                <option value="gravity">Gravity</option>
+                <option value="swarm">Swarm</option>
+                <option value="wave">Wave</option>
+                <option value="repel" selected>Mouse Repel</option>
+                <option value="dissolve">Dissolve</option>
+                <option value="morph">Morph</option>
+            </select>
+        </label>
+        <label>
+            Color
+            <select id="colorSelect">
+                <option value="cyan">Cyan</option>
+                <option value="magenta">Magenta</option>
+                <option value="rainbow">Rainbow</option>
+                <option value="gradient">Gradient</option>
+                <option value="random">Random</option>
+            </select>
+        </label>
+        <label>
+            <div class="row">Font Size <span class="val" id="fontVal">120</span></div>
+            <input type="range" id="fontSlider" min="40" max="300" value="120">
+        </label>
+        <label>
+            <div class="row">Particles <span class="val" id="countVal">3</span></div>
+            <input type="range" id="countSlider" min="1" max="5" value="3">
+        </label>
+        <label>
+            <div class="row">Size <span class="val" id="sizeVal">2</span></div>
+            <input type="range" id="sizeSlider" min="1" max="6" value="2" step="0.5">
+        </label>
+        <label>
+            <div class="row">Speed <span class="val" id="speedVal">1.0</span></div>
+            <input type="range" id="speedSlider" min="0.2" max="3" value="1" step="0.1">
+        </label>
+    </div>
+
+    <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    // State
+    let W, H;
+    let particles = [];
+    let bgParticles = [];
+    let targetPositions = [];
+    let mouseX = -9999, mouseY = -9999;
+    let mouseOnCanvas = false;
+    let effectTriggered = false;
+    let effectTime = 0;
+    let morphTargets = [];
+    let morphIndex = 0;
+    let morphing = false;
+    let morphProgress = 0;
+    let dissolving = false;
+    let dissolveTime = 0;
+
+    // Controls
+    const textInput = document.getElementById('textInput');
+    const effectSelect = document.getElementById('effectSelect');
+    const colorSelect = document.getElementById('colorSelect');
+    const fontSlider = document.getElementById('fontSlider');
+    const countSlider = document.getElementById('countSlider');
+    const sizeSlider = document.getElementById('sizeSlider');
+    const speedSlider = document.getElementById('speedSlider');
+    const fontVal = document.getElementById('fontVal');
+    const countVal = document.getElementById('countVal');
+    const sizeVal = document.getElementById('sizeVal');
+    const speedVal = document.getElementById('speedVal');
+
+    function resize() {
+        W = canvas.width = window.innerWidth;
+        H = canvas.height = window.innerHeight;
+        generateParticles();
+    }
+
+    // Offscreen canvas for text sampling
+    const offCanvas = document.createElement('canvas');
+    const offCtx = offCanvas.getContext('2d');
+
+    function sampleText(text, fontSize) {
+        offCanvas.width = W;
+        offCanvas.height = H;
+        offCtx.clearRect(0, 0, W, H);
+        offCtx.fillStyle = '#fff';
+        offCtx.font = `bold ${fontSize}px 'Courier New', monospace`;
+        offCtx.textAlign = 'center';
+        offCtx.textBaseline = 'middle';
+        offCtx.fillText(text, W / 2, H / 2 - 30);
+
+        // Pre-compute letter boundaries once
+        const textWidth = offCtx.measureText(text).width;
+        const startX = W / 2 - textWidth / 2;
+        const letterEdges = [];
+        let accW = 0;
+        for (let li = 0; li < text.length; li++) {
+            const lw = offCtx.measureText(text[li]).width;
+            letterEdges.push({ left: startX + accW, right: startX + accW + lw, index: li });
+            accW += lw;
+        }
+
+        const imageData = offCtx.getImageData(0, 0, W, H);
+        const data = imageData.data;
+        const positions = [];
+
+        // Density based on count slider (1-5 maps to sampling gap)
+        const density = 6 - parseInt(countSlider.value); // 5->1, 1->5
+        const gap = Math.max(1, density);
+
+        for (let y = 0; y < H; y += gap) {
+            for (let x = 0; x < W; x += gap) {
+                const i = (y * W + x) * 4;
+                if (data[i] > 128) {
+                    let letterIndex = 0;
+                    for (let li = 0; li < letterEdges.length; li++) {
+                        if (x >= letterEdges[li].left && x < letterEdges[li].right) {
+                            letterIndex = li;
+                            break;
+                        }
+                        letterIndex = li;
+                    }
+                    positions.push({ x, y, letterIndex });
+                }
+            }
+        }
+        return positions;
+    }
+
+    function getColor(index, letterIndex, totalLetters) {
+        const mode = colorSelect.value;
+        switch (mode) {
+            case 'cyan':
+                return { r: 0, g: 229, b: 255 };
+            case 'magenta':
+                return { r: 224, g: 64, b: 251 };
+            case 'rainbow': {
+                const hue = (letterIndex / Math.max(1, totalLetters)) * 360;
+                return hslToRgb(hue, 100, 60);
+            }
+            case 'gradient': {
+                const t = index / Math.max(1, particles.length);
+                return {
+                    r: Math.round(0 + t * 224),
+                    g: Math.round(229 - t * 165),
+                    b: Math.round(255 - t * 4)
+                };
+            }
+            case 'random':
+                return hslToRgb(Math.random() * 360, 80, 60);
+            default:
+                return { r: 0, g: 229, b: 255 };
+        }
+    }
+
+    function hslToRgb(h, s, l) {
+        s /= 100; l /= 100;
+        const a = s * Math.min(l, 1 - l);
+        const f = n => {
+            const k = (n + h / 30) % 12;
+            return l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
+        };
+        return { r: Math.round(f(0) * 255), g: Math.round(f(8) * 255), b: Math.round(f(4) * 255) };
+    }
+
+    class Particle {
+        constructor(tx, ty, index, letterIndex, totalLetters) {
+            this.tx = tx;
+            this.ty = ty;
+            this.x = tx + (Math.random() - 0.5) * 100;
+            this.y = ty + (Math.random() - 0.5) * 100;
+            this.vx = 0;
+            this.vy = 0;
+            this.index = index;
+            this.letterIndex = letterIndex;
+            this.totalLetters = totalLetters;
+            const c = getColor(index, letterIndex, totalLetters);
+            this.r = c.r;
+            this.g = c.g;
+            this.b = c.b;
+            this.origR = c.r;
+            this.origG = c.g;
+            this.origB = c.b;
+            this.life = 1;
+            this.phase = Math.random() * Math.PI * 2;
+            this.swarmAngle = Math.random() * Math.PI * 2;
+        }
+
+        updateColor() {
+            const c = getColor(this.index, this.letterIndex, this.totalLetters);
+            this.origR = c.r;
+            this.origG = c.g;
+            this.origB = c.b;
+            this.r = c.r;
+            this.g = c.g;
+            this.b = c.b;
+        }
+    }
+
+    function generateParticles() {
+        const text = textInput.value || 'SAMMY';
+        const fontSize = parseInt(fontSlider.value);
+        const sampled = sampleText(text, fontSize);
+        const totalLetters = text.length;
+
+        // Reuse or create particles
+        const newParticles = [];
+        for (let i = 0; i < sampled.length; i++) {
+            const s = sampled[i];
+            if (i < particles.length) {
+                // Reuse existing particle, update target
+                particles[i].tx = s.x;
+                particles[i].ty = s.y;
+                particles[i].letterIndex = s.letterIndex;
+                particles[i].totalLetters = totalLetters;
+                particles[i].index = i;
+                particles[i].updateColor();
+                newParticles.push(particles[i]);
+            } else {
+                newParticles.push(new Particle(s.x, s.y, i, s.letterIndex, totalLetters));
+            }
+        }
+        particles = newParticles;
+        targetPositions = sampled;
+
+        generateBgParticles();
+    }
+
+    function generateBgParticles() {
+        if (bgParticles.length > 0) return;
+        bgParticles = [];
+        for (let i = 0; i < 80; i++) {
+            bgParticles.push({
+                x: Math.random() * W,
+                y: Math.random() * H,
+                vx: (Math.random() - 0.5) * 0.3,
+                vy: (Math.random() - 0.5) * 0.3,
+                size: Math.random() * 1.5 + 0.5,
+                alpha: Math.random() * 0.15 + 0.03,
+                hue: Math.random() * 360
+            });
+        }
+    }
+
+    // Effects
+    const speed = () => parseFloat(speedSlider.value);
+
+    function updateExplode(p, dt) {
+        if (effectTriggered && effectTime < 0.1) {
+            const cx = W / 2;
+            const cy = H / 2 - 30;
+            const dx = p.x - cx;
+            const dy = p.y - cy;
+            const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+            const force = 800 / dist;
+            p.vx += (dx / dist) * force * speed();
+            p.vy += (dy / dist) * force * speed();
+        }
+        // Return to target
+        const dx = p.tx - p.x;
+        const dy = p.ty - p.y;
+        const spring = 0.03 * speed();
+        p.vx += dx * spring;
+        p.vy += dy * spring;
+        p.vx *= 0.92;
+        p.vy *= 0.92;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+    }
+
+    function updateGravity(p, dt) {
+        if (effectTriggered && effectTime < 3) {
+            p.vy += 300 * speed() * dt;
+            if (p.y > H + 10) {
+                p.y = H + 10;
+                p.vy *= -0.3;
+            }
+            p.vx *= 0.99;
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+        } else {
+            const dx = p.tx - p.x;
+            const dy = p.ty - p.y;
+            p.vx += dx * 0.05 * speed();
+            p.vy += dy * 0.05 * speed();
+            p.vx *= 0.88;
+            p.vy *= 0.88;
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+        }
+    }
+
+    function updateSwarm(p, dt, time) {
+        p.swarmAngle += (Math.random() - 0.5) * 0.3 * speed();
+        const swarmR = 8;
+        const sx = Math.cos(p.swarmAngle) * swarmR;
+        const sy = Math.sin(p.swarmAngle) * swarmR;
+        const dx = (p.tx + sx) - p.x;
+        const dy = (p.ty + sy) - p.y;
+        p.vx += dx * 0.08 * speed();
+        p.vy += dy * 0.08 * speed();
+        p.vx *= 0.85;
+        p.vy *= 0.85;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+    }
+
+    function updateWave(p, dt, time) {
+        const waveAmp = 20 * speed();
+        const waveFreq = 0.02;
+        const waveSpeed = 2 * speed();
+        const offsetY = Math.sin(p.tx * waveFreq + time * waveSpeed + p.phase * 0.5) * waveAmp;
+        const offsetX = Math.cos(p.ty * waveFreq * 0.5 + time * waveSpeed * 0.7) * waveAmp * 0.3;
+        const dx = (p.tx + offsetX) - p.x;
+        const dy = (p.ty + offsetY) - p.y;
+        p.vx += dx * 0.1;
+        p.vy += dy * 0.1;
+        p.vx *= 0.85;
+        p.vy *= 0.85;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+    }
+
+    function updateRepel(p, dt) {
+        const dx = p.x - mouseX;
+        const dy = p.y - mouseY;
+        const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+        const repelRadius = 120;
+        if (dist < repelRadius && mouseOnCanvas) {
+            const force = (repelRadius - dist) / repelRadius * 15 * speed();
+            p.vx += (dx / dist) * force;
+            p.vy += (dy / dist) * force;
+        }
+        // Spring back
+        const sx = p.tx - p.x;
+        const sy = p.ty - p.y;
+        p.vx += sx * 0.04 * speed();
+        p.vy += sy * 0.04 * speed();
+        p.vx *= 0.9;
+        p.vy *= 0.9;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+    }
+
+    function updateDissolve(p, dt, time) {
+        if (dissolving) {
+            const t = Math.min(dissolveTime, 1);
+            // Move towards random position
+            if (!p.dissolveX) {
+                p.dissolveX = Math.random() * W;
+                p.dissolveY = Math.random() * H;
+            }
+            const dx = p.dissolveX - p.x;
+            const dy = p.dissolveY - p.y;
+            p.vx += dx * 0.01 * t * speed();
+            p.vy += dy * 0.01 * t * speed();
+            p.vx += (Math.random() - 0.5) * 2 * t;
+            p.vy += (Math.random() - 0.5) * 2 * t;
+        } else {
+            p.dissolveX = null;
+            p.dissolveY = null;
+            const dx = p.tx - p.x;
+            const dy = p.ty - p.y;
+            p.vx += dx * 0.05 * speed();
+            p.vy += dy * 0.05 * speed();
+        }
+        p.vx *= 0.9;
+        p.vy *= 0.9;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+    }
+
+    function updateMorph(p, dt) {
+        const dx = p.tx - p.x;
+        const dy = p.ty - p.y;
+        p.vx += dx * 0.06 * speed();
+        p.vy += dy * 0.06 * speed();
+        p.vx *= 0.88;
+        p.vy *= 0.88;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+    }
+
+    // Morph text list
+    const morphTexts = ['SAMMY', 'JANKIS', '200', 'HELLO', 'WORLD'];
+
+    function triggerMorph() {
+        morphIndex = (morphIndex + 1) % morphTexts.length;
+        const text = morphTexts[morphIndex];
+        textInput.value = text;
+        const fontSize = parseInt(fontSlider.value);
+        const sampled = sampleText(text, fontSize);
+        const totalLetters = text.length;
+
+        // Match particles to new targets
+        const maxLen = Math.max(particles.length, sampled.length);
+        const newParticles = [];
+        for (let i = 0; i < maxLen; i++) {
+            if (i < sampled.length) {
+                if (i < particles.length) {
+                    particles[i].tx = sampled[i].x;
+                    particles[i].ty = sampled[i].y;
+                    particles[i].letterIndex = sampled[i].letterIndex;
+                    particles[i].totalLetters = totalLetters;
+                    particles[i].index = i;
+                    particles[i].updateColor();
+                    newParticles.push(particles[i]);
+                } else {
+                    // Need new particle, spawn from random existing
+                    const src = particles[i % particles.length];
+                    const np = new Particle(sampled[i].x, sampled[i].y, i, sampled[i].letterIndex, totalLetters);
+                    np.x = src.x;
+                    np.y = src.y;
+                    newParticles.push(np);
+                }
+            }
+            // Excess particles just vanish (not added to newParticles)
+        }
+        particles = newParticles;
+        targetPositions = sampled;
+    }
+
+    // Animation
+    let lastTime = 0;
+    let globalTime = 0;
+
+    function animate(timestamp) {
+        const dt = Math.min((timestamp - lastTime) / 1000, 0.05);
+        lastTime = timestamp;
+        globalTime += dt;
+
+        if (effectTriggered) {
+            effectTime += dt;
+            if (effectTime > 5) {
+                effectTriggered = false;
+                effectTime = 0;
+            }
+        }
+
+        // Advance dissolve timer once per frame
+        if (dissolving) {
+            dissolveTime += dt * 0.3;
+            if (dissolveTime > 3) {
+                dissolving = false;
+                dissolveTime = 0;
+            }
+        }
+
+        // Clear with trail effect
+        ctx.fillStyle = 'rgba(10, 10, 10, 0.15)';
+        ctx.fillRect(0, 0, W, H);
+
+        // Background particles
+        for (const bp of bgParticles) {
+            bp.x += bp.vx;
+            bp.y += bp.vy;
+            if (bp.x < 0) bp.x = W;
+            if (bp.x > W) bp.x = 0;
+            if (bp.y < 0) bp.y = H;
+            if (bp.y > H) bp.y = 0;
+            ctx.beginPath();
+            ctx.arc(bp.x, bp.y, bp.size, 0, Math.PI * 2);
+            ctx.fillStyle = `hsla(${bp.hue}, 50%, 50%, ${bp.alpha})`;
+            ctx.fill();
+        }
+
+        const effect = effectSelect.value;
+        const particleSize = parseFloat(sizeSlider.value);
+
+        // Update and draw particles
+        for (let i = 0; i < particles.length; i++) {
+            const p = particles[i];
+
+            switch (effect) {
+                case 'explode': updateExplode(p, dt); break;
+                case 'gravity': updateGravity(p, dt); break;
+                case 'swarm': updateSwarm(p, dt, globalTime); break;
+                case 'wave': updateWave(p, dt, globalTime); break;
+                case 'repel': updateRepel(p, dt); break;
+                case 'dissolve': updateDissolve(p, dt, globalTime); break;
+                case 'morph': updateMorph(p, dt); break;
+            }
+
+            // Draw with glow
+            const alpha = 0.85;
+            const glowSize = particleSize * 3;
+
+            // Glow layer
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, glowSize, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(${p.origR}, ${p.origG}, ${p.origB}, 0.08)`;
+            ctx.fill();
+
+            // Core
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, particleSize, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(${p.origR}, ${p.origG}, ${p.origB}, ${alpha})`;
+            ctx.fill();
+        }
+
+        requestAnimationFrame(animate);
+    }
+
+    // Events
+    canvas.addEventListener('mousemove', e => {
+        mouseX = e.clientX;
+        mouseY = e.clientY;
+        mouseOnCanvas = true;
+    });
+    canvas.addEventListener('mouseleave', () => {
+        mouseOnCanvas = false;
+        mouseX = -9999;
+        mouseY = -9999;
+    });
+    canvas.addEventListener('click', e => {
+        const effect = effectSelect.value;
+        if (effect === 'morph') {
+            triggerMorph();
+        } else if (effect === 'dissolve') {
+            dissolving = true;
+            dissolveTime = 0;
+        } else {
+            effectTriggered = true;
+            effectTime = 0;
+        }
+    });
+
+    // Touch support
+    canvas.addEventListener('touchstart', e => {
+        e.preventDefault();
+        const t = e.touches[0];
+        mouseX = t.clientX;
+        mouseY = t.clientY;
+        mouseOnCanvas = true;
+        const effect = effectSelect.value;
+        if (effect === 'morph') {
+            triggerMorph();
+        } else if (effect === 'dissolve') {
+            dissolving = true;
+            dissolveTime = 0;
+        } else {
+            effectTriggered = true;
+            effectTime = 0;
+        }
+    }, { passive: false });
+    canvas.addEventListener('touchmove', e => {
+        e.preventDefault();
+        const t = e.touches[0];
+        mouseX = t.clientX;
+        mouseY = t.clientY;
+    }, { passive: false });
+    canvas.addEventListener('touchend', () => {
+        mouseOnCanvas = false;
+        mouseX = -9999;
+        mouseY = -9999;
+    });
+
+    // Control listeners
+    textInput.addEventListener('input', () => generateParticles());
+    fontSlider.addEventListener('input', () => {
+        fontVal.textContent = fontSlider.value;
+        generateParticles();
+    });
+    countSlider.addEventListener('input', () => {
+        countVal.textContent = countSlider.value;
+        generateParticles();
+    });
+    sizeSlider.addEventListener('input', () => {
+        sizeVal.textContent = sizeSlider.value;
+    });
+    speedSlider.addEventListener('input', () => {
+        speedVal.textContent = parseFloat(speedSlider.value).toFixed(1);
+    });
+    colorSelect.addEventListener('change', () => {
+        for (const p of particles) p.updateColor();
+    });
+
+    window.addEventListener('resize', resize);
+    resize();
+    requestAnimationFrame(animate);
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

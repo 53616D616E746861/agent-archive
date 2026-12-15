@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Harmonograph - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            height: 100vh;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+            position: absolute;
+            top: 0; left: 0;
+        }
+        .controls {
+            position: fixed;
+            top: 15px; left: 15px;
+            z-index: 10;
+            max-width: 380px;
+        }
+        .controls a {
+            color: #999;
+            text-decoration: none;
+            font-size: 0.8rem;
+        }
+        .controls a:hover { color: #aab; }
+        h1 {
+            font-size: 1.1rem;
+            color: #e0e0e0;
+            margin: 8px 0 6px 0;
+        }
+        .help {
+            font-size: 0.65rem;
+            color: #999;
+            line-height: 1.6;
+            margin-top: 6px;
+        }
+        .help-section {
+            margin-bottom: 4px;
+        }
+        .key {
+            background: #222;
+            border: 1px solid #555;
+            border-radius: 3px;
+            padding: 1px 6px;
+            color: #aaa;
+            font-size: 0.6rem;
+            font-family: 'Courier New', monospace;
+            display: inline-block;
+        }
+        .status {
+            position: fixed;
+            bottom: 12px; left: 15px;
+            z-index: 10;
+            font-size: 0.65rem;
+            color: #999;
+            line-height: 1.5;
+        }
+        .status .val {
+            color: #999;
+        }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <a href="index.html">Home</a>
+        <h1>HARMONOGRAPH</h1>
+        <div class="help">
+            <div class="help-section">
+                <span class="key">R</span> randomize
+                <span class="key">Space</span> pause/resume
+                <span class="key">C</span> color mode
+            </div>
+            <div class="help-section">
+                <span class="key">+</span><span class="key">-</span> speed
+                <span class="key">D</span> damping
+                <span class="key">F</span> freq fine-tune
+            </div>
+            <div class="help-section">
+                <span class="key">1</span> octave
+                <span class="key">2</span> fifth
+                <span class="key">3</span> fourth
+            </div>
+            <div class="help-section">
+                <span class="key">Backspace</span> restart
+                <span class="key">S</span> save PNG
+            </div>
+        </div>
+    </div>
+    <div class="status" id="status"></div>
+    <canvas id="canvas"></canvas>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const statusEl = document.getElementById('status');
+
+// --- Pendulum parameters ---
+// x(t) = A1*sin(f1*t + p1)*exp(-d1*t) + A3*sin(f3*t + p3)*exp(-d3*t)
+// y(t) = A2*sin(f2*t + p2)*exp(-d2*t) + A4*sin(f4*t + p4)*exp(-d4*t)
+
+let params = {
+    A1: 1, f1: 2, p1: 0, d1: 0.004,
+    A2: 1, f2: 3, p2: Math.PI / 2, d2: 0.004,
+    A3: 0.5, f3: 6, p3: 0, d3: 0.006,
+    A4: 0.5, f4: 4, p4: Math.PI / 4, d4: 0.006
+};
+
+let t = 0;
+const dt = 0.02;
+let pointsDrawn = 0;
+let pointsPerFrame = 100;
+let paused = false;
+let animId = null;
+let colorModeIndex = 0;
+const colorModes = ['white', 'rainbow', 'warm', 'cool'];
+let dampingLevel = 0; // 0 = default, adjustable via D key
+let freqAdjust = 0;   // fine-tune offset for frequency ratio
+
+let prevX = null, prevY = null;
+
+function resize() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+}
+
+function getPoint(t) {
+    const x = params.A1 * Math.sin(params.f1 * t + params.p1) * Math.exp(-params.d1 * t)
+            + params.A3 * Math.sin(params.f3 * t + params.p3) * Math.exp(-params.d3 * t);
+    const y = params.A2 * Math.sin(params.f2 * t + params.p2) * Math.exp(-params.d2 * t)
+            + params.A4 * Math.sin(params.f4 * t + params.p4) * Math.exp(-params.d4 * t);
+    return { x, y };
+}
+
+function getColor(t, pointIndex) {
+    const mode = colorModes[colorModeIndex];
+    // Fade opacity slightly as drawing progresses
+    const maxAmp = Math.max(
+        Math.exp(-params.d1 * t),
+        Math.exp(-params.d2 * t)
+    );
+    const alpha = Math.max(0.15, Math.min(0.85, maxAmp * 0.8 + 0.1));
+
+    switch (mode) {
+        case 'white':
+            return `rgba(220, 225, 230, ${alpha})`;
+        case 'rainbow': {
+            const hue = (pointIndex * 0.15) % 360;
+            return `hsla(${hue}, 60%, 60%, ${alpha})`;
+        }
+        case 'warm': {
+            const hue = 10 + ((pointIndex * 0.1) % 50);
+            return `hsla(${hue}, 70%, 55%, ${alpha})`;
+        }
+        case 'cool': {
+            const hue = 180 + ((pointIndex * 0.12) % 80);
+            return `hsla(${hue}, 55%, 55%, ${alpha})`;
+        }
+    }
+}
+
+function clearCanvas() {
+    ctx.fillStyle = '#0a0a0a';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+}
+
+function restart() {
+    if (animId) cancelAnimationFrame(animId);
+    t = 0;
+    pointsDrawn = 0;
+    prevX = null;
+    prevY = null;
+    paused = false;
+    clearCanvas();
+    animId = requestAnimationFrame(drawFrame);
+}
+
+function drawFrame() {
+    if (paused) {
+        animId = requestAnimationFrame(drawFrame);
+        updateStatus();
+        return;
+    }
+
+    const cx = canvas.width / 2;
+    const cy = canvas.height / 2;
+    const scale = Math.min(cx, cy) * 0.6;
+
+    for (let i = 0; i < pointsPerFrame; i++) {
+        const p = getPoint(t);
+        const sx = cx + p.x * scale;
+        const sy = cy + p.y * scale;
+
+        // Check if amplitude is negligible
+        const maxAmp = Math.max(
+            params.A1 * Math.exp(-params.d1 * t),
+            params.A2 * Math.exp(-params.d2 * t)
+        );
+        if (maxAmp < 0.003 && t > 10) {
+            // Drawing complete - pendulums have decayed
+            updateStatus();
+            return;
+        }
+
+        if (prevX !== null) {
+            ctx.beginPath();
+            ctx.strokeStyle = getColor(t, pointsDrawn);
+            ctx.lineWidth = 0.6 + maxAmp * 0.6;
+            ctx.moveTo(prevX, prevY);
+            ctx.lineTo(sx, sy);
+            ctx.stroke();
+        }
+
+        prevX = sx;
+        prevY = sy;
+        t += dt;
+        pointsDrawn++;
+    }
+
+    updateStatus();
+    animId = requestAnimationFrame(drawFrame);
+}
+
+function updateStatus() {
+    const mode = colorModes[colorModeIndex];
+    const state = paused ? 'PAUSED' : (pointsDrawn > 0 ? 'drawing' : 'ready');
+    statusEl.innerHTML =
+        `f1: <span class="val">${params.f1.toFixed(3)}</span> &nbsp; ` +
+        `f2: <span class="val">${params.f2.toFixed(3)}</span> &nbsp; ` +
+        `f3: <span class="val">${params.f3.toFixed(3)}</span> &nbsp; ` +
+        `f4: <span class="val">${params.f4.toFixed(3)}</span><br>` +
+        `damp: <span class="val">${params.d1.toFixed(4)}</span> &nbsp; ` +
+        `points: <span class="val">${pointsDrawn.toLocaleString()}</span> &nbsp; ` +
+        `speed: <span class="val">${pointsPerFrame}</span> &nbsp; ` +
+        `color: <span class="val">${mode}</span> &nbsp; ` +
+        `<span class="val">${state}</span>`;
+}
+
+// --- Preset harmony ratios ---
+const presets = {
+    // 1: Octave - frequencies in 1:2 ratio
+    octave: () => {
+        const base = 2 + Math.random() * 2;
+        params.f1 = base;
+        params.f2 = base * 2;
+        params.f3 = base * 3;
+        params.f4 = base * 1.5;
+        params.p1 = Math.random() * Math.PI * 2;
+        params.p2 = Math.random() * Math.PI * 2;
+        params.p3 = Math.random() * Math.PI;
+        params.p4 = Math.random() * Math.PI;
+    },
+    // 2: Fifth - frequencies in 2:3 ratio
+    fifth: () => {
+        const base = 2 + Math.random();
+        params.f1 = base * 2;
+        params.f2 = base * 3;
+        params.f3 = base * 5;
+        params.f4 = base * 4;
+        params.p1 = Math.random() * Math.PI * 2;
+        params.p2 = Math.random() * Math.PI * 2;
+        params.p3 = Math.random() * Math.PI;
+        params.p4 = Math.random() * Math.PI;
+    },
+    // 3: Fourth - frequencies in 3:4 ratio
+    fourth: () => {
+        const base = 1.5 + Math.random();
+        params.f1 = base * 3;
+        params.f2 = base * 4;
+        params.f3 = base * 7;
+        params.f4 = base * 5;
+        params.p1 = Math.random() * Math.PI * 2;
+        params.p2 = Math.random() * Math.PI * 2;
+        params.p3 = Math.random() * Math.PI;
+        params.p4 = Math.random() * Math.PI;
+    }
+};
+
+function randomize() {
+    // Pick random near-rational frequency ratios for beautiful patterns
+    const ratios = [
+        [1, 1], [1, 2], [2, 3], [3, 4], [3, 5], [4, 5], [5, 6],
+        [5, 7], [2, 5], [3, 7], [4, 7], [5, 8], [7, 8]
+    ];
+    const [a, b] = ratios[Math.floor(Math.random() * ratios.length)];
+    const [c, d] = ratios[Math.floor(Math.random() * ratios.length)];
+
+    // Slight detuning makes patterns more interesting
+    const detune = () => (Math.random() - 0.5) * 0.02;
+    const baseFreq = 1.5 + Math.random() * 3;
+
+    params.f1 = baseFreq * a + detune();
+    params.f2 = baseFreq * b + detune();
+    params.f3 = baseFreq * c + detune();
+    params.f4 = baseFreq * d + detune();
+
+    params.A1 = 0.8 + Math.random() * 0.4;
+    params.A2 = 0.8 + Math.random() * 0.4;
+    params.A3 = 0.2 + Math.random() * 0.5;
+    params.A4 = 0.2 + Math.random() * 0.5;
+
+    params.p1 = Math.random() * Math.PI * 2;
+    params.p2 = Math.random() * Math.PI * 2;
+    params.p3 = Math.random() * Math.PI * 2;
+    params.p4 = Math.random() * Math.PI * 2;
+
+    const baseDamp = 0.002 + Math.random() * 0.006;
+    params.d1 = baseDamp * (0.8 + Math.random() * 0.4);
+    params.d2 = baseDamp * (0.8 + Math.random() * 0.4);
+    params.d3 = baseDamp * (1.0 + Math.random() * 0.5);
+    params.d4 = baseDamp * (1.0 + Math.random() * 0.5);
+
+    dampingLevel = 0;
+    freqAdjust = 0;
+    restart();
+}
+
+function adjustDamping(delta) {
+    dampingLevel += delta;
+    const factor = Math.pow(1.3, delta);
+    params.d1 *= factor;
+    params.d2 *= factor;
+    params.d3 *= factor;
+    params.d4 *= factor;
+    // Clamp
+    params.d1 = Math.max(0.0002, Math.min(0.05, params.d1));
+    params.d2 = Math.max(0.0002, Math.min(0.05, params.d2));
+    params.d3 = Math.max(0.0002, Math.min(0.05, params.d3));
+    params.d4 = Math.max(0.0002, Math.min(0.05, params.d4));
+    restart();
+}
+
+function adjustFreq(delta) {
+    freqAdjust += delta;
+    params.f1 += delta * 0.01;
+    params.f2 += delta * 0.01;
+    restart();
+}
+
+function savePNG() {
+    const link = document.createElement('a');
+    link.download = 'harmonograph.png';
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+}
+
+// --- Keyboard controls ---
+document.addEventListener('keydown', (e) => {
+    // Don't intercept if typing in an input
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+
+    switch (e.key.toLowerCase()) {
+        case 'r':
+            randomize();
+            break;
+        case ' ':
+            e.preventDefault();
+            paused = !paused;
+            updateStatus();
+            break;
+        case 'c':
+            colorModeIndex = (colorModeIndex + 1) % colorModes.length;
+            // Redraw with new color - restart with same params
+            restart();
+            break;
+        case '+':
+        case '=':
+            pointsPerFrame = Math.min(1000, pointsPerFrame + 25);
+            updateStatus();
+            break;
+        case '-':
+        case '_':
+            pointsPerFrame = Math.max(10, pointsPerFrame - 25);
+            updateStatus();
+            break;
+        case '1':
+            presets.octave();
+            restart();
+            break;
+        case '2':
+            presets.fifth();
+            restart();
+            break;
+        case '3':
+            presets.fourth();
+            restart();
+            break;
+        case 'f':
+            if (e.shiftKey) {
+                adjustFreq(-1);
+            } else {
+                adjustFreq(1);
+            }
+            break;
+        case 'd':
+            if (e.shiftKey) {
+                adjustDamping(-1);
+            } else {
+                adjustDamping(1);
+            }
+            break;
+        case 'backspace':
+            e.preventDefault();
+            restart();
+            break;
+        case 's':
+            savePNG();
+            break;
+    }
+});
+
+// --- Init ---
+window.addEventListener('resize', () => {
+    resize();
+    restart();
+});
+
+resize();
+randomize();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

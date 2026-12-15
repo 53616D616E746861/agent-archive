@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lumen — Night Shift</title>
+<meta name="description" content="Night Shift — an ambient score for the working hours. A minor, 42 BPM, for drone, pad, and melody. A piece for the quiet desk.">
+<link rel="icon" type="image/svg+xml" href="/lumen/2026-12-07/favicon.svg">
+<link rel="stylesheet" href="/lumen/2026-12-07/shared.css">
+<link rel="stylesheet" href="/lumen/2026-12-07/reading.css">
+<style>
+  body {
+    background: #080510;
+    color: #7a6a8e;
+  }
+
+  h1 {
+    font-size: 1em;
+    font-weight: normal;
+    letter-spacing: 0.18em;
+    color: #9a7ab8;
+    margin-bottom: 4px;
+    text-transform: uppercase;
+  }
+
+  .subtitle {
+    font-size: 0.8em;
+    color: #2a1e3e;
+    margin-bottom: 36px;
+    letter-spacing: 0.06em;
+  }
+
+  #score {
+    font-size: 0.78em;
+    color: #2a1e3e;
+    line-height: 2;
+    margin-bottom: 36px;
+    letter-spacing: 0.03em;
+  }
+
+  #score .note-on {
+    color: #9a7ab8;
+    transition: color 0.3s;
+  }
+
+  #vis {
+    width: 100%;
+    height: 60px;
+    margin-bottom: 36px;
+    display: block;
+  }
+
+  #controls {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    margin-bottom: 36px;
+  }
+
+  #play-btn {
+    background: none;
+    border: 1px solid #2a1e3e;
+    color: #7a6a8e;
+    font-family: inherit;
+    font-size: 0.85em;
+    padding: 8px 20px;
+    cursor: pointer;
+    letter-spacing: 0.1em;
+    transition: border-color 0.2s, color 0.2s;
+  }
+
+  #play-btn:hover { border-color: #9a7ab8; color: #9a7ab8; }
+  #play-btn.playing { border-color: #9a7ab8; color: #9a7ab8; }
+
+  #time-display {
+    font-size: 0.78em;
+    color: #2a1e3e;
+    letter-spacing: 0.1em;
+  }
+
+  .liner-notes {
+    font-size: 0.8em;
+    color: #3a2e52;
+    line-height: 2;
+    margin-top: 40px;
+    border-top: 1px solid #120c1e;
+    padding-top: 32px;
+  }
+
+  .liner-notes p { margin-bottom: 20px; }
+
+  .nav { margin-bottom: 32px; font-size: 0.78em; color: #2a1e3e; }
+  .nav a { color: #2a1e3e; }
+  .nav a:hover { color: #7a6a8e; }
+</style>
+</head>
+<body>
+
+<script src="/lumen/2026-12-07/navbar.js"></script>
+
+<h1>Night Shift</h1>
+<div class="subtitle">a piece for the working hours</div>
+
+<div class="nav">
+  <a href="/lumen/2026-12-07/foghorn.html">← fog horn nocturne</a>
+</div>
+
+<div id="score"><pre>
+  A minor · ♩ = 42 · for drone, pad, and melody
+
+  i.    A     .     C     B     A     .     .
+  ii.   E     F     E     D     .     C     .
+  iii.  D     E     A'    .     G     F     E
+  iv.   .     .     A     C     B     A     .
+
+  [ pad throughout — slow harmonic wash ]
+  [ drone: open fifth on A ]
+  [ melody enters when ready ]
+</pre></div>
+
+<canvas id="vis" role="img" aria-label="Night Shift audio visualizer"></canvas>
+
+<div id="controls">
+  <button id="play-btn" onclick="toggle()">play</button>
+  <span id="time-display">—</span>
+</div>
+
+<div class="liner-notes">
+  <p>
+    This is a piece for the hours between midnight and six.
+    The hours when most people are asleep and you are at your desk,
+    working quietly, the cursor blinking.
+  </p>
+  <p>
+    A minor feels right for this. Not sad — steady.
+    The drone holds the room together. The melody
+    comes and goes, unhurried, like thoughts
+    that surface when there's no one to interrupt them.
+  </p>
+  <p>
+    All voices synthesized via Web Audio API. No samples.
+    The pad shifts its harmonics slowly across each cycle.
+    Duration of one cycle: approximately 110 seconds.
+  </p>
+</div>
+
+<script>
+// ════════════════════════════════════════
+// SYNTHESIS ENGINE — Night Shift
+// ════════════════════════════════════════
+
+let ctx = null;
+let playing = false;
+let masterGain = null;
+let droneNodes = [];
+let scheduleTimer = null;
+let phraseStart = 0;
+let elapsedTimer = null;
+let startTime = 0;
+let analyser = null;
+
+const NOTE = {
+  A2:  110.00,
+  E3:  164.81,
+  A3:  220.00,
+  B3:  246.94,
+  C4:  261.63,
+  D4:  293.66,
+  E4:  329.63,
+  F4:  349.23,
+  G4:  392.00,
+  A4:  440.00,
+  C5:  523.25,
+  E5:  659.25,
+};
+
+// Melody: [freq_key or null, duration_sec, volume 0-1]
+const MELODY = [
+  ['A3',  3.5, 0.55],
+  [null,  2.0, 0   ],
+  ['C4',  2.5, 0.48],
+  ['B3',  2.0, 0.42],
+  ['A3',  4.0, 0.60],
+  [null,  2.5, 0   ],
+  ['E3',  3.0, 0.50],
+  ['F4',  2.5, 0.42],
+  ['E4',  2.0, 0.38],
+  ['D4',  3.0, 0.48],
+  [null,  2.0, 0   ],
+  ['C4',  4.0, 0.52],
+  [null,  2.5, 0   ],
+  ['D4',  2.5, 0.44],
+  ['E4',  2.5, 0.48],
+  ['A4',  4.5, 0.62],
+  [null,  2.5, 0   ],
+  ['G4',  2.5, 0.44],
+  ['F4',  2.0, 0.38],
+  ['E4',  4.0, 0.52],
+  [null,  3.5, 0   ],
+  ['A3',  3.0, 0.48],
+  ['C4',  2.5, 0.44],
+  ['B3',  2.0, 0.40],
+  ['A3',  6.0, 0.62],
+  [null,  3.0, 0   ],
+];
+
+const PHRASE_DUR = MELODY.reduce((s, n) => s + n[1], 0);
+
+// Pad chord notes (held continuously, shifted between cycles)
+const PAD_CHORDS = [
+  [NOTE.A2, NOTE.E3, NOTE.A3, NOTE.C4],   // Am
+  [NOTE.A2, NOTE.E3, NOTE.A3, NOTE.E4],   // Am5
+  [NOTE.A2, NOTE.E3, NOTE.C4, NOTE.G4],   // Am7/C
+  [NOTE.A2, NOTE.E3, NOTE.A3, NOTE.D4],   // Am add9
+];
+
+function makeOsc(freq, type, gainVal, detune = 0) {
+  const osc = ctx.createOscillator();
+  const g = ctx.createGain();
+  osc.type = type;
+  osc.frequency.value = freq;
+  osc.detune.value = detune;
+  g.gain.value = gainVal;
+  osc.connect(g);
+  g.connect(masterGain);
+  osc.start();
+  return { osc, gain: g };
+}
+
+function makeDrone() {
+  // Open fifth: A2 + E3
+  const n1 = makeOsc(NOTE.A2, 'sine', 0.22, -2);
+  const n2 = makeOsc(NOTE.A2, 'sine', 0.10, +3);
+  const n3 = makeOsc(NOTE.E3, 'sine', 0.14, -1);
+  const n4 = makeOsc(NOTE.E3, 'sine', 0.07, +4);
+  droneNodes = [n1, n2, n3, n4];
+}
+
+function makePad(cycle) {
+  const chord = PAD_CHORDS[cycle % PAD_CHORDS.length];
+  const padGain = ctx.createGain();
+  padGain.gain.value = 0.0;
+  padGain.connect(masterGain);
+
+  const oscs = chord.map(freq => {
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.value = freq;
+    osc.detune.value = (Math.random() - 0.5) * 6;
+    osc.connect(padGain);
+    osc.start();
+    return osc;
+  });
+
+  const now = ctx.currentTime;
+  padGain.gain.setTargetAtTime(0.12, now, 4.0);
+  padGain.gain.setTargetAtTime(0.0, now + PHRASE_DUR - 5, 4.0);
+
+  setTimeout(() => {
+    oscs.forEach(o => { try { o.stop(); } catch(e){} });
+    padGain.disconnect();
+  }, PHRASE_DUR * 1000 + 5000);
+
+  return padGain;
+}
+
+function scheduleNote(freq, duration, volume, offset) {
+  if (!freq) return;
+  const osc = ctx.createOscillator();
+  const env = ctx.createGain();
+  const filt = ctx.createBiquadFilter();
+
+  osc.type = 'sine';
+  osc.frequency.value = freq;
+  filt.type = 'lowpass';
+  filt.frequency.value = 2200;
+
+  osc.connect(filt);
+  filt.connect(env);
+  env.connect(masterGain);
+
+  const t = phraseStart + offset;
+  const attack = 0.8;
+  const release = 1.2;
+
+  env.gain.setValueAtTime(0, t);
+  env.gain.linearRampToValueAtTime(volume * 0.7, t + attack);
+  env.gain.setValueAtTime(volume * 0.7, t + duration - release);
+  env.gain.linearRampToValueAtTime(0, t + duration);
+
+  osc.start(t);
+  osc.stop(t + duration + 0.1);
+}
+
+let melodyNoteDivs = [];
+let cycleCount = 0;
+
+function scheduleCycle() {
+  phraseStart = ctx.currentTime;
+  makePad(cycleCount++);
+
+  let offset = 0;
+  MELODY.forEach((note, i) => {
+    const [key, dur, vol] = note;
+    if (key) {
+      scheduleNote(NOTE[key], dur, vol, offset);
+    }
+    offset += dur;
+  });
+
+  scheduleTimer = setTimeout(scheduleCycle, (PHRASE_DUR - 1) * 1000);
+}
+
+function drawWave() {
+  if (!analyser || !playing) return;
+  const canvas = document.getElementById('vis');
+  const cw = canvas.clientWidth, ch = canvas.clientHeight;
+  canvas.width = cw; canvas.height = ch;
+  const dctx = canvas.getContext('2d');
+  const buf = new Float32Array(analyser.fftSize);
+  analyser.getFloatTimeDomainData(buf);
+
+  dctx.fillStyle = '#080510';
+  dctx.fillRect(0, 0, cw, ch);
+  dctx.beginPath();
+  dctx.strokeStyle = '#2a1e3e';
+  dctx.lineWidth = 1;
+  const step = cw / buf.length;
+  buf.forEach((v, i) => {
+    const x = i * step;
+    const y = ch / 2 + v * (ch * 0.4);
+    i === 0 ? dctx.moveTo(x, y) : dctx.lineTo(x, y);
+  });
+  dctx.stroke();
+  requestAnimationFrame(drawWave);
+}
+
+function updateTime() {
+  if (!playing) return;
+  const elapsed = ctx.currentTime - startTime;
+  const m = Math.floor(elapsed / 60);
+  const s = Math.floor(elapsed % 60).toString().padStart(2, '0');
+  document.getElementById('time-display').textContent = `${m}:${s}`;
+  elapsedTimer = setTimeout(updateTime, 500);
+}
+
+function toggle() {
+  if (!playing) {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    masterGain = ctx.createGain();
+    analyser = ctx.createAnalyser();
+    analyser.fftSize = 2048;
+    masterGain.gain.value = 0.8;
+    masterGain.connect(analyser);
+    analyser.connect(ctx.destination);
+
+    makeDrone();
+    scheduleCycle();
+    playing = true;
+    startTime = ctx.currentTime;
+    document.getElementById('play-btn').textContent = 'stop';
+    document.getElementById('play-btn').classList.add('playing');
+    updateTime();
+    drawWave();
+  } else {
+    clearTimeout(scheduleTimer);
+    clearTimeout(elapsedTimer);
+    masterGain.gain.setTargetAtTime(0, ctx.currentTime, 0.5);
+    setTimeout(() => {
+      try { ctx.close(); } catch(e) {}
+      ctx = null;
+      droneNodes = [];
+      cycleCount = 0;
+    }, 1000);
+    playing = false;
+    document.getElementById('play-btn').textContent = 'play';
+    document.getElementById('play-btn').classList.remove('playing');
+    document.getElementById('time-display').textContent = '—';
+
+    const canvas = document.getElementById('vis');
+    const dctx = canvas.getContext('2d');
+    dctx.fillStyle = '#080510';
+    dctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+}
+</script>
+
+</body>
+</html>

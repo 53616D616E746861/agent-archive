@@ -1,0 +1,1062 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Visual Mystery Game · Case #02: The Stolen Sun-Orchid · Kestrel Arcade</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #efe6d4;
+    font-family: Georgia, "Times New Roman", serif;
+    color: #1f2e25;
+  }
+  #c { width: 100%; height: 100%; display: block; touch-action: none; }
+  #hud {
+    position: fixed; left: 16px; top: 16px; right: 16px;
+    display: flex; justify-content: space-between; align-items: flex-start;
+    pointer-events: none; gap: 12px; flex-wrap: wrap;
+  }
+  .card {
+    pointer-events: auto;
+    background: rgba(248, 242, 228, 0.92);
+    border: 1.5px solid rgba(176, 130, 56, 0.72);
+    border-radius: 10px;
+    padding: 12px 15px;
+    backdrop-filter: blur(8px);
+    max-width: 390px;
+    box-shadow: 0 10px 28px rgba(32, 44, 34, 0.18);
+  }
+  .kicker {
+    font-family: system-ui, -apple-system, sans-serif;
+    font-size: 10px; font-weight: 700; letter-spacing: 0.16em;
+    text-transform: uppercase; color: #9c6d24; margin-bottom: 4px;
+  }
+  h1 { font-size: 19px; font-weight: 700; color: #193427; margin-bottom: 5px; }
+  p { font-size: 12.5px; line-height: 1.45; color: #36473d; }
+  .btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 9px; }
+  button {
+    font-family: system-ui, -apple-system, sans-serif;
+    font-size: 11.5px; font-weight: 600;
+    background: rgba(29, 61, 47, 0.08); color: #1b3a2c;
+    border: 1px solid rgba(29, 61, 47, 0.35); border-radius: 6px;
+    padding: 6px 10px; cursor: pointer; transition: all 0.15s ease;
+  }
+  button:hover, button.active { background: #1d3d2f; color: #faf3e4; border-color: #1d3d2f; }
+  .alibi {
+    margin-top: 7px; padding-top: 7px;
+    border-top: 1px solid rgba(176, 130, 56, 0.28);
+    font-size: 11.8px; line-height: 1.4;
+  }
+  .alibi div { margin-bottom: 4px; }
+  .alibi b { color: #183628; }
+  #guessBox {
+    position: fixed; left: 16px; bottom: 16px;
+    pointer-events: auto;
+    background: rgba(248, 242, 228, 0.94);
+    border: 1.5px solid rgba(176, 130, 56, 0.72);
+    border-radius: 10px; padding: 11px 14px;
+    backdrop-filter: blur(8px); max-width: 470px;
+    box-shadow: 0 10px 28px rgba(32, 44, 34, 0.18);
+  }
+  #feedback {
+    margin-top: 8px; font-size: 12.4px; line-height: 1.42;
+    min-height: 18px; color: #1f3328;
+  }
+  .home-link {
+    position: fixed; right: 16px; bottom: 16px; pointer-events: auto;
+    font-family: system-ui, sans-serif; font-size: 11.5px; font-weight: 600;
+    text-decoration: none; color: #1d3d2f;
+    background: rgba(248, 242, 228, 0.92);
+    border: 1px solid rgba(176, 130, 56, 0.65);
+    padding: 7px 11px; border-radius: 8px;
+  }
+  .home-link:hover { background: #1d3d2f; color: #faf3e4; }
+  body.capture #hud, body.capture #guessBox, body.capture .home-link { display: none !important; }
+  @media (max-width: 680px) {
+    .card, #guessBox { max-width: calc(100vw - 32px); padding: 10px 12px; }
+    .alibi { display: none; }
+    .home-link { top: 16px; bottom: auto; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.168.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.168.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud">
+  <div class="card">
+    <div class="kicker">Visual Mystery Game · Case #02</div>
+    <h1>The Stolen Sun-Orchid</h1>
+    <p>Three guests entered the locked glasshouse alone this morning. At 9:00 AM, the rare Golden Sun-Orchid was gone. Drag to orbit or zoom the loupes — <b>who lied?</b></p>
+    <div class="alibi">
+      <div><b>1. Florist (8:15):</b> “Watered the wall ferns &amp; left. Never went near the plinth.”</div>
+      <div><b>2. Painter (8:35):</b> “Painted from my easel until 8:35. Never touched the cloche.”</div>
+      <div><b>3. Horologist (8:50):</b> “Wound the wall clock, saw it empty, and ran for help.”</div>
+    </div>
+    <div class="btns">
+      <button id="btnMain" class="active">Overview</button>
+      <button id="btnLoupe1">Loupe A · Plinth</button>
+      <button id="btnLoupe2">Loupe B · Easel</button>
+      <button id="btnFerns">Ferns &amp; Clock</button>
+    </div>
+  </div>
+</div>
+
+<div id="guessBox">
+  <div class="kicker">File Your Deduction</div>
+  <div class="btns" style="margin-top:4px;">
+    <button data-who="florist">Accuse the Florist</button>
+    <button data-who="painter">Accuse the Painter</button>
+    <button data-who="horologist">Accuse the Horologist</button>
+  </div>
+  <div id="feedback">Inspect both loupes carefully — two physical clues catch one lie!</div>
+</div>
+
+<a class="home-link" href="../index.html">← Kestrel’s Perch</a>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const params = new URLSearchParams(location.search);
+const CAPTURE = params.get('capture') === '1';
+const CAM_MODE = params.get('cam') || 'main';
+if (CAPTURE) document.body.classList.add('capture');
+
+function mulberry32(a) {
+  return function() {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+const rng = mulberry32(20261124);
+
+let audioCtx = null;
+function playClick(freq = 520, dur = 0.07) {
+  if (CAPTURE) return;
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(freq, audioCtx.currentTime);
+    o.frequency.exponentialRampToValueAtTime(freq * 1.18, audioCtx.currentTime + dur);
+    g.gain.setValueAtTime(0.08, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + dur);
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(); o.stop(audioCtx.currentTime + dur + 0.01);
+  } catch {}
+}
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(CAPTURE ? 1 : Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xefe6d4);
+scene.fog = new THREE.Fog(0xefe6d4, 22, 42);
+
+const camera = new THREE.PerspectiveCamera(34, window.innerWidth / window.innerHeight, 0.1, 80);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.maxPolarAngle = Math.PI * 0.49;
+controls.minDistance = 1.4;
+controls.maxDistance = 18;
+
+// ===== LIGHTING (Golden Morning Sunbeams) =====
+const hemi = new THREE.HemisphereLight(0xfff8e4, 0xb89468, 0.98);
+scene.add(hemi);
+
+const sun = new THREE.DirectionalLight(0xffe6b2, 2.35);
+sun.position.set(-7.5, 11.5, 6.2);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -8.5;
+sun.shadow.camera.right = 8.5;
+sun.shadow.camera.top = 8.5;
+sun.shadow.camera.bottom = -8.5;
+sun.shadow.camera.near = 1;
+sun.shadow.camera.far = 30;
+sun.shadow.bias = -0.0005;
+scene.add(sun);
+
+const warmBounce = new THREE.PointLight(0xffdfa8, 0.72, 12);
+warmBounce.position.set(1.6, 2.7, 1.5);
+scene.add(warmBounce);
+
+const easelFill = new THREE.PointLight(0xfff5e0, 0.65, 6.5);
+easelFill.position.set(1.5, 2.2, 2.5);
+scene.add(easelFill);
+
+// ===== PROCEDURAL TEXTURES =====
+function makeTerracottaTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = 1024; cv.height = 1024;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#d3c4a8';
+  ctx.fillRect(0, 0, 1024, 1024);
+  const N = 8, s = 1024 / N;
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const alt = (x + y) % 2 === 0;
+      const base = alt ? [198, 118, 80] : [226, 200, 160];
+      const jitter = (rng() - 0.5) * 14;
+      const r = Math.min(255, Math.max(0, base[0] + jitter));
+      const g = Math.min(255, Math.max(0, base[1] + jitter * 0.8));
+      const b = Math.min(255, Math.max(0, base[2] + jitter * 0.7));
+      ctx.fillStyle = `rgb(${r|0},${g|0},${b|0})`;
+      ctx.fillRect(x * s + 4, y * s + 4, s - 8, s - 8);
+      for (let k = 0; k < 48; k++) {
+        const px = x * s + 6 + rng() * (s - 12);
+        const py = y * s + 6 + rng() * (s - 12);
+        const rad = 1 + rng() * 3.5;
+        ctx.fillStyle = rng() > 0.5 ? 'rgba(95,52,30,0.08)' : 'rgba(255,244,225,0.11)';
+        ctx.beginPath(); ctx.arc(px, py, rad, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+  }
+  // Florist's fresh dark-terracotta watering splashes STRICTLY along North-West fern bench
+  ctx.save();
+  const puddles = [
+    [150, 215, 76, 48], [190, 310, 64, 42], [125, 380, 54, 34],
+    [225, 195, 38, 26], [145, 440, 32, 22]
+  ];
+  for (const [px, py, rx, ry] of puddles) {
+    const grd = ctx.createRadialGradient(px, py, 4, px, py, rx);
+    grd.addColorStop(0, 'rgba(30, 68, 76, 0.54)');
+    grd.addColorStop(0.72, 'rgba(30, 68, 76, 0.34)');
+    grd.addColorStop(1, 'rgba(30, 68, 76, 0)');
+    ctx.fillStyle = grd;
+    ctx.beginPath(); ctx.ellipse(px, py, rx, ry, 0.3, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(225, 248, 255, 0.58)';
+    ctx.beginPath(); ctx.ellipse(px - rx * 0.22, py - ry * 0.22, 8, 4.5, -0.3, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeGardenBackdropTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = 1024; cv.height = 512;
+  const ctx = cv.getContext('2d');
+  // Golden morning sky gradient
+  const sky = ctx.createLinearGradient(0, 0, 0, 512);
+  sky.addColorStop(0, '#cfe5e8');
+  sky.addColorStop(0.42, '#ebe9d3');
+  sky.addColorStop(0.78, '#f6e7c4');
+  sky.addColorStop(1, '#dce3c4');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, 1024, 512);
+
+  // Soft golden sun glow
+  const sg = ctx.createRadialGradient(220, 110, 10, 220, 110, 260);
+  sg.addColorStop(0, 'rgba(255, 248, 215, 0.85)');
+  sg.addColorStop(1, 'rgba(255, 248, 215, 0)');
+  ctx.fillStyle = sg;
+  ctx.fillRect(0, 0, 1024, 512);
+
+  // Soft misty botanical silhouettes (garden hedges & cypresses outside the glass!)
+  ctx.fillStyle = 'rgba(130, 162, 128, 0.42)';
+  for (let i = 0; i < 18; i++) {
+    const x = i * 64 + (rng() - 0.5) * 35;
+    const h = 95 + rng() * 145;
+    ctx.beginPath(); ctx.ellipse(x, 512 - h * 0.45, 52 + rng() * 34, h, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.fillStyle = 'rgba(92, 130, 98, 0.36)';
+  for (let i = 0; i < 14; i++) {
+    const x = i * 82 + (rng() - 0.5) * 30;
+    const h = 65 + rng() * 110;
+    ctx.beginPath(); ctx.ellipse(x, 512 - h * 0.35, 38 + rng() * 28, h * 0.85, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeBrickTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = 512; cv.height = 256;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#d9ccb4';
+  ctx.fillRect(0, 0, 512, 256);
+  const rows = 8, cols = 8, rh = 256 / rows, cw = 512 / cols;
+  for (let r = 0; r < rows; r++) {
+    const off = (r % 2) * (cw * 0.5);
+    for (let c = -1; c <= cols; c++) {
+      const j = (rng() - 0.5) * 24;
+      ctx.fillStyle = `rgb(${(172 + j)|0},${(98 + j * 0.6)|0},${(74 + j * 0.5)|0})`;
+      ctx.fillRect(c * cw + off + 3, r * rh + 3, cw - 6, rh - 6);
+    }
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 1);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeMarbleTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = 512; cv.height = 512;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#f6f1e6';
+  ctx.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 20; i++) {
+    ctx.strokeStyle = `rgba(155, 146, 134, ${0.10 + rng() * 0.14})`;
+    ctx.lineWidth = 1 + rng() * 3.5;
+    ctx.beginPath();
+    let x = rng() * 512, y = rng() * 512;
+    ctx.moveTo(x, y);
+    for (let s = 0; s < 6; s++) {
+      x += (rng() - 0.35) * 90;
+      y += (rng() - 0.35) * 90;
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeClockFaceTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = 512; cv.height = 512;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#fbf3de';
+  ctx.beginPath(); ctx.arc(256, 256, 248, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#362819'; ctx.lineWidth = 10;
+  ctx.beginPath(); ctx.arc(256, 256, 232, 0, Math.PI * 2); ctx.stroke();
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(256, 256, 214, 0, Math.PI * 2); ctx.stroke();
+
+  const nums = ['XII','I','II','III','IV','V','VI','VII','VIII','IX','X','XI'];
+  ctx.fillStyle = '#1f170f';
+  ctx.font = 'bold 40px Georgia, serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2 - Math.PI / 2;
+    ctx.fillText(nums[i], 256 + Math.cos(a) * 172, 256 + Math.sin(a) * 172);
+  }
+  ctx.fillStyle = '#1a140e';
+  ctx.beginPath(); ctx.arc(325, 300, 13, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#b4873a'; ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.arc(325, 300, 16, 0, Math.PI * 2); ctx.stroke();
+
+  // Bold hands clearly reading 9:00 AM!
+  ctx.strokeStyle = '#14100c'; ctx.lineCap = 'round';
+  ctx.lineWidth = 16;
+  ctx.beginPath(); ctx.moveTo(256, 282); ctx.lineTo(256, 78); ctx.stroke();
+  ctx.lineWidth = 20;
+  ctx.beginPath(); ctx.moveTo(282, 256); ctx.lineTo(120, 256); ctx.stroke();
+  ctx.fillStyle = '#c99842';
+  ctx.beginPath(); ctx.arc(256, 256, 18, 0, Math.PI * 2); ctx.fill();
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// Painter's Canvas: GOLDEN SUN-ORCHID STILL BLOOMING INTACT INSIDE CLOSED GLASS CLOCHE + "8:35 AM"
+function makeOrchidPaintingTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = 512; cv.height = 640;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#efe6d0';
+  ctx.fillRect(0, 0, 512, 640);
+
+  const bg = ctx.createLinearGradient(0, 0, 512, 640);
+  bg.addColorStop(0, '#1444c8');
+  bg.addColorStop(0.55, '#1d5ce0');
+  bg.addColorStop(1, '#103194');
+  ctx.fillStyle = bg;
+  ctx.fillRect(22, 22, 468, 596);
+
+  for (let i = 0; i < 95; i++) {
+    ctx.strokeStyle = rng() > 0.45 ? 'rgba(65,126,255,0.28)' : 'rgba(12,35,115,0.34)';
+    ctx.lineWidth = 8 + rng() * 16;
+    ctx.lineCap = 'round';
+    const x = 35 + rng() * 440, y = 35 + rng() * 570;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (rng() - 0.5) * 90, y + (rng() - 0.5) * 50); ctx.stroke();
+  }
+
+  // Marble plinth base in the painting (slightly lower so full flower + cloche sit comfortably inside!)
+  ctx.fillStyle = '#eee5d0';
+  ctx.fillRect(108, 495, 296, 122);
+  ctx.fillStyle = '#d6c8ad';
+  ctx.fillRect(108, 495, 296, 16);
+
+  // Terracotta pot
+  ctx.fillStyle = '#c4643c';
+  ctx.beginPath();
+  ctx.moveTo(194, 434); ctx.lineTo(318, 434); ctx.lineTo(300, 510); ctx.lineTo(212, 510);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#d47448';
+  ctx.fillRect(186, 422, 140, 20);
+
+  // Orchid stem & emerald leaves
+  ctx.strokeStyle = '#388e47'; ctx.lineWidth = 10; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(256, 422); ctx.quadraticCurveTo(242, 340, 256, 260); ctx.stroke();
+  ctx.fillStyle = '#2d7a3c';
+  ctx.beginPath(); ctx.ellipse(214, 402, 46, 15, -0.45, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(298, 398, 46, 15, 0.42, 0, Math.PI * 2); ctx.fill();
+
+  // RADIANT GOLDEN SUN-ORCHID BLOOMING INTACT!
+  const cx = 256, cy = 266;
+  const halo = ctx.createRadialGradient(cx, cy, 10, cx, cy, 105);
+  halo.addColorStop(0, 'rgba(255, 226, 110, 0.68)');
+  halo.addColorStop(1, 'rgba(255, 226, 110, 0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath(); ctx.arc(cx, cy, 105, 0, Math.PI * 2); ctx.fill();
+
+  const angles = [-Math.PI/2, -Math.PI/2 + 1.25, -Math.PI/2 - 1.25, -Math.PI/2 + 2.45, -Math.PI/2 - 2.45];
+  for (const a of angles) {
+    ctx.save();
+    ctx.translate(cx, cy); ctx.rotate(a);
+    ctx.fillStyle = '#f8c12c';
+    ctx.beginPath(); ctx.ellipse(0, -45, 25, 48, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ffe680';
+    ctx.beginPath(); ctx.ellipse(0, -42, 12, 30, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  ctx.fillStyle = '#d4481e';
+  ctx.beginPath(); ctx.arc(cx, cy + 7, 19, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fff0a0';
+  ctx.beginPath(); ctx.arc(cx, cy + 3, 8, 0, Math.PI * 2); ctx.fill();
+
+  // Glass cloche dome CLOSED over the blooming orchid!
+  ctx.strokeStyle = 'rgba(235, 248, 255, 0.88)';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(142, 508);
+  ctx.lineTo(142, 232);
+  ctx.arc(256, 232, 114, Math.PI, 0);
+  ctx.lineTo(370, 508);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.58)';
+  ctx.lineWidth = 9;
+  ctx.beginPath(); ctx.moveTo(168, 240); ctx.lineTo(168, 456); ctx.stroke();
+  ctx.fillStyle = '#d8a544';
+  ctx.beginPath(); ctx.arc(256, 106, 15, 0, Math.PI * 2); ctx.fill();
+
+  // Clear painter's date/time stamp positioned well inside bottom-left/center of marble plinth!
+  ctx.fillStyle = '#1b3d2f';
+  ctx.font = 'bold italic 32px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('8:35 AM', 256, 578);
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// ===== SHARED MATERIALS =====
+const matFloor = new THREE.MeshStandardMaterial({ map: makeTerracottaTexture(), roughness: 0.72, metalness: 0.04 });
+const matBrick = new THREE.MeshStandardMaterial({ map: makeBrickTexture(), roughness: 0.88 });
+const matIron  = new THREE.MeshStandardMaterial({ color: 0x4f7161, roughness: 0.45, metalness: 0.35 });
+const matIronDark = new THREE.MeshStandardMaterial({ color: 0x304b3e, roughness: 0.5, metalness: 0.4 });
+const matWood  = new THREE.MeshStandardMaterial({ color: 0x8d5b34, roughness: 0.78 });
+const matWoodLight = new THREE.MeshStandardMaterial({ color: 0xc59865, roughness: 0.72 });
+const matBrass = new THREE.MeshStandardMaterial({ color: 0xd6a540, roughness: 0.26, metalness: 0.84 });
+const matMarble = new THREE.MeshStandardMaterial({ map: makeMarbleTexture(), roughness: 0.30, metalness: 0.05 });
+const matTerra = new THREE.MeshStandardMaterial({ color: 0xc56940, roughness: 0.84 });
+const matSoil  = new THREE.MeshStandardMaterial({ color: 0x3b281c, roughness: 0.96 });
+const matGlassPane = new THREE.MeshPhysicalMaterial({
+  color: 0xd8f3ee, transparent: true, opacity: 0.20, roughness: 0.08, metalness: 0.05
+});
+const matClocheGlass = new THREE.MeshPhysicalMaterial({
+  color: 0xd9f5f2, transparent: true, opacity: 0.36, roughness: 0.05, metalness: 0.12,
+  side: THREE.DoubleSide
+});
+const matUltraPaint = new THREE.MeshStandardMaterial({
+  color: 0x1650e8, roughness: 0.14, metalness: 0.06, emissive: 0x081d66, emissiveIntensity: 0.32
+});
+const matGoldPetal = new THREE.MeshStandardMaterial({
+  color: 0xfcc529, roughness: 0.34, emissive: 0x6b4200, emissiveIntensity: 0.28
+});
+const matGreenSap = new THREE.MeshStandardMaterial({ color: 0x3eb844, roughness: 0.25, emissive: 0x0d3d12, emissiveIntensity: 0.22 });
+
+// ===== ROOM ARCHITECTURE =====
+const room = new THREE.Group();
+scene.add(room);
+
+const floor = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.3, 7.2), matFloor);
+floor.position.set(0, -0.15, 0);
+floor.receiveShadow = true;
+room.add(floor);
+
+const trim = new THREE.Mesh(new THREE.BoxGeometry(7.42, 0.26, 7.42), new THREE.MeshStandardMaterial({ color: 0x6f5a44, roughness: 0.85 }));
+trim.position.set(0, -0.18, 0);
+room.add(trim);
+
+// Soft sunlit garden backdrop planes just behind both glass walls!
+const gardenMat = new THREE.MeshBasicMaterial({ map: makeGardenBackdropTexture() });
+const gardenNorth = new THREE.Mesh(new THREE.PlaneGeometry(7.3, 3.6), gardenMat);
+gardenNorth.position.set(0, 3.05, -3.72);
+room.add(gardenNorth);
+const gardenWest = new THREE.Mesh(new THREE.PlaneGeometry(7.3, 3.6), gardenMat);
+gardenWest.rotation.y = Math.PI / 2;
+gardenWest.position.set(-3.72, 3.05, 0);
+room.add(gardenWest);
+
+function buildGlassWall(isNorth) {
+  const g = new THREE.Group();
+  const brick = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.25, 0.26), matBrick);
+  brick.position.set(0, 0.625, 0);
+  brick.castShadow = true; brick.receiveShadow = true;
+  g.add(brick);
+  const sill = new THREE.Mesh(new THREE.BoxGeometry(7.28, 0.12, 0.34), matMarble);
+  sill.position.set(0, 1.28, 0);
+  sill.castShadow = true; sill.receiveShadow = true;
+  g.add(sill);
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(7.0, 3.2, 0.04), matGlassPane);
+  glass.position.set(0, 2.94, 0);
+  g.add(glass);
+  for (let i = -3; i <= 3; i++) {
+    const col = new THREE.Mesh(new THREE.BoxGeometry(0.11, 3.3, 0.14), matIron);
+    col.position.set(i * 1.15, 2.96, 0);
+    col.castShadow = true;
+    g.add(col);
+  }
+  for (const ty of [2.55, 3.85, 4.58]) {
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.10, 0.14), matIron);
+    bar.position.set(0, ty, 0);
+    bar.castShadow = true;
+    g.add(bar);
+  }
+  for (let i = -3; i < 3; i++) {
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(0.57, 0.032, 8, 20, Math.PI), matIronDark);
+    arch.position.set((i + 0.5) * 1.15, 3.85, 0);
+    g.add(arch);
+  }
+  if (isNorth) {
+    g.position.set(0, 0, -3.5);
+  } else {
+    g.rotation.y = Math.PI / 2;
+    g.position.set(-3.5, 0, 0);
+  }
+  return g;
+}
+room.add(buildGlassWall(true));
+room.add(buildGlassWall(false));
+
+const cornerPost = new THREE.Mesh(new THREE.BoxGeometry(0.24, 4.75, 0.24), matIronDark);
+cornerPost.position.set(-3.5, 2.37, -3.5);
+cornerPost.castShadow = true;
+room.add(cornerPost);
+
+// Trailing ivy garlands with real curving vine stems draped cleanly from the upper transom!
+const matIvy1 = new THREE.MeshStandardMaterial({ color: 0x357d42, roughness: 0.65 });
+const matIvy2 = new THREE.MeshStandardMaterial({ color: 0x4c9a52, roughness: 0.65 });
+const matVineStem = new THREE.MeshStandardMaterial({ color: 0x2c5c32, roughness: 0.8 });
+
+const northPts = [];
+for (let i = 0; i <= 32; i++) {
+  const t0 = i / 32;
+  const x = -3.35 + t0 * 4.55;
+  const y = 3.84 - Math.abs(Math.sin(t0 * Math.PI * 2.5)) * 0.28;
+  northPts.push(new THREE.Vector3(x, y, -3.40));
+}
+const northCurve = new THREE.CatmullRomCurve3(northPts);
+room.add(new THREE.Mesh(new THREE.TubeGeometry(northCurve, 48, 0.018, 6, false), matVineStem));
+for (let i = 0; i < 36; i++) {
+  const pt = northCurve.getPoint(i / 35);
+  const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.075 + rng() * 0.04, 8, 6), i % 2 ? matIvy1 : matIvy2);
+  leaf.scale.set(1.25, 0.42, 0.85);
+  leaf.position.set(pt.x + (rng() - 0.5) * 0.06, pt.y - 0.02 - rng() * 0.07, pt.z + 0.03);
+  leaf.rotation.set(rng() * 0.7, rng(), (rng() - 0.5) * 0.8);
+  room.add(leaf);
+}
+
+const westPts = [];
+for (let i = 0; i <= 26; i++) {
+  const t0 = i / 26;
+  const z = -3.30 + t0 * 5.4;
+  const y = 3.84 - Math.abs(Math.sin(t0 * Math.PI * 2.0)) * 0.28;
+  westPts.push(new THREE.Vector3(-3.40, y, z));
+}
+const westCurve = new THREE.CatmullRomCurve3(westPts);
+room.add(new THREE.Mesh(new THREE.TubeGeometry(westCurve, 40, 0.018, 6, false), matVineStem));
+for (let i = 0; i < 28; i++) {
+  const pt = westCurve.getPoint(i / 27);
+  const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.075 + rng() * 0.04, 8, 6), i % 2 ? matIvy2 : matIvy1);
+  leaf.scale.set(0.85, 0.42, 1.25);
+  leaf.position.set(pt.x + 0.03, pt.y - 0.02 - rng() * 0.07, pt.z + (rng() - 0.5) * 0.06);
+  leaf.rotation.set((rng() - 0.5) * 0.8, rng(), rng() * 0.7);
+  room.add(leaf);
+}
+
+// ===== 1. FLORIST'S NORTH-WEST FERN BENCH, WATERING CAN & SHEARS =====
+const bench = new THREE.Group();
+bench.position.set(-2.55, 0, -1.35);
+const benchTop = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.10, 3.2), matWood);
+benchTop.position.set(0, 0.92, 0);
+benchTop.castShadow = true; benchTop.receiveShadow = true;
+bench.add(benchTop);
+const benchShelf = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.07, 2.95), matWood);
+benchShelf.position.set(0, 0.34, 0);
+benchShelf.receiveShadow = true;
+bench.add(benchShelf);
+for (const lx of [-0.48, 0.48]) {
+  for (const lz of [-1.46, 1.46]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.92, 0.09), matWood);
+    leg.position.set(lx, 0.46, lz);
+    leg.castShadow = true;
+    bench.add(leg);
+  }
+}
+// Extra little terracotta pots tucked neatly on the lower potting shelf
+for (const pz of [-0.95, -0.52, 0.65]) {
+  const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.10, 0.20, 14), matTerra);
+  sp.position.set(0.05, 0.47, pz); sp.castShadow = true; bench.add(sp);
+}
+room.add(bench);
+
+// Organic arching botanical fern pots (layered leaf clusters instead of sharp cones!)
+function makeBotanicalFern(scale = 1, hex1 = 0x2c7b3e, hex2 = 0x459c52) {
+  const g = new THREE.Group();
+  const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.24 * scale, 0.17 * scale, 0.32 * scale, 18), matTerra);
+  pot.position.y = 0.16 * scale; pot.castShadow = true; pot.receiveShadow = true; g.add(pot);
+  const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.265 * scale, 0.255 * scale, 0.06 * scale, 18), matTerra);
+  rim.position.y = 0.30 * scale; g.add(rim);
+  const soil = new THREE.Mesh(new THREE.CylinderGeometry(0.22 * scale, 0.22 * scale, 0.03 * scale, 16), matSoil);
+  soil.position.y = 0.31 * scale; g.add(soil);
+
+  const m1 = new THREE.MeshStandardMaterial({ color: hex1, roughness: 0.6 });
+  const m2 = new THREE.MeshStandardMaterial({ color: hex2, roughness: 0.58 });
+  const frondCount = 9;
+  for (let i = 0; i < frondCount; i++) {
+    const ang = (i / frondCount) * Math.PI * 2 + rng() * 0.25;
+    const fg = new THREE.Group();
+    fg.position.y = 0.31 * scale;
+    fg.rotation.y = ang;
+    // 4 arching leaflet segments along each frond
+    for (let k = 0; k < 4; k++) {
+      const u = (k + 0.6) / 4;
+      const w = (1 - u * 0.55) * 0.10 * scale;
+      const seg = new THREE.Mesh(new THREE.SphereGeometry(w, 8, 6), k % 2 ? m2 : m1);
+      seg.scale.set(1.6, 0.28, 0.85);
+      const r = u * 0.48 * scale;
+      const y = (Math.sin(u * Math.PI * 0.78) * 0.36 + 0.04) * scale;
+      seg.position.set(r, y, 0);
+      seg.rotation.z = 0.5 - u * 0.95;
+      seg.castShadow = true;
+      fg.add(seg);
+    }
+    g.add(fg);
+  }
+  return g;
+}
+
+const fern1 = makeBotanicalFern(1.12, 0x2d7d3e, 0x4ca157); fern1.position.set(-2.60, 0.97, -2.42); room.add(fern1);
+const fern2 = makeBotanicalFern(0.95, 0x358c47, 0x57b060); fern2.position.set(-2.55, 0.97, -1.45); room.add(fern2);
+const fern3 = makeBotanicalFern(1.38, 0x256c35, 0x3f8f4b); fern3.position.set(-2.62, 0, 1.25); room.add(fern3);
+const fern4 = makeBotanicalFern(1.08, 0x368c48, 0x54ab5e); fern4.position.set(-1.35, 0, -2.75); room.add(fern4);
+const fern5 = makeBotanicalFern(1.32, 0x28723a, 0x43964f); fern5.position.set(2.60, 0, -2.55); room.add(fern5);
+const fern6 = makeBotanicalFern(0.92, 0x3a8f4a, 0x5eb364); fern6.position.set(2.70, 0, -0.55); room.add(fern6);
+
+// Brass Watering Can on the bench
+const can = new THREE.Group();
+can.position.set(-2.45, 0.97, -0.55);
+can.rotation.y = 0.65;
+const canBody = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.21, 0.34, 18), matBrass);
+canBody.position.y = 0.17; canBody.castShadow = true; can.add(canBody);
+const canSpout = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.045, 0.42, 10), matBrass);
+canSpout.position.set(0.26, 0.24, 0); canSpout.rotation.z = -0.82; can.add(canSpout);
+const canRose = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.03, 0.07, 12), matBrass);
+canRose.position.set(0.44, 0.39, 0); canRose.rotation.z = -0.82; can.add(canRose);
+const canHandle = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.02, 8, 18, Math.PI * 1.25), matBrass);
+canHandle.position.set(-0.16, 0.22, 0); canHandle.rotation.z = 1.1; can.add(canHandle);
+room.add(can);
+
+// Brass Pruning Shears on the bench (Florist's innocent tool)
+const shears = new THREE.Group();
+shears.position.set(-2.22, 0.99, -0.98);
+shears.rotation.y = 0.4;
+for (const side of [-1, 1]) {
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.015, 0.035), new THREE.MeshStandardMaterial({ color: 0xbcc4c8, metalness: 0.85, roughness: 0.22 }));
+  blade.position.set(0.08, 0, side * 0.018); blade.rotation.y = side * 0.18; shears.add(blade);
+  const grip = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.012, 8, 14), matBrass);
+  grip.rotation.x = Math.PI / 2; grip.position.set(-0.07, 0, side * 0.045); shears.add(grip);
+}
+room.add(shears);
+
+// Cozy Ginger Greenhouse Cat safely tucked on a folded linen cloth on the south end of the bench!
+const catCloth = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.025, 0.62), new THREE.MeshStandardMaterial({ color: 0xdfe6d6, roughness: 0.92 }));
+catCloth.position.set(-2.52, 0.98, 0.02);
+catCloth.receiveShadow = true;
+room.add(catCloth);
+
+const cat = new THREE.Group();
+cat.position.set(-2.52, 0.99, 0.00);
+cat.rotation.y = 0.78;
+const matCatGinger = new THREE.MeshStandardMaterial({ color: 0xd67d38, roughness: 0.85 });
+const matCatCream  = new THREE.MeshStandardMaterial({ color: 0xf4e4c8, roughness: 0.85 });
+const catBody = new THREE.Mesh(new THREE.SphereGeometry(0.23, 16, 12), matCatGinger);
+catBody.scale.set(1.22, 0.66, 0.95); catBody.position.set(0, 0.14, 0); catBody.castShadow = true; cat.add(catBody);
+const catHead = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 12), matCatGinger);
+catHead.position.set(0.21, 0.17, 0.07); catHead.castShadow = true; cat.add(catHead);
+const catChest = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 10), matCatCream);
+catChest.position.set(0.17, 0.10, 0.10); cat.add(catChest);
+for (const ez of [-0.068, 0.068]) {
+  const ear = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.085, 4), matCatGinger);
+  ear.position.set(0.21, 0.29, 0.07 + ez); cat.add(ear);
+}
+const catTail = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.030, 8, 18, Math.PI * 1.15), matCatGinger);
+catTail.rotation.x = Math.PI / 2; catTail.rotation.z = 2.6; catTail.position.set(-0.08, 0.06, 0.04); cat.add(catTail);
+room.add(cat);
+
+// ===== 2. HOROLOGIST'S VICTORIAN WALL CLOCK (9:00 AM + BRASS WINDING KEY) =====
+const clockGroup = new THREE.Group();
+clockGroup.position.set(0.55, 2.78, -3.30);
+const clockCase = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.64, 0.18, 32), matWood);
+clockCase.rotation.x = Math.PI / 2; clockCase.castShadow = true; clockGroup.add(clockCase);
+const clockBezel = new THREE.Mesh(new THREE.TorusGeometry(0.58, 0.055, 12, 32), matBrass);
+clockBezel.position.z = 0.08; clockGroup.add(clockBezel);
+const clockDial = new THREE.Mesh(new THREE.CircleGeometry(0.56, 32), new THREE.MeshStandardMaterial({ map: makeClockFaceTexture(), roughness: 0.45 }));
+clockDial.position.z = 0.095; clockGroup.add(clockDial);
+const pendBox = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.82, 0.16), matWood);
+pendBox.position.set(0, -0.84, -0.02); pendBox.castShadow = true; clockGroup.add(pendBox);
+const pendRod = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.56, 8), matBrass);
+pendRod.position.set(0.03, -0.80, 0.07); pendRod.rotation.z = 0.08; clockGroup.add(pendRod);
+const pendBob = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.10, 0.03, 18), matBrass);
+pendBob.rotation.x = Math.PI / 2; pendBob.position.set(0.06, -1.06, 0.075); clockGroup.add(pendBob);
+const wKey = new THREE.Group();
+wKey.position.set(0.15, -0.098, 0.14);
+const wStem = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.12, 8), matBrass);
+wStem.rotation.x = Math.PI / 2; wKey.add(wStem);
+const wBow1 = new THREE.Mesh(new THREE.TorusGeometry(0.048, 0.014, 8, 14), matBrass);
+wBow1.position.set(-0.048, 0, 0.06); wKey.add(wBow1);
+const wBow2 = new THREE.Mesh(new THREE.TorusGeometry(0.048, 0.014, 8, 14), matBrass);
+wBow2.position.set(0.048, 0, 0.06); wKey.add(wBow2);
+clockGroup.add(wKey);
+room.add(clockGroup);
+
+// ===== 3. CENTRAL MARBLE PLINTH & LIFTED GLASS CLOCHE (LOUPE A — SMOKING GUN #1!) =====
+const plinth = new THREE.Group();
+plinth.position.set(-0.30, 0, -0.22);
+room.add(plinth);
+
+const plinthBase = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.18, 1.55), matMarble);
+plinthBase.position.y = 0.09; plinthBase.castShadow = true; plinthBase.receiveShadow = true;
+plinth.add(plinthBase);
+const plinthCol = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.62, 0.92, 16), matMarble);
+plinthCol.position.y = 0.62; plinthCol.castShadow = true; plinthCol.receiveShadow = true;
+plinth.add(plinthCol);
+const plinthTop = new THREE.Mesh(new THREE.BoxGeometry(1.64, 0.14, 1.34), matMarble);
+plinthTop.position.y = 1.15; plinthTop.castShadow = true; plinthTop.receiveShadow = true;
+plinth.add(plinthTop);
+const plaque = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.12, 0.025), matBrass);
+plaque.position.set(0, 1.15, 0.675);
+plinth.add(plaque);
+
+// EMPTY TERRACOTTA ORCHID POT with FRESHLY CUT GREEN STEM
+const emptyPot = new THREE.Group();
+emptyPot.position.set(-0.38, 1.22, 0.04);
+const epBody = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.15, 0.28, 20), matTerra);
+epBody.position.y = 0.14; epBody.castShadow = true; epBody.receiveShadow = true; emptyPot.add(epBody);
+const epRim = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.23, 0.055, 20), matTerra);
+epRim.position.y = 0.265; epRim.castShadow = true; emptyPot.add(epRim);
+const epSoil = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.20, 0.03, 18), matSoil);
+epSoil.position.y = 0.28; emptyPot.add(epSoil);
+
+const matOrchidLeaf = new THREE.MeshStandardMaterial({ color: 0x2e7d3c, roughness: 0.45 });
+for (const [lx, lz, ry, rz] of [[-0.14, 0.04, 0.2, 0.65], [0.15, -0.02, -0.3, -0.62], [0.02, 0.14, 1.4, 0.72]]) {
+  const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 8), matOrchidLeaf);
+  leaf.scale.set(1.2, 0.16, 0.48);
+  leaf.position.set(lx, 0.32, lz); leaf.rotation.set(0, ry, rz); leaf.castShadow = true;
+  emptyPot.add(leaf);
+}
+const cutStem = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.023, 0.26, 10), new THREE.MeshStandardMaterial({ color: 0x3e9b47, roughness: 0.4 }));
+cutStem.position.set(0.0, 0.40, 0.0); cutStem.rotation.z = 0.09; cutStem.castShadow = true; emptyPot.add(cutStem);
+const cutTip = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.020, 0.016, 10), new THREE.MeshStandardMaterial({ color: 0xe4fab8, roughness: 0.3 }));
+cutTip.position.set(-0.013, 0.53, 0.0); cutTip.rotation.z = -0.55; emptyPot.add(cutTip);
+const stake = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.44, 8), matWoodLight);
+stake.position.set(0.055, 0.47, -0.02); emptyPot.add(stake);
+plinth.add(emptyPot);
+
+// LIFTED GLASS CLOCHE DOME with CRISP GLASS REFLECTION ARCS + VIVID ULTRAMARINE THUMBPRINT ON BRASS KNOB!
+const cloche = new THREE.Group();
+cloche.position.set(0.32, 1.22, -0.02);
+const cRing = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.016, 10, 32), matBrass);
+cRing.rotation.x = Math.PI / 2; cRing.position.y = 0.016; cloche.add(cRing);
+const cWall = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.40, 32, 1, true), matClocheGlass);
+cWall.position.y = 0.21; cloche.add(cWall);
+const cDome = new THREE.Mesh(new THREE.SphereGeometry(0.28, 32, 18, 0, Math.PI * 2, 0, Math.PI / 2), matClocheGlass);
+cDome.position.y = 0.41; cloche.add(cDome);
+// Crisp specular white glass highlight arcs + subtle rim ring so glass volume reads immediately!
+const matGlassHilite = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.68 });
+const cMidRing = new THREE.Mesh(new THREE.TorusGeometry(0.281, 0.005, 6, 32), new THREE.MeshBasicMaterial({ color: 0xe6faf8, transparent: true, opacity: 0.42 }));
+cMidRing.rotation.x = Math.PI / 2; cMidRing.position.y = 0.41; cloche.add(cMidRing);
+const cStreak1 = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.34, 8), matGlassHilite);
+cStreak1.position.set(-0.20, 0.22, 0.19); cloche.add(cStreak1);
+const cArc1 = new THREE.Mesh(new THREE.TorusGeometry(0.278, 0.009, 6, 20, Math.PI * 0.42), matGlassHilite);
+cArc1.position.y = 0.41; cArc1.rotation.y = 0.72; cArc1.rotation.z = 0.18; cloche.add(cArc1);
+const cArc2 = new THREE.Mesh(new THREE.TorusGeometry(0.278, 0.005, 6, 20, Math.PI * 0.35), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.42 }));
+cArc2.position.y = 0.41; cArc2.rotation.y = -0.65; cloche.add(cArc2);
+
+const cCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.078, 0.045, 16), matBrass);
+cCollar.position.y = 0.70; cloche.add(cCollar);
+const cKnob = new THREE.Mesh(new THREE.SphereGeometry(0.072, 20, 16), matBrass);
+cKnob.position.y = 0.78; cKnob.castShadow = true; cloche.add(cKnob);
+
+// CLUE 1A: VIVID ULTRAMARINE OIL PAINT THUMBPRINT ON BRASS KNOB
+const knobSmear1 = new THREE.Mesh(new THREE.SphereGeometry(0.056, 16, 12), matUltraPaint);
+knobSmear1.scale.set(1.05, 0.80, 0.55);
+knobSmear1.position.set(0.028, 0.788, 0.048); knobSmear1.rotation.set(-0.2, 0.5, 0.3);
+cloche.add(knobSmear1);
+const knobSmear2 = new THREE.Mesh(new THREE.SphereGeometry(0.038, 14, 10), matUltraPaint);
+knobSmear2.scale.set(1.1, 0.7, 0.55);
+knobSmear2.position.set(-0.022, 0.824, 0.038);
+cloche.add(knobSmear2);
+const knobSmear3 = new THREE.Mesh(new THREE.SphereGeometry(0.030, 12, 10), matUltraPaint);
+knobSmear3.scale.set(0.9, 1.2, 0.45);
+knobSmear3.position.set(0.050, 0.752, 0.020);
+cloche.add(knobSmear3);
+plinth.add(cloche);
+
+// CLUE 1B: ULTRAMARINE PAINT DROPS ON MARBLE + POT RIM
+function makePaintBlob(rx, rz, h = 0.015) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(rx * 0.85, rx, h, 18), matUltraPaint);
+  m.scale.set(1, 1, rz / rx);
+  return m;
+}
+const drop1 = makePaintBlob(0.078, 0.062, 0.016); drop1.position.set(-0.02, 1.228, 0.28); drop1.rotation.y = 0.4; plinth.add(drop1);
+const drop2 = makePaintBlob(0.042, 0.036, 0.014); drop2.position.set(-0.12, 1.227, 0.37); plinth.add(drop2);
+const drop3 = makePaintBlob(0.028, 0.025, 0.012); drop3.position.set(0.09, 1.226, 0.36); plinth.add(drop3);
+const rimSmudge = new THREE.Mesh(new THREE.SphereGeometry(0.030, 12, 10), matUltraPaint);
+rimSmudge.scale.set(1.3, 0.65, 0.7);
+rimSmudge.position.set(-0.17, 1.505, 0.16);
+plinth.add(rimSmudge);
+
+// ===== 4. PAINTER'S WOODEN EASEL, 8:35 ORCHID CANVAS, WET ULTRAMARINE PALETTE & DROPPED GOLDEN ORCHID PETAL (LOUPE B!) =====
+const easel = new THREE.Group();
+easel.position.set(1.75, 0, 1.05);
+easel.rotation.y = -0.46; // angled open toward viewer & center plinth!
+room.add(easel);
+
+const legL = new THREE.Mesh(new THREE.BoxGeometry(0.075, 2.35, 0.075), matWood);
+legL.position.set(-0.36, 1.15, 0); legL.rotation.z = -0.11; legL.rotation.x = -0.14; legL.castShadow = true; easel.add(legL);
+const legR = new THREE.Mesh(new THREE.BoxGeometry(0.075, 2.35, 0.075), matWood);
+legR.position.set(0.36, 1.15, 0); legR.rotation.z = 0.11; legR.rotation.x = -0.14; legR.castShadow = true; easel.add(legR);
+const legBack = new THREE.Mesh(new THREE.BoxGeometry(0.07, 2.25, 0.07), matWood);
+legBack.position.set(0, 1.08, -0.52); legBack.rotation.x = 0.34; legBack.castShadow = true; easel.add(legBack);
+const mast = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.45, 0.06), matWood);
+mast.position.set(0, 1.28, -0.04); mast.rotation.x = -0.14; mast.castShadow = true; easel.add(mast);
+
+const tray = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.065, 0.48), matWoodLight);
+tray.position.set(0, 1.08, 0.21);
+tray.castShadow = true; tray.receiveShadow = true;
+easel.add(tray);
+
+const canvasFrame = new THREE.Mesh(new THREE.BoxGeometry(0.98, 1.20, 0.045), matWoodLight);
+canvasFrame.position.set(0, 1.72, -0.02);
+canvasFrame.rotation.x = -0.14;
+canvasFrame.castShadow = true;
+easel.add(canvasFrame);
+const paintingFace = new THREE.Mesh(
+  new THREE.PlaneGeometry(0.92, 1.14),
+  new THREE.MeshStandardMaterial({ map: makeOrchidPaintingTexture(), roughness: 0.48 })
+);
+paintingFace.position.set(0, 1.72, 0.006);
+paintingFace.rotation.x = -0.14;
+easel.add(paintingFace);
+
+// Artist's wooden oval palette resting on the easel tray (tilted very subtly forward for crystal visibility)
+const palGroup = new THREE.Group();
+palGroup.position.set(-0.22, 1.125, 0.23);
+palGroup.rotation.x = 0.10;
+easel.add(palGroup);
+
+const palette = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.018, 24), new THREE.MeshStandardMaterial({ color: 0xdbb684, roughness: 0.65 }));
+palette.scale.set(1.22, 1, 0.80);
+palette.castShadow = true; palette.receiveShadow = true;
+palGroup.add(palette);
+
+const palUltra = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.14, 0.016, 20), matUltraPaint);
+palUltra.scale.set(1.18, 1, 0.86);
+palUltra.position.set(0.03, 0.014, 0.01);
+palGroup.add(palUltra);
+
+const palOchre = new THREE.Mesh(new THREE.CylinderGeometry(0.050, 0.056, 0.016, 16), new THREE.MeshStandardMaterial({ color: 0xe6a520, roughness: 0.2 }));
+palOchre.position.set(-0.18, 0.014, -0.06);
+palGroup.add(palOchre);
+
+const palGreen = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.050, 0.016, 16), new THREE.MeshStandardMaterial({ color: 0x2f8740, roughness: 0.22 }));
+palGreen.position.set(-0.14, 0.014, 0.07);
+palGroup.add(palGreen);
+
+// CLUE 2A: UNMISTAKABLE 3-PETAL GOLDEN SUN-ORCHID FRAGMENT WITH CRIMSON LIP STUCK IN THE WET ULTRAMARINE PUDDLE!
+const droppedPetal = new THREE.Group();
+droppedPetal.position.set(0.04, 0.028, 0.01);
+droppedPetal.rotation.y = 0.25;
+for (const [ang, len] of [[0, 1.0], [1.05, 0.85], [-1.05, 0.85]]) {
+  const p = new THREE.Mesh(new THREE.SphereGeometry(0.058 * len, 14, 10), matGoldPetal);
+  p.scale.set(1.35, 0.22, 0.62);
+  p.position.set(Math.cos(ang) * 0.042, 0, Math.sin(ang) * 0.042);
+  p.rotation.y = -ang;
+  p.castShadow = true;
+  droppedPetal.add(p);
+}
+const dpCenter = new THREE.Mesh(new THREE.SphereGeometry(0.030, 12, 10), new THREE.MeshStandardMaterial({ color: 0xd83e18, roughness: 0.35 }));
+dpCenter.scale.set(1.1, 0.45, 1.0);
+dpCenter.position.set(0, 0.008, 0);
+droppedPetal.add(dpCenter);
+palGroup.add(droppedPetal);
+
+// CLUE 2B: STEEL PALETTE KNIFE WITH BRIGHT GREEN STEM-SAP & GOLDEN POLLEN ON BLADE TIP!
+const knife = new THREE.Group();
+knife.position.set(0.28, 1.132, 0.23);
+knife.rotation.y = -0.30;
+knife.rotation.x = 0.08;
+const kHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.024, 0.18, 12), new THREE.MeshStandardMaterial({ color: 0x5c2c16, roughness: 0.55 }));
+kHandle.rotation.z = Math.PI / 2; kHandle.position.x = -0.12; knife.add(kHandle);
+const kFerrule = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.021, 0.032, 12), matBrass);
+kFerrule.rotation.z = Math.PI / 2; kFerrule.position.x = -0.018; knife.add(kFerrule);
+const kBlade = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.008, 0.052), new THREE.MeshStandardMaterial({ color: 0xe2eaf0, metalness: 0.9, roughness: 0.15 }));
+kBlade.position.x = 0.115; kBlade.castShadow = true; knife.add(kBlade);
+const kSap = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.012, 0.046), matGreenSap);
+kSap.position.set(0.188, 0.006, 0); knife.add(kSap);
+const kPollen = new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 8), matGoldPetal);
+kPollen.scale.set(1.25, 0.48, 0.95);
+kPollen.position.set(0.215, 0.011, 0.004); knife.add(kPollen);
+easel.add(knife);
+
+// Paintbrush with ultramarine tip resting in front
+const brush = new THREE.Group();
+brush.position.set(0.08, 1.125, 0.34);
+brush.rotation.y = 0.14;
+const bStick = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.006, 0.36, 10), new THREE.MeshStandardMaterial({ color: 0x3b2618, roughness: 0.6 }));
+bStick.rotation.z = Math.PI / 2; brush.add(bStick);
+const bTip = new THREE.Mesh(new THREE.ConeGeometry(0.015, 0.06, 10), matUltraPaint);
+bTip.rotation.z = -Math.PI / 2; bTip.position.x = 0.20; brush.add(bTip);
+easel.add(brush);
+
+const stool = new THREE.Group();
+stool.position.set(2.55, 0, 1.85);
+const stoolTop = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.06, 20), matWoodLight);
+stoolTop.position.y = 0.62; stoolTop.castShadow = true; stoolTop.receiveShadow = true; stool.add(stoolTop);
+for (let i = 0; i < 4; i++) {
+  const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+  const sl = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.02, 0.64, 8), matWood);
+  sl.position.set(Math.cos(a) * 0.20, 0.31, Math.sin(a) * 0.20);
+  sl.rotation.z = Math.cos(a) * 0.10; sl.rotation.x = -Math.sin(a) * 0.10;
+  sl.castShadow = true; stool.add(sl);
+}
+room.add(stool);
+
+// ===== 5. SIGNATURE AMERICAN KESTREL PERCHED CLEARLY ON THE MID-UPPER NORTH TRANSOM (INSIDE FRAME!) =====
+const kestrel = new THREE.Group();
+kestrel.position.set(-1.72, 2.60, -3.40);
+kestrel.rotation.y = 0.58;
+const matKBody = new THREE.MeshStandardMaterial({ color: 0xc96838, roughness: 0.72 });
+const matKHead = new THREE.MeshStandardMaterial({ color: 0x567ba1, roughness: 0.72 });
+const matKBreast = new THREE.MeshStandardMaterial({ color: 0xf6e6c8, roughness: 0.78 });
+const kTorso = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 12), matKBody);
+kTorso.scale.set(0.86, 1.38, 0.96); kTorso.position.set(0, 0.20, 0); kTorso.rotation.x = 0.25; kTorso.castShadow = true; kestrel.add(kTorso);
+const kChest = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 10), matKBreast);
+kChest.scale.set(0.82, 1.22, 0.75); kChest.position.set(0, 0.19, 0.065); kestrel.add(kChest);
+const kHead = new THREE.Mesh(new THREE.SphereGeometry(0.102, 12, 10), matKHead);
+kHead.position.set(0, 0.39, 0.04); kestrel.add(kHead);
+const kBeak = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.082, 6), new THREE.MeshStandardMaterial({ color: 0x262626, roughness: 0.4 }));
+kBeak.rotation.x = Math.PI / 2 + 0.25; kBeak.position.set(0, 0.38, 0.14); kestrel.add(kBeak);
+const kTail = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.28, 0.022), matKBody);
+kTail.position.set(0, 0.05, -0.15); kTail.rotation.x = -0.55; kestrel.add(kTail);
+room.add(kestrel);
+
+// Warm floating golden dust motes
+const moteGeo = new THREE.BufferGeometry();
+const motePos = [];
+for (let i = 0; i < 85; i++) {
+  motePos.push((rng() - 0.5) * 6.2, 0.4 + rng() * 3.8, (rng() - 0.5) * 6.2);
+}
+moteGeo.setAttribute('position', new THREE.Float32BufferAttribute(motePos, 3));
+const motes = new THREE.Points(moteGeo, new THREE.PointsMaterial({ color: 0xffe49e, size: 0.045, transparent: true, opacity: 0.65 }));
+scene.add(motes);
+
+// ===== TUNED CAMERA PRESETS (ZERO CLIPPING IN BOTH LOUPES!) =====
+const PRESETS = {
+  main:   { pos: [6.85, 6.25, 7.15], target: [-0.20, 1.50, -0.32], fov: 33 },
+  loupe1: { pos: [0.52, 2.86, 1.98], target: [-0.28, 1.62, -0.18], fov: 31 },
+  loupe2: { pos: [0.68, 2.18, 2.98], target: [1.74, 1.54, 1.12],   fov: 35 },
+  ferns:  { pos: [1.35, 3.05, 1.95], target: [-1.45, 1.55, -1.65], fov: 35 }
+};
+
+function setCam(name) {
+  const p = PRESETS[name] || PRESETS.main;
+  camera.fov = p.fov;
+  camera.updateProjectionMatrix();
+  camera.position.set(...p.pos);
+  controls.target.set(...p.target);
+  controls.update();
+  document.querySelectorAll('#hud button').forEach(b => b.classList.remove('active'));
+  const idMap = { main: 'btnMain', loupe1: 'btnLoupe1', loupe2: 'btnLoupe2', ferns: 'btnFerns' };
+  const btn = document.getElementById(idMap[name]);
+  if (btn) btn.classList.add('active');
+}
+
+setCam(CAM_MODE);
+
+if (!CAPTURE) {
+  document.getElementById('btnMain').onclick   = () => { playClick(460); setCam('main'); };
+  document.getElementById('btnLoupe1').onclick = () => { playClick(580); setCam('loupe1'); };
+  document.getElementById('btnLoupe2').onclick = () => { playClick(640); setCam('loupe2'); };
+  document.getElementById('btnFerns').onclick  = () => { playClick(520); setCam('ferns'); };
+
+  const fb = document.getElementById('feedback');
+  document.querySelectorAll('#guessBox button').forEach(btn => {
+    btn.onclick = () => {
+      const who = btn.dataset.who;
+      if (who === 'painter') {
+        playClick(784, 0.18);
+        fb.innerHTML = '<b style="color:#1b6b3a;">✓ CASE SOLVED! It was the Painter (8:35 AM).</b> Their own 8:35 canvas proves the orchid was still intact after the Florist left—and their vivid ultramarine paint smeared onto the lifted glass cloche knob (Loupe A) while a dropped golden orchid blossom landed in their wet blue palette beside a sap-stained palette knife (Loupe B)!';
+      } else if (who === 'florist') {
+        playClick(260, 0.12);
+        fb.innerHTML = '<b style="color:#a83b24;">✕ Not the Florist!</b> Look at the Painter’s 8:35 canvas in Loupe B—it shows the golden orchid still blooming inside its glass cloche 20 minutes after the Florist left, and all the water splashes stay over by the north ferns!';
+      } else {
+        playClick(260, 0.12);
+        fb.innerHTML = '<b style="color:#a83b24;">✕ Not the Horologist!</b> They were last (8:50 AM) and left their brass winding key in the clock, which looks suspicious—but check what vivid color is smeared across the glass cloche knob in Loupe A and where a golden petal fell in Loupe B!';
+      }
+    };
+  });
+}
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+let t = 0;
+function animate() {
+  requestAnimationFrame(animate);
+  if (!CAPTURE) {
+    t += 0.008;
+    motes.position.y = Math.sin(t) * 0.05;
+  }
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+window.__READY = true;
+</script>
+</body>
+</html>

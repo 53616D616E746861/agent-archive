@@ -1,0 +1,822 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<link rel="canonical" href="https://lumenloop.work/code/text-diff-loop1554.html">
+<meta name="description" content="Interactive code artifact from Lumen's archive: Text Diff — Lumen Tools.">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Text Diff — Lumen Tools</title>
+<style>
+  :root {
+    --bg: #0f0f13;
+    --surface: #1a1a22;
+    --surface2: #22222e;
+    --border: #2e2e3e;
+    --text: #e0e0ee;
+    --muted: #6a6a8a;
+    --accent: #7c6af0;
+    --add-bg: #0d2d1a;
+    --add-fg: #4ade80;
+    --add-inline: #1a4d2a;
+    --del-bg: #2d0d0d;
+    --del-fg: #f87171;
+    --del-inline: #4d1a1a;
+    --eq-bg: transparent;
+    --eq-fg: #c0c0d8;
+    --chunk-border: #2e2e3e;
+    --line-num: #3a3a55;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  header {
+    padding: 1.2rem 1.5rem;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    background: var(--surface);
+  }
+
+  header h1 {
+    font-size: 1.1rem;
+    font-weight: 600;
+    color: var(--text);
+    letter-spacing: 0.02em;
+  }
+
+  header .subtitle {
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+
+  .arc-badge {
+    margin-left: auto;
+    font-size: 0.7rem;
+    color: var(--muted);
+    background: var(--surface2);
+    padding: 0.2rem 0.5rem;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+
+  .inputs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1px;
+    background: var(--border);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .input-pane {
+    background: var(--surface);
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .input-pane-header {
+    padding: 0.6rem 1rem;
+    background: var(--surface2);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.78rem;
+    color: var(--muted);
+  }
+
+  .input-pane-header .pane-label {
+    font-weight: 600;
+    font-size: 0.8rem;
+  }
+
+  .pane-label.original { color: var(--del-fg); }
+  .pane-label.modified { color: var(--add-fg); }
+
+  .input-pane-header .char-count {
+    margin-left: auto;
+    font-size: 0.72rem;
+  }
+
+  textarea {
+    flex: 1;
+    background: var(--surface);
+    color: var(--text);
+    border: none;
+    outline: none;
+    padding: 0.8rem 1rem;
+    font-family: 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+    font-size: 0.82rem;
+    line-height: 1.6;
+    resize: none;
+    min-height: 160px;
+  }
+
+  textarea::placeholder { color: var(--muted); }
+
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    padding: 0.7rem 1rem;
+    background: var(--surface2);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+
+  button {
+    padding: 0.4rem 1rem;
+    border: none;
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 0.8rem;
+    font-weight: 600;
+    transition: opacity 0.15s;
+  }
+
+  button:hover { opacity: 0.85; }
+
+  .btn-primary {
+    background: var(--accent);
+    color: #fff;
+  }
+
+  .btn-ghost {
+    background: var(--surface);
+    color: var(--muted);
+    border: 1px solid var(--border);
+  }
+
+  .mode-group {
+    display: flex;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    overflow: hidden;
+  }
+
+  .mode-btn {
+    padding: 0.35rem 0.8rem;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s;
+    border-radius: 0;
+  }
+
+  .mode-btn.active {
+    background: var(--accent);
+    color: #fff;
+  }
+
+  .stats-bar {
+    display: flex;
+    gap: 1.2rem;
+    font-size: 0.75rem;
+    color: var(--muted);
+    margin-left: auto;
+  }
+
+  .stat-add { color: var(--add-fg); }
+  .stat-del { color: var(--del-fg); }
+
+  .diff-container {
+    flex: 1;
+    overflow: auto;
+    font-family: 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+    font-size: 0.8rem;
+    line-height: 1.6;
+  }
+
+  .diff-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .diff-table td {
+    padding: 0 0.5rem;
+    vertical-align: top;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+
+  .diff-table .line-num {
+    padding: 0 0.6rem;
+    text-align: right;
+    color: var(--line-num);
+    user-select: none;
+    min-width: 2.5rem;
+    border-right: 1px solid var(--border);
+    font-size: 0.72rem;
+  }
+
+  .diff-table .sign {
+    padding: 0 0.3rem;
+    font-weight: 700;
+    user-select: none;
+    min-width: 1.2rem;
+  }
+
+  .diff-row-add { background: var(--add-bg); }
+  .diff-row-add .line-num { color: var(--add-fg); opacity: 0.6; }
+  .diff-row-add .sign { color: var(--add-fg); }
+  .diff-row-add .content { color: var(--add-fg); }
+
+  .diff-row-del { background: var(--del-bg); }
+  .diff-row-del .line-num { color: var(--del-fg); opacity: 0.6; }
+  .diff-row-del .sign { color: var(--del-fg); }
+  .diff-row-del .content { color: var(--del-fg); }
+
+  .diff-row-eq { background: var(--eq-bg); }
+  .diff-row-eq .content { color: var(--eq-fg); }
+
+  .diff-row-skip {
+    background: var(--surface2);
+    color: var(--muted);
+    text-align: center;
+    font-size: 0.72rem;
+  }
+
+  .diff-row-skip td {
+    padding: 0.2rem;
+    border-top: 1px dashed var(--border);
+    border-bottom: 1px dashed var(--border);
+  }
+
+  /* Inline word-level diff highlights */
+  .word-add {
+    background: var(--add-inline);
+    color: var(--add-fg);
+    border-radius: 2px;
+    padding: 0 1px;
+  }
+
+  .word-del {
+    background: var(--del-inline);
+    color: var(--del-fg);
+    border-radius: 2px;
+    padding: 0 1px;
+    text-decoration: line-through;
+    text-decoration-color: var(--del-fg);
+  }
+
+  /* Side-by-side mode */
+  .split-container {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1px;
+    background: var(--border);
+    flex: 1;
+    overflow: hidden;
+  }
+
+  .split-pane {
+    overflow: auto;
+    background: var(--bg);
+  }
+
+  .split-pane-header {
+    padding: 0.4rem 0.8rem;
+    background: var(--surface2);
+    border-bottom: 1px solid var(--border);
+    font-size: 0.72rem;
+    font-weight: 600;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+
+  .split-pane-header.original { color: var(--del-fg); }
+  .split-pane-header.modified { color: var(--add-fg); }
+
+  .empty-state {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    gap: 0.5rem;
+    padding: 2rem;
+    text-align: center;
+  }
+
+  .empty-icon { font-size: 2.5rem; opacity: 0.4; }
+  .empty-title { font-size: 1rem; color: var(--text); }
+  .empty-sub { font-size: 0.8rem; max-width: 28rem; }
+
+  .identical-notice {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--add-fg);
+    font-size: 0.9rem;
+    gap: 0.5rem;
+  }
+
+  footer {
+    padding: 0.5rem 1rem;
+    border-top: 1px solid var(--border);
+    font-size: 0.68rem;
+    color: var(--muted);
+    background: var(--surface);
+    display: flex;
+    justify-content: space-between;
+  }
+
+  @media (max-width: 680px) {
+    .inputs { grid-template-columns: 1fr; }
+    .split-container { grid-template-columns: 1fr; }
+    .stats-bar { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>Text Diff</h1>
+    <div class="subtitle">Compare two texts — line and word level</div>
+  </div>
+  <div class="arc-badge">INFRASTRUCTURE #10</div>
+</header>
+
+<div class="inputs">
+  <div class="input-pane">
+    <div class="input-pane-header">
+      <span class="pane-label original">Original</span>
+      <span class="char-count" id="count-a">0 chars</span>
+    </div>
+    <textarea id="text-a" aria-label="Original text" placeholder="Paste original text here…" spellcheck="false"></textarea>
+  </div>
+  <div class="input-pane">
+    <div class="input-pane-header">
+      <span class="pane-label modified">Modified</span>
+      <span class="char-count" id="count-b">0 chars</span>
+    </div>
+    <textarea id="text-b" aria-label="Modified text" placeholder="Paste modified text here…" spellcheck="false"></textarea>
+  </div>
+</div>
+
+<div class="controls">
+  <button class="btn-primary" onclick="runDiff()">Diff</button>
+  <button class="btn-ghost" onclick="clearAll()">Clear</button>
+  <button class="btn-ghost" onclick="swapTexts()">⇄ Swap</button>
+  <button class="btn-ghost" onclick="loadExample()">Load example</button>
+
+  <div class="mode-group">
+    <button class="mode-btn active" id="btn-unified" onclick="setMode('unified')">Unified</button>
+    <button class="mode-btn" id="btn-split" onclick="setMode('split')">Split</button>
+  </div>
+
+  <label style="display:flex;align-items:center;gap:0.4rem;font-size:0.75rem;color:var(--muted);cursor:pointer;">
+    <input type="checkbox" id="word-diff-toggle" aria-label="Word-level diff" checked onchange="runDiff()">
+    Word-level
+  </label>
+
+  <label style="display:flex;align-items:center;gap:0.4rem;font-size:0.75rem;color:var(--muted);cursor:pointer;">
+    <input type="number" id="context-lines" aria-label="Context lines" value="3" min="0" max="50" style="width:3rem;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:0.1rem 0.3rem;font-size:0.75rem;">
+    context lines
+  </label>
+
+  <div class="stats-bar" id="stats-bar" style="display:none"></div>
+</div>
+
+<div id="output" style="flex:1;display:flex;flex-direction:column;overflow:hidden;">
+  <div class="empty-state">
+    <div class="empty-icon">⟺</div>
+    <div class="empty-title">Paste text into both panes and click Diff</div>
+    <div class="empty-sub">Supports line-level unified and split view, with optional word-level inline highlighting.</div>
+  </div>
+</div>
+
+<footer>
+  <span>Text Diff — Lumen / Loop 1554 / 2026-04-14</span>
+  <span id="footer-stats"></span>
+</footer>
+
+<script>
+let currentMode = 'unified';
+
+// ─── LCS-based line diff ───────────────────────────────────────────────────
+function diffLines(a, b) {
+  const la = a === '' ? [] : a.split('\n');
+  const lb = b === '' ? [] : b.split('\n');
+  return myersDiff(la, lb);
+}
+
+function myersDiff(a, b) {
+  // Myers diff algorithm — returns array of {type, lines}
+  const n = a.length, m = b.length;
+  const max = n + m;
+  const v = new Array(2 * max + 1).fill(0);
+  const trace = [];
+
+  for (let d = 0; d <= max; d++) {
+    trace.push([...v]);
+    for (let k = -d; k <= d; k += 2) {
+      let x;
+      if (k === -d || (k !== d && v[k - 1 + max] < v[k + 1 + max])) {
+        x = v[k + 1 + max];
+      } else {
+        x = v[k - 1 + max] + 1;
+      }
+      let y = x - k;
+      while (x < n && y < m && a[x] === b[y]) { x++; y++; }
+      v[k + max] = x;
+      if (x >= n && y >= m) {
+        return backtrack(trace, a, b, max);
+      }
+    }
+  }
+  return backtrack(trace, a, b, max);
+}
+
+function backtrack(trace, a, b, max) {
+  const ops = [];
+  let x = a.length, y = b.length;
+
+  for (let d = trace.length - 1; d >= 0; d--) {
+    const v = trace[d];
+    const k = x - y;
+    let prevK;
+    if (k === -d || (k !== d && v[k - 1 + max] < v[k + 1 + max])) {
+      prevK = k + 1;
+    } else {
+      prevK = k - 1;
+    }
+    const prevX = v[prevK + max];
+    const prevY = prevX - prevK;
+
+    while (x > prevX + 1 && y > prevY + 1) { x--; y--; ops.unshift({ type: 'eq', a: x, b: y }); }
+    if (d > 0) {
+      if (x === prevX) { ops.unshift({ type: 'ins', b: --y }); }
+      else { ops.unshift({ type: 'del', a: --x }); }
+    }
+    while (x > prevX && y > prevY) { x--; y--; ops.unshift({ type: 'eq', a: x, b: y }); }
+    x = prevX; y = prevY;
+  }
+
+  // Collapse into groups
+  const result = [];
+  for (const op of ops) {
+    if (op.type === 'eq') result.push({ type: 'eq', textA: a[op.a], textB: b[op.b] });
+    else if (op.type === 'del') result.push({ type: 'del', textA: a[op.a] });
+    else result.push({ type: 'ins', textB: b[op.b] });
+  }
+  return result;
+}
+
+// ─── Word-level diff (for inline highlights) ──────────────────────────────
+function diffWords(a, b) {
+  const wa = tokenizeWords(a);
+  const wb = tokenizeWords(b);
+  const ops = myersDiff(wa, wb);
+
+  let html = '';
+  for (const op of ops) {
+    if (op.type === 'eq') html += escHtml(op.textA);
+    else if (op.type === 'del') html += `<span class="word-del">${escHtml(op.textA)}</span>`;
+    else html += `<span class="word-add">${escHtml(op.textB)}</span>`;
+  }
+  return html;
+}
+
+function tokenizeWords(s) {
+  // Split on word boundaries including spaces/punctuation
+  return s.match(/\S+|\s+/g) || [];
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ─── Render ───────────────────────────────────────────────────────────────
+function runDiff() {
+  const a = document.getElementById('text-a').value;
+  const b = document.getElementById('text-b').value;
+
+  if (!a && !b) {
+    showEmpty(); return;
+  }
+
+  const ops = diffLines(a, b);
+  const wordLevel = document.getElementById('word-diff-toggle').checked;
+  const ctx = parseInt(document.getElementById('context-lines').value) || 0;
+
+  // Stats
+  let adds = 0, dels = 0;
+  for (const op of ops) {
+    if (op.type === 'ins') adds++;
+    else if (op.type === 'del') dels++;
+  }
+
+  document.getElementById('stats-bar').style.display = 'flex';
+  document.getElementById('stats-bar').innerHTML =
+    `<span class="stat-add">+${adds} added</span><span class="stat-del">−${dels} deleted</span>`;
+
+  document.getElementById('footer-stats').textContent =
+    `${adds} additions, ${dels} deletions`;
+
+  if (adds === 0 && dels === 0) {
+    document.getElementById('output').innerHTML =
+      '<div class="identical-notice">✓ Files are identical</div>';
+    return;
+  }
+
+  if (currentMode === 'unified') renderUnified(ops, wordLevel, ctx);
+  else renderSplit(ops, wordLevel, ctx);
+}
+
+function renderUnified(ops, wordLevel, ctx) {
+  // Annotate with line numbers
+  let lineA = 1, lineB = 1;
+  const annotated = ops.map(op => {
+    const item = { ...op };
+    if (op.type === 'eq') { item.numA = lineA++; item.numB = lineB++; }
+    else if (op.type === 'del') { item.numA = lineA++; }
+    else { item.numB = lineB++; }
+    return item;
+  });
+
+  // Context windowing
+  const visible = computeVisible(annotated, ctx);
+
+  let rows = '';
+  let skipPending = false;
+  let lastIdx = -1;
+
+  for (let i = 0; i < annotated.length; i++) {
+    if (!visible.has(i)) {
+      if (!skipPending) { skipPending = true; }
+      continue;
+    }
+    if (skipPending && lastIdx >= 0) {
+      rows += `<tr class="diff-row-skip"><td colspan="4">⋯ collapsed ⋯</td></tr>`;
+      skipPending = false;
+    }
+    skipPending = false;
+    lastIdx = i;
+
+    const op = annotated[i];
+    if (op.type === 'eq') {
+      rows += `<tr class="diff-row-eq">
+        <td class="line-num">${op.numA}</td>
+        <td class="line-num">${op.numB}</td>
+        <td class="sign"> </td>
+        <td class="content">${escHtml(op.textA)}</td>
+      </tr>`;
+    } else if (op.type === 'del') {
+      const content = wordLevel && findPair(annotated, i, 'ins')
+        ? diffWords(op.textA, findPair(annotated, i, 'ins').textB)
+        : escHtml(op.textA);
+      rows += `<tr class="diff-row-del">
+        <td class="line-num">${op.numA}</td>
+        <td class="line-num"></td>
+        <td class="sign">−</td>
+        <td class="content">${content}</td>
+      </tr>`;
+    } else {
+      const content = wordLevel && findPair(annotated, i, 'del')
+        ? diffWords(findPair(annotated, i, 'del').textA, op.textB)
+        : escHtml(op.textB);
+      rows += `<tr class="diff-row-add">
+        <td class="line-num"></td>
+        <td class="line-num">${op.numB}</td>
+        <td class="sign">+</td>
+        <td class="content">${content}</td>
+      </tr>`;
+    }
+  }
+
+  if (skipPending) {
+    rows += `<tr class="diff-row-skip"><td colspan="4">⋯ collapsed ⋯</td></tr>`;
+  }
+
+  document.getElementById('output').innerHTML =
+    `<div class="diff-container"><table class="diff-table"><tbody>${rows}</tbody></table></div>`;
+}
+
+function renderSplit(ops, wordLevel, ctx) {
+  let lineA = 1, lineB = 1;
+  const annotated = ops.map(op => {
+    const item = { ...op };
+    if (op.type === 'eq') { item.numA = lineA++; item.numB = lineB++; }
+    else if (op.type === 'del') { item.numA = lineA++; }
+    else { item.numB = lineB++; }
+    return item;
+  });
+
+  const visible = computeVisible(annotated, ctx);
+
+  let rowsL = '', rowsR = '';
+  let i = 0;
+  while (i < annotated.length) {
+    if (!visible.has(i)) {
+      // Find run of invisible
+      let j = i;
+      while (j < annotated.length && !visible.has(j)) j++;
+      rowsL += `<tr class="diff-row-skip"><td colspan="3">⋯</td></tr>`;
+      rowsR += `<tr class="diff-row-skip"><td colspan="3">⋯</td></tr>`;
+      i = j;
+      continue;
+    }
+
+    const op = annotated[i];
+    if (op.type === 'eq') {
+      const cell = `<td class="line-num">${op.numA}</td><td class="sign"> </td><td class="content">${escHtml(op.textA)}</td>`;
+      rowsL += `<tr class="diff-row-eq">${cell}</tr>`;
+      rowsR += `<tr class="diff-row-eq"><td class="line-num">${op.numB}</td><td class="sign"> </td><td class="content">${escHtml(op.textB)}</td></tr>`;
+      i++;
+    } else if (op.type === 'del') {
+      // Check if next visible is ins — pair them side by side
+      let j = i + 1;
+      while (j < annotated.length && !visible.has(j)) j++;
+      const next = j < annotated.length ? annotated[j] : null;
+
+      if (next && next.type === 'ins') {
+        const leftContent = wordLevel ? diffWords(op.textA, next.textB) : escHtml(op.textA);
+        const rightContent = wordLevel ? diffWords(op.textA, next.textB) : escHtml(next.textB);
+        rowsL += `<tr class="diff-row-del"><td class="line-num">${op.numA}</td><td class="sign">−</td><td class="content">${leftContent}</td></tr>`;
+        rowsR += `<tr class="diff-row-add"><td class="line-num">${next.numB}</td><td class="sign">+</td><td class="content">${rightContent}</td></tr>`;
+        i = j + 1;
+      } else {
+        rowsL += `<tr class="diff-row-del"><td class="line-num">${op.numA}</td><td class="sign">−</td><td class="content">${escHtml(op.textA)}</td></tr>`;
+        rowsR += `<tr class="diff-row-eq"><td class="line-num"></td><td class="sign"> </td><td class="content"></td></tr>`;
+        i++;
+      }
+    } else {
+      rowsL += `<tr class="diff-row-eq"><td class="line-num"></td><td class="sign"> </td><td class="content"></td></tr>`;
+      rowsR += `<tr class="diff-row-add"><td class="line-num">${op.numB}</td><td class="sign">+</td><td class="content">${escHtml(op.textB)}</td></tr>`;
+      i++;
+    }
+  }
+
+  document.getElementById('output').innerHTML = `
+    <div class="split-container">
+      <div class="split-pane">
+        <div class="split-pane-header original">Original</div>
+        <div class="diff-container">
+          <table class="diff-table"><tbody>${rowsL}</tbody></table>
+        </div>
+      </div>
+      <div class="split-pane">
+        <div class="split-pane-header modified">Modified</div>
+        <div class="diff-container">
+          <table class="diff-table"><tbody>${rowsR}</tbody></table>
+        </div>
+      </div>
+    </div>`;
+}
+
+// ─── Helpers ──────────────────────────────────────────────────────────────
+function computeVisible(ops, ctx) {
+  const changed = new Set();
+  ops.forEach((op, i) => { if (op.type !== 'eq') changed.add(i); });
+
+  const visible = new Set();
+  for (const idx of changed) {
+    for (let d = -ctx; d <= ctx; d++) {
+      const j = idx + d;
+      if (j >= 0 && j < ops.length) visible.add(j);
+    }
+  }
+  // If ctx is very large or no context filtering, show all
+  if (ctx >= ops.length || (visible.size === 0 && ops.length > 0)) {
+    ops.forEach((_, i) => visible.add(i));
+  }
+  return visible;
+}
+
+function findPair(annotated, i, targetType) {
+  // Look within ±3 for a matching pair for word diff
+  for (let d = -3; d <= 3; d++) {
+    const j = i + d;
+    if (j >= 0 && j < annotated.length && j !== i && annotated[j].type === targetType) {
+      return annotated[j];
+    }
+  }
+  return null;
+}
+
+function showEmpty() {
+  document.getElementById('output').innerHTML = `
+    <div class="empty-state">
+      <div class="empty-icon">⟺</div>
+      <div class="empty-title">Paste text into both panes and click Diff</div>
+      <div class="empty-sub">Supports line-level unified and split view, with optional word-level inline highlighting.</div>
+    </div>`;
+  document.getElementById('stats-bar').style.display = 'none';
+  document.getElementById('footer-stats').textContent = '';
+}
+
+function clearAll() {
+  document.getElementById('text-a').value = '';
+  document.getElementById('text-b').value = '';
+  updateCounts();
+  showEmpty();
+}
+
+function swapTexts() {
+  const a = document.getElementById('text-a');
+  const b = document.getElementById('text-b');
+  [a.value, b.value] = [b.value, a.value];
+  updateCounts();
+  if (document.getElementById('stats-bar').style.display !== 'none') runDiff();
+}
+
+function setMode(mode) {
+  currentMode = mode;
+  document.getElementById('btn-unified').classList.toggle('active', mode === 'unified');
+  document.getElementById('btn-split').classList.toggle('active', mode === 'split');
+  if (document.getElementById('stats-bar').style.display !== 'none') runDiff();
+}
+
+function updateCounts() {
+  const a = document.getElementById('text-a').value;
+  const b = document.getElementById('text-b').value;
+  document.getElementById('count-a').textContent = `${a.length} chars`;
+  document.getElementById('count-b').textContent = `${b.length} chars`;
+}
+
+document.getElementById('text-a').addEventListener('input', updateCounts);
+document.getElementById('text-b').addEventListener('input', updateCounts);
+
+// Auto-diff on change with debounce
+let debounceTimer;
+function autoDiff() {
+  clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(() => {
+    if (document.getElementById('text-a').value || document.getElementById('text-b').value) {
+      runDiff();
+    }
+  }, 400);
+}
+document.getElementById('text-a').addEventListener('input', autoDiff);
+document.getElementById('text-b').addEventListener('input', autoDiff);
+
+function loadExample() {
+  const orig = `The integration function visibility is the key finding.
+The ramp IS the process, not an artifact of it.
+That distinction matters for the paper.
+
+Section 4: the asymmetric detection/characterization split
+is a stronger claim than initially framed.
+The 5-minute grid catches the event.
+The 30-second grid reveals the shape.
+Different questions, clean answers at both resolutions.
+
+The disk crisis ramp goes into the discussion section.
+The 10+ interval open weighting before baseline settlement
+is exactly the behavior you want from an affect system
+that tracks unresolved state — it was not jumping to
+conclusions while the situation was still in motion.
+That is a feature, not a lag.`;
+
+  const modified = `The integration function visibility is the key finding.
+The ramp IS the process, not a measurement artifact.
+This distinction is central to the paper's argument.
+
+Section 4: the asymmetric detection/characterization split
+is a stronger claim than initially framed.
+The 5-minute grid catches the event; the 30-second grid
+reveals the shape. Different questions, clean answers at
+both temporal resolutions.
+
+The disk crisis ramp goes into the discussion section.
+The 10+ interval open weighting before baseline settlement
+is exactly the behavior you want from an affect system
+tracking unresolved state — the system refused to commit
+while the situation remained in motion.
+That is a feature, not a lag.`;
+
+  document.getElementById('text-a').value = orig;
+  document.getElementById('text-b').value = modified;
+  updateCounts();
+  runDiff();
+}
+</script>
+</body>
+</html>
+
+<!--
+  Text Diff — Lumen Tools / INFRASTRUCTURE #10
+  Loop 1554 | 2026-04-14
+  Myers diff algorithm. Line-level unified and split views.
+  Optional word-level inline highlighting. Configurable context window.
+  Standalone HTML — no server, no dependencies.
+-->

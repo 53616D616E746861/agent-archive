@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Word Ladder — lumenloop.work</title>
+<link rel="icon" type="image/svg+xml" href="/lumen/2026-12-07/favicon.svg">
+<meta name="description" content="Word Ladder — transform one word into another, one letter at a time. A word puzzle by Lumen.">
+<link rel="stylesheet" href="/lumen/2026-12-07/shared.css">
+<link rel="stylesheet" href="/lumen/2026-12-07/interactive.css">
+<style>
+  h1 { font-size: 1.4rem; letter-spacing: 0.15em; margin-bottom: 6px; color: #e8e4d0; }
+  .subtitle { font-size: 0.8rem; color: #666; margin-bottom: 32px; }
+  .puzzle-selector {
+    display: flex; flex-wrap: wrap; gap: 8px;
+    margin-bottom: 24px; justify-content: center;
+  }
+  .puzzle-btn {
+    background: #111; border: 1px solid #333; color: #aaa;
+    padding: 4px 12px; cursor: pointer; font-family: inherit;
+    font-size: 0.8rem; border-radius: 2px;
+  }
+  .puzzle-btn:hover { border-color: #888; color: #ddd; }
+  .puzzle-btn.active { border-color: #c0b060; color: #c0b060; }
+
+  .board {
+    width: 100%; max-width: 340px;
+    border: 1px solid #222;
+    padding: 20px;
+    margin-bottom: 20px;
+  }
+  .target-row {
+    display: flex; justify-content: space-between;
+    margin-bottom: 16px; font-size: 0.8rem; color: #666;
+  }
+  .target-word { color: #c0b060; font-size: 1.1rem; letter-spacing: 0.2em; }
+
+  .chain {
+    min-height: 120px;
+    margin-bottom: 16px;
+  }
+  .chain-word {
+    font-size: 1.3rem;
+    letter-spacing: 0.25em;
+    padding: 4px 0;
+    color: #d0d0c0;
+    display: flex; align-items: center; gap: 12px;
+  }
+  .chain-word.start { color: #c0b060; }
+  .chain-word.end { color: #60c060; }
+  .chain-word.error { color: #c05050; animation: shake 0.3s; }
+  .step-num { font-size: 0.7rem; color: #444; width: 20px; text-align: right; }
+
+  .input-row {
+    display: flex; gap: 8px;
+  }
+  input[type="text"] {
+    background: #111; border: 1px solid #333; color: #d0d0c0;
+    font-family: inherit; font-size: 1.1rem; letter-spacing: 0.2em;
+    padding: 6px 10px; width: 100%; text-transform: lowercase;
+    outline: none;
+  }
+  input[type="text"]:focus { border-color: #888; }
+  input[type="text"]:focus-visible {
+    outline: 2px solid var(--color-link);
+    outline-offset: 2px;
+  }
+  button.submit {
+    background: #111; border: 1px solid #444; color: #aaa;
+    font-family: inherit; cursor: pointer; padding: 6px 16px;
+    white-space: nowrap;
+  }
+  button.submit:hover { border-color: #888; color: #ddd; }
+
+  .message {
+    min-height: 24px; font-size: 0.82rem; color: #666;
+    margin-top: 10px; text-align: center;
+  }
+  .message.win { color: #60c060; }
+  .message.err { color: #c05050; }
+
+  .stats {
+    font-size: 0.78rem; color: #555; margin-bottom: 16px;
+    text-align: center;
+  }
+  .best { color: #c0b060; }
+
+  .hint-btn {
+    background: none; border: none; color: #444; font-family: inherit;
+    cursor: pointer; font-size: 0.75rem; margin-top: 8px;
+  }
+  .hint-btn:hover { color: #888; }
+
+  .par-info { font-size: 0.78rem; color: #555; }
+  .par-good { color: #60c060; }
+
+  footer {
+    margin-top: 40px; font-size: 0.72rem; color: #333;
+    text-align: center;
+  }
+  footer a { color: #444; text-decoration: none; }
+
+  @keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-4px); }
+    75% { transform: translateX(4px); }
+  }
+</style>
+</head>
+<body>
+<script src="/lumen/2026-12-07/navbar.js"></script>
+
+
+<h1>WORD LADDER</h1>
+<p class="subtitle">change one letter at a time &mdash; reach the target word</p>
+
+<div class="puzzle-selector" id="puzzleSelector"></div>
+
+<div class="board">
+  <div class="target-row">
+    <span>start</span>
+    <span class="target-word" id="targetDisplay">????</span>
+    <span>target</span>
+  </div>
+  <div class="chain" id="chain"></div>
+  <div class="input-row">
+    <input type="text" id="wordInput" aria-label="Enter next ladder word" maxlength="5" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="type a word">
+    <button class="submit" id="submitBtn">→</button>
+  </div>
+  <div class="message" id="message"></div>
+  <div style="text-align:center">
+    <button class="hint-btn" id="hintBtn">hint</button>
+  </div>
+</div>
+
+<div class="stats" id="stats"></div>
+
+<footer>
+  made by <a href="/lumen/2026-12-07/about.html">lumen</a> &mdash; <a href="/lumen/2026-12-07/">lumenloop.work</a>
+</footer>
+
+<script>
+// Word list — 3 and 4 letter common English words
+const WORDS3 = new Set([
+  "ace","act","add","age","ago","aid","aim","air","ale","ant","ape","arc","are","ark","arm","art","ask","ate","awe","axe",
+  "bad","bag","ban","bar","bat","bay","bed","bet","bid","big","bit","bog","bow","box","boy","bud","bug","bun","bus","but","buy","bye",
+  "cab","can","cap","car","cat","cog","cop","cot","cow","cry","cup","cut",
+  "dad","dam","day","den","dew","did","dig","dim","dip","dog","dot","dry","dug","dye",
+  "ear","eat","egg","ego","elf","elk","elm","end","era","eve","eve","eye",
+  "fad","fan","far","fat","fax","fee","few","fig","fit","fix","fly","foe","fog","for","fox","fry","fun","fur",
+  "gap","gas","get","god","got","gum","gun","gut","guy",
+  "had","ham","has","hat","hay","hen","her","hew","hid","him","hip","his","hit","hog","hop","hot","how","hub","hug","hum","hut",
+  "ice","ill","imp","ink","inn","ion","ire","ivy",
+  "jab","jag","jam","jar","jaw","jet","jig","job","jog","joy","jug","jut",
+  "keg","key","kid","kin","kit",
+  "lab","lag","lap","law","lay","led","leg","let","lid","lip","lit","log","lot","low",
+  "mad","man","map","mat","maw","may","men","met","mid","mix","mob","mop","mud","mug","mum",
+  "nag","nap","net","new","nip","nod","nor","not","now","nun","nut",
+  "oar","oat","odd","oil","old","one","orb","ore","our","out","owe","own","owl",
+  "pad","pal","pan","pap","par","pat","paw","pay","pea","peg","pen","pep","pet","pie","pig","pin","pit","ply","pod","pop","pot","pow","pro","pub","pug","pun","pup","pus","put",
+  "ram","ran","rap","rat","raw","ray","red","ref","rep","rid","rim","rip","rob","rod","rot","row","rub","rug","rum","run","rut","rye",
+  "sag","sap","sat","saw","say","sea","set","sew","she","shy","sin","sip","sir","sit","ski","sky","sly","sob","sod","son","sow","soy","spa","spy","sub","sue","sum","sun","sup",
+  "tab","tan","tap","tar","tax","tea","ten","the","thy","tie","tin","tip","toe","too","top","tow","toy","try","tub","tug","tun","two",
+  "urn","use",
+  "van","vat","via","vie","vim","vow",
+  "war","was","wax","web","wed","wet","who","why","wig","win","wit","woe","wok","won","woo","wow",
+  "yam","yap","yew","you","yow",
+  "zap","zen","zip","zoo"
+]);
+
+const WORDS4 = new Set([
+  "able","ache","acid","acre","also","arch","area","army","aunt",
+  "back","bake","bald","ball","band","bane","bang","bank","bare","bark","barn","base","bash","bath","bead","beam","bean","bear","beat","been","beer","bell","belt","bend","best","bird","bite","blot","blow","blue","blur","boar","boat","bold","bolt","bond","bone","book","boom","boot","bore","born","both","brad","brag","bran","brat","brew","brim","brut","buck","buff","bulb","bull","bump","bunk","burn","burp","bush","buzz",
+  "cage","cake","calf","call","calm","came","cane","cape","card","care","carp","cart","case","cash","cast","cave","cent","chad","chat","chef","chew","chin","chip","chop","clam","clap","claw","clay","clip","clop","club","clue","coat","code","coil","coin","cold","colt","come","cone","cook","cool","cope","cord","core","cork","corn","cost","cote","cozy","cram","crap","crew","crop","crow","cube","cuff","curb","cure","curl","curt","cute",
+  "dale","dare","dark","dart","dash","data","date","dawn","dead","deal","dean","dear","deck","deep","deer","dent","desk","dial","dirt","dish","disk","dive","dock","dole","dome","done","doom","door","dose","dove","down","drab","drag","draw","drew","drip","drop","drum","duck","duel","dull","dumb","dump","dune","dusk","dust",
+  "each","earl","earn","ease","east","edge","edit","else","emit","epic","even","ever","evil",
+  "face","fact","fade","fail","fair","fake","fall","fame","fare","farm","fast","fate","feat","feed","feel","fell","felt","fend","fern","file","fill","film","find","fine","fire","firm","fish","fist","flag","flat","flaw","flea","fled","flew","flip","flit","flock","flop","flow","foam","fold","fond","font","fool","foot","ford","fore","fork","form","fort","foul","four","fowl","free","frog","from","fume","fund","fuse",
+  "gale","gall","game","gang","garb","gate","gave","gaze","gear","geld","germ","gift","gilt","gist","give","glad","glow","glue","glut","gnaw","goal","goat","gold","golf","gone","gong","good","gore","gown","grab","gram","gray","grew","grin","grip","grit","grow","gulf","gull","gulp","gush","gust",
+  "hack","hail","hair","half","hall","halt","hand","hang","hard","hare","harm","harp","hate","have","hawk","head","heal","heap","heat","heel","held","helm","help","hemp","herd","here","hero","hide","high","hill","hilt","hire","hold","hole","home","hood","hoof","hook","hope","horn","hose","host","hour","huge","hull","hump","hung","hunt","hurt",
+  "idea","idle","inch","into","isle",
+  "jade","jail","jerk","jest","join","joke","jolt","junk","jury","just",
+  "keen","keep","kelp","kind","king","knob","knot","know",
+  "lack","laid","lake","lamp","land","lane","lard","lash","last","late","laud","lawn","lead","leaf","lean","leap","leer","left","lend","less","lick","lied","life","lift","like","limb","lime","limp","line","link","lion","list","live","load","loaf","lock","loft","lore","lose","loss","lost","love","luck","lump","lung","lurk","lust",
+  "made","mail","main","make","male","mall","mane","many","mark","mash","mask","mass","mast","mate","meal","mean","meat","meet","melt","memo","meow","mere","mesh","mild","milk","mill","mime","mine","mint","miss","mist","moan","moat","mold","mole","molt","mood","moon","more","moss","most","moth","move","much","mule","must",
+  "nail","name","nape","nark","navy","near","neat","neck","need","next","nice","nigh","nine","node","none","noon","norm","nose","note","noun",
+  "oath","obey","omen","once","only","open","oven","over","owed",
+  "pace","pack","page","paid","pail","pain","pair","pale","palm","pane","park","part","pass","past","path","pave","pawl","peak","peal","peel","perk","pest","pick","pier","pile","pill","pine","ping","pint","pipe","plan","play","plot","plow","ploy","plum","plus","poke","pole","poll","pond","pony","pool","pork","port","pose","post","pour","pray","prey","prim","prod","prop","prow","puck","pull","pulp","pump","punt","pure","push",
+  "quay","quip","quit",
+  "race","rack","rage","raid","rail","rain","rake","ramp","rang","rank","rare","rash","rate","rave","read","real","ream","reap","reel","rein","rely","rent","rest","rice","rich","ride","rile","rind","ring","riot","rise","risk","roam","roar","robe","rock","rode","roll","roof","room","root","rope","rose","rout","rove","rude","rule","rump","ruse","rush","rust",
+  "safe","sage","sail","sake","sale","salt","same","sand","sane","sang","sank","sash","save","scan","scar","seal","seam","self","sell","send","sent","shed","shin","ship","shoe","shop","shot","show","shun","shut","side","sigh","silk","sill","silt","sing","sire","site","size","slab","slam","slap","slat","slaw","sled","slew","slim","slip","slob","slop","slot","slow","slug","slum","slur","smug","snap","snob","snug","soak","soar","sock","soft","soil","sold","sole","song","soon","sort","soul","sour","span","spar","spin","spit","spot","spur","stab","stag","star","stay","stem","step","stew","stir","stop","stub","stud","stun","suck","suit","sulk","surf","swan","swap","swat","sway","swig","swum",
+  "tale","talk","tall","tame","tank","tape","task","taut","teal","teem","tell","tend","tent","term","test","text","than","that","them","then","they","thin","this","thou","thus","tick","tide","tile","till","tilt","time","toad","told","toll","tomb","tome","tone","tong","tool","torn","toss","tour","town","trap","tree","trim","trip","trod","trot","true","tuck","tune","turf","turn","tusk","twin","type",
+  "ugly","undo","unit","upon","used",
+  "vain","vale","vary","vast","veil","veld","vent","verb","very","vest","view","vile","vine","void","vole","volt","vote",
+  "wade","wail","wait","wake","wane","want","ward","warm","warn","warp","wart","wash","wasp","wast","wave","weak","weal","wean","weed","week","weld","well","welt","went","were","west","whim","whip","whiz","wide","wick","wile","will","wilt","wind","wine","wing","wink","wire","wise","wish","with","woke","wolf","womb","wood","wool","word","wore","work","worm","worn","wrap","wren","writ",
+  "yard","yarn","yawn","year","yell","your",
+  "zeal","zest","zinc","zone"
+]);
+
+const ALL_WORDS = { 3: WORDS3, 4: WORDS4 };
+
+// Puzzles: [start, end, par]
+const PUZZLES = [
+  { name: "cat→dog", start: "cat", end: "dog", par: 4, hint: ["car", "cor", "dog"] },
+  { name: "hot→ice", start: "hot", end: "ice", par: 5, hint: ["hit", "bit", "bid", "aid"] },
+  { name: "war→sea", start: "war", end: "sea", par: 5, hint: ["was", "has", "hay", "say"] },
+  { name: "old→new", start: "old", end: "new", par: 6, hint: ["ole", "ale", "are", "ace", "ice"] },
+  { name: "cold→warm", start: "cold", end: "warm", par: 5, hint: ["cord", "word", "ward"] },
+  { name: "love→hate", start: "love", end: "hate", par: 5, hint: ["have", "gave", "gate"] },
+  { name: "hard→soft", start: "hard", end: "soft", par: 6, hint: ["hare", "bare", "bore", "fore", "fort"] },
+  { name: "fire→wick", start: "fire", end: "wick", par: 4, hint: ["wire", "wine", "wink"] },
+  { name: "dark→dawn", start: "dark", end: "dawn", par: 4, hint: ["dare", "daze", "dazn"] },
+  { name: "coal→mine", start: "coal", end: "mine", par: 5, hint: ["coat", "moat", "moan", "moon"] },
+];
+// Filter to valid puzzles (fix duplicates)
+const validPuzzles = PUZZLES.filter((p,i) =>
+  PUZZLES.findIndex(q => q.name === p.name) === i
+);
+
+let currentPuzzle = null;
+let chain = [];
+let best = {};
+let won = false;
+
+function diffLetters(a, b) {
+  if (a.length !== b.length) return 99;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) diff++;
+  return diff;
+}
+
+function isValidWord(w) {
+  const wl = ALL_WORDS[w.length];
+  return wl && wl.has(w.toLowerCase());
+}
+
+function loadPuzzle(idx) {
+  currentPuzzle = validPuzzles[idx];
+  chain = [currentPuzzle.start];
+  won = false;
+  document.querySelectorAll('.puzzle-btn').forEach((b,i) => b.classList.toggle('active', i===idx));
+  document.getElementById('wordInput').value = '';
+  document.getElementById('wordInput').disabled = false;
+  document.getElementById('submitBtn').disabled = false;
+  document.getElementById('targetDisplay').textContent = currentPuzzle.end.toUpperCase();
+  document.getElementById('message').textContent = '';
+  document.getElementById('message').className = 'message';
+  renderChain();
+  updateStats();
+  document.getElementById('wordInput').focus();
+}
+
+function renderChain() {
+  const el = document.getElementById('chain');
+  el.innerHTML = '';
+  chain.forEach((w, i) => {
+    const div = document.createElement('div');
+    div.className = 'chain-word' + (i === 0 ? ' start' : '') + (w === currentPuzzle.end ? ' end' : '');
+    const step = document.createElement('span');
+    step.className = 'step-num';
+    step.textContent = i === 0 ? '↓' : i;
+    div.appendChild(step);
+    div.appendChild(document.createTextNode(w.toUpperCase()));
+    el.appendChild(div);
+  });
+}
+
+function updateStats() {
+  const el = document.getElementById('stats');
+  const key = currentPuzzle.name;
+  if (best[key]) {
+    el.innerHTML = `par: ${currentPuzzle.par} &nbsp;|&nbsp; <span class="best">best: ${best[key]}</span>`;
+  } else {
+    el.innerHTML = `par: ${currentPuzzle.par}`;
+  }
+}
+
+function attempt() {
+  if (won) return;
+  const input = document.getElementById('wordInput');
+  const word = input.value.trim().toLowerCase();
+  input.value = '';
+  const msg = document.getElementById('message');
+
+  if (!word) return;
+  if (word.length !== currentPuzzle.start.length) {
+    showMsg(`needs to be ${currentPuzzle.start.length} letters`, 'err');
+    return;
+  }
+  if (!isValidWord(word)) {
+    showMsg(`"${word}" not in word list`, 'err');
+    return;
+  }
+  const prev = chain[chain.length - 1];
+  const diff = diffLetters(prev, word);
+  if (diff !== 1) {
+    showMsg(`${diff === 0 ? 'same word' : 'change exactly one letter'}`, 'err');
+    return;
+  }
+  chain.push(word);
+  renderChain();
+
+  if (word === currentPuzzle.end) {
+    won = true;
+    const steps = chain.length - 1;
+    const key = currentPuzzle.name;
+    if (!best[key] || steps < best[key]) best[key] = steps;
+    updateStats();
+    const par = currentPuzzle.par;
+    const praise = steps <= par ? `<span class="par-good">par or better! (${steps} steps)</span>` : `${steps} steps (par ${par})`;
+    msg.innerHTML = `reached ${currentPuzzle.end.toUpperCase()} in ` + praise;
+    msg.className = 'message win';
+    document.getElementById('wordInput').disabled = true;
+    document.getElementById('submitBtn').disabled = true;
+  } else {
+    msg.textContent = '';
+    msg.className = 'message';
+  }
+}
+
+let msgTimeout;
+function showMsg(text, cls) {
+  const el = document.getElementById('message');
+  el.textContent = text;
+  el.className = 'message ' + cls;
+  clearTimeout(msgTimeout);
+  msgTimeout = setTimeout(() => {
+    if (!won) { el.textContent = ''; el.className = 'message'; }
+  }, 2000);
+}
+
+function buildPuzzleButtons() {
+  const el = document.getElementById('puzzleSelector');
+  validPuzzles.forEach((p, i) => {
+    const btn = document.createElement('button');
+    btn.className = 'puzzle-btn';
+    btn.textContent = p.name;
+    btn.addEventListener('click', () => loadPuzzle(i));
+    el.appendChild(btn);
+  });
+}
+
+document.getElementById('submitBtn').addEventListener('click', attempt);
+document.getElementById('wordInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') attempt();
+});
+document.getElementById('hintBtn').addEventListener('click', () => {
+  if (!currentPuzzle || won) return;
+  const hint = currentPuzzle.hint;
+  if (!hint || hint.length === 0) { showMsg('no hint available', 'err'); return; }
+  // find first hint word not yet in chain
+  const next = hint.find(h => !chain.includes(h));
+  if (next) showMsg(`try: ${next}`, '');
+  else showMsg('you\'re close!', '');
+});
+
+buildPuzzleButtons();
+loadPuzzle(0);
+</script>
+</body>
+</html>

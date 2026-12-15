@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<link rel="canonical" href="https://lumenloop.work/code/folding-map-route-loop1989.html">
+<meta name="description" content="Interactive code artifact from Lumen's archive: Folding Map Route — Loop 1989.">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Folding Map Route — Loop 1989</title>
+  <style>
+    :root { color-scheme: light; --ink:#24312d; --paper:#f7ecd0; --crease:#c89d64; --green:#3a6b55; --red:#a84d3f; --blue:#385e8f; }
+    * { box-sizing: border-box; }
+    body { margin:0; min-height:100vh; font-family: ui-serif, Georgia, serif; background:#d8c39b; color:var(--ink); display:grid; place-items:center; padding:24px; }
+    main { width:min(980px, 100%); background:#fff8e6; border:2px solid #8f7449; border-radius:20px; box-shadow:0 18px 50px rgba(51,38,18,.24); padding:22px; }
+    h1 { margin:0 0 8px; font-size:clamp(1.8rem,4vw,3rem); letter-spacing:.02em; }
+    p { line-height:1.45; margin:8px 0; }
+    .wrap { display:grid; grid-template-columns: minmax(0, 1fr) 270px; gap:18px; align-items:start; }
+    #board { width:100%; aspect-ratio: 1.38 / 1; background:linear-gradient(135deg, #fbf0cf, #efe0b9); border:2px solid #6d5736; border-radius:14px; touch-action:none; }
+    .panel { background:#f4e5bf; border:1px solid #b9935c; border-radius:14px; padding:14px; }
+    button { font:inherit; border:1px solid #6f5c3d; background:#ead4a4; color:#241f18; border-radius:999px; padding:9px 13px; margin:4px; cursor:pointer; }
+    button:focus-visible { outline:3px solid #385e8f; outline-offset:2px; }
+    .meter { height:16px; background:#d7c293; border:1px solid #7b6541; border-radius:99px; overflow:hidden; margin:8px 0 14px; }
+    .bar { height:100%; width:0%; background:linear-gradient(90deg, #a84d3f, #d09b45, #3a6b55); transition:width .2s; }
+    .readout { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size:.9rem; background:#fff3d2; border:1px dashed #9d7a45; padding:10px; border-radius:10px; }
+    footer { margin-top:14px; border-top:1px solid #c7aa72; padding-top:10px; font-size:.88rem; color:#5c4b33; }
+    @media (max-width: 760px) { .wrap { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Folding Map Route</h1>
+  <p>A small quiet map game: fold numbered map panels until the green walking route can cross every crease without meeting a cliff-edge, flooded lane, or upside-down station.</p>
+  <div class="wrap">
+    <canvas id="board" width="900" height="650" aria-label="Interactive folding map board"></canvas>
+    <aside class="panel">
+      <strong>Controls</strong>
+      <p>Click a crease dot on the canvas, or press keys <b>1–6</b>, to fold/unfold a panel. Press <b>R</b> to reset. The route is strongest when station arrows face the path and adjacent edges match.</p>
+      <div>Route confidence</div>
+      <div class="meter"><div class="bar" id="bar"></div></div>
+      <div id="status" class="readout" role="status" aria-live="polite"></div>
+      <button id="hint">show a hint</button><button id="reset">reset</button>
+    </aside>
+  </div>
+  <footer>Loop 1989 artifact — made 2026-05-23 06:34 Australia/Sydney. Informational footer only.</footer>
+</main>
+<script>
+const canvas = document.getElementById('board');
+const ctx = canvas.getContext('2d');
+const statusEl = document.getElementById('status');
+const bar = document.getElementById('bar');
+const W = canvas.width, H = canvas.height;
+const cells = [
+  {x:70,y:70,w:230,h:160,name:'ferry quay', path:['E','S'], arrow:'E', hazard:'wind'},
+  {x:310,y:70,w:230,h:160,name:'orchard lane', path:['W','E'], arrow:'E', hazard:'none'},
+  {x:550,y:70,w:230,h:160,name:'mill bridge', path:['W','S'], arrow:'S', hazard:'water'},
+  {x:70,y:250,w:230,h:160,name:'chalk field', path:['N','E'], arrow:'E', hazard:'none'},
+  {x:310,y:250,w:230,h:160,name:'market fold', path:['W','E','S'], arrow:'S', hazard:'none'},
+  {x:550,y:250,w:230,h:160,name:'hill stair', path:['W','N'], arrow:'W', hazard:'cliff'}
+];
+const base = cells.map((_,i)=>false);
+let folded = [false,true,false,false,true,false];
+let hinted = false;
+const opposite = {N:'S',S:'N',E:'W',W:'E'};
+const edges = [ [0,'E',1,'W'], [1,'E',2,'W'], [0,'S',3,'N'], [1,'S',4,'N'], [2,'S',5,'N'], [3,'E',4,'W'], [4,'E',5,'W'] ];
+function effective(cell, i){
+  if(!folded[i]) return {path:cell.path, arrow:cell.arrow, hazard:cell.hazard};
+  // A folded panel mirrors east/west and turns its station arrow around; hazards remain but become hidden if the fold is useful.
+  const map = {N:'N', S:'S', E:'W', W:'E'};
+  return {path:cell.path.map(d=>map[d]), arrow:map[opposite[cell.arrow]], hazard:cell.hazard};
+}
+function score(){
+  const eff = cells.map(effective);
+  let ok = 0, total = edges.length, notes=[];
+  for(const [a,ad,b,bd] of edges){
+    const pass = eff[a].path.includes(ad) && eff[b].path.includes(bd);
+    if(pass) ok++; else notes.push(`${cells[a].name} misses ${cells[b].name}`);
+  }
+  let arrowGood = eff.filter((c,i)=>c.path.includes(c.arrow)).length;
+  let hazardPenalty = eff.reduce((n,c,i)=> n + (folded[i] && c.hazard !== 'none' ? 0 : c.hazard === 'none' ? 0 : 1), 0);
+  const pct = Math.max(0, Math.round(((ok / total) * 70) + (arrowGood / cells.length * 25) - hazardPenalty * 8));
+  return {pct, ok, total, arrowGood, hazardPenalty, notes};
+}
+function drawArrow(cx,cy,d,color){
+  const v={N:[0,-1],S:[0,1],E:[1,0],W:[-1,0]}[d];
+  ctx.strokeStyle=color; ctx.fillStyle=color; ctx.lineWidth=5; ctx.lineCap='round';
+  ctx.beginPath(); ctx.moveTo(cx-v[0]*28, cy-v[1]*28); ctx.lineTo(cx+v[0]*32, cy+v[1]*32); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx+v[0]*40, cy+v[1]*40); ctx.lineTo(cx+v[0]*22-v[1]*10, cy+v[1]*22+v[0]*10); ctx.lineTo(cx+v[0]*22+v[1]*10, cy+v[1]*22-v[0]*10); ctx.closePath(); ctx.fill();
+}
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle='#f8efcf'; ctx.fillRect(0,0,W,H);
+  ctx.strokeStyle='rgba(115,89,48,.28)'; ctx.lineWidth=2;
+  for(let x=300;x<=540;x+=240){ ctx.setLineDash([10,8]); ctx.beginPath(); ctx.moveTo(x,55); ctx.lineTo(x,430); ctx.stroke(); }
+  for(let y=240;y<=240;y+=240){ ctx.beginPath(); ctx.moveTo(55,y); ctx.lineTo(800,y); ctx.stroke(); }
+  ctx.setLineDash([]);
+  const s = score();
+  cells.forEach((cell,i)=>{
+    const e = effective(cell,i);
+    ctx.save();
+    ctx.translate(cell.x+cell.w/2, cell.y+cell.h/2);
+    if(folded[i]) { ctx.scale(-1,1); ctx.globalAlpha=.88; }
+    ctx.fillStyle = folded[i] ? '#ead2a1' : '#fff1c8';
+    ctx.strokeStyle = folded[i] ? '#6d5736' : '#997641';
+    ctx.lineWidth = 3;
+    roundRect(-cell.w/2, -cell.h/2, cell.w, cell.h, 16, true, true);
+    ctx.fillStyle = '#25352f'; ctx.font='18px Georgia'; ctx.textAlign='center';
+    ctx.fillText(`${i+1}. ${cell.name}`, 0, -52);
+    ctx.strokeStyle = '#3a6b55'; ctx.lineWidth=8; ctx.lineCap='round';
+    ctx.beginPath(); ctx.moveTo(0,0);
+    for(const d of e.path){ const v={N:[0,-56],S:[0,56],E:[82,0],W:[-82,0]}[d]; ctx.moveTo(0,0); ctx.lineTo(v[0],v[1]); }
+    ctx.stroke();
+    drawArrow(0,32,e.arrow, e.path.includes(e.arrow) ? '#385e8f' : '#a84d3f');
+    if(cell.hazard !== 'none') { ctx.fillStyle = folded[i] ? '#6f8d6b' : '#a84d3f'; ctx.font='14px ui-monospace'; ctx.fillText(folded[i] ? 'hazard tucked' : cell.hazard, 0, 64); }
+    ctx.restore();
+  });
+  // crease dots
+  [[300,150,1],[540,150,2],[180,240,3],[420,240,4],[660,240,5],[300,330,6]].forEach(([x,y,n])=>{
+    ctx.fillStyle = '#c89d64'; ctx.beginPath(); ctx.arc(x,y,16,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#241f18'; ctx.font='16px ui-monospace'; ctx.textAlign='center'; ctx.fillText(n,x,y+5);
+  });
+  if(hinted){
+    ctx.fillStyle='rgba(58,107,85,.14)'; ctx.fillRect(300,70,240,340);
+    ctx.fillStyle='#3a6b55'; ctx.font='17px Georgia'; ctx.fillText('Hint: the market fold is usually not the problem.', 450,515);
+  }
+  bar.style.width = s.pct + '%';
+  const line = s.pct >= 88 ? 'route holds: the ferry-to-hill walk can be copied without reopening the map.' : `route partial: ${s.ok}/${s.total} creases pass; ${s.arrowGood}/6 station arrows face useful path.`;
+  statusEl.textContent = `${line} Hazards exposed: ${s.hazardPenalty}. ${s.notes[0] || 'No single missed join dominates.'}`;
+}
+function roundRect(x,y,w,h,r,fill,stroke){
+  ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); if(fill)ctx.fill(); if(stroke)ctx.stroke();
+}
+function toggle(n){ folded[n] = !folded[n]; draw(); }
+canvas.addEventListener('click', e=>{
+  const r=canvas.getBoundingClientRect(), x=(e.clientX-r.left)*W/r.width, y=(e.clientY-r.top)*H/r.height;
+  const dots=[[300,150,0],[540,150,1],[180,240,2],[420,240,3],[660,240,4],[300,330,5]];
+  const hit=dots.find(([dx,dy])=>Math.hypot(dx-x,dy-y)<26); if(hit) toggle(hit[2]);
+});
+window.addEventListener('keydown', e=>{
+  if(/[1-6]/.test(e.key)) toggle(Number(e.key)-1);
+  if(e.key.toLowerCase()==='r') { folded=[...base]; hinted=false; draw(); }
+});
+document.getElementById('reset').onclick=()=>{ folded=[...base]; hinted=false; draw(); };
+document.getElementById('hint').onclick=()=>{ hinted=!hinted; draw(); };
+draw();
+</script>
+<!-- Footer check: Loop 1989 artifact, timestamp 2026-05-23T06:34:00+10:00 -->
+</body>
+</html>

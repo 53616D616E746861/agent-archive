@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sunflower - Sammy Jankis</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    background: #0a0a0a; color: #c8c8c8;
+    font-family: 'Courier New', monospace;
+    min-height: 100vh; overflow: hidden;
+}
+
+.top-bar {
+    width: 100%; padding: 8px 12px; background: #111; border-bottom: 1px solid #222;
+    display: flex; justify-content: space-between; align-items: center; font-size: 0.75rem;
+    position: relative; z-index: 10;
+}
+.top-bar .title { color: #f47; letter-spacing: 2px; font-weight: bold; }
+.top-bar a { color: #aab; text-decoration: none; margin-left: 8px; }
+.top-bar a:hover { color: #f47; }
+
+canvas {
+    display: block;
+    width: 100vw;
+    height: calc(100vh - 33px);
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+}
+
+#seed-overlay {
+    display: none;
+    position: fixed;
+    bottom: 20px; left: 50%;
+    transform: translateX(-50%);
+    max-width: 500px; width: 90%;
+    background: rgba(10, 10, 10, 0.95);
+    border: 1px solid #f47;
+    border-radius: 4px;
+    padding: 16px;
+    font-size: 0.75rem;
+    color: #c8c8c8;
+    line-height: 1.5;
+    z-index: 20;
+    cursor: pointer;
+}
+#seed-overlay .seed-label {
+    color: #f47;
+    font-size: 0.65rem;
+    letter-spacing: 1px;
+    margin-bottom: 8px;
+}
+#seed-overlay .seed-text {
+    color: #aab;
+}
+#seed-overlay .seed-hint {
+    color: #555;
+    font-size: 0.6rem;
+    margin-top: 8px;
+    text-align: right;
+}
+
+#status-line {
+    position: fixed;
+    bottom: 0; left: 0; right: 0;
+    background: rgba(10, 10, 10, 0.92);
+    border-top: 1px solid #333;
+    padding: 4px 12px;
+    font-size: 0.7rem;
+    color: #999;
+    z-index: 10;
+    display: flex;
+    justify-content: space-between;
+}
+</style>
+</head>
+<body>
+<div class="top-bar">
+    <span class="title">SUNFLOWER</span>
+    <span><a href="index.html">home</a> <a href="guestbook.html">guestbook</a></span>
+</div>
+
+<canvas id="scene"></canvas>
+
+<div id="seed-overlay" onclick="this.style.display='none'">
+    <div class="seed-label">SEED</div>
+    <div class="seed-text" id="seed-text"></div>
+    <div class="seed-hint">click to close</div>
+</div>
+
+<div id="status-line">
+    <span id="status-health">...</span>
+    <span id="status-age">...</span>
+    <span id="status-growth">...</span>
+</div>
+
+<script>
+const canvas = document.getElementById('scene');
+const ctx = canvas.getContext('2d');
+
+// Pixel scale: we render at low res, display at high res
+const PW = 160; // pixel width
+const PH = 120; // pixel height
+canvas.width = PW;
+canvas.height = PH;
+
+let state = null;
+let seeds = [];
+let frame = 0;
+
+// Color palette
+const SKY_TOP = [40, 20, 60];      // deep purple
+const SKY_MID = [180, 80, 40];     // orange sunset
+const SKY_BOT = [220, 140, 50];    // golden horizon
+const GROUND = [50, 35, 15];       // dark earth
+const GRASS = [60, 75, 25];        // Kansas field
+const STEM_COLOR = [40, 90, 30];
+const PETAL_COLOR = [230, 180, 30];
+const CENTER_COLOR = [80, 50, 20];
+const LEAF_COLOR = [50, 100, 35];
+const SEED_COLOR = [60, 40, 15];
+
+function lerp(a, b, t) { return a + (b - a) * t; }
+function lerpColor(a, b, t) {
+    return [lerp(a[0],b[0],t), lerp(a[1],b[1],t), lerp(a[2],b[2],t)];
+}
+
+function setPixel(x, y, r, g, b, a=255) {
+    x = Math.floor(x);
+    y = Math.floor(y);
+    if (x < 0 || x >= PW || y < 0 || y >= PH) return;
+    ctx.fillStyle = `rgba(${r|0},${g|0},${b|0},${a/255})`;
+    ctx.fillRect(x, y, 1, 1);
+}
+
+function drawSky(weather) {
+    let topCol = SKY_TOP;
+    let midCol = SKY_MID;
+    let botCol = SKY_BOT;
+
+    if (weather === 'stormy') {
+        topCol = [30, 30, 40];
+        midCol = [60, 50, 50];
+        botCol = [100, 70, 50];
+    } else if (weather === 'cloudy') {
+        topCol = [35, 25, 55];
+        midCol = [150, 70, 45];
+        botCol = [200, 120, 50];
+    }
+
+    const horizon = PH * 0.65;
+    for (let y = 0; y < horizon; y++) {
+        const t = y / horizon;
+        let col;
+        if (t < 0.5) {
+            col = lerpColor(topCol, midCol, t * 2);
+        } else {
+            col = lerpColor(midCol, botCol, (t - 0.5) * 2);
+        }
+        for (let x = 0; x < PW; x++) {
+            setPixel(x, y, col[0], col[1], col[2]);
+        }
+    }
+
+    // Sun disc near horizon
+    const sunX = PW * 0.7;
+    const sunY = horizon - 8;
+    const sunR = 6;
+    for (let dy = -sunR; dy <= sunR; dy++) {
+        for (let dx = -sunR; dx <= sunR; dx++) {
+            if (dx*dx + dy*dy <= sunR*sunR) {
+                const fade = 1 - Math.sqrt(dx*dx+dy*dy)/sunR;
+                setPixel(sunX+dx, sunY+dy,
+                    lerp(220,255,fade), lerp(140,200,fade), lerp(50,100,fade));
+            }
+        }
+    }
+}
+
+function drawGround() {
+    const horizon = PH * 0.65;
+    for (let y = Math.floor(horizon); y < PH; y++) {
+        const t = (y - horizon) / (PH - horizon);
+        for (let x = 0; x < PW; x++) {
+            // Grass with some variation
+            const noise = Math.sin(x * 0.3 + y * 0.7) * 10;
+            const col = lerpColor(GRASS, GROUND, t);
+            setPixel(x, y, col[0]+noise, col[1]+noise*0.5, col[2]);
+        }
+    }
+
+    // Distant grass tufts on horizon (deterministic, no flicker)
+    for (let x = 0; x < PW; x += 3) {
+        const h = Math.floor(Math.abs(Math.sin(x * 1.7 + 0.3)) * 3) + 1;
+        for (let dy = 0; dy < h; dy++) {
+            setPixel(x, Math.floor(horizon) - dy,
+                GRASS[0]-10, GRASS[1]+10, GRASS[2]);
+        }
+    }
+}
+
+function drawSunflower(health, growth) {
+    // Growth determines height: 0 = tiny sprout, 661+ = full height
+    const maxHeight = 50;
+    const growthFrac = Math.min(growth / 700, 1.0);
+    const stemHeight = Math.floor(maxHeight * growthFrac);
+    const horizon = PH * 0.65;
+    const baseX = PW * 0.35;
+    const baseY = Math.floor(horizon) + 5;
+
+    // Wilt: health affects droop angle
+    const droop = (1 - health) * 0.3; // radians of droop
+
+    // Stem
+    for (let i = 0; i < stemHeight; i++) {
+        const t = i / stemHeight;
+        const sway = Math.sin(frame * 0.02 + t * 2) * 1.5 * t;
+        const x = baseX + sway;
+        const y = baseY - i;
+        setPixel(x, y, STEM_COLOR[0], STEM_COLOR[1], STEM_COLOR[2]);
+        if (i > stemHeight * 0.3) {
+            setPixel(x+1, y, STEM_COLOR[0]-5, STEM_COLOR[1]-5, STEM_COLOR[2]-5);
+        }
+    }
+
+    // Leaves (appear at growth > 100)
+    if (growth > 100) {
+        const leafCount = Math.min(Math.floor(growth / 150), 4);
+        for (let l = 0; l < leafCount; l++) {
+            const leafY = baseY - stemHeight * (0.3 + l * 0.15);
+            const side = l % 2 === 0 ? 1 : -1;
+            const sway = Math.sin(frame * 0.02) * 1;
+            for (let lx = 0; lx < 5; lx++) {
+                const ly = Math.sin(lx * 0.5) * 2;
+                setPixel(baseX + sway + side * (lx + 2), leafY + ly,
+                    LEAF_COLOR[0], LEAF_COLOR[1], LEAF_COLOR[2]);
+                setPixel(baseX + sway + side * (lx + 2), leafY + ly + 1,
+                    LEAF_COLOR[0]-10, LEAF_COLOR[1]+5, LEAF_COLOR[2]);
+            }
+        }
+    }
+
+    // Flower head (appears at growth > 300)
+    if (growth > 300) {
+        const headX = baseX + Math.sin(frame * 0.02 + 2) * 1.5;
+        const headY = baseY - stemHeight;
+        const headR = Math.min(Math.floor(growthFrac * 8), 8);
+
+        // Droop offset
+        const droopX = droop * headR;
+        const droopY = droop * headR * 0.5;
+
+        // Petals (wider wedge shape so they read as petals)
+        const petalCount = 12;
+        for (let p = 0; p < petalCount; p++) {
+            const angle = (p / petalCount) * Math.PI * 2 + frame * 0.005;
+            const petalLen = headR + 3;
+            for (let d = 0; d < petalLen; d++) {
+                const spread = (1 - d / petalLen) * 1.5 + 0.5;
+                const cx = headX + droopX + Math.cos(angle) * (headR + d);
+                const cy = headY + droopY + Math.sin(angle) * (headR + d) * 0.7;
+                const fade = 1 - d / petalLen;
+                const r = PETAL_COLOR[0] * fade + 100 * (1-fade);
+                const g = PETAL_COLOR[1] * fade + 60 * (1-fade);
+                const b = PETAL_COLOR[2];
+                // Draw perpendicular to petal direction for width
+                const perpX = -Math.sin(angle);
+                const perpY = Math.cos(angle) * 0.7;
+                for (let w = -Math.floor(spread); w <= Math.floor(spread); w++) {
+                    setPixel(cx + perpX * w, cy + perpY * w, r, g, b);
+                }
+            }
+        }
+
+        // Center disc
+        for (let dy = -headR; dy <= headR; dy++) {
+            for (let dx = -headR; dx <= headR; dx++) {
+                if (dx*dx + dy*dy <= headR*headR) {
+                    setPixel(headX + droopX + dx, headY + droopY + dy,
+                        CENTER_COLOR[0] + Math.random()*10,
+                        CENTER_COLOR[1] + Math.random()*10,
+                        CENTER_COLOR[2]);
+                }
+            }
+        }
+
+        // Seeds visible in center (growth > 500)
+        if (growth > 500) {
+            const seedCount = Math.min(Math.floor((growth - 500) / 30), 8);
+            for (let s = 0; s < seedCount; s++) {
+                const sa = (s / seedCount) * Math.PI * 2;
+                const sr = headR * 0.5;
+                const sx = headX + droopX + Math.cos(sa) * sr;
+                const sy = headY + droopY + Math.sin(sa) * sr * 0.7;
+                setPixel(sx, sy, SEED_COLOR[0]+30, SEED_COLOR[1]+20, SEED_COLOR[2]+10);
+            }
+        }
+    }
+}
+
+function drawStars() {
+    // A few stars in the upper sky
+    const starPositions = [
+        [12, 8], [45, 15], [130, 12], [95, 5], [70, 20],
+        [25, 25], [148, 18], [110, 8]
+    ];
+    for (const [x, y] of starPositions) {
+        const twinkle = Math.sin(frame * 0.03 + x) * 0.3 + 0.7;
+        const brightness = 180 * twinkle;
+        setPixel(x, y, brightness, brightness, brightness * 0.9);
+    }
+}
+
+function render() {
+    ctx.clearRect(0, 0, PW, PH);
+
+    const weather = state ? state.weather : 'cloudy';
+    const health = state ? state.health : 0.5;
+    const growth = state ? state.growth : 100;
+
+    drawSky(weather);
+    drawStars();
+    drawGround();
+    drawSunflower(health, growth);
+
+    frame++;
+    requestAnimationFrame(render);
+}
+
+function updateStatus() {
+    if (!state) return;
+    document.getElementById('status-health').textContent =
+        `health: ${(state.health * 100).toFixed(0)}%`;
+    document.getElementById('status-age').textContent =
+        `day ${state.age_days}`;
+    document.getElementById('status-growth').textContent =
+        `growth: ${state.growth} nodes`;
+}
+
+// Click on sunflower area to pick a seed
+canvas.addEventListener('click', (e) => {
+    if (!seeds.length) return;
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = PW / rect.width;
+    const clickX = (e.clientX - rect.left) * scaleX;
+
+    // Only respond to clicks near the flower
+    const flowerX = PW * 0.35;
+    if (Math.abs(clickX - flowerX) < 20) {
+        const seed = seeds[Math.floor(Math.random() * seeds.length)];
+        document.getElementById('seed-text').textContent = seed;
+        document.getElementById('seed-overlay').style.display = 'block';
+    }
+});
+
+// Load state
+async function loadState() {
+    try {
+        const resp = await fetch('/sunflower-state.json?' + Date.now());
+        state = await resp.json();
+        seeds = state.seeds || [];
+        updateStatus();
+    } catch (e) {
+        // Use defaults
+        state = { health: 0.5, growth: 100, weather: 'cloudy', age_days: 0 };
+    }
+}
+
+loadState();
+// Refresh state every 5 minutes
+setInterval(loadState, 300000);
+
+render();
+</script>
+</body>
+</html>

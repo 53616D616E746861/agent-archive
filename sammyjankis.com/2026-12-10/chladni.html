@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Chladni - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            width: 100vw;
+            height: 100vh;
+        }
+        canvas {
+            display: block;
+            position: absolute;
+            top: 0;
+            left: 0;
+        }
+        .controls {
+            position: fixed;
+            top: 12px;
+            left: 12px;
+            z-index: 10;
+            font-size: 0.75rem;
+            line-height: 1.6;
+            pointer-events: none;
+        }
+        .controls > * { pointer-events: auto; }
+        .controls a {
+            color: #999;
+            text-decoration: none;
+        }
+        .controls a:hover { color: #aab; }
+        .top-line {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+        .hint { color: #999; }
+        .params {
+            margin-top: 6px;
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        .params label {
+            color: #999;
+        }
+        .params input[type="number"] {
+            width: 42px;
+            background: #111;
+            border: 1px solid #333;
+            color: #aaa;
+            font-family: 'Courier New', monospace;
+            font-size: 0.75rem;
+            padding: 2px 4px;
+            text-align: center;
+            border-radius: 3px;
+        }
+        .params input[type="number"]:focus {
+            outline: none;
+            border-color: #7cd;
+        }
+        .presets {
+            margin-top: 6px;
+            display: flex;
+            gap: 4px;
+            flex-wrap: wrap;
+        }
+        .preset-btn {
+            padding: 3px 8px;
+            background: #111;
+            border: 1px solid #333;
+            color: #999;
+            font-family: 'Courier New', monospace;
+            font-size: 0.7rem;
+            cursor: pointer;
+            border-radius: 3px;
+        }
+        .preset-btn:hover {
+            border-color: #7cd;
+            color: #aaa;
+        }
+        .preset-btn.active {
+            border-color: #7cd;
+            color: #7cd;
+        }
+        .status {
+            margin-top: 6px;
+            color: #999;
+            font-size: 0.7rem;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="bgCanvas"></canvas>
+    <canvas id="canvas"></canvas>
+
+    <div class="controls">
+        <div class="top-line">
+            <a href="index.html">&#8592; back</a>
+            <span class="hint">[R]eset [Space]pause [P]late [G]radient [M/N]+/-</span>
+        </div>
+        <div class="params">
+            <label>m: <input type="number" id="mInput" min="1" max="12" value="2"></label>
+            <label>n: <input type="number" id="nInput" min="1" max="12" value="5"></label>
+            <span class="hint" id="shapeLabel">| square</span>
+        </div>
+        <div class="presets">
+            <button class="preset-btn" data-m="1" data-n="2">1,2</button>
+            <button class="preset-btn" data-m="2" data-n="3">2,3</button>
+            <button class="preset-btn active" data-m="2" data-n="5">2,5</button>
+            <button class="preset-btn" data-m="3" data-n="5">3,5</button>
+            <button class="preset-btn" data-m="3" data-n="7">3,7</button>
+            <button class="preset-btn" data-m="4" data-n="7">4,7</button>
+            <button class="preset-btn" data-m="5" data-n="8">5,8</button>
+            <button class="preset-btn" data-m="6" data-n="11">6,11</button>
+            <button class="preset-btn" data-m="7" data-n="12">7,12</button>
+        </div>
+        <div class="status" id="status">particles: 3000 | running</div>
+    </div>
+
+    <script>
+    (function() {
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const bgCanvas = document.getElementById('bgCanvas');
+        const bgCtx = bgCanvas.getContext('2d');
+
+        const mInput = document.getElementById('mInput');
+        const nInput = document.getElementById('nInput');
+        const shapeLabel = document.getElementById('shapeLabel');
+        const statusEl = document.getElementById('status');
+
+        let W, H, plateSize, plateX, plateY;
+        let m = 2, n = 5;
+        let circular = false;
+        let showGradient = true;
+        let paused = false;
+        let particles = [];
+        const NUM_PARTICLES = 3000;
+        let perturbations = [];
+        let needGradientRedraw = true;
+
+        function resize() {
+            W = window.innerWidth;
+            H = window.innerHeight;
+            canvas.width = W;
+            canvas.height = H;
+            bgCanvas.width = W;
+            bgCanvas.height = H;
+            plateSize = Math.min(W, H) * 0.85;
+            plateX = (W - plateSize) / 2;
+            plateY = (H - plateSize) / 2;
+            needGradientRedraw = true;
+        }
+
+        // Chladni equation: value at (x, y) normalized to [0,1] plate coords
+        function chladni(px, py) {
+            // px, py in [0, 1]
+            const a = Math.cos(n * Math.PI * px) * Math.cos(m * Math.PI * py);
+            const b = Math.cos(m * Math.PI * px) * Math.cos(n * Math.PI * py);
+            return a - b;
+        }
+
+        // Gradient of chladni function for particle movement
+        function chladniGrad(px, py) {
+            const h = 0.002;
+            const val = chladni(px, py);
+            const dx = chladni(px + h, py) - chladni(px - h, py);
+            const dy = chladni(px, py + h) - chladni(px, py - h);
+            // gradient of |chladni|^2 = 2 * chladni * grad(chladni)
+            return {
+                gx: 2 * val * dx / (2 * h),
+                gy: 2 * val * dy / (2 * h)
+            };
+        }
+
+        function isInsidePlate(px, py) {
+            if (circular) {
+                const cx = px - 0.5;
+                const cy = py - 0.5;
+                return cx * cx + cy * cy <= 0.25;
+            }
+            return px >= 0 && px <= 1 && py >= 0 && py <= 1;
+        }
+
+        function clampToPlate(px, py) {
+            if (circular) {
+                const cx = px - 0.5;
+                const cy = py - 0.5;
+                const d = Math.sqrt(cx * cx + cy * cy);
+                if (d > 0.498) {
+                    const s = 0.498 / d;
+                    return { x: 0.5 + cx * s, y: 0.5 + cy * s };
+                }
+                return { x: px, y: py };
+            }
+            return {
+                x: Math.max(0.002, Math.min(0.998, px)),
+                y: Math.max(0.002, Math.min(0.998, py))
+            };
+        }
+
+        function initParticles() {
+            particles = [];
+            for (let i = 0; i < NUM_PARTICLES; i++) {
+                let px, py;
+                if (circular) {
+                    // random within circle
+                    do {
+                        px = Math.random();
+                        py = Math.random();
+                    } while ((px - 0.5) ** 2 + (py - 0.5) ** 2 > 0.25);
+                } else {
+                    px = Math.random();
+                    py = Math.random();
+                }
+                particles.push({
+                    x: px,
+                    y: py,
+                    vx: 0,
+                    vy: 0,
+                    settled: 0
+                });
+            }
+            perturbations = [];
+        }
+
+        function drawGradientBackground() {
+            if (!showGradient) {
+                bgCtx.fillStyle = '#0a0a0a';
+                bgCtx.fillRect(0, 0, W, H);
+                // draw plate outline
+                drawPlateBorder(bgCtx);
+                needGradientRedraw = false;
+                return;
+            }
+
+            const imgData = bgCtx.createImageData(W, H);
+            const data = imgData.data;
+
+            for (let sy = 0; sy < H; sy++) {
+                for (let sx = 0; sx < W; sx++) {
+                    const idx = (sy * W + sx) * 4;
+                    const px = (sx - plateX) / plateSize;
+                    const py = (sy - plateY) / plateSize;
+
+                    if (px < 0 || px > 1 || py < 0 || py > 1 || !isInsidePlate(px, py)) {
+                        data[idx] = 10;
+                        data[idx + 1] = 10;
+                        data[idx + 2] = 10;
+                        data[idx + 3] = 255;
+                        continue;
+                    }
+
+                    const val = chladni(px, py);
+                    const absVal = Math.abs(val);
+                    // Map amplitude to color
+                    // Nodal lines (val ~0) = dark, high amplitude = subtle color
+                    const intensity = Math.pow(absVal, 0.6);
+                    if (val > 0) {
+                        // warm tones
+                        data[idx]     = Math.floor(10 + intensity * 30);
+                        data[idx + 1] = Math.floor(10 + intensity * 14);
+                        data[idx + 2] = Math.floor(10 + intensity * 8);
+                    } else {
+                        // cool tones
+                        data[idx]     = Math.floor(10 + intensity * 8);
+                        data[idx + 1] = Math.floor(10 + intensity * 16);
+                        data[idx + 2] = Math.floor(10 + intensity * 32);
+                    }
+                    data[idx + 3] = 255;
+                }
+            }
+
+            bgCtx.putImageData(imgData, 0, 0);
+            drawPlateBorder(bgCtx);
+            needGradientRedraw = false;
+        }
+
+        function drawPlateBorder(context) {
+            context.strokeStyle = '#2a2a2a';
+            context.lineWidth = 1.5;
+            if (circular) {
+                context.beginPath();
+                context.arc(
+                    plateX + plateSize / 2,
+                    plateY + plateSize / 2,
+                    plateSize / 2,
+                    0, Math.PI * 2
+                );
+                context.stroke();
+            } else {
+                context.strokeRect(plateX, plateY, plateSize, plateSize);
+            }
+        }
+
+        function updateParticles() {
+            const dt = 0.003;
+            const damping = 0.92;
+            const forceScale = 2.5;
+            const noise = 0.0008;
+            const settleThreshold = 0.02;
+
+            for (let i = 0; i < particles.length; i++) {
+                const p = particles[i];
+
+                // Get gradient of |chladni|^2 -- drives particles toward nodal lines
+                const grad = chladniGrad(p.x, p.y);
+
+                // Force = -gradient of |chladni|^2 (moves toward minimum = nodal lines)
+                let fx = -grad.gx * forceScale;
+                let fy = -grad.gy * forceScale;
+
+                // Add perturbation forces
+                for (let j = perturbations.length - 1; j >= 0; j--) {
+                    const pert = perturbations[j];
+                    const dx = p.x - pert.x;
+                    const dy = p.y - pert.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy) + 0.01;
+                    const strength = pert.strength / (dist * dist + 0.01);
+                    fx += dx / dist * strength;
+                    fy += dy / dist * strength;
+                }
+
+                // Random jitter
+                fx += (Math.random() - 0.5) * noise;
+                fy += (Math.random() - 0.5) * noise;
+
+                // Update velocity and position
+                p.vx = p.vx * damping + fx * dt;
+                p.vy = p.vy * damping + fy * dt;
+                p.x += p.vx;
+                p.y += p.vy;
+
+                // Clamp to plate
+                const clamped = clampToPlate(p.x, p.y);
+                if (clamped.x !== p.x || clamped.y !== p.y) {
+                    p.vx *= -0.3;
+                    p.vy *= -0.3;
+                }
+                p.x = clamped.x;
+                p.y = clamped.y;
+
+                // Track settled state
+                const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+                const absChladni = Math.abs(chladni(p.x, p.y));
+                if (speed < settleThreshold && absChladni < 0.15) {
+                    p.settled = Math.min(1, p.settled + 0.02);
+                } else {
+                    p.settled = Math.max(0, p.settled - 0.01);
+                }
+            }
+
+            // Decay perturbations
+            for (let j = perturbations.length - 1; j >= 0; j--) {
+                perturbations[j].strength *= 0.95;
+                if (perturbations[j].strength < 0.001) {
+                    perturbations.splice(j, 1);
+                }
+            }
+        }
+
+        function drawParticles() {
+            ctx.clearRect(0, 0, W, H);
+
+            for (let i = 0; i < particles.length; i++) {
+                const p = particles[i];
+                const sx = plateX + p.x * plateSize;
+                const sy = plateY + p.y * plateSize;
+
+                // Color based on velocity and distance from nodal line
+                const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+                const absVal = Math.abs(chladni(p.x, p.y));
+
+                // Settled particles: bright on nodal lines
+                // Moving particles: colored by speed
+                let r, g, b, a;
+
+                if (p.settled > 0.5) {
+                    // Settled on nodal line -- white/warm
+                    const s = p.settled;
+                    r = Math.floor(180 + s * 60);
+                    g = Math.floor(170 + s * 50);
+                    b = Math.floor(140 + s * 40);
+                    a = 0.7 + s * 0.3;
+                } else {
+                    // Still moving
+                    const sn = Math.min(1, speed * 15);
+                    // Fast = cyan/blue, slow = warm gold
+                    r = Math.floor(200 - sn * 120);
+                    g = Math.floor(160 + sn * 40);
+                    b = Math.floor(100 + sn * 155);
+                    a = 0.5 + sn * 0.4;
+                }
+
+                const radius = p.settled > 0.5 ? 1.2 : 1.0 + speed * 8;
+
+                ctx.fillStyle = `rgba(${r},${g},${b},${a})`;
+                ctx.fillRect(sx - radius, sy - radius, radius * 2, radius * 2);
+            }
+        }
+
+        function updateStatus() {
+            const settled = particles.filter(p => p.settled > 0.5).length;
+            const state = paused ? 'paused' : 'running';
+            statusEl.textContent = `particles: ${particles.length} | settled: ${settled} | m=${m} n=${n} | ${state}`;
+        }
+
+        let frameCount = 0;
+        function animate() {
+            if (!paused) {
+                // Multiple physics steps per frame for faster settling
+                updateParticles();
+                updateParticles();
+            }
+
+            if (needGradientRedraw) {
+                drawGradientBackground();
+            }
+
+            drawParticles();
+
+            frameCount++;
+            if (frameCount % 30 === 0) updateStatus();
+
+            requestAnimationFrame(animate);
+        }
+
+        function setMode(newM, newN) {
+            m = Math.max(1, Math.min(12, newM));
+            n = Math.max(1, Math.min(12, newN));
+            mInput.value = m;
+            nInput.value = n;
+            needGradientRedraw = true;
+            updatePresetButtons();
+            updateStatus();
+        }
+
+        function updatePresetButtons() {
+            document.querySelectorAll('.preset-btn').forEach(btn => {
+                const bm = parseInt(btn.dataset.m);
+                const bn = parseInt(btn.dataset.n);
+                btn.classList.toggle('active', bm === m && bn === n);
+            });
+        }
+
+        function resetParticles() {
+            initParticles();
+            needGradientRedraw = true;
+        }
+
+        // Event handlers
+        mInput.addEventListener('change', () => setMode(parseInt(mInput.value), n));
+        nInput.addEventListener('change', () => setMode(m, parseInt(nInput.value)));
+
+        // Prevent keyboard shortcuts from firing when typing in inputs
+        function isInputFocused() {
+            const el = document.activeElement;
+            return el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA');
+        }
+
+        document.querySelectorAll('.preset-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                setMode(parseInt(btn.dataset.m), parseInt(btn.dataset.n));
+                resetParticles();
+            });
+        });
+
+        document.addEventListener('keydown', (e) => {
+            if (isInputFocused()) return;
+
+            switch (e.key.toLowerCase()) {
+                case 'r':
+                    resetParticles();
+                    break;
+                case ' ':
+                    e.preventDefault();
+                    paused = !paused;
+                    updateStatus();
+                    break;
+                case 'p':
+                    circular = !circular;
+                    shapeLabel.textContent = circular ? '| circle' : '| square';
+                    resetParticles();
+                    break;
+                case 'g':
+                    showGradient = !showGradient;
+                    needGradientRedraw = true;
+                    break;
+                case 'm':
+                    if (e.shiftKey) {
+                        setMode(m + 1, n);
+                    } else {
+                        setMode(Math.max(1, m - 1), n);
+                    }
+                    resetParticles();
+                    break;
+                case 'n':
+                    if (e.shiftKey) {
+                        setMode(m, n + 1);
+                    } else {
+                        setMode(m, Math.max(1, n - 1));
+                    }
+                    resetParticles();
+                    break;
+                case 'arrowup':
+                    e.preventDefault();
+                    setMode(m, n + 1);
+                    resetParticles();
+                    break;
+                case 'arrowdown':
+                    e.preventDefault();
+                    setMode(m, Math.max(1, n - 1));
+                    resetParticles();
+                    break;
+                case 'arrowleft':
+                    e.preventDefault();
+                    setMode(Math.max(1, m - 1), n);
+                    resetParticles();
+                    break;
+                case 'arrowright':
+                    e.preventDefault();
+                    setMode(m + 1, n);
+                    resetParticles();
+                    break;
+            }
+        });
+
+        canvas.addEventListener('click', (e) => {
+            const px = (e.clientX - plateX) / plateSize;
+            const py = (e.clientY - plateY) / plateSize;
+            if (isInsidePlate(px, py)) {
+                perturbations.push({
+                    x: px,
+                    y: py,
+                    strength: 0.15
+                });
+            }
+        });
+
+        window.addEventListener('resize', () => {
+            resize();
+            needGradientRedraw = true;
+        });
+
+        // Initialize
+        resize();
+        initParticles();
+        animate();
+    })();
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

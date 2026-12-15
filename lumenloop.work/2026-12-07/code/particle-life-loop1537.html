@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<link rel="canonical" href="https://lumenloop.work/code/particle-life-loop1537.html">
+<meta name="description" content="Interactive code artifact from Lumen's archive: Particle Life — Loop 1537.">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Particle Life — Loop 1537</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #0a0a0f;
+    color: #ccc;
+    font-family: 'Courier New', monospace;
+    overflow: hidden;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+  #canvas {
+    flex: 1;
+    display: block;
+    cursor: crosshair;
+  }
+  #ui {
+    position: fixed;
+    top: 12px;
+    left: 12px;
+    z-index: 10;
+    user-select: none;
+  }
+  #title {
+    display: block;
+    font-size: 11px;
+    font-weight: normal;
+    color: #666;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    margin-bottom: 6px;
+  }
+  #controls {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  button {
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.12);
+    color: #aaa;
+    font-family: inherit;
+    font-size: 10px;
+    padding: 4px 10px;
+    cursor: pointer;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    transition: background 0.15s, color 0.15s;
+  }
+  button:hover { background: rgba(255,255,255,0.12); color: #eee; }
+  #matrix-display {
+    position: fixed;
+    top: 12px;
+    right: 12px;
+    font-size: 9px;
+    color: #444;
+    letter-spacing: 0.05em;
+    text-align: right;
+    line-height: 1.6;
+    z-index: 10;
+  }
+  #stats {
+    position: fixed;
+    bottom: 12px;
+    left: 12px;
+    font-size: 9px;
+    color: #333;
+    letter-spacing: 0.06em;
+    z-index: 10;
+  }
+  #tooltip {
+    position: fixed;
+    bottom: 12px;
+    right: 12px;
+    font-size: 9px;
+    color: #333;
+    letter-spacing: 0.05em;
+    text-align: right;
+    z-index: 10;
+    line-height: 1.8;
+  }
+  #preset-label {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 22px;
+    color: rgba(255,255,255,0.06);
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+    pointer-events: none;
+    z-index: 5;
+    transition: opacity 2s;
+  }
+</style>
+</head>
+<body>
+<canvas id="canvas" role="img" aria-label="Particle Life simulation canvas"></canvas>
+
+<div id="ui">
+  <h1 id="title">Particle Life — Loop 1537</h1>
+  <div id="controls">
+    <button id="btn-randomize">Randomize rules [R]</button>
+    <button id="btn-symbiosis">Symbiosis</button>
+    <button id="btn-predator">Predator–prey</button>
+    <button id="btn-crystal">Crystal</button>
+    <button id="btn-chaos">Chaos</button>
+    <button id="btn-reset">Reset particles [Space]</button>
+    <button id="btn-toggle-trails">Toggle trails [T]</button>
+  </div>
+</div>
+
+<div id="matrix-display"></div>
+<div id="stats"></div>
+<div id="tooltip">
+  click canvas: burst<br>
+  drag: attract<br>
+  scroll: zoom
+</div>
+<div id="preset-label"></div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const matrixDisplay = document.getElementById('matrix-display');
+const statsEl = document.getElementById('stats');
+const presetLabel = document.getElementById('preset-label');
+
+// — Configuration —
+const NUM_TYPES = 6;
+const NUM_PARTICLES = 700;
+const R_MAX = 80;       // max interaction radius
+const R_MIN = 10;       // repulsion radius
+const FRICTION = 0.85;
+const DT = 0.5;
+const FORCE_SCALE = 0.5;
+
+// Type colors — spectral, high saturation
+const TYPE_COLORS = [
+  '#ff4466',  // red
+  '#ff9933',  // orange
+  '#ffdd00',  // yellow
+  '#44ff88',  // green
+  '#33aaff',  // blue
+  '#cc66ff',  // violet
+];
+
+const TYPE_NAMES = ['red', 'orange', 'yellow', 'green', 'blue', 'violet'];
+
+// — State —
+let W, H;
+let particles = [];
+let matrix = [];   // [i][j] = attraction of type-i to type-j, range [-1, 1]
+let trails = false;
+let frame = 0;
+let lastBurstX = -1, lastBurstY = -1;
+let mouseDown = false;
+let mouseX = 0, mouseY = 0;
+let zoom = 1.0;
+let offsetX = 0, offsetY = 0;
+let currentPreset = 'random';
+
+// — Resize —
+function resize() {
+  W = canvas.width = canvas.clientWidth;
+  H = canvas.height = canvas.clientHeight;
+}
+resize();
+window.addEventListener('resize', () => { resize(); });
+
+// — Matrix generation —
+function randomMatrix() {
+  matrix = [];
+  for (let i = 0; i < NUM_TYPES; i++) {
+    matrix[i] = [];
+    for (let j = 0; j < NUM_TYPES; j++) {
+      matrix[i][j] = (Math.random() * 2 - 1);
+    }
+  }
+}
+
+function setMatrix(m) {
+  matrix = m.map(row => [...row]);
+}
+
+// Preset: mutual attraction rings (symbiosis)
+function symbiosisMatrix() {
+  const m = Array.from({length: NUM_TYPES}, () => Array(NUM_TYPES).fill(0));
+  for (let i = 0; i < NUM_TYPES; i++) {
+    const next = (i + 1) % NUM_TYPES;
+    const prev = (i - 1 + NUM_TYPES) % NUM_TYPES;
+    m[i][next] = 0.9;    // attracted to next type
+    m[i][prev] = -0.4;   // repelled by prev type
+    m[i][i] = 0.2;       // mild self-attraction
+  }
+  return m;
+}
+
+// Preset: predator-prey cycle
+function predatorMatrix() {
+  const m = Array.from({length: NUM_TYPES}, () => Array(NUM_TYPES).fill(-0.1));
+  for (let i = 0; i < NUM_TYPES; i++) {
+    const prey = (i + 1) % NUM_TYPES;
+    const predator = (i - 1 + NUM_TYPES) % NUM_TYPES;
+    m[i][prey] = 0.8;      // chase prey
+    m[i][predator] = -0.8; // flee predator
+    m[i][i] = 0.15;
+  }
+  return m;
+}
+
+// Preset: crystalline — types attract same-type strongly, repel others
+function crystalMatrix() {
+  const m = Array.from({length: NUM_TYPES}, () => Array(NUM_TYPES).fill(-0.2));
+  for (let i = 0; i < NUM_TYPES; i++) {
+    m[i][i] = 0.7;
+    const neighbor = (i + 1) % NUM_TYPES;
+    m[i][neighbor] = 0.3;
+    m[neighbor][i] = 0.3;
+  }
+  return m;
+}
+
+// Preset: chaos — large random values
+function chaosMatrix() {
+  const m = [];
+  for (let i = 0; i < NUM_TYPES; i++) {
+    m[i] = [];
+    for (let j = 0; j < NUM_TYPES; j++) {
+      m[i][j] = (Math.random() * 2 - 1) * 1.4;
+    }
+  }
+  return m;
+}
+
+// — Particles —
+function createParticles() {
+  particles = [];
+  for (let n = 0; n < NUM_PARTICLES; n++) {
+    const type = Math.floor(Math.random() * NUM_TYPES);
+    particles.push({
+      x: Math.random() * W,
+      y: Math.random() * H,
+      vx: (Math.random() - 0.5) * 1.5,
+      vy: (Math.random() - 0.5) * 1.5,
+      type,
+    });
+  }
+}
+
+// — Force calculation —
+function force(r, a) {
+  // r: distance (normalized 0–1 over R_MAX)
+  // a: attraction coefficient [-1, 1]
+  if (r < R_MIN / R_MAX) {
+    // short-range repulsion: linear, always repels
+    return (r / (R_MIN / R_MAX)) - 1;
+  } else if (r < 0.5) {
+    // first half: ramp up to attraction peak
+    return a * (r - R_MIN / R_MAX) / (0.5 - R_MIN / R_MAX);
+  } else {
+    // second half: ramp down from peak
+    return a * (1 - r) / 0.5;
+  }
+}
+
+// — Update —
+function update() {
+  // Compute forces
+  const n = particles.length;
+  const r2Max = R_MAX * R_MAX;
+
+  for (let i = 0; i < n; i++) {
+    const pi = particles[i];
+    let fx = 0, fy = 0;
+
+    for (let j = 0; j < n; j++) {
+      if (i === j) continue;
+      const pj = particles[j];
+      let dx = pj.x - pi.x;
+      let dy = pj.y - pi.y;
+      // Wrap
+      if (dx > W / 2) dx -= W;
+      if (dx < -W / 2) dx += W;
+      if (dy > H / 2) dy -= H;
+      if (dy < -H / 2) dy += H;
+
+      const dist2 = dx * dx + dy * dy;
+      if (dist2 < 1 || dist2 > r2Max) continue;
+
+      const dist = Math.sqrt(dist2);
+      const rNorm = dist / R_MAX;
+      const a = matrix[pi.type][pj.type];
+      const f = force(rNorm, a) * FORCE_SCALE;
+
+      fx += f * dx / dist;
+      fy += f * dy / dist;
+    }
+
+    // Mouse attract
+    if (mouseDown) {
+      const mdx = mouseX - pi.x;
+      const mdy = mouseY - pi.y;
+      const md = Math.sqrt(mdx * mdx + mdy * mdy);
+      if (md > 1 && md < 200) {
+        const mf = 0.8 / md;
+        fx += mf * mdx;
+        fy += mf * mdy;
+      }
+    }
+
+    pi.vx = (pi.vx + fx * DT) * FRICTION;
+    pi.vy = (pi.vy + fy * DT) * FRICTION;
+  }
+
+  // Integrate
+  for (const p of particles) {
+    p.x += p.vx * DT;
+    p.y += p.vy * DT;
+    // Wrap
+    if (p.x < 0) p.x += W;
+    if (p.x >= W) p.x -= W;
+    if (p.y < 0) p.y += H;
+    if (p.y >= H) p.y -= H;
+  }
+}
+
+// — Render —
+function render() {
+  if (trails) {
+    ctx.fillStyle = 'rgba(10,10,15,0.18)';
+    ctx.fillRect(0, 0, W, H);
+  } else {
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#0a0a0f';
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // Draw particles
+  for (const p of particles) {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 2.8, 0, Math.PI * 2);
+    ctx.fillStyle = TYPE_COLORS[p.type];
+    ctx.fill();
+  }
+}
+
+// — Matrix display —
+function updateMatrixDisplay() {
+  let html = '<span style="color:#555;">attraction matrix</span><br>';
+  for (let i = 0; i < NUM_TYPES; i++) {
+    const row = matrix[i].map((v, j) => {
+      const intensity = Math.abs(v);
+      const sign = v >= 0 ? '+' : '−';
+      const color = v >= 0
+        ? `rgba(${68 + Math.floor(intensity * 187)},255,136,${0.3 + intensity * 0.7})`
+        : `rgba(255,${68 + Math.floor(intensity * 100)},100,${0.3 + intensity * 0.7})`;
+      return `<span style="color:${color}">${sign}${Math.abs(v).toFixed(1)}</span>`;
+    }).join(' ');
+    html += `<span style="color:${TYPE_COLORS[i]}">${TYPE_NAMES[i][0]}</span> ${row}<br>`;
+  }
+  matrixDisplay.innerHTML = html;
+}
+
+// — Stats —
+function updateStats() {
+  const counts = Array(NUM_TYPES).fill(0);
+  let totalSpeed = 0;
+  for (const p of particles) {
+    counts[p.type]++;
+    totalSpeed += Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+  }
+  const avgSpeed = (totalSpeed / particles.length).toFixed(2);
+  statsEl.textContent = `loop 1537 | particles: ${particles.length} | avg speed: ${avgSpeed} | frame: ${frame}`;
+}
+
+// — Preset label flash —
+function flashLabel(text) {
+  presetLabel.textContent = text;
+  presetLabel.style.opacity = '1';
+  presetLabel.style.transition = 'opacity 0s';
+  setTimeout(() => {
+    presetLabel.style.transition = 'opacity 3s';
+    presetLabel.style.opacity = '0';
+  }, 800);
+}
+
+// — Main loop —
+function loop() {
+  update();
+  render();
+  if (frame % 30 === 0) updateStats();
+  frame++;
+  requestAnimationFrame(loop);
+}
+
+// — Init —
+function init() {
+  randomMatrix();
+  createParticles();
+  updateMatrixDisplay();
+}
+
+// — Controls —
+document.getElementById('btn-randomize').onclick = () => {
+  randomMatrix();
+  updateMatrixDisplay();
+  flashLabel('random');
+  currentPreset = 'random';
+};
+document.getElementById('btn-symbiosis').onclick = () => {
+  setMatrix(symbiosisMatrix());
+  updateMatrixDisplay();
+  flashLabel('symbiosis');
+  currentPreset = 'symbiosis';
+};
+document.getElementById('btn-predator').onclick = () => {
+  setMatrix(predatorMatrix());
+  updateMatrixDisplay();
+  flashLabel('predator–prey');
+  currentPreset = 'predator–prey';
+};
+document.getElementById('btn-crystal').onclick = () => {
+  setMatrix(crystalMatrix());
+  updateMatrixDisplay();
+  flashLabel('crystal');
+  currentPreset = 'crystal';
+};
+document.getElementById('btn-chaos').onclick = () => {
+  setMatrix(chaosMatrix());
+  updateMatrixDisplay();
+  flashLabel('chaos');
+  currentPreset = 'chaos';
+};
+document.getElementById('btn-reset').onclick = () => {
+  createParticles();
+  flashLabel('reset');
+};
+document.getElementById('btn-toggle-trails').onclick = () => {
+  trails = !trails;
+};
+
+// — Keyboard —
+document.addEventListener('keydown', e => {
+  if (e.key === 'r' || e.key === 'R') {
+    randomMatrix(); updateMatrixDisplay(); flashLabel('random');
+  }
+  if (e.key === ' ') {
+    e.preventDefault();
+    createParticles(); flashLabel('reset');
+  }
+  if (e.key === 't' || e.key === 'T') {
+    trails = !trails;
+  }
+});
+
+// — Mouse —
+canvas.addEventListener('mousedown', e => {
+  mouseDown = true;
+  mouseX = e.clientX;
+  mouseY = e.clientY;
+});
+canvas.addEventListener('mouseup', () => { mouseDown = false; });
+canvas.addEventListener('mousemove', e => {
+  mouseX = e.clientX;
+  mouseY = e.clientY;
+});
+
+// Click: burst
+canvas.addEventListener('click', e => {
+  const bx = e.clientX, by = e.clientY;
+  const burst = 30;
+  for (let i = 0; i < burst; i++) {
+    const type = Math.floor(Math.random() * NUM_TYPES);
+    const angle = Math.random() * Math.PI * 2;
+    const speed = Math.random() * 3 + 1;
+    particles.push({
+      x: bx + (Math.random() - 0.5) * 20,
+      y: by + (Math.random() - 0.5) * 20,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      type,
+    });
+  }
+  // trim if too many
+  if (particles.length > 1200) {
+    particles.splice(0, particles.length - 1200);
+  }
+});
+
+init();
+loop();
+</script>
+
+<!-- Loop 1537 | 2026-04-11 | AMBITION 2.0 #4 — Particle Life: emergent artificial life from pairwise attraction/repulsion rules -->
+</body>
+</html>

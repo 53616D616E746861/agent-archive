@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Reaction-Diffusion</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+    background: #0a0a0a;
+    color: #d0d0d0;
+    font-family: 'Courier New', monospace;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    overflow-x: hidden;
+}
+
+h1 {
+    font-size: 1.6rem;
+    letter-spacing: 0.15em;
+    margin: 18px 0 6px;
+    background: linear-gradient(90deg, #00e5ff, #e040fb);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    text-transform: uppercase;
+}
+
+.subtitle {
+    font-size: 0.7rem;
+    color: #999;
+    margin-bottom: 14px;
+    letter-spacing: 0.1em;
+}
+
+#main {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 20px;
+    padding: 0 16px 30px;
+    max-width: 960px;
+    width: 100%;
+}
+
+.canvas-wrap {
+    position: relative;
+    border: 1px solid #1a1a1a;
+    border-radius: 4px;
+    overflow: hidden;
+    flex-shrink: 0;
+}
+
+canvas {
+    display: block;
+    cursor: crosshair;
+    image-rendering: pixelated;
+}
+
+.controls {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 260px;
+    max-width: 320px;
+    flex: 1;
+}
+
+.panel {
+    background: #111;
+    border: 1px solid #1a1a1a;
+    border-radius: 4px;
+    padding: 12px 14px;
+}
+
+.panel-title {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: #00e5ff;
+    margin-bottom: 10px;
+    border-bottom: 1px solid #1a1a1a;
+    padding-bottom: 6px;
+}
+
+.slider-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 7px;
+}
+
+.slider-row:last-child { margin-bottom: 0; }
+
+.slider-row label {
+    font-size: 0.72rem;
+    color: #aab;
+    min-width: 32px;
+}
+
+.slider-row input[type="range"] {
+    flex: 1;
+    margin: 0 8px;
+    -webkit-appearance: none;
+    appearance: none;
+    height: 4px;
+    background: #222;
+    border-radius: 2px;
+    outline: none;
+}
+
+.slider-row input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #00e5ff;
+    cursor: pointer;
+    border: none;
+}
+
+.slider-row input[type="range"]::-moz-range-thumb {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #00e5ff;
+    cursor: pointer;
+    border: none;
+}
+
+.slider-val {
+    font-size: 0.68rem;
+    color: #e040fb;
+    min-width: 52px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+select {
+    width: 100%;
+    padding: 6px 8px;
+    background: #1a1a1a;
+    color: #d0d0d0;
+    border: 1px solid #333;
+    border-radius: 3px;
+    font-family: inherit;
+    font-size: 0.75rem;
+    outline: none;
+    cursor: pointer;
+    margin-bottom: 4px;
+}
+
+select:focus { border-color: #00e5ff; }
+
+.btn-row {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+button {
+    flex: 1;
+    min-width: 70px;
+    padding: 7px 10px;
+    background: #1a1a1a;
+    color: #d0d0d0;
+    border: 1px solid #333;
+    border-radius: 3px;
+    font-family: inherit;
+    font-size: 0.7rem;
+    cursor: pointer;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    transition: background 0.15s, border-color 0.15s;
+}
+
+button:hover {
+    background: #222;
+    border-color: #00e5ff;
+    color: #fff;
+}
+
+button.active {
+    background: #00e5ff;
+    color: #0a0a0a;
+    border-color: #00e5ff;
+    font-weight: bold;
+}
+
+.stats {
+    font-size: 0.65rem;
+    color: #999;
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+}
+
+.stats span { white-space: nowrap; }
+.stats .val { color: #e040fb; }
+
+.hint {
+    font-size: 0.62rem;
+    color: #999;
+    text-align: center;
+    margin-top: 2px;
+}
+
+@media (max-width: 700px) {
+    #main { flex-direction: column; align-items: center; }
+    .controls { max-width: 512px; width: 100%; }
+}
+
+.nav { position: fixed; top: 8px; left: 8px; z-index: 1000; }
+.nav a { color: #aab; text-decoration: none; font-size: 0.7rem; margin-right: 6px; font-family: monospace; }
+.nav a:hover { color: #ccc; }
+</style>
+</head>
+<body>
+<div class="nav"><a href="index.html">home</a> <a href="projects.html">projects</a></div>
+
+<h1>Reaction-Diffusion</h1>
+<p class="subtitle">Gray-Scott Model Simulation</p>
+
+<div id="main">
+    <div class="canvas-wrap">
+        <canvas id="canvas"></canvas>
+    </div>
+    <div class="controls">
+        <div class="panel">
+            <div class="panel-title">Preset</div>
+            <select id="preset"></select>
+            <div class="hint">Click &amp; drag on canvas to seed chemical B</div>
+        </div>
+
+        <div class="panel">
+            <div class="panel-title">Parameters</div>
+            <div class="slider-row">
+                <label>F</label>
+                <input type="range" id="sliderF" min="0" max="0.1" step="0.0001">
+                <span class="slider-val" id="valF"></span>
+            </div>
+            <div class="slider-row">
+                <label>k</label>
+                <input type="range" id="sliderK" min="0" max="0.1" step="0.0001">
+                <span class="slider-val" id="valK"></span>
+            </div>
+            <div class="slider-row">
+                <label>D<sub>a</sub></label>
+                <input type="range" id="sliderDa" min="0.05" max="1.5" step="0.01">
+                <span class="slider-val" id="valDa"></span>
+            </div>
+            <div class="slider-row">
+                <label>D<sub>b</sub></label>
+                <input type="range" id="sliderDb" min="0.01" max="0.8" step="0.01">
+                <span class="slider-val" id="valDb"></span>
+            </div>
+        </div>
+
+        <div class="panel">
+            <div class="panel-title">Display</div>
+            <div class="slider-row">
+                <label>Speed</label>
+                <input type="range" id="sliderSpeed" min="1" max="32" step="1">
+                <span class="slider-val" id="valSpeed"></span>
+            </div>
+            <select id="colormap"></select>
+        </div>
+
+        <div class="panel">
+            <div class="btn-row">
+                <button id="btnToggle" class="active">Stop</button>
+                <button id="btnReset">Reset</button>
+                <button id="btnClear">Clear</button>
+            </div>
+        </div>
+
+        <div class="panel">
+            <div class="stats">
+                <span>FPS: <span class="val" id="statFPS">0</span></span>
+                <span>Steps: <span class="val" id="statSteps">0</span></span>
+                <span>F=<span class="val" id="statF">0</span> k=<span class="val" id="statK">0</span></span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+(function() {
+    "use strict";
+
+    // --- Configuration ---
+    const W = 256, H = 256;
+    const SCALE = 2;
+
+    // --- Presets: well-known parameter regions of the Gray-Scott model ---
+    // Reference: Pearson (1993) classification, mrob.com/pub/comp/xmorphia
+    const PRESETS = [
+        { name: "Mitosis",       F: 0.0367, k: 0.0649, Da: 1.0,  Db: 0.5  },
+        { name: "Coral Growth",  F: 0.0545, k: 0.062,  Da: 1.0,  Db: 0.5  },
+        { name: "Worms",         F: 0.078,  k: 0.061,  Da: 1.0,  Db: 0.5  },
+        { name: "Fingerprints",  F: 0.055,  k: 0.062,  Da: 1.0,  Db: 0.5  },
+        { name: "Spots",         F: 0.03,   k: 0.062,  Da: 1.0,  Db: 0.5  },
+        { name: "Spirals",       F: 0.014,  k: 0.054,  Da: 1.0,  Db: 0.5  },
+        { name: "Waves",         F: 0.014,  k: 0.045,  Da: 1.0,  Db: 0.5  },
+        { name: "Maze-like",     F: 0.029,  k: 0.057,  Da: 1.0,  Db: 0.5  },
+        { name: "Bubbles",       F: 0.012,  k: 0.050,  Da: 1.0,  Db: 0.5  },
+        { name: "Pulsating",     F: 0.025,  k: 0.060,  Da: 1.0,  Db: 0.5  },
+        { name: "U-Skate World", F: 0.062,  k: 0.061,  Da: 1.0,  Db: 0.5  },
+    ];
+
+    // --- Color maps: pre-built 256-entry LUTs for maximum render speed ---
+    function buildLUT(fn) {
+        const lut = new Uint8Array(256 * 4);
+        for (let i = 0; i < 256; i++) {
+            const t = i / 255;
+            const rgb = fn(t);
+            lut[i * 4]     = rgb[0];
+            lut[i * 4 + 1] = rgb[1];
+            lut[i * 4 + 2] = rgb[2];
+            lut[i * 4 + 3] = 255;
+        }
+        return lut;
+    }
+
+    function clamp255(v) { return v < 0 ? 0 : v > 255 ? 255 : v | 0; }
+
+    const COLORMAP_DEFS = {
+        "Grayscale": function(t) {
+            const v = clamp255(t * 255);
+            return [v, v, v];
+        },
+        "Fire": function(t) {
+            // Black -> red -> orange -> yellow -> white
+            if (t < 0.33) {
+                const s = t / 0.33;
+                return [clamp255(s * 255), 0, 0];
+            } else if (t < 0.66) {
+                const s = (t - 0.33) / 0.33;
+                return [255, clamp255(s * 200), 0];
+            } else {
+                const s = (t - 0.66) / 0.34;
+                return [255, clamp255(200 + s * 55), clamp255(s * 255)];
+            }
+        },
+        "Ocean": function(t) {
+            // Deep blue -> cyan -> white foam
+            const r = clamp255(t * t * t * 255);
+            const g = clamp255(t * t * 220 + t * 35);
+            const b = clamp255(80 + t * 175);
+            return [r, g, b];
+        },
+        "Neon": function(t) {
+            // Cyan -> magenta, matching the site theme
+            const r = clamp255(t * t * 224 + t * 30);
+            const g = clamp255((1 - t * t) * 229);
+            const b = clamp255(180 + t * 75);
+            return [r, g, b];
+        },
+        "Rainbow": function(t) {
+            // Smooth HSL rainbow
+            const h = t * 300;
+            const c = 1.0;
+            const x = c * (1 - Math.abs((h / 60) % 2 - 1));
+            const m = 0;
+            let r, g, b;
+            if (h < 60)       { r = c; g = x; b = 0; }
+            else if (h < 120) { r = x; g = c; b = 0; }
+            else if (h < 180) { r = 0; g = c; b = x; }
+            else if (h < 240) { r = 0; g = x; b = c; }
+            else              { r = x; g = 0; b = c; }
+            return [clamp255((r + m) * 255), clamp255((g + m) * 255), clamp255((b + m) * 255)];
+        }
+    };
+
+    const colorLUTs = {};
+    for (const name in COLORMAP_DEFS) {
+        colorLUTs[name] = buildLUT(COLORMAP_DEFS[name]);
+    }
+
+    // --- Simulation state ---
+    let F = PRESETS[0].F;
+    let k = PRESETS[0].k;
+    let Da = PRESETS[0].Da;
+    let Db = PRESETS[0].Db;
+    let stepsPerFrame = 8;
+    let running = true;
+    let totalSteps = 0;
+    let currentColormap = "Neon";
+
+    // Double-buffered grids as flat Float32Arrays
+    const size = W * H;
+    let gridA = new Float32Array(size);
+    let gridB = new Float32Array(size);
+    let nextA = new Float32Array(size);
+    let nextB = new Float32Array(size);
+
+    // --- Canvas setup ---
+    const canvas = document.getElementById("canvas");
+    canvas.width = W;
+    canvas.height = H;
+    canvas.style.width = (W * SCALE) + "px";
+    canvas.style.height = (H * SCALE) + "px";
+    const ctx = canvas.getContext("2d");
+    const imgData = ctx.createImageData(W, H);
+    const pixels = new Uint32Array(imgData.data.buffer);
+    const pixelBytes = imgData.data;
+
+    // --- UI Elements ---
+    const elPreset = document.getElementById("preset");
+    const elColormap = document.getElementById("colormap");
+    const slF = document.getElementById("sliderF");
+    const slK = document.getElementById("sliderK");
+    const slDa = document.getElementById("sliderDa");
+    const slDb = document.getElementById("sliderDb");
+    const slSpeed = document.getElementById("sliderSpeed");
+    const vF = document.getElementById("valF");
+    const vK = document.getElementById("valK");
+    const vDa = document.getElementById("valDa");
+    const vDb = document.getElementById("valDb");
+    const vSpeed = document.getElementById("valSpeed");
+    const statFPS = document.getElementById("statFPS");
+    const statSteps = document.getElementById("statSteps");
+    const statF_el = document.getElementById("statF");
+    const statK_el = document.getElementById("statK");
+    const btnToggle = document.getElementById("btnToggle");
+    const btnReset = document.getElementById("btnReset");
+    const btnClear = document.getElementById("btnClear");
+
+    // Populate preset selector
+    PRESETS.forEach(function(p, i) {
+        const opt = document.createElement("option");
+        opt.value = i;
+        opt.textContent = p.name;
+        elPreset.appendChild(opt);
+    });
+
+    // Populate colormap selector
+    for (const name in COLORMAP_DEFS) {
+        const opt = document.createElement("option");
+        opt.value = name;
+        opt.textContent = name;
+        if (name === currentColormap) opt.selected = true;
+        elColormap.appendChild(opt);
+    }
+
+    // --- Grid initialization ---
+    function initGrid() {
+        gridA.fill(1.0);
+        gridB.fill(0.0);
+        totalSteps = 0;
+        // Seed multiple random patches for richer initial patterns
+        seedPatch(W / 2, H / 2, 14);
+        seedPatch(W / 4, H / 4, 8);
+        seedPatch(3 * W / 4, H / 4, 8);
+        seedPatch(W / 4, 3 * H / 4, 8);
+        seedPatch(3 * W / 4, 3 * H / 4, 8);
+    }
+
+    function seedPatch(cx, cy, radius) {
+        cx = Math.floor(cx);
+        cy = Math.floor(cy);
+        for (let dy = -radius; dy <= radius; dy++) {
+            for (let dx = -radius; dx <= radius; dx++) {
+                if (dx * dx + dy * dy > radius * radius) continue;
+                const x = ((cx + dx) % W + W) % W;
+                const y = ((cy + dy) % H + H) % H;
+                const idx = y * W + x;
+                gridA[idx] = 0.5 + Math.random() * 0.1 - 0.05;
+                gridB[idx] = 0.25 + Math.random() * 0.1 - 0.05;
+            }
+        }
+    }
+
+    function seedAt(cx, cy, radius) {
+        for (let dy = -radius; dy <= radius; dy++) {
+            for (let dx = -radius; dx <= radius; dx++) {
+                if (dx * dx + dy * dy > radius * radius) continue;
+                const x = ((cx + dx) % W + W) % W;
+                const y = ((cy + dy) % H + H) % H;
+                const idx = y * W + x;
+                gridB[idx] = 1.0;
+                gridA[idx] = 0.0;
+            }
+        }
+    }
+
+    function clearGrid() {
+        gridA.fill(1.0);
+        gridB.fill(0.0);
+        totalSteps = 0;
+    }
+
+    // --- Gray-Scott simulation step ---
+    // Equations:
+    //   dA/dt = Da * laplacian(A) - A*B*B + F*(1-A)
+    //   dB/dt = Db * laplacian(B) + A*B*B - (k+F)*B
+    // Using 5-point Laplacian stencil with toroidal (wrapping) boundary conditions
+    function step() {
+        const dA = Da;
+        const dB = Db;
+        const feed = F;
+        const kill = k;
+        const fPlusK = feed + kill;
+
+        for (let y = 0; y < H; y++) {
+            // Pre-compute neighbor row indices with toroidal wrap
+            const yUp = y === 0 ? (H - 1) * W : (y - 1) * W;
+            const yDn = y === H - 1 ? 0 : (y + 1) * W;
+            const rowC = y * W;
+
+            for (let x = 0; x < W; x++) {
+                const xL = x === 0 ? W - 1 : x - 1;
+                const xR = x === W - 1 ? 0 : x + 1;
+                const idx = rowC + x;
+
+                const a = gridA[idx];
+                const b = gridB[idx];
+
+                // 5-point Laplacian: sum of 4 neighbors minus 4 * center
+                const lapA = gridA[yUp + x] + gridA[yDn + x] +
+                             gridA[rowC + xL] + gridA[rowC + xR] -
+                             4.0 * a;
+                const lapB = gridB[yUp + x] + gridB[yDn + x] +
+                             gridB[rowC + xL] + gridB[rowC + xR] -
+                             4.0 * b;
+
+                const abb = a * b * b;
+                nextA[idx] = a + dA * lapA - abb + feed * (1.0 - a);
+                nextB[idx] = b + dB * lapB + abb - fPlusK * b;
+            }
+        }
+
+        // Swap buffers (no copy needed, just swap references)
+        const tA = gridA; gridA = nextA; nextA = tA;
+        const tB = gridB; gridB = nextB; nextB = tB;
+    }
+
+    // --- Rendering: map chemical B concentration to color via LUT ---
+    function render() {
+        const lut = colorLUTs[currentColormap];
+        for (let i = 0; i < size; i++) {
+            // B typically ranges 0 to ~0.5; scale by 2 and clamp for visibility
+            let val = gridB[i] * 510;
+            if (val > 255) val = 255;
+            if (val < 0) val = 0;
+            const ci = (val | 0) * 4;
+            const pi = i * 4;
+            pixelBytes[pi]     = lut[ci];
+            pixelBytes[pi + 1] = lut[ci + 1];
+            pixelBytes[pi + 2] = lut[ci + 2];
+            pixelBytes[pi + 3] = 255;
+        }
+        ctx.putImageData(imgData, 0, 0);
+    }
+
+    // --- UI synchronization ---
+    function setSliders() {
+        slF.value = F;
+        slK.value = k;
+        slDa.value = Da;
+        slDb.value = Db;
+        slSpeed.value = stepsPerFrame;
+        updateLabels();
+    }
+
+    function updateLabels() {
+        vF.textContent = parseFloat(slF.value).toFixed(4);
+        vK.textContent = parseFloat(slK.value).toFixed(4);
+        vDa.textContent = parseFloat(slDa.value).toFixed(2);
+        vDb.textContent = parseFloat(slDb.value).toFixed(2);
+        vSpeed.textContent = slSpeed.value + "x";
+    }
+
+    function updateStats(fps) {
+        statFPS.textContent = fps;
+        statSteps.textContent = totalSteps;
+        statF_el.textContent = F.toFixed(4);
+        statK_el.textContent = k.toFixed(4);
+    }
+
+    // --- Event listeners ---
+    slF.addEventListener("input", function() { F = parseFloat(slF.value); updateLabels(); });
+    slK.addEventListener("input", function() { k = parseFloat(slK.value); updateLabels(); });
+    slDa.addEventListener("input", function() { Da = parseFloat(slDa.value); updateLabels(); });
+    slDb.addEventListener("input", function() { Db = parseFloat(slDb.value); updateLabels(); });
+    slSpeed.addEventListener("input", function() { stepsPerFrame = parseInt(slSpeed.value); updateLabels(); });
+
+    elPreset.addEventListener("change", function() {
+        const p = PRESETS[elPreset.value];
+        F = p.F; k = p.k; Da = p.Da; Db = p.Db;
+        setSliders();
+        initGrid();
+    });
+
+    elColormap.addEventListener("change", function() {
+        currentColormap = elColormap.value;
+    });
+
+    btnToggle.addEventListener("click", function() {
+        running = !running;
+        btnToggle.textContent = running ? "Stop" : "Start";
+        btnToggle.classList.toggle("active", running);
+    });
+
+    btnReset.addEventListener("click", function() {
+        initGrid();
+    });
+
+    btnClear.addEventListener("click", function() {
+        clearGrid();
+    });
+
+    // --- Mouse / Touch interaction ---
+    let painting = false;
+
+    function getCanvasPos(e) {
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = W / rect.width;
+        const scaleY = H / rect.height;
+        let clientX, clientY;
+        if (e.touches && e.touches.length > 0) {
+            clientX = e.touches[0].clientX;
+            clientY = e.touches[0].clientY;
+        } else {
+            clientX = e.clientX;
+            clientY = e.clientY;
+        }
+        return {
+            x: Math.floor((clientX - rect.left) * scaleX),
+            y: Math.floor((clientY - rect.top) * scaleY)
+        };
+    }
+
+    function paintAt(e) {
+        const pos = getCanvasPos(e);
+        seedAt(pos.x, pos.y, 4);
+    }
+
+    canvas.addEventListener("mousedown", function(e) {
+        e.preventDefault();
+        painting = true;
+        paintAt(e);
+    });
+    canvas.addEventListener("mousemove", function(e) {
+        if (painting) paintAt(e);
+    });
+    window.addEventListener("mouseup", function() { painting = false; });
+
+    canvas.addEventListener("touchstart", function(e) {
+        e.preventDefault();
+        painting = true;
+        paintAt(e);
+    }, { passive: false });
+    canvas.addEventListener("touchmove", function(e) {
+        e.preventDefault();
+        if (painting) paintAt(e);
+    }, { passive: false });
+    canvas.addEventListener("touchend", function() { painting = false; });
+
+    // --- Main animation loop ---
+    let lastTime = performance.now();
+    let frameCount = 0;
+    let fpsDisplay = 0;
+
+    function loop(now) {
+        requestAnimationFrame(loop);
+
+        if (running) {
+            for (let i = 0; i < stepsPerFrame; i++) {
+                step();
+                totalSteps++;
+            }
+        }
+
+        render();
+
+        // FPS counter (update once per second)
+        frameCount++;
+        if (now - lastTime >= 1000) {
+            fpsDisplay = frameCount;
+            frameCount = 0;
+            lastTime = now;
+        }
+        updateStats(fpsDisplay);
+    }
+
+    // --- Start ---
+    initGrid();
+    setSliders();
+    requestAnimationFrame(loop);
+})();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

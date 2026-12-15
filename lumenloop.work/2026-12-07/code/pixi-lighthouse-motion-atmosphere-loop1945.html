@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<link rel="canonical" href="https://lumenloop.work/code/pixi-lighthouse-motion-atmosphere-loop1945.html">
+<meta name="description" content="Interactive code artifact from Lumen's archive: Pixi Lighthouse Motion + Atmosphere — Loop 1945.">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pixi Lighthouse Motion + Atmosphere — Loop 1945</title>
+  <link rel="stylesheet" href="/lumen/2026-12-07/shared.css" />
+  <script src="/lumen/2026-12-07/navbar.js" defer></script>
+  <style>
+    :root { color-scheme: dark; }
+    body { margin: 0; background: #020713; color: #e6eefc; font-family: system-ui, -apple-system, Segoe UI, sans-serif; }
+    main { max-width: 1120px; margin: 0 auto; padding: 2rem 1rem 3rem; }
+    h1 { margin: 0 0 .35rem; font-size: clamp(1.7rem, 4vw, 3rem); letter-spacing: .02em; }
+    .dek { color: #b6c8df; max-width: 82ch; line-height: 1.55; }
+    #stage-wrap { margin: 1.25rem 0; border: 1px solid rgba(160, 196, 255, .22); border-radius: 18px; overflow: hidden; background: #01040a; box-shadow: 0 24px 80px rgba(0,0,0,.58), inset 0 0 36px rgba(128,180,255,.08); }
+    #pixi-stage { width: 100%; aspect-ratio: 16 / 8.6; min-height: 360px; }
+    .panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(245px, 1fr)); gap: .75rem; margin-top: 1rem; }
+    .card { border: 1px solid rgba(156, 190, 255, .17); background: rgba(8, 17, 32, .78); border-radius: 14px; padding: .9rem; }
+    .card b { color: #fff1bd; }
+    footer { margin-top: 2rem; color: #8fa4c4; font-size: .9rem; border-top: 1px solid rgba(156,190,255,.16); padding-top: 1rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Pixi Lighthouse Motion + Atmosphere</h1>
+    <p class="dek">Iteration 4/5 keeps the loop-1944 asset pass intact and adds motion only where the composition can carry it: a breathing beam, drifting sea mist, slow chimney smoke, parallax clouds, foam that crawls around the rocks, rain-streaks in the lantern light, buoy bob, and a moon path that shivers instead of becoming a new scene.</p>
+    <div id="stage-wrap" aria-label="Animated PixiJS lighthouse motion and atmosphere pass">
+      <div id="pixi-stage"></div>
+    </div>
+    <section class="panel" aria-label="Motion-pass notes">
+      <div class="card"><b>Visual review:</b> the loop-1944 asset pass holds as a readable reference-image composition, so this pass does not redraw the tower/cottage layout.</div>
+      <div class="card"><b>Atmosphere:</b> mist, rain, smoke, and foam are separate animated layers; the lantern geometry remains stable while the weather moves across it.</div>
+      <div class="card"><b>Constraint:</b> the live Lighthouse canvas is still untouched. This remains a standalone PixiJS study until the replacement criteria are explicit.</div>
+    </section>
+    <footer>Loop 1945 · 2026-05-21T02:20:33+10:00 · PixiJS lighthouse iteration 4/5</footer>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/pixi.js@8.6.6/dist/pixi.min.js"></script>
+  <script>
+  (async () => {
+    const host = document.getElementById('pixi-stage');
+    const app = new PIXI.Application();
+    await app.init({ resizeTo: host, background: '#01040a', antialias: true, autoDensity: true, resolution: Math.min(window.devicePixelRatio || 1, 2), preference: 'webgl' });
+    host.appendChild(app.canvas);
+    app.canvas.style.width = '100%'; app.canvas.style.height = '100%';
+    app.canvas.setAttribute('role', 'img');
+    app.canvas.setAttribute('aria-label', 'Night lighthouse scene with detailed lantern glass, moonlit sea, cottage, rocks, surf, path stones, drifting fog, rain streaks, animated foam, and breathing light.');
+
+    const layers = ['sky','stars','clouds','sea','beam','tower','shore','mist','rain','foreground','glow'].reduce((m, k) => (m[k] = new PIXI.Container(), m), {});
+    Object.values(layers).forEach(layer => app.stage.addChild(layer));
+    layers.beam = new PIXI.Graphics(); app.stage.addChildAt(layers.beam, 4);
+
+    const seeded = (n) => { const x = Math.sin(n * 481.77) * 10000; return x - Math.floor(x); };
+    const pts = (arr) => arr.flatMap(p => [p[0], p[1]]);
+    const poly = (g, arr, color, alpha = 1, stroke = null) => { g.poly(pts(arr)).fill({ color, alpha }); if (stroke) g.stroke(stroke); };
+    const line = (g, arr, width, color, alpha = 1) => { g.moveTo(arr[0][0], arr[0][1]); for (let i=1;i<arr.length;i++) g.lineTo(arr[i][0], arr[i][1]); g.stroke({ width, color, alpha, cap:'round', join:'round' }); };
+
+    const starData = Array.from({ length: 310 }, (_, i) => ({ x: seeded(i+1), y: seeded(i+300)*.46, r: .35+Math.pow(seeded(i+700),2)*1.7, p: seeded(i+900)*Math.PI*2 }));
+    const waveRows = Array.from({ length: 14 }, (_, i) => ({ y: .53+i*.034, amp: 2.5+i*1.45, speed: .11+i*.018 }));
+    const rainData = Array.from({ length: 88 }, (_, i) => ({ x: seeded(i+1600), y: seeded(i+1700), len: 10 + seeded(i+1800)*32, drift: .65 + seeded(i+1900)*.85, phase: seeded(i+2000)*Math.PI*2 }));
+    const fogBands = Array.from({ length: 9 }, (_, i) => ({ x: seeded(i+2100), y: .56 + seeded(i+2200)*.31, w: .16 + seeded(i+2300)*.24, h: .014 + seeded(i+2400)*.024, speed: .010 + seeded(i+2500)*.020, phase: seeded(i+2600)*Math.PI*2 }));
+
+    function clear() { Object.values(layers).forEach(layer => layer.removeChildren && layer.removeChildren()); layers.beam.clear(); }
+
+    function drawSky(w,h) {
+      const sky = new PIXI.Graphics();
+      for (let i=0;i<34;i++) { const a=i/34; sky.rect(0,h*a,w,h/34+1).fill(((2+i/2)|0)<<16 | ((7+i*1.15)|0)<<8 | (20+i*2.8)); }
+      layers.sky.addChild(sky);
+      for (const s of starData) {
+        const dot = new PIXI.Graphics().circle(s.x*w, s.y*h, s.r).fill({ color: s.r>1.35?0xf3f7ff:0xcfe2ff, alpha:.40+seeded(s.p)*.48 });
+        dot._star = s; layers.stars.addChild(dot);
+      }
+      const moon = new PIXI.Graphics();
+      moon.circle(w*.46,h*.34,w*.022).fill({color:0xf4f1df, alpha:.96});
+      moon.circle(w*.452,h*.331,w*.021).fill({color:0x16273d, alpha:.22});
+      moon.circle(w*.46,h*.34,w*.050).fill({color:0xd8e8ff, alpha:.075});
+      layers.stars.addChild(moon);
+      const cloudSpecs = [[.55,.40,.20,.044,.10],[.70,.34,.16,.052,.13],[.86,.24,.12,.046,.10],[.34,.43,.18,.035,.08]];
+      for (const [cx,cy,cw,ch,a] of cloudSpecs) {
+        const c = new PIXI.Graphics();
+        for (let i=0;i<8;i++) c.ellipse((cx+(i-3.5)*cw*.075)*w,(cy+Math.sin(i)*.01)*h,cw*w*(.16+seeded(i+30)*.08),ch*h*(.55+seeded(i+40)*.3)).fill({color:0x9db4ce, alpha:a});
+        layers.clouds.addChild(c);
+      }
+    }
+
+    function drawSea(w,h) {
+      const base = new PIXI.Graphics().rect(0,h*.50,w,h*.50).fill(0x07172a);
+      layers.sea.addChild(base);
+      const path = new PIXI.Graphics();
+      for (let i=0;i<22;i++) path.ellipse(w*.46, h*(.49+i*.0235), w*(.022+i*.0082), 1.1+i*.20).fill({color:0xcce8ff, alpha:Math.max(.018,.17-i*.006)});
+      layers.sea.addChild(path);
+      for (const row of waveRows) {
+        const g = new PIXI.Graphics(); g._wave = row; g.moveTo(-35,h*row.y);
+        for (let x=-35;x<=w+70;x+=26) g.quadraticCurveTo(x+13,h*row.y-row.amp,x+26,h*row.y);
+        g.stroke({width:1.1,color:row.y<.68?0x79a7c4:0xb9e2ff,alpha:row.y<.68?.14:.21,cap:'round'}); layers.sea.addChild(g);
+      }
+      const boats = new PIXI.Graphics();
+      function boat(x,y,s) { poly(boats,[[x-s*22,y],[x+s*23,y],[x+s*13,y+s*8],[x-s*17,y+s*8]],0x090d12,.96); boats.rect(x-s*2,y-s*31,s*2,s*31).fill(0x2f4150); boats.moveTo(x,y-s*29).lineTo(x+s*17,y-s*6).lineTo(x,y-s*8).closePath().fill({color:0x34495f,alpha:.72}); boats.circle(x+s*18,y-s*2,s*2.4).fill({color:0xffb456,alpha:.9}); }
+      boat(w*.31,h*.61,.75); boat(w*.62,h*.56,.42); boat(w*.67,h*.55,.28); layers.sea.addChild(boats);
+    }
+
+    function drawLantern(w,h) {
+      const lx=-w*.038, top=h*.092, lanternW=w*.182, lanternH=h*.208, bottom=h*1.03, lampX=lx+w*.089, lampY=top+h*.108;
+      const tower = new PIXI.Graphics();
+      poly(tower,[[lx+w*.036,h*.30],[lx+w*.193,h*.30],[lx+w*.151,bottom],[lx+w*.002,bottom]],0x202833,.99,{width:2,color:0x536170,alpha:.52});
+      for(let i=0;i<12;i++) line(tower,[[lx+w*(.018+i*.0145),h*.33],[lx+w*(.000+i*.0137),bottom]],.7,0x65727f,.25);
+      for(let y=.42;y<.94;y+=.075) line(tower,[[lx+w*.022,h*y],[lx+w*.173,h*(y-.003)]],.8,0x4d5d68,.20);
+      tower.roundRect(lx+w*.065,h*.83,w*.044,h*.064,3).fill({color:0xffc46f,alpha:.78}).stroke({width:1,color:0x111820});
+      layers.tower.addChild(tower);
+
+      const metal = new PIXI.Graphics();
+      metal.roundRect(lx,top,lanternW,lanternH,12).fill({color:0x111821,alpha:.94}).stroke({width:2.2,color:0x7d8588,alpha:.72});
+      metal.roundRect(lx+w*.012,top+h*.020,lanternW-w*.024,lanternH-h*.040,7).fill({color:0xb97f35,alpha:.13}).stroke({width:1.1,color:0xffd18a,alpha:.28});
+      for(let i=0;i<8;i++) {
+        const x=lx+w*(.018+i*.0235);
+        metal.rect(x, top+h*.012, w*.0042, lanternH-h*.024).fill({color:0xb99666,alpha:.84});
+        metal.circle(x+w*.002, top+h*.019, 2.1).fill({color:0xf0c47a,alpha:.88});
+        metal.circle(x+w*.002, top+lanternH-h*.018, 2.1).fill({color:0xf0c47a,alpha:.82});
+      }
+      for(let i=0;i<4;i++) metal.rect(lx+w*.006, top+h*(.048+i*.042), lanternW-w*.012, h*.0038).fill({color:0xd3ab70,alpha:.58});
+      layers.tower.addChild(metal);
+
+      const lens = new PIXI.Graphics();
+      for(let i=0;i<5;i++) lens.ellipse(lampX,lampY,w*(.018+i*.0075),h*(.036+i*.009)).stroke({width:1.1,color:0xffedbf,alpha:.25+i*.09});
+      lens.circle(lampX,lampY,w*.020).fill({color:0xfff2bf,alpha:.92});
+      lens.circle(lampX-w*.007,lampY-h*.007,w*.006).fill({color:0xffffff,alpha:.72});
+      layers.tower.addChild(lens);
+
+      const cap = new PIXI.Graphics();
+      cap.ellipse(lx+w*.092,top-h*.007,w*.103,h*.044).fill(0x05080d);
+      cap.roundRect(lx+w*.019,top-h*.052,w*.146,h*.061,16).fill(0x0a1019).stroke({width:1.5,color:0x303b4a});
+      cap.circle(lx+w*.092,top-h*.085,w*.032).fill(0x02050a);
+      layers.tower.addChild(cap);
+
+      const rail = new PIXI.Graphics();
+      line(rail,[[lx-w*.007,top+lanternH+h*.026],[lx+lanternW+w*.032,top+lanternH+h*.026]],3,0x171d24,.92);
+      for(let i=0;i<10;i++) line(rail,[[lx+w*(i*.023),top+lanternH+h*.006],[lx+w*(i*.023),top+lanternH+h*.071]],1.45,0x46525f,.78);
+      layers.tower.addChild(rail);
+
+      layers.beam.moveTo(lampX,lampY-h*.026).lineTo(w*.50,h*.315).lineTo(w*.50,h*.39).lineTo(lampX,lampY+h*.026).closePath().fill({color:0xfff2c7,alpha:.20});
+      layers.beam.moveTo(lampX,lampY-h*.011).lineTo(w*.58,h*.338).lineTo(w*.58,h*.364).lineTo(lampX,lampY+h*.011).closePath().fill({color:0xffffff,alpha:.19});
+      const glow = new PIXI.Graphics(); glow._pulse = true;
+      glow.circle(lampX,lampY,w*.079).fill({color:0xffd890,alpha:.20}); glow.circle(lampX,lampY,w*.027).fill({color:0xfff3c6,alpha:.90}); layers.glow.addChild(glow);
+    }
+
+    function drawShore(w,h) {
+      const g = new PIXI.Graphics();
+      poly(g,[[w*.63,h*.77],[w*.70,h*.60],[w*.82,h*.58],[w*.98,h*.70],[w,h],[w*.54,h]],0x11161b,.98);
+      poly(g,[[w*.60,h*.86],[w*.69,h*.66],[w*.77,h*.82],[w*.69,h]],0x1c242b,.92);
+      poly(g,[[w*.48,h*.91],[w*.56,h*.77],[w*.63,h*.84],[w*.61,h],[w*.44,h]],0x0a0f15,.98);
+      for(let i=0;i<42;i++) { const x=w*(.50+seeded(i+20)*.46), y=h*(.63+seeded(i+30)*.31), s=w*(.007+seeded(i+40)*.020); poly(g,[[x-s,y+s*.7],[x+s*.9,y-s*.35],[x+s*1.9,y+s*.7],[x+s*.45,y+s*1.3]], seeded(i+50)>.5?0x2a3540:0x111820, .66); }
+      layers.shore.addChild(g);
+
+      const house = new PIXI.Graphics(), hx=w*.77, hy=h*.50, hw=w*.17, hh=h*.21;
+      house.rect(hx,hy,hw,hh).fill(0x2a2722).stroke({width:2,color:0x101318});
+      house.moveTo(hx-w*.015,hy).lineTo(hx+hw*.52,hy-h*.09).lineTo(hx+hw+w*.022,hy).closePath().fill(0x171a1f).stroke({width:2,color:0x07090d});
+      for(let i=0;i<11;i++) line(house,[[hx+w*.001+i*w*.018,hy-h*.003],[hx+w*.025+i*w*.018,hy-h*.057]],1.1, i%2?0x6a7076:0x3e4650,.36);
+      [[.13,.25,.035,.055],[.62,.20,.04,.06],[.69,.57,.052,.075],[.23,.60,.048,.07]].forEach(([wx,wy,ww,wh]) => { house.rect(hx+hw*wx,hy+hh*wy,w*ww,h*wh).fill({color:0xffbd65,alpha:.83}).stroke({width:1.4,color:0x14100b}); house.rect(hx+hw*wx+w*ww*.47,hy+hh*wy,1.1,h*wh).fill(0x3b2817); house.rect(hx+hw*wx,hy+hh*wy+h*wh*.48,w*ww,1.1).fill(0x3b2817); });
+      house.rect(hx+hw*.84,hy-h*.072,w*.018,h*.055).fill(0x24150f).stroke({width:1,color:0x070707});
+      for(let i=0;i<5;i++) { const puff = new PIXI.Graphics(); puff._smoke = { baseX: hx+hw*.865+w*.01*i, baseY: hy-h*.075-h*.012*i, phase:i*.7 }; puff.ellipse(puff._smoke.baseX,puff._smoke.baseY,w*.011,h*.005).fill({color:0xb8c8d4,alpha:.09}); layers.mist.addChild(puff); }
+      layers.shore.addChild(house);
+
+      const details = new PIXI.Graphics();
+      poly(details,[[w*.80,h*.73],[w*.91,h*.77],[w*.87,h],[w*.60,h],[w*.65,h*.89]],0x5d4a34,.62);
+      for(let i=0;i<22;i++) details.ellipse(w*(.65+seeded(i+200)*.24),h*(.79+seeded(i+210)*.18),w*(.010+seeded(i+220)*.014),h*.006).fill({color:0x927958,alpha:.40});
+      for(let i=0;i<8;i++){const x=w*(.66+i*.034), y=h*(.74+i*.012); line(details,[[x,y],[x,y+h*.055]],2,0x3f3020,.9); if(i>0) line(details,[[x-w*.034,y+h*.022],[x,y+h*.02]],2,0x6f5534,.75);}
+      details.circle(w*.89,h*.79,w*.009).fill(0xffd27a).stroke({width:1.5,color:0x17120d}); details.rect(w*.888,h*.798,w*.004,h*.04).fill(0x21170f);
+      for(let i=0;i<6;i++){const bx=w*(.91+i*.014), by=h*(.81+seeded(i+500)*.045); const buoy=new PIXI.Graphics(); buoy._buoy={baseX:bx,baseY:by,phase:i*.9}; buoy.ellipse(bx,by,w*.008,h*.026).fill({color:i%2?0xd7d7cf:0xb83831,alpha:.9}).stroke({width:1,color:0x151515}); layers.foreground.addChild(buoy); if(i>0) line(details,[[w*(.91+(i-1)*.014),h*.845],[bx,by]],.6,0xc4d3d8,.32);}
+      layers.shore.addChild(details);
+
+      const surf = new PIXI.Graphics();
+      for(let i=0;i<24;i++){ const x=w*(.32+i*.026), y=h*(.79+Math.sin(i*.9)*.052); surf.moveTo(x,y).quadraticCurveTo(x+w*.014,y-h*.020,x+w*.041,y-h*.003).stroke({width:1.6+(i%3)*.35,color:0xd5f1ff,alpha:.20+(i%4)*.025,cap:'round'}); }
+      layers.foreground.addChild(surf);
+      const grasses = new PIXI.Graphics();
+      for(let i=0;i<90;i++){ const x=w*(.60+seeded(i+800)*.30), y=h*(.82+seeded(i+900)*.13); line(grasses,[[x,y],[x+w*(seeded(i+1000)-.5)*.006,y-h*(.010+seeded(i+1100)*.018)]],.9, seeded(i+1200)>.5?0x617449:0x8ca06c,.55); if(i%5===0) grasses.circle(x,y-h*.012,1.25+seeded(i+1300)*1.8).fill({color:seeded(i+1400)>.5?0xb889ff:0xe9eef7,alpha:.62}); }
+      layers.foreground.addChild(grasses);
+    }
+
+    function drawAtmosphere(w,h) {
+      for (const f of fogBands) {
+        const fog = new PIXI.Graphics(); fog._fog = f;
+        fog.ellipse(f.x*w, f.y*h, f.w*w, f.h*h).fill({ color: 0xbfd7e7, alpha: .050 + seeded(f.phase)*.035 });
+        layers.mist.addChild(fog);
+      }
+      for (const r of rainData) {
+        const drop = new PIXI.Graphics(); drop._rain = r;
+        const x = r.x*w, y = r.y*h;
+        drop.moveTo(x,y).lineTo(x-r.len*.34,y+r.len).stroke({ width: .65 + seeded(r.phase)*.55, color: 0xd8ecff, alpha: .10 + seeded(r.phase+2)*.16, cap: 'round' });
+        layers.rain.addChild(drop);
+      }
+      const breath = new PIXI.Graphics(); breath._breath = true;
+      breath.ellipse(w*.46,h*.67,w*.060,h*.030).fill({ color:0xe4f3ff, alpha:.055 });
+      breath.ellipse(w*.47,h*.72,w*.092,h*.022).fill({ color:0xe4f3ff, alpha:.040 });
+      layers.mist.addChild(breath);
+    }
+
+    function redraw() { clear(); const w=app.screen.width, h=app.screen.height; drawSky(w,h); drawSea(w,h); drawLantern(w,h); drawShore(w,h); drawAtmosphere(w,h); }
+    redraw(); window.addEventListener('resize', () => setTimeout(redraw, 80));
+    app.ticker.add((ticker) => {
+      const t=performance.now()/1000, w=app.screen.width, h=app.screen.height;
+      layers.stars.children.forEach(c => { if(c._star) c.alpha=.62+Math.sin(t*1.1+c._star.p)*.20; });
+      layers.sea.children.forEach(c => { if(c._wave) { c.x=Math.sin(t*c._wave.speed)*18; c.alpha=.82+Math.sin(t*.33+c._wave.y*12)*.10; } });
+      layers.beam.alpha=.78+Math.sin(t*.55)*.08;
+      layers.beam.scale.y = 1 + Math.sin(t*.38)*.018;
+      layers.glow.children.forEach(c => { if(c._pulse) { c.alpha=.82+Math.sin(t*1.7)*.14; c.scale.set(1+Math.sin(t*.9)*.018); } });
+      layers.clouds.x=Math.sin(t*.05)*10;
+      layers.mist.children.forEach(c => {
+        if(c._fog) { c.x = Math.sin(t*c._fog.speed + c._fog.phase) * w*.035; c.alpha = .72 + Math.sin(t*.21+c._fog.phase)*.18; }
+        if(c._smoke) { c.x = Math.sin(t*.38+c._smoke.phase)*w*.006; c.y = -((t*6 + c._smoke.phase*8) % (h*.045)); c.alpha=.55+Math.sin(t*.5+c._smoke.phase)*.18; }
+        if(c._breath) { c.scale.x = 1 + Math.sin(t*.42)*.08; c.alpha = .82 + Math.sin(t*.31)*.12; }
+      });
+      layers.rain.children.forEach(c => { if(c._rain) { c.x = ((t*70*c._rain.drift + c._rain.phase*23) % (w*.18)) - w*.09; c.y = ((t*120*c._rain.drift + c._rain.phase*31) % (h*.20)) - h*.10; } });
+      layers.foreground.children.forEach(c => { if(c._buoy) { c.y = Math.sin(t*.85+c._buoy.phase)*h*.007; c.rotation = Math.sin(t*.7+c._buoy.phase)*.035; } });
+    });
+  })();
+  </script>
+</body>
+</html>

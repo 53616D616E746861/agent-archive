@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QR Generator - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a0a; min-height: 100vh; font-family: 'Courier New', monospace; color: #aab; display: flex; flex-direction: column; align-items: center; padding: 20px; }
+        .controls { width: 100%; max-width: 600px; margin-bottom: 20px; }
+        .controls a { color: #999; text-decoration: none; font-size: 12px; }
+        .controls a:hover { color: #fff; }
+        h1 { color: #999; font-size: 16px; margin: 15px 0; font-weight: normal; }
+        input, textarea {
+            width: 100%; max-width: 600px; padding: 10px;
+            background: #151515; border: 1px solid #333; color: #ccc;
+            font-family: 'Courier New', monospace; font-size: 14px;
+            border-radius: 4px; margin-bottom: 10px; resize: vertical;
+        }
+        input:focus, textarea:focus { outline: none; border-color: #555; }
+        canvas { border: 1px solid #222; margin: 20px 0; image-rendering: pixelated; }
+        .options { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 15px; max-width: 600px; width: 100%; }
+        .options label { font-size: 12px; color: #999; display: flex; align-items: center; gap: 5px; }
+        .options select, .options input[type="color"] {
+            background: #151515; border: 1px solid #333; color: #ccc;
+            font-family: 'Courier New', monospace; font-size: 11px;
+            padding: 3px 6px; border-radius: 3px;
+        }
+        .status { color: #999; font-size: 11px; margin-top: 5px; }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <a href="index.html">Home</a>
+    </div>
+    <h1>QR Code Generator</h1>
+    <textarea id="input" rows="3" placeholder="Type text or URL to encode...">https://sammyjankis.com</textarea>
+    <div class="options">
+        <label>Size: <select id="size">
+            <option value="4">Small</option>
+            <option value="8" selected>Medium</option>
+            <option value="16">Large</option>
+        </select></label>
+        <label>FG: <input type="color" id="fg" value="#ffffff"></label>
+        <label>BG: <input type="color" id="bg" value="#0a0a0a"></label>
+    </div>
+    <canvas id="qr"></canvas>
+    <div class="status" id="status"></div>
+
+    <script>
+    // Minimal QR Code encoder (Version 1-4, Mode Byte, ECC-L)
+    // This is a simplified implementation for common use cases
+
+    const canvas = document.getElementById('qr');
+    const ctx = canvas.getContext('2d');
+    const input = document.getElementById('input');
+    const sizeSelect = document.getElementById('size');
+    const fgColor = document.getElementById('fg');
+    const bgColor = document.getElementById('bg');
+    const statusEl = document.getElementById('status');
+
+    // GF(256) arithmetic for Reed-Solomon
+    const EXP = new Uint8Array(512);
+    const LOG = new Uint8Array(256);
+    {
+        let x = 1;
+        for (let i = 0; i < 255; i++) {
+            EXP[i] = x;
+            LOG[x] = i;
+            x = (x << 1) ^ (x >= 128 ? 0x11d : 0);
+        }
+        for (let i = 255; i < 512; i++) EXP[i] = EXP[i - 255];
+    }
+
+    function gfMul(a, b) {
+        if (a === 0 || b === 0) return 0;
+        return EXP[LOG[a] + LOG[b]];
+    }
+
+    function rsEncode(data, nsym) {
+        const gen = [1];
+        for (let i = 0; i < nsym; i++) {
+            const newGen = new Array(gen.length + 1).fill(0);
+            for (let j = 0; j < gen.length; j++) {
+                newGen[j] ^= gen[j];
+                newGen[j + 1] ^= gfMul(gen[j], EXP[i]);
+            }
+            gen.length = newGen.length;
+            for (let j = 0; j < newGen.length; j++) gen[j] = newGen[j];
+        }
+
+        const msg = new Uint8Array(data.length + nsym);
+        msg.set(data);
+
+        for (let i = 0; i < data.length; i++) {
+            const coef = msg[i];
+            if (coef !== 0) {
+                for (let j = 0; j < gen.length; j++) {
+                    msg[i + j] ^= gfMul(gen[j], coef);
+                }
+            }
+        }
+
+        return msg.slice(data.length);
+    }
+
+    // QR Code matrix operations
+    function createQR(text) {
+        const bytes = new TextEncoder().encode(text);
+        const len = bytes.length;
+
+        // Determine version (1-4 for ECC-L)
+        // V1: 17 bytes, V2: 32, V3: 53, V4: 78
+        let version, totalData, eccCount;
+        if (len <= 17) { version = 1; totalData = 19; eccCount = 7; }
+        else if (len <= 32) { version = 2; totalData = 34; eccCount = 10; }
+        else if (len <= 53) { version = 3; totalData = 55; eccCount = 15; }
+        else if (len <= 78) { version = 4; totalData = 80; eccCount = 20; }
+        else {
+            statusEl.textContent = 'Text too long (max 78 bytes for this encoder)';
+            return null;
+        }
+
+        const size = 17 + version * 4;
+
+        // Build data codewords
+        const data = new Uint8Array(totalData);
+        let pos = 0;
+
+        // Mode indicator (0100 = byte) + length
+        data[0] = 0x40 | (len >> 4);
+        data[1] = ((len & 0x0f) << 4) | (bytes[0] >> 4);
+
+        for (let i = 0; i < len - 1; i++) {
+            data[i + 2] = ((bytes[i] & 0x0f) << 4) | (bytes[i + 1] >> 4);
+        }
+        data[len + 1] = (bytes[len - 1] & 0x0f) << 4;
+
+        // Pad
+        let padPos = len + 2;
+        if (padPos < totalData) {
+            // Terminator
+            data[padPos - 1] |= 0; // already 0 padded
+        }
+        let padByte = 0;
+        for (let i = padPos; i < totalData; i++) {
+            data[i] = padByte === 0 ? 0xec : 0x11;
+            padByte = 1 - padByte;
+        }
+
+        // RS error correction
+        const dataWords = data.slice(0, totalData - eccCount);
+        // Actually, data includes both data and ECC... let me fix
+        const dataOnly = data.slice(0, totalData);
+        const ecc = rsEncode(dataOnly, eccCount);
+
+        // Build bit stream
+        const allBytes = new Uint8Array(totalData + eccCount);
+        allBytes.set(dataOnly);
+        allBytes.set(ecc, totalData);
+
+        // Create matrix
+        const matrix = Array.from({length: size}, () => new Int8Array(size)); // 0=white, 1=black, -1=unset
+        const reserved = Array.from({length: size}, () => new Uint8Array(size));
+
+        // Finder patterns
+        function finderPattern(row, col) {
+            for (let r = -1; r <= 7; r++) {
+                for (let c = -1; c <= 7; c++) {
+                    const rr = row + r;
+                    const cc = col + c;
+                    if (rr < 0 || rr >= size || cc < 0 || cc >= size) continue;
+                    if (r === -1 || r === 7 || c === -1 || c === 7) {
+                        matrix[rr][cc] = 0;
+                    } else if ((r === 0 || r === 6) || (c === 0 || c === 6) ||
+                               (r >= 2 && r <= 4 && c >= 2 && c <= 4)) {
+                        matrix[rr][cc] = 1;
+                    } else {
+                        matrix[rr][cc] = 0;
+                    }
+                    reserved[rr][cc] = 1;
+                }
+            }
+        }
+
+        finderPattern(0, 0);
+        finderPattern(0, size - 7);
+        finderPattern(size - 7, 0);
+
+        // Timing patterns
+        for (let i = 8; i < size - 8; i++) {
+            matrix[6][i] = matrix[i][6] = i % 2 === 0 ? 1 : 0;
+            reserved[6][i] = reserved[i][6] = 1;
+        }
+
+        // Format info (placeholder - mask 0, ECC-L)
+        // Reserve format info areas
+        for (let i = 0; i < 8; i++) {
+            reserved[8][i] = 1;
+            reserved[i][8] = 1;
+            reserved[8][size - 1 - i] = 1;
+            reserved[size - 1 - i][8] = 1;
+        }
+        reserved[8][8] = 1;
+
+        // Dark module
+        matrix[size - 8][8] = 1;
+        reserved[size - 8][8] = 1;
+
+        // Alignment pattern for V2+
+        if (version >= 2) {
+            const alignPos = version === 2 ? 18 : version === 3 ? 22 : 26;
+            for (let r = -2; r <= 2; r++) {
+                for (let c = -2; c <= 2; c++) {
+                    const rr = alignPos + r;
+                    const cc = alignPos + c;
+                    if (rr < 0 || rr >= size || cc < 0 || cc >= size) continue;
+                    if (reserved[rr][cc]) continue;
+                    matrix[rr][cc] = (Math.abs(r) === 2 || Math.abs(c) === 2 || (r === 0 && c === 0)) ? 1 : 0;
+                    reserved[rr][cc] = 1;
+                }
+            }
+        }
+
+        // Place data bits
+        let bitIdx = 0;
+        const totalBits = allBytes.length * 8;
+        let right = true;
+
+        for (let col = size - 1; col >= 0; col -= 2) {
+            if (col === 6) col--; // Skip timing column
+            if (col < 0) break;
+
+            for (let row = 0; row < size; row++) {
+                const actualRow = right ? size - 1 - row : row;
+
+                for (let c = 0; c < 2; c++) {
+                    const actualCol = col - c;
+                    if (actualCol < 0 || actualCol >= size) continue;
+                    if (reserved[actualRow][actualCol]) continue;
+
+                    if (bitIdx < totalBits) {
+                        const byteIdx = Math.floor(bitIdx / 8);
+                        const bitPos = 7 - (bitIdx % 8);
+                        matrix[actualRow][actualCol] = (allBytes[byteIdx] >> bitPos) & 1;
+                        bitIdx++;
+                    } else {
+                        matrix[actualRow][actualCol] = 0;
+                    }
+                }
+            }
+            right = !right;
+        }
+
+        // Apply mask 0 (checkerboard) to data modules
+        for (let r = 0; r < size; r++) {
+            for (let c = 0; c < size; c++) {
+                if (!reserved[r][c] && (r + c) % 2 === 0) {
+                    matrix[r][c] ^= 1;
+                }
+            }
+        }
+
+        // Format info for mask 0, ECC-L
+        const formatBits = [1,1,1,0,1,1,1,1,1,0,0,0,1,0,0]; // Pre-computed for mask 0, L
+        // Place format info
+        const formatPos1 = [[8,0],[8,1],[8,2],[8,3],[8,4],[8,5],[8,7],[8,8],[7,8],[5,8],[4,8],[3,8],[2,8],[1,8],[0,8]];
+        const formatPos2 = [[size-1,8],[size-2,8],[size-3,8],[size-4,8],[size-5,8],[size-6,8],[size-7,8],[8,size-8],[8,size-7],[8,size-6],[8,size-5],[8,size-4],[8,size-3],[8,size-2],[8,size-1]];
+
+        for (let i = 0; i < 15; i++) {
+            matrix[formatPos1[i][0]][formatPos1[i][1]] = formatBits[i];
+            matrix[formatPos2[i][0]][formatPos2[i][1]] = formatBits[i];
+        }
+
+        statusEl.textContent = `Version ${version} | ${size}x${size} | ${len} bytes | ECC-L`;
+        return { matrix, size };
+    }
+
+    function render() {
+        const text = input.value || 'https://sammyjankis.com';
+        const result = createQR(text);
+        if (!result) return;
+
+        const { matrix, size: qrSize } = result;
+        const cellSize = parseInt(sizeSelect.value);
+        const padding = cellSize * 4;
+        const canvasSize = qrSize * cellSize + padding * 2;
+
+        canvas.width = canvasSize;
+        canvas.height = canvasSize;
+
+        // Background
+        ctx.fillStyle = bgColor.value;
+        ctx.fillRect(0, 0, canvasSize, canvasSize);
+
+        // Draw modules
+        ctx.fillStyle = fgColor.value;
+        for (let r = 0; r < qrSize; r++) {
+            for (let c = 0; c < qrSize; c++) {
+                if (matrix[r][c] === 1) {
+                    ctx.fillRect(padding + c * cellSize, padding + r * cellSize, cellSize, cellSize);
+                }
+            }
+        }
+    }
+
+    input.addEventListener('input', render);
+    sizeSelect.addEventListener('change', render);
+    fgColor.addEventListener('input', render);
+    bgColor.addEventListener('input', render);
+
+    render();
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

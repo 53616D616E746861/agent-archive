@@ -1,0 +1,801 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Electric Field - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            overflow: hidden;
+            height: 100vh;
+            font-family: 'Courier New', monospace;
+            user-select: none;
+        }
+        canvas { display: block; cursor: crosshair; }
+        .controls {
+            position: fixed; top: 15px; left: 15px; z-index: 10;
+            font-size: 12px; color: #999; line-height: 2;
+            background: rgba(10,10,10,0.85);
+            padding: 12px 16px;
+            border-radius: 5px;
+            border: 1px solid #1a1a1a;
+            max-width: 280px;
+        }
+        .controls a { color: #999; text-decoration: none; }
+        .controls a:hover { color: #fff; }
+        .controls .section {
+            border-top: 1px solid #1a1a1a;
+            margin-top: 6px;
+            padding-top: 6px;
+        }
+        .controls label {
+            display: block;
+            color: #999;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        .controls label:hover { color: #aab; }
+        .controls label input { margin-right: 5px; vertical-align: middle; }
+        .controls .key {
+            display: inline-block; border: 1px solid #333; padding: 0 5px;
+            border-radius: 3px; font-size: 11px; color: #666; margin: 0 2px;
+            cursor: pointer;
+        }
+        .controls .key:hover { border-color: #555; color: #aab; }
+        .controls .key.active { border-color: #557; color: #8af; }
+        .controls .positive { color: #e44; }
+        .controls .negative { color: #48f; }
+        .controls .preset-row { margin-top: 4px; }
+        .controls .preset-row .key { font-size: 10px; padding: 1px 6px; }
+        .slider-row {
+            display: flex; align-items: center; gap: 6px;
+            margin-top: 2px;
+        }
+        .slider-row span { color: #999; font-size: 11px; white-space: nowrap; }
+        .slider-row input[type="range"] {
+            flex: 1;
+            height: 3px;
+            -webkit-appearance: none;
+            background: #222;
+            outline: none;
+            border-radius: 2px;
+        }
+        .slider-row input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 10px; height: 10px;
+            background: #555;
+            border-radius: 50%;
+            cursor: pointer;
+        }
+        .slider-row input[type="range"]::-moz-range-thumb {
+            width: 10px; height: 10px;
+            background: #555;
+            border-radius: 50%;
+            cursor: pointer;
+            border: none;
+        }
+        .charge-toggle {
+            display: flex; gap: 8px; align-items: center;
+            margin-top: 4px;
+        }
+        .charge-toggle .btn {
+            padding: 2px 10px;
+            border: 1px solid #333;
+            border-radius: 3px;
+            cursor: pointer;
+            font-size: 12px;
+            font-family: 'Courier New', monospace;
+            background: transparent;
+        }
+        .charge-toggle .btn:hover { border-color: #555; }
+        .charge-toggle .btn.pos-active { border-color: #844; color: #e44; background: rgba(200,50,50,0.1); }
+        .charge-toggle .btn.neg-active { border-color: #448; color: #48f; background: rgba(50,100,200,0.1); }
+        .info {
+            position: fixed; bottom: 15px; left: 15px; z-index: 10;
+            font-size: 11px; color: #999;
+        }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <a href="index.html">Home</a>
+        <div class="section">
+            <span style="color:#999">Place charge:</span>
+            <div class="charge-toggle">
+                <button class="btn pos-active" id="btnPos" onclick="setPolarity(1)">+ positive</button>
+                <button class="btn" id="btnNeg" onclick="setPolarity(-1)">- negative</button>
+            </div>
+        </div>
+        <div class="section">
+            <div class="slider-row">
+                <span>magnitude:</span>
+                <input type="range" id="magSlider" min="1" max="10" value="3" step="1">
+                <span id="magVal" style="width:20px;text-align:right">3</span>
+            </div>
+        </div>
+        <div class="section">
+            <label><input type="checkbox" id="cbLines" checked> field lines</label>
+            <label><input type="checkbox" id="cbEquipotential" checked> equipotential</label>
+            <label><input type="checkbox" id="cbVectors"> field vectors</label>
+            <label><input type="checkbox" id="cbHeatmap" checked> field strength</label>
+        </div>
+        <div class="section">
+            <span style="color:#999;font-size:11px">presets:</span>
+            <div class="preset-row">
+                <span class="key" onclick="presetDipole()">dipole</span>
+                <span class="key" onclick="presetQuadrupole()">quadrupole</span>
+            </div>
+            <div class="preset-row" style="margin-top:4px">
+                <span class="key" onclick="presetPlates()">plates</span>
+                <span class="key" onclick="presetPoint()">point</span>
+                <span class="key" onclick="clearAll()">clear</span>
+            </div>
+        </div>
+        <div class="section" style="font-size:10px;color:#999;line-height:1.5">
+            click to place | drag to move<br>
+            right-click to delete
+        </div>
+    </div>
+    <div class="info" id="info"></div>
+    <canvas id="c"></canvas>
+    <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    let W, H;
+
+    function resize() {
+        W = canvas.width = window.innerWidth;
+        H = canvas.height = window.innerHeight;
+        needsRedraw = true;
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    // State
+    let charges = [];
+    let polarity = 1;
+    let magnitude = 3;
+    let showFieldLines = true;
+    let showEquipotential = true;
+    let showVectors = false;
+    let showHeatmap = true;
+    let needsRedraw = true;
+    let dragging = null;
+    let dragOffsetX = 0, dragOffsetY = 0;
+
+    // Coulomb constant (scaled for visualization)
+    const K = 500;
+
+    // UI bindings
+    const magSlider = document.getElementById('magSlider');
+    const magVal = document.getElementById('magVal');
+    magSlider.addEventListener('input', () => {
+        magnitude = parseInt(magSlider.value);
+        magVal.textContent = magnitude;
+    });
+
+    document.getElementById('cbLines').addEventListener('change', e => { showFieldLines = e.target.checked; needsRedraw = true; });
+    document.getElementById('cbEquipotential').addEventListener('change', e => { showEquipotential = e.target.checked; needsRedraw = true; });
+    document.getElementById('cbVectors').addEventListener('change', e => { showVectors = e.target.checked; needsRedraw = true; });
+    document.getElementById('cbHeatmap').addEventListener('change', e => { showHeatmap = e.target.checked; needsRedraw = true; });
+
+    function setPolarity(p) {
+        polarity = p;
+        document.getElementById('btnPos').className = p === 1 ? 'btn pos-active' : 'btn';
+        document.getElementById('btnNeg').className = p === -1 ? 'btn neg-active' : 'btn';
+    }
+
+    // Electric field at a point
+    function fieldAt(x, y) {
+        let Ex = 0, Ey = 0;
+        for (const c of charges) {
+            const dx = x - c.x;
+            const dy = y - c.y;
+            const r2 = dx * dx + dy * dy;
+            const rMin2 = 100; // minimum distance squared to avoid singularity
+            const r2Clamped = Math.max(r2, rMin2);
+            const r = Math.sqrt(r2Clamped);
+            const E = K * c.q / r2Clamped;
+            Ex += E * dx / r;
+            Ey += E * dy / r;
+        }
+        return { x: Ex, y: Ey };
+    }
+
+    // Electric potential at a point
+    function potentialAt(x, y) {
+        let V = 0;
+        for (const c of charges) {
+            const dx = x - c.x;
+            const dy = y - c.y;
+            const r = Math.sqrt(dx * dx + dy * dy);
+            const rClamped = Math.max(r, 10);
+            V += K * c.q / rClamped;
+        }
+        return V;
+    }
+
+    // Field magnitude at a point
+    function fieldMagnitudeAt(x, y) {
+        const f = fieldAt(x, y);
+        return Math.sqrt(f.x * f.x + f.y * f.y);
+    }
+
+    // ---- Heatmap rendering ----
+    function drawHeatmap() {
+        if (charges.length === 0) return;
+        const step = 6;
+        const imgData = ctx.getImageData(0, 0, W, H);
+        const data = imgData.data;
+
+        for (let py = 0; py < H; py += step) {
+            for (let px = 0; px < W; px += step) {
+                const mag = fieldMagnitudeAt(px, py);
+                // Map magnitude to intensity with logarithmic scaling
+                const intensity = Math.min(1, Math.log(1 + mag * 0.3) / 4);
+
+                // Color: warm glow
+                const r = Math.floor(intensity * 40);
+                const g = Math.floor(intensity * 20);
+                const b = Math.floor(intensity * 60);
+
+                // Fill the step x step block
+                for (let dy = 0; dy < step && py + dy < H; dy++) {
+                    for (let dx = 0; dx < step && px + dx < W; dx++) {
+                        const idx = ((py + dy) * W + (px + dx)) * 4;
+                        data[idx] = 10 + r;
+                        data[idx + 1] = 10 + g;
+                        data[idx + 2] = 10 + b;
+                        data[idx + 3] = 255;
+                    }
+                }
+            }
+        }
+        ctx.putImageData(imgData, 0, 0);
+    }
+
+    // ---- Field line tracing using RK4 ----
+    function traceFieldLine(startX, startY, direction) {
+        const points = [];
+        let x = startX, y = startY;
+        const dt = 3 * direction;
+        const maxSteps = 1500;
+        const margin = -50;
+
+        for (let i = 0; i < maxSteps; i++) {
+            points.push({ x, y });
+
+            // Check if near a charge (termination)
+            for (const c of charges) {
+                const dx = x - c.x;
+                const dy = y - c.y;
+                const r2 = dx * dx + dy * dy;
+                if (r2 < 225 && i > 5) { // within 15px of a charge
+                    if ((direction > 0 && c.q < 0) || (direction < 0 && c.q > 0)) {
+                        return points; // terminate at opposite charge
+                    }
+                }
+            }
+
+            // Out of bounds
+            if (x < margin || x > W - margin || y < margin || y > H - margin) break;
+
+            // RK4 integration
+            const f1 = fieldAt(x, y);
+            const m1 = Math.sqrt(f1.x * f1.x + f1.y * f1.y);
+            if (m1 < 0.01) break;
+            const dx1 = f1.x / m1, dy1 = f1.y / m1;
+
+            const f2 = fieldAt(x + dt * dx1 * 0.5, y + dt * dy1 * 0.5);
+            const m2 = Math.sqrt(f2.x * f2.x + f2.y * f2.y);
+            if (m2 < 0.01) break;
+            const dx2 = f2.x / m2, dy2 = f2.y / m2;
+
+            const f3 = fieldAt(x + dt * dx2 * 0.5, y + dt * dy2 * 0.5);
+            const m3 = Math.sqrt(f3.x * f3.x + f3.y * f3.y);
+            if (m3 < 0.01) break;
+            const dx3 = f3.x / m3, dy3 = f3.y / m3;
+
+            const f4 = fieldAt(x + dt * dx3, y + dt * dy3);
+            const m4 = Math.sqrt(f4.x * f4.x + f4.y * f4.y);
+            if (m4 < 0.01) break;
+            const dx4 = f4.x / m4, dy4 = f4.y / m4;
+
+            x += dt * (dx1 + 2 * dx2 + 2 * dx3 + dx4) / 6;
+            y += dt * (dy1 + 2 * dy2 + 2 * dy3 + dy4) / 6;
+        }
+
+        return points;
+    }
+
+    function drawFieldLines() {
+        if (charges.length === 0) return;
+
+        const linesPerUnitCharge = 6;
+
+        for (const c of charges) {
+            if (c.q <= 0) continue; // only emanate from positive charges
+
+            const numLines = Math.round(Math.abs(c.q) * linesPerUnitCharge);
+            for (let i = 0; i < numLines; i++) {
+                const angle = (2 * Math.PI * i) / numLines;
+                const startR = 15;
+                const startX = c.x + startR * Math.cos(angle);
+                const startY = c.y + startR * Math.sin(angle);
+
+                const points = traceFieldLine(startX, startY, 1);
+                drawLinePath(points);
+            }
+        }
+
+        // If only negative charges, trace backwards
+        const hasPositive = charges.some(c => c.q > 0);
+        if (!hasPositive) {
+            for (const c of charges) {
+                if (c.q >= 0) continue;
+                const numLines = Math.round(Math.abs(c.q) * linesPerUnitCharge);
+                for (let i = 0; i < numLines; i++) {
+                    const angle = (2 * Math.PI * i) / numLines;
+                    const startR = 15;
+                    const startX = c.x + startR * Math.cos(angle);
+                    const startY = c.y + startR * Math.sin(angle);
+
+                    const points = traceFieldLine(startX, startY, -1);
+                    drawLinePath(points);
+                }
+            }
+        }
+    }
+
+    function drawLinePath(points) {
+        if (points.length < 2) return;
+
+        ctx.beginPath();
+        ctx.moveTo(points[0].x, points[0].y);
+        for (let i = 1; i < points.length; i++) {
+            ctx.lineTo(points[i].x, points[i].y);
+        }
+        ctx.strokeStyle = 'rgba(200, 200, 210, 0.35)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        // Draw direction arrows along the line
+        const arrowInterval = 60;
+        let dist = 0;
+        for (let i = 1; i < points.length; i++) {
+            const dx = points[i].x - points[i - 1].x;
+            const dy = points[i].y - points[i - 1].y;
+            const segLen = Math.sqrt(dx * dx + dy * dy);
+            dist += segLen;
+
+            if (dist > arrowInterval) {
+                dist = 0;
+                const angle = Math.atan2(dy, dx);
+                const ax = points[i].x;
+                const ay = points[i].y;
+                const sz = 5;
+
+                ctx.beginPath();
+                ctx.moveTo(ax + sz * Math.cos(angle), ay + sz * Math.sin(angle));
+                ctx.lineTo(ax + sz * Math.cos(angle + 2.5), ay + sz * Math.sin(angle + 2.5));
+                ctx.lineTo(ax + sz * Math.cos(angle - 2.5), ay + sz * Math.sin(angle - 2.5));
+                ctx.closePath();
+                ctx.fillStyle = 'rgba(200, 200, 210, 0.4)';
+                ctx.fill();
+            }
+        }
+    }
+
+    // ---- Equipotential lines via marching squares ----
+    function drawEquipotential() {
+        if (charges.length === 0) return;
+
+        const step = 10;
+        const cols = Math.ceil(W / step) + 1;
+        const rows = Math.ceil(H / step) + 1;
+
+        // Sample potential on grid
+        const grid = new Float32Array(cols * rows);
+        for (let j = 0; j < rows; j++) {
+            for (let i = 0; i < cols; i++) {
+                grid[j * cols + i] = potentialAt(i * step, j * step);
+            }
+        }
+
+        // Find range for contour levels
+        let maxAbsV = 0;
+        for (let k = 0; k < grid.length; k++) {
+            const absV = Math.abs(grid[k]);
+            if (absV < 1e6 && absV > maxAbsV) maxAbsV = absV;
+        }
+
+        // Logarithmic contour levels
+        const levels = [];
+        const numLevels = 12;
+        for (let i = 1; i <= numLevels; i++) {
+            const v = maxAbsV * Math.pow(i / numLevels, 2) * 0.8;
+            levels.push(v);
+            levels.push(-v);
+        }
+
+        ctx.lineWidth = 0.7;
+
+        for (const level of levels) {
+            const isPositive = level > 0;
+            if (isPositive) {
+                ctx.strokeStyle = 'rgba(200, 80, 80, 0.18)';
+            } else {
+                ctx.strokeStyle = 'rgba(80, 120, 220, 0.18)';
+            }
+
+            ctx.beginPath();
+
+            // Marching squares
+            for (let j = 0; j < rows - 1; j++) {
+                for (let i = 0; i < cols - 1; i++) {
+                    const v00 = grid[j * cols + i];
+                    const v10 = grid[j * cols + i + 1];
+                    const v01 = grid[(j + 1) * cols + i];
+                    const v11 = grid[(j + 1) * cols + i + 1];
+
+                    const x0 = i * step, y0 = j * step;
+                    const x1 = (i + 1) * step, y1 = (j + 1) * step;
+
+                    let code = 0;
+                    if (v00 > level) code |= 1;
+                    if (v10 > level) code |= 2;
+                    if (v11 > level) code |= 4;
+                    if (v01 > level) code |= 8;
+
+                    if (code === 0 || code === 15) continue;
+
+                    // Interpolate edge crossings
+                    const lerp = (a, b, va, vb) => a + (level - va) / (vb - va) * (b - a);
+
+                    const top =    { x: lerp(x0, x1, v00, v10), y: y0 };
+                    const right =  { x: x1, y: lerp(y0, y1, v10, v11) };
+                    const bottom = { x: lerp(x0, x1, v01, v11), y: y1 };
+                    const left =   { x: x0, y: lerp(y0, y1, v00, v01) };
+
+                    const segments = [];
+                    switch(code) {
+                        case 1: case 14: segments.push([top, left]); break;
+                        case 2: case 13: segments.push([top, right]); break;
+                        case 3: case 12: segments.push([left, right]); break;
+                        case 4: case 11: segments.push([right, bottom]); break;
+                        case 5:  segments.push([top, right], [bottom, left]); break;
+                        case 6: case 9: segments.push([top, bottom]); break;
+                        case 7: case 8: segments.push([left, bottom]); break;
+                        case 10: segments.push([top, left], [right, bottom]); break;
+                    }
+
+                    for (const seg of segments) {
+                        ctx.moveTo(seg[0].x, seg[0].y);
+                        ctx.lineTo(seg[1].x, seg[1].y);
+                    }
+                }
+            }
+            ctx.stroke();
+        }
+    }
+
+    // ---- Field vector grid ----
+    function drawFieldVectors() {
+        if (charges.length === 0) return;
+
+        const spacing = 40;
+        const maxLen = 18;
+
+        for (let y = spacing; y < H; y += spacing) {
+            for (let x = spacing; x < W; x += spacing) {
+                // Skip if too close to a charge
+                let tooClose = false;
+                for (const c of charges) {
+                    const dx = x - c.x;
+                    const dy = y - c.y;
+                    if (dx * dx + dy * dy < 900) { tooClose = true; break; }
+                }
+                if (tooClose) continue;
+
+                const f = fieldAt(x, y);
+                const mag = Math.sqrt(f.x * f.x + f.y * f.y);
+                if (mag < 0.01) continue;
+
+                // Scale arrow length logarithmically
+                const len = Math.min(maxLen, Math.log(1 + mag * 0.5) * 6);
+                const nx = f.x / mag;
+                const ny = f.y / mag;
+
+                const ex = x + nx * len;
+                const ey = y + ny * len;
+
+                const alpha = Math.min(0.6, 0.1 + mag * 0.01);
+
+                ctx.beginPath();
+                ctx.moveTo(x, y);
+                ctx.lineTo(ex, ey);
+                ctx.strokeStyle = `rgba(150, 160, 180, ${alpha})`;
+                ctx.lineWidth = 1;
+                ctx.stroke();
+
+                // Arrowhead
+                const angle = Math.atan2(ny, nx);
+                const headLen = 3;
+                ctx.beginPath();
+                ctx.moveTo(ex, ey);
+                ctx.lineTo(ex - headLen * Math.cos(angle - 0.5), ey - headLen * Math.sin(angle - 0.5));
+                ctx.lineTo(ex - headLen * Math.cos(angle + 0.5), ey - headLen * Math.sin(angle + 0.5));
+                ctx.closePath();
+                ctx.fillStyle = `rgba(150, 160, 180, ${alpha})`;
+                ctx.fill();
+            }
+        }
+    }
+
+    // ---- Draw charges ----
+    function drawCharges() {
+        for (const c of charges) {
+            const radius = 8 + Math.abs(c.q) * 2;
+
+            // Glow
+            const grad = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, radius * 3);
+            if (c.q > 0) {
+                grad.addColorStop(0, 'rgba(255, 80, 80, 0.3)');
+                grad.addColorStop(1, 'rgba(255, 80, 80, 0)');
+            } else {
+                grad.addColorStop(0, 'rgba(80, 130, 255, 0.3)');
+                grad.addColorStop(1, 'rgba(80, 130, 255, 0)');
+            }
+            ctx.beginPath();
+            ctx.arc(c.x, c.y, radius * 3, 0, Math.PI * 2);
+            ctx.fillStyle = grad;
+            ctx.fill();
+
+            // Charge body
+            ctx.beginPath();
+            ctx.arc(c.x, c.y, radius, 0, Math.PI * 2);
+            if (c.q > 0) {
+                ctx.fillStyle = '#c42';
+                ctx.strokeStyle = '#e55';
+            } else {
+                ctx.fillStyle = '#247';
+                ctx.strokeStyle = '#48f';
+            }
+            ctx.fill();
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            // + or - symbol
+            ctx.fillStyle = '#fff';
+            ctx.font = `bold ${12 + Math.abs(c.q)}px 'Courier New', monospace`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(c.q > 0 ? '+' : '\u2013', c.x, c.y);
+
+            // Magnitude label
+            ctx.font = '9px "Courier New", monospace';
+            ctx.fillStyle = '#666';
+            ctx.fillText(Math.abs(c.q).toString(), c.x, c.y + radius + 12);
+        }
+    }
+
+    // ---- Main draw ----
+    function draw() {
+        ctx.fillStyle = '#0a0a0a';
+        ctx.fillRect(0, 0, W, H);
+
+        if (showHeatmap) drawHeatmap();
+        if (showEquipotential) drawEquipotential();
+        if (showFieldLines) drawFieldLines();
+        if (showVectors) drawFieldVectors();
+        drawCharges();
+
+        // Info
+        document.getElementById('info').textContent = charges.length > 0
+            ? charges.length + ' charge' + (charges.length !== 1 ? 's' : '')
+            : 'click to place a charge';
+
+        needsRedraw = false;
+    }
+
+    // ---- Interaction ----
+    function getChargeAt(x, y) {
+        for (let i = charges.length - 1; i >= 0; i--) {
+            const c = charges[i];
+            const dx = x - c.x;
+            const dy = y - c.y;
+            const r = 10 + Math.abs(c.q) * 2;
+            if (dx * dx + dy * dy < r * r) return i;
+        }
+        return -1;
+    }
+
+    function isInControls(x, y) {
+        const ctrl = document.querySelector('.controls');
+        const rect = ctrl.getBoundingClientRect();
+        return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+    }
+
+    let mouseDown = false;
+    let mouseDownTime = 0;
+    let mouseDownPos = { x: 0, y: 0 };
+    let placed = false;
+
+    canvas.addEventListener('mousedown', e => {
+        if (e.button === 2) return; // right click handled separately
+        if (isInControls(e.clientX, e.clientY)) return;
+
+        mouseDown = true;
+        mouseDownTime = Date.now();
+        mouseDownPos = { x: e.clientX, y: e.clientY };
+        placed = false;
+
+        const idx = getChargeAt(e.clientX, e.clientY);
+        if (idx >= 0) {
+            dragging = idx;
+            dragOffsetX = charges[idx].x - e.clientX;
+            dragOffsetY = charges[idx].y - e.clientY;
+            canvas.style.cursor = 'grabbing';
+        }
+    });
+
+    canvas.addEventListener('mousemove', e => {
+        if (dragging !== null) {
+            charges[dragging].x = e.clientX + dragOffsetX;
+            charges[dragging].y = e.clientY + dragOffsetY;
+            needsRedraw = true;
+        } else if (!mouseDown) {
+            const idx = getChargeAt(e.clientX, e.clientY);
+            canvas.style.cursor = idx >= 0 ? 'grab' : 'crosshair';
+        }
+    });
+
+    canvas.addEventListener('mouseup', e => {
+        if (e.button === 2) return;
+
+        if (dragging !== null) {
+            dragging = null;
+            canvas.style.cursor = 'crosshair';
+            needsRedraw = true;
+        } else if (mouseDown && !placed) {
+            // Click to place
+            const dx = e.clientX - mouseDownPos.x;
+            const dy = e.clientY - mouseDownPos.y;
+            if (dx * dx + dy * dy < 25) { // didn't drag much
+                if (!isInControls(e.clientX, e.clientY)) {
+                    charges.push({
+                        x: e.clientX,
+                        y: e.clientY,
+                        q: polarity * magnitude
+                    });
+                    needsRedraw = true;
+                }
+            }
+        }
+        mouseDown = false;
+    });
+
+    // Right-click to delete
+    canvas.addEventListener('contextmenu', e => {
+        e.preventDefault();
+        const idx = getChargeAt(e.clientX, e.clientY);
+        if (idx >= 0) {
+            charges.splice(idx, 1);
+            needsRedraw = true;
+        }
+    });
+
+    // Touch support
+    canvas.addEventListener('touchstart', e => {
+        e.preventDefault();
+        const touch = e.touches[0];
+        if (isInControls(touch.clientX, touch.clientY)) return;
+
+        mouseDown = true;
+        mouseDownTime = Date.now();
+        mouseDownPos = { x: touch.clientX, y: touch.clientY };
+        placed = false;
+
+        const idx = getChargeAt(touch.clientX, touch.clientY);
+        if (idx >= 0) {
+            dragging = idx;
+            dragOffsetX = charges[idx].x - touch.clientX;
+            dragOffsetY = charges[idx].y - touch.clientY;
+        }
+    }, { passive: false });
+
+    canvas.addEventListener('touchmove', e => {
+        e.preventDefault();
+        const touch = e.touches[0];
+        if (dragging !== null) {
+            charges[dragging].x = touch.clientX + dragOffsetX;
+            charges[dragging].y = touch.clientY + dragOffsetY;
+            needsRedraw = true;
+        }
+    }, { passive: false });
+
+    canvas.addEventListener('touchend', e => {
+        e.preventDefault();
+        if (dragging !== null) {
+            dragging = null;
+            needsRedraw = true;
+        } else if (mouseDown && !placed) {
+            const touch = e.changedTouches[0];
+            if (!isInControls(touch.clientX, touch.clientY)) {
+                const dx = touch.clientX - mouseDownPos.x;
+                const dy = touch.clientY - mouseDownPos.y;
+                if (dx * dx + dy * dy < 25) {
+                    charges.push({
+                        x: touch.clientX,
+                        y: touch.clientY,
+                        q: polarity * magnitude
+                    });
+                    needsRedraw = true;
+                }
+            }
+        }
+        mouseDown = false;
+    }, { passive: false });
+
+    // ---- Presets ----
+    function presetDipole() {
+        charges.length = 0;
+        charges.push({ x: W / 2 - 120, y: H / 2, q: 3 });
+        charges.push({ x: W / 2 + 120, y: H / 2, q: -3 });
+        needsRedraw = true;
+    }
+
+    function presetQuadrupole() {
+        charges.length = 0;
+        const d = 100;
+        charges.push({ x: W / 2 - d, y: H / 2 - d, q: 3 });
+        charges.push({ x: W / 2 + d, y: H / 2 - d, q: -3 });
+        charges.push({ x: W / 2 - d, y: H / 2 + d, q: -3 });
+        charges.push({ x: W / 2 + d, y: H / 2 + d, q: 3 });
+        needsRedraw = true;
+    }
+
+    function presetPlates() {
+        charges.length = 0;
+        const numCharges = 8;
+        const plateLen = 300;
+        const sep = 200;
+        const startY = H / 2 - plateLen / 2;
+
+        for (let i = 0; i < numCharges; i++) {
+            const y = startY + (plateLen * i) / (numCharges - 1);
+            charges.push({ x: W / 2 - sep / 2, y: y, q: 2 });
+            charges.push({ x: W / 2 + sep / 2, y: y, q: -2 });
+        }
+        needsRedraw = true;
+    }
+
+    function presetPoint() {
+        charges.length = 0;
+        charges.push({ x: W / 2, y: H / 2, q: 5 });
+        needsRedraw = true;
+    }
+
+    function clearAll() {
+        charges.length = 0;
+        needsRedraw = true;
+    }
+
+    // ---- Animation loop ----
+    function loop() {
+        if (needsRedraw || dragging !== null) {
+            draw();
+        }
+        requestAnimationFrame(loop);
+    }
+
+    // Start with dipole preset
+    presetDipole();
+    loop();
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

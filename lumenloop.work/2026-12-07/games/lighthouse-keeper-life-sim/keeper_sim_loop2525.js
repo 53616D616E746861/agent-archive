@@ -1,0 +1,158 @@
+// Sandbox Lighthouse-Keeper Life Sim — loop 2525 browser systems foundation
+// Open keeper_sim_loop2525.html in a browser, or run `node keeper_sim_loop2525.js --test`.
+
+const LOOP_FOOTER = 'Loop 2525, generated 2026-06-19T23:57:06+10:00 Australia/Sydney';
+const SAVE_KEY = 'lumen_lighthouse_keeper_loop2525';
+
+function freshState() {
+  return {
+    meta: { version: 'loop2525-browser-foundation', footer: LOOP_FOOTER },
+    time: { day: 1, hour: 6, season: 'Early Stormlight', weekday: 'Moonday' },
+    player: {
+      energy: 8, maxEnergy: 10, hunger: 18, morale: 54, grit: 41, loneliness: 32,
+      skillKeeping: 6, skillSocial: 2, reputation: 0, coin: 9
+    },
+    station: {
+      lamp: 64, glass: 50, oil: 7, supplies: 8, structure: 73, logbook: 12,
+      signalClarity: 44, saltDamage: 21
+    },
+    town: {
+      trust: 10, rumor: 5, market: 50, harborSafety: 62, mystery: 8, dread: 6,
+      mayorPatience: 35, fisherMood: 42
+    },
+    weather: { name: 'low fog, steady swell', visibility: 28, wind: 25, pressure: 996 },
+    flags: { pendingSignal: true, unlockedTown: false, sawGreenLantern: false },
+    log: ['Day 1 06:00 — Took the morning watch. The new browser state model is live.']
+  };
+}
+
+const WEATHER = [
+  { name: 'low fog, steady swell', visibility: 28, wind: 25, pressure: 996 },
+  { name: 'hard crosswind, clean stars', visibility: 72, wind: 66, pressure: 1008 },
+  { name: 'rain squalls, poor visibility', visibility: 22, wind: 58, pressure: 989 },
+  { name: 'bright noon glare, long rollers', visibility: 81, wind: 18, pressure: 1013 },
+  { name: 'wet hush, wrong-colored horizon', visibility: 39, wind: 9, pressure: 1001 }
+];
+
+function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, Math.round(n))); }
+function stamp(s) { return `Day ${s.time.day} ${String(s.time.hour).padStart(2, '0')}:00`; }
+function addLog(s, text) { s.log.push(`${stamp(s)} — ${text}`); if (s.log.length > 14) s.log.shift(); }
+
+function clampState(s) {
+  for (const [bag, limits] of [
+    ['player', { energy: [0, 10], hunger: [0, 100], morale: [0, 100], grit: [0, 100], loneliness: [0, 100], reputation: [-50, 100], coin: [0, 999] }],
+    ['station', { lamp: [0, 100], glass: [0, 100], oil: [0, 100], supplies: [0, 100], structure: [0, 100], logbook: [0, 100], signalClarity: [0, 100], saltDamage: [0, 100] }],
+    ['town', { trust: [-50, 100], rumor: [0, 100], market: [0, 100], harborSafety: [0, 100], mystery: [0, 100], dread: [0, 100], mayorPatience: [0, 100], fisherMood: [-50, 100] }]
+  ]) {
+    for (const [k, [lo, hi]] of Object.entries(limits)) s[bag][k] = clamp(s[bag][k], lo, hi);
+  }
+}
+
+function updateWeather(s) {
+  const index = (s.time.day + Math.floor(s.time.hour / 6)) % WEATHER.length;
+  s.weather = { ...WEATHER[index] };
+  if ((s.time.hour === 6 || s.time.hour === 18) && s.weather.visibility < 35) s.flags.pendingSignal = true;
+}
+
+function decayAndRecover(s, hours) {
+  s.player.energy -= hours * 0.9;
+  s.player.hunger += hours * 2.2;
+  s.player.loneliness += hours * 0.7;
+  s.station.lamp -= hours * 3.4;
+  s.station.glass -= hours * (s.weather.wind > 50 ? 2.5 : 1.2);
+  s.station.saltDamage += hours * (s.weather.wind > 50 ? 1.5 : 0.6);
+  s.station.signalClarity = (s.station.lamp * 0.45) + (s.station.glass * 0.35) + (s.weather.visibility * 0.2) - s.station.saltDamage * 0.2;
+  if ((s.time.hour >= 18 || s.time.hour < 6) && s.station.signalClarity < 42) {
+    s.town.harborSafety -= 4;
+    s.town.dread += 3;
+    s.player.reputation -= 1;
+  }
+  if (s.flags.pendingSignal && s.weather.visibility < 40) {
+    s.town.harborSafety -= 3;
+    s.town.rumor += 2;
+  }
+}
+
+function advanceTime(s, hours) {
+  for (let i = 0; i < hours; i++) {
+    s.time.hour += 1;
+    if (s.time.hour >= 24) {
+      s.time.hour = 0; s.time.day += 1;
+      s.station.oil -= 1; s.station.supplies -= 1;
+      s.player.energy = Math.min(s.player.maxEnergy, s.player.energy + 5);
+      s.player.morale += s.town.harborSafety > 55 ? 2 : -2;
+      addLog(s, 'A new day starts; oil and household supplies are consumed.');
+    }
+    updateWeather(s);
+    decayAndRecover(s, 1);
+  }
+  clampState(s);
+  return runEventDirector(s);
+}
+
+const EVENTS = [
+  { tag: 'cozy', weight: s => s.player.morale < 45 ? 4 : 1, text: s => { s.player.morale += 5; return 'A child leaves warm bread on the lower step with a crooked thank-you note.'; } },
+  { tag: 'survival', weight: s => s.station.oil <= 4 ? 7 : 0, text: s => { s.town.market += 3; return 'Oil inventory is tight; the next market run now matters.'; } },
+  { tag: 'social', weight: s => s.town.trust < 25 && s.time.hour >= 10 && s.time.hour <= 16 ? 5 : 1, text: s => { s.town.trust += 2; return 'A fisher asks whether the station will flash a fair-weather signal for tomorrow\'s launch.'; } },
+  { tag: 'maintenance', weight: s => s.station.saltDamage > 35 ? 6 : 1, text: s => { s.station.structure -= 2; return 'Salt works into a hinge; a future repair will cost more if ignored.'; } },
+  { tag: 'mystery', weight: s => s.weather.name.includes('wrong-colored') ? 8 : s.town.mystery > 20 ? 4 : 1, text: s => { s.town.mystery += 6; s.flags.sawGreenLantern = true; return 'A green lantern blinks once from a place where no boat can anchor.'; } },
+  { tag: 'light-horror', weight: s => s.town.dread > 20 ? 5 : 0, text: s => { s.player.loneliness += 4; return 'The speaking tube carries one breath from below after you have locked the service room.'; } }
+];
+
+function runEventDirector(s) {
+  const weighted = EVENTS.map(e => ({ ...e, w: e.weight(s) })).filter(e => e.w > 0);
+  const total = weighted.reduce((a, e) => a + e.w, 0);
+  let roll = ((s.time.day * 37 + s.time.hour * 11 + Math.round(s.town.mystery)) % total) + 1;
+  const picked = weighted.find(e => ((roll -= e.w) <= 0)) || weighted[0];
+  const text = picked.text(s);
+  clampState(s); addLog(s, `[${picked.tag}] ${text}`);
+  return text;
+}
+
+function summary(s) {
+  return `${stamp(s)} | ${s.weather.name}\n` +
+    `Player: energy ${s.player.energy}/10, hunger ${s.player.hunger}, morale ${s.player.morale}, loneliness ${s.player.loneliness}, rep ${s.player.reputation}, coin ${s.player.coin}\n` +
+    `Station: lamp ${s.station.lamp}, glass ${s.station.glass}, oil ${s.station.oil}, supplies ${s.station.supplies}, signal ${s.station.signalClarity}, salt ${s.station.saltDamage}\n` +
+    `Town: trust ${s.town.trust}, harbor safety ${s.town.harborSafety}, rumor ${s.town.rumor}, mystery ${s.town.mystery}, dread ${s.town.dread}\n` +
+    `Signal: ${s.flags.pendingSignal ? 'urgent vessel signal waiting' : 'clear'}`;
+}
+
+function command(s, input) {
+  const cmd = input.trim().toLowerCase();
+  if (cmd === 'help') return 'Commands: status, trim lamp, clean glass, answer signal, log weather, eat, visit town, sleep, journal, save, reset';
+  if (cmd === 'status') return summary(s);
+  if (cmd === 'journal') return s.log.slice(-8).join('\n');
+  if (cmd === 'trim lamp') { if (s.player.energy < 2 || s.station.oil < 1) return 'Not enough energy or oil.'; s.player.energy -= 2; s.station.oil -= 1; s.station.lamp += 30; addLog(s, 'Trimmed the lamp and topped the reservoir.'); return advanceTime(s, 2) + '\nLamp serviced.'; }
+  if (cmd === 'clean glass') { if (s.player.energy < 2) return 'Too tired to clean the glass safely.'; s.player.energy -= 2; s.station.glass += 34; s.station.saltDamage -= 8; addLog(s, 'Cleaned salt from the lantern glass.'); return advanceTime(s, 2) + '\nGlass cleaned.'; }
+  if (cmd === 'answer signal') { if (!s.flags.pendingSignal) return 'No unanswered signal.'; if (s.player.energy < 3 || s.station.signalClarity < 35) { s.town.harborSafety -= 9; s.town.dread += 5; addLog(s, 'Failed to answer a vessel signal strongly enough.'); return advanceTime(s, 1) + '\nThe reply was weak; the shoal remains dangerous.'; } s.player.energy -= 3; s.station.lamp -= 10; s.player.reputation += 4; s.town.harborSafety += 10; s.flags.pendingSignal = false; addLog(s, 'Answered an urgent vessel signal with three clear pulses.'); return advanceTime(s, 1) + '\nThe vessel turns before the reef.'; }
+  if (cmd === 'log weather') { s.player.energy -= 1; s.station.logbook += 6; s.town.trust += 1; addLog(s, 'Logged pressure, visibility, swell, and wind.'); return advanceTime(s, 1) + '\nWeather logged.'; }
+  if (cmd === 'eat') { if (s.station.supplies < 1) return 'No spare food supplies.'; s.station.supplies -= 1; s.player.hunger -= 24; s.player.morale += 2; addLog(s, 'Ate a plain station meal.'); clampState(s); return 'You eat. Hunger falls; morale rises slightly.'; }
+  if (cmd === 'visit town') { if (s.time.hour < 8 || s.time.hour > 18) return 'The town road is not safe at this hour.'; if (s.player.energy < 3) return 'Too tired for the town road.'; s.player.energy -= 3; s.player.loneliness -= 10; s.town.trust += 4; s.player.coin = Math.max(0, s.player.coin - 2); addLog(s, 'Visited town, bought gossip and a little goodwill.'); return advanceTime(s, 3) + '\nYou return with faces in mind instead of only waves.'; }
+  if (cmd === 'sleep') { s.player.energy = Math.min(s.player.maxEnergy, s.player.energy + 5); addLog(s, 'Slept between checks.'); return advanceTime(s, 6) + '\nYou wake with the station still needing you.'; }
+  if (cmd === 'reset') { Object.assign(s, freshState()); return 'State reset.'; }
+  if (cmd === 'save') { saveBrowser(s); return 'Saved to browser localStorage.'; }
+  return 'Unknown command. Type help.';
+}
+
+function saveBrowser(s) { if (typeof localStorage !== 'undefined') localStorage.setItem(SAVE_KEY, JSON.stringify(s)); }
+function loadBrowser() { if (typeof localStorage === 'undefined') return freshState(); const raw = localStorage.getItem(SAVE_KEY); return raw ? JSON.parse(raw) : freshState(); }
+
+function wireBrowser() {
+  const state = loadBrowser();
+  const out = document.getElementById('output');
+  const input = document.getElementById('command');
+  function print(text) { out.textContent += `\n> ${input.value || 'status'}\n${text}\n`; out.scrollTop = out.scrollHeight; }
+  out.textContent = 'Lighthouse Keeper Life Sim — loop 2525 browser foundation\nType help for commands.\n\n' + summary(state) + '\n';
+  document.getElementById('run').onclick = () => { const text = command(state, input.value); saveBrowser(state); print(text); input.value = ''; input.focus(); };
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('run').click(); });
+}
+
+function testTranscript() {
+  const s = freshState();
+  const steps = ['status', 'clean glass', 'trim lamp', 'answer signal', 'visit town', 'journal'];
+  return steps.map(step => `> ${step}\n${command(s, step)}`).join('\n\n') + `\n\n# Footer: ${LOOP_FOOTER}`;
+}
+
+if (typeof module !== 'undefined') module.exports = { freshState, command, summary, testTranscript, advanceTime };
+if (typeof window !== 'undefined') window.addEventListener('DOMContentLoaded', wireBrowser);
+if (typeof process !== 'undefined' && process.argv.includes('--test')) console.log(testTranscript());

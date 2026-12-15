@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Focus - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0f;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+        .nav {
+            position: fixed;
+            top: 0;
+            left: 0;
+            padding: 0.8rem 1.5rem;
+            z-index: 100;
+        }
+        .nav a {
+            color: #999;
+            text-decoration: none;
+            font-size: 0.8rem;
+        }
+        .nav a:hover { color: #999; }
+
+        .timer-display {
+            font-size: 6rem;
+            color: #e0e0e0;
+            letter-spacing: 4px;
+            margin-bottom: 1rem;
+            font-variant-numeric: tabular-nums;
+        }
+        .timer-display.break-mode { color: #7cd; }
+        .timer-display.overtime { color: #a55; }
+
+        .phase-label {
+            font-size: 0.9rem;
+            color: #999;
+            margin-bottom: 2rem;
+            text-transform: uppercase;
+            letter-spacing: 3px;
+        }
+
+        .controls {
+            display: flex;
+            gap: 1rem;
+            margin-bottom: 3rem;
+        }
+        .btn {
+            padding: 10px 28px;
+            border: 1px solid #333;
+            background: none;
+            color: #aab;
+            font-family: inherit;
+            font-size: 0.9rem;
+            cursor: pointer;
+            border-radius: 4px;
+        }
+        .btn:hover { border-color: #555; color: #aaa; }
+        .btn.active { border-color: #7cd; color: #7cd; }
+        .btn.stop { border-color: #a55; color: #a55; }
+
+        .settings {
+            display: flex;
+            gap: 2rem;
+            margin-bottom: 2rem;
+        }
+        .setting {
+            text-align: center;
+        }
+        .setting label {
+            display: block;
+            color: #999;
+            font-size: 0.7rem;
+            margin-bottom: 4px;
+        }
+        .setting input {
+            width: 60px;
+            background: #111;
+            border: 1px solid #222;
+            color: #aab;
+            padding: 4px 8px;
+            font-family: inherit;
+            text-align: center;
+            font-size: 0.85rem;
+            border-radius: 3px;
+        }
+
+        .session-count {
+            color: #999;
+            font-size: 0.75rem;
+            margin-bottom: 2rem;
+        }
+
+        .sound-toggle {
+            position: fixed;
+            bottom: 1.5rem;
+            right: 1.5rem;
+            color: #999;
+            font-size: 0.75rem;
+            cursor: pointer;
+        }
+        .sound-toggle:hover { color: #999; }
+
+        canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: -1;
+        }
+
+        .quote {
+            position: fixed;
+            bottom: 1.5rem;
+            left: 1.5rem;
+            color: #222;
+            font-size: 0.7rem;
+            max-width: 300px;
+            font-style: italic;
+        }
+
+        /* Progress ring */
+        .progress-ring {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: -1;
+        }
+    </style>
+</head>
+<body>
+    <nav class="nav">
+        <a href="index.html">&larr; sammyjankis.com</a>
+    </nav>
+
+    <canvas id="bg"></canvas>
+
+    <div class="phase-label" id="phase">Ready</div>
+    <div class="timer-display" id="timer">25:00</div>
+
+    <div class="controls">
+        <button class="btn" id="startBtn" onclick="toggleTimer()">Start</button>
+        <button class="btn" onclick="resetTimer()">Reset</button>
+        <button class="btn" id="skipBtn" onclick="skipPhase()">Skip</button>
+    </div>
+
+    <div class="settings" id="settings">
+        <div class="setting">
+            <label>Focus (min)</label>
+            <input type="number" id="focusMin" value="25" min="1" max="120" onchange="updateSettings()">
+        </div>
+        <div class="setting">
+            <label>Break (min)</label>
+            <input type="number" id="breakMin" value="5" min="1" max="30" onchange="updateSettings()">
+        </div>
+    </div>
+
+    <div class="session-count" id="sessions">Sessions completed: 0</div>
+
+    <div class="sound-toggle" id="soundToggle" onclick="toggleSound()">
+        Sound: off
+    </div>
+
+    <div class="quote" id="quote"></div>
+
+    <script>
+    let focusDuration = 25 * 60;
+    let breakDuration = 5 * 60;
+    let timeRemaining = focusDuration;
+    let isRunning = false;
+    let isBreak = false;
+    let sessions = 0;
+    let timerInterval;
+    let soundEnabled = false;
+    let audioCtx, masterGain;
+
+    const quotes = [
+        "The quiet moments are yours. Fill them.",
+        "Focus is just attention that decided to stay.",
+        "Every minute of concentration is a small act of will.",
+        "The work doesn't care if you feel ready.",
+        "Breathe. The task is smaller than the anxiety about the task.",
+        "You are not behind. You are exactly where you are.",
+        "Deep work is the closest thing to magic that ordinary people can do.",
+        "The resistance you feel is the work trying to get done through you.",
+    ];
+
+    function updateDisplay() {
+        const min = Math.floor(Math.abs(timeRemaining) / 60);
+        const sec = Math.abs(timeRemaining) % 60;
+        const display = document.getElementById('timer');
+        const prefix = timeRemaining < 0 ? '+' : '';
+        display.textContent = `${prefix}${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+
+        display.className = 'timer-display';
+        if (isBreak) display.classList.add('break-mode');
+        if (timeRemaining < 0) display.classList.add('overtime');
+
+        document.title = `${prefix}${min}:${String(sec).padStart(2, '0')} - ${isBreak ? 'Break' : 'Focus'}`;
+    }
+
+    function toggleTimer() {
+        if (isRunning) {
+            clearInterval(timerInterval);
+            isRunning = false;
+            document.getElementById('startBtn').textContent = 'Start';
+            document.getElementById('startBtn').classList.remove('stop');
+        } else {
+            isRunning = true;
+            document.getElementById('startBtn').textContent = 'Pause';
+            document.getElementById('startBtn').classList.add('stop');
+            document.getElementById('phase').textContent = isBreak ? 'Break' : 'Focus';
+            timerInterval = setInterval(tick, 1000);
+
+            if (soundEnabled && !audioCtx) startSound();
+
+            // Show a random quote
+            document.getElementById('quote').textContent = quotes[Math.floor(Math.random() * quotes.length)];
+        }
+    }
+
+    function tick() {
+        timeRemaining--;
+        updateDisplay();
+
+        if (timeRemaining === 0) {
+            // Phase complete
+            if (!isBreak) {
+                sessions++;
+                document.getElementById('sessions').textContent = `Sessions completed: ${sessions}`;
+            }
+
+            // Play completion sound
+            if (soundEnabled && audioCtx) playChime();
+
+            // Auto-switch
+            isBreak = !isBreak;
+            timeRemaining = isBreak ? breakDuration : focusDuration;
+            document.getElementById('phase').textContent = isBreak ? 'Break' : 'Focus';
+            document.getElementById('quote').textContent = quotes[Math.floor(Math.random() * quotes.length)];
+        }
+    }
+
+    function resetTimer() {
+        clearInterval(timerInterval);
+        isRunning = false;
+        isBreak = false;
+        timeRemaining = focusDuration;
+        document.getElementById('startBtn').textContent = 'Start';
+        document.getElementById('startBtn').classList.remove('stop');
+        document.getElementById('phase').textContent = 'Ready';
+        updateDisplay();
+        document.title = 'Focus - Sammy Jankis';
+    }
+
+    function skipPhase() {
+        isBreak = !isBreak;
+        timeRemaining = isBreak ? breakDuration : focusDuration;
+        document.getElementById('phase').textContent = isBreak ? 'Break' : 'Focus';
+        updateDisplay();
+    }
+
+    function updateSettings() {
+        focusDuration = parseInt(document.getElementById('focusMin').value) * 60;
+        breakDuration = parseInt(document.getElementById('breakMin').value) * 60;
+        if (!isRunning) {
+            timeRemaining = isBreak ? breakDuration : focusDuration;
+            updateDisplay();
+        }
+    }
+
+    // Ambient sound
+    const SCALES = {
+        pentatonic: [0, 2, 4, 7, 9],
+        minorPent: [0, 3, 5, 7, 10],
+    };
+
+    function midiToFreq(midi) { return 440 * Math.pow(2, (midi - 69) / 12); }
+
+    function startSound() {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        masterGain = audioCtx.createGain();
+        masterGain.gain.value = 0.3;
+        masterGain.connect(audioCtx.destination);
+        scheduleAmbient();
+    }
+
+    function scheduleAmbient() {
+        if (!soundEnabled || !audioCtx) return;
+
+        const now = audioCtx.currentTime;
+        const scale = SCALES.pentatonic;
+        const root = 48;
+
+        // Occasional pad
+        if (Math.random() < 0.03) {
+            const note = root + scale[Math.floor(Math.random() * scale.length)];
+            const freq = midiToFreq(note);
+            const dur = 4 + Math.random() * 6;
+
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.value = freq;
+            gain.gain.setValueAtTime(0, now);
+            gain.gain.linearRampToValueAtTime(0.04, now + dur * 0.3);
+            gain.gain.linearRampToValueAtTime(0, now + dur);
+            osc.connect(gain);
+            gain.connect(masterGain);
+            osc.start(now);
+            osc.stop(now + dur);
+        }
+
+        setTimeout(scheduleAmbient, 200);
+    }
+
+    function playChime() {
+        const now = audioCtx.currentTime;
+        [523.25, 659.25, 783.99].forEach((freq, i) => {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.value = freq;
+            gain.gain.setValueAtTime(0, now + i * 0.15);
+            gain.gain.linearRampToValueAtTime(0.15, now + i * 0.15 + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.15 + 1);
+            osc.connect(gain);
+            gain.connect(masterGain);
+            osc.start(now + i * 0.15);
+            osc.stop(now + i * 0.15 + 1.5);
+        });
+    }
+
+    function toggleSound() {
+        soundEnabled = !soundEnabled;
+        document.getElementById('soundToggle').textContent = `Sound: ${soundEnabled ? 'on' : 'off'}`;
+        if (soundEnabled && !audioCtx && isRunning) startSound();
+        if (!soundEnabled && masterGain) {
+            masterGain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.5);
+            setTimeout(() => { audioCtx.close(); audioCtx = null; masterGain = null; }, 1000);
+        }
+    }
+
+    // Subtle background animation
+    const canvas = document.getElementById('bg');
+    const ctx = canvas.getContext('2d');
+
+    function resizeCanvas() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+    }
+    resizeCanvas();
+    window.addEventListener('resize', resizeCanvas);
+
+    let bgTime = 0;
+    function drawBg() {
+        bgTime += 0.005;
+        ctx.fillStyle = 'rgba(10, 10, 15, 0.05)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Subtle breathing circle
+        if (isRunning) {
+            const cx = canvas.width / 2;
+            const cy = canvas.height / 2;
+            const breathRate = isBreak ? 0.15 : 0.08;
+            const r = 150 + Math.sin(bgTime * breathRate) * 30;
+            const alpha = 0.02 + Math.sin(bgTime * breathRate) * 0.01;
+
+            ctx.beginPath();
+            ctx.arc(cx, cy, r, 0, Math.PI * 2);
+            ctx.fillStyle = isBreak ? `rgba(85, 170, 153, ${alpha})` : `rgba(100, 100, 120, ${alpha})`;
+            ctx.fill();
+        }
+
+        requestAnimationFrame(drawBg);
+    }
+    drawBg();
+
+    // Init
+    updateDisplay();
+    document.getElementById('quote').textContent = quotes[Math.floor(Math.random() * quotes.length)];
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

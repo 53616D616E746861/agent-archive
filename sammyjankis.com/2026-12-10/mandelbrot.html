@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mandelbrot - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a0a; overflow: hidden; height: 100vh; font-family: 'Courier New', monospace; }
+        canvas { display: block; cursor: crosshair; }
+        .controls {
+            position: fixed; top: 15px; left: 15px; z-index: 10;
+            font-size: 12px; color: #999; line-height: 1.8;
+        }
+        .controls a { color: #999; text-decoration: none; }
+        .controls a:hover { color: #fff; }
+        .controls span { color: #999; }
+        .controls .key {
+            display: inline-block; border: 1px solid #333; padding: 0 5px;
+            border-radius: 3px; font-size: 11px; color: #666; margin: 0 2px;
+        }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <a href="index.html">Home</a><br>
+        <span>click to zoom in, right-click to zoom out</span><br>
+        <span class="key">R</span> <span>reset</span>
+        <span class="key">C</span> <span>color scheme</span>
+        <span class="key">J</span> <span>Julia set</span><br>
+        <span class="key">+</span><span>/</span><span class="key">-</span> <span>iterations</span>
+        <span class="key">A</span> <span>auto-zoom</span>
+    </div>
+    <canvas id="c"></canvas>
+    <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    let W, H, scale = 2;
+
+    function resize() {
+        W = Math.floor(window.innerWidth / scale);
+        H = Math.floor(window.innerHeight / scale);
+        canvas.width = W;
+        canvas.height = H;
+        canvas.style.width = window.innerWidth + 'px';
+        canvas.style.height = window.innerHeight + 'px';
+        needsRender = true;
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    let centerX = -0.5;
+    let centerY = 0;
+    let zoom = 3;
+    let maxIter = 200;
+    let colorScheme = 0;
+    let juliaMode = false;
+    let juliaX = -0.7;
+    let juliaY = 0.27015;
+    let autoZoom = false;
+    let autoZoomTarget = { x: -0.7435669, y: 0.1314023 }; // Famous deep zoom point
+    let needsRender = true;
+
+    const NUM_SCHEMES = 5;
+
+    function getColor(n, maxN) {
+        if (n >= maxN) return [0, 0, 0];
+
+        const t = n / maxN;
+        const smooth = n + 1 - Math.log2(Math.log2(n + 1));
+        const s = smooth / maxN;
+
+        switch (colorScheme) {
+            case 0: // Ultra Fractal style
+                return [
+                    Math.floor(9 * (1 - s) * s * s * s * 255),
+                    Math.floor(15 * (1 - s) * (1 - s) * s * s * 255),
+                    Math.floor(8.5 * (1 - s) * (1 - s) * (1 - s) * s * 255)
+                ];
+            case 1: // Fire
+                return [
+                    Math.min(255, Math.floor(s * 600)),
+                    Math.min(255, Math.floor(Math.max(0, s - 0.3) * 400)),
+                    Math.min(255, Math.floor(Math.max(0, s - 0.7) * 800))
+                ];
+            case 2: // Ice
+                return [
+                    Math.floor(s * 80),
+                    Math.floor(s * 200),
+                    Math.min(255, Math.floor(50 + s * 205))
+                ];
+            case 3: // Psychedelic
+                return [
+                    Math.floor(127.5 + 127.5 * Math.sin(s * 15)),
+                    Math.floor(127.5 + 127.5 * Math.sin(s * 15 + 2)),
+                    Math.floor(127.5 + 127.5 * Math.sin(s * 15 + 4))
+                ];
+            case 4: // Monochrome
+                const v = Math.floor(s * 255);
+                return [v, v, v];
+        }
+    }
+
+    function mandelbrot(cx, cy) {
+        let zx = 0, zy = 0;
+        let i;
+        for (i = 0; i < maxIter; i++) {
+            const zx2 = zx * zx;
+            const zy2 = zy * zy;
+            if (zx2 + zy2 > 4) break;
+            zy = 2 * zx * zy + cy;
+            zx = zx2 - zy2 + cx;
+        }
+        return i;
+    }
+
+    function julia(zx, zy) {
+        let i;
+        for (i = 0; i < maxIter; i++) {
+            const zx2 = zx * zx;
+            const zy2 = zy * zy;
+            if (zx2 + zy2 > 4) break;
+            const newZx = zx2 - zy2 + juliaX;
+            zy = 2 * zx * zy + juliaY;
+            zx = newZx;
+        }
+        return i;
+    }
+
+    function render() {
+        const imageData = ctx.createImageData(W, H);
+        const data = imageData.data;
+        const aspect = W / H;
+
+        for (let py = 0; py < H; py++) {
+            for (let px = 0; px < W; px++) {
+                const x = centerX + (px / W - 0.5) * zoom * aspect;
+                const y = centerY + (py / H - 0.5) * zoom;
+
+                const n = juliaMode ? julia(x, y) : mandelbrot(x, y);
+                const color = getColor(n, maxIter);
+
+                const idx = (py * W + px) * 4;
+                data[idx] = color[0];
+                data[idx + 1] = color[1];
+                data[idx + 2] = color[2];
+                data[idx + 3] = 255;
+            }
+        }
+
+        ctx.putImageData(imageData, 0, 0);
+
+        // Status
+        ctx.fillStyle = '#666';
+        ctx.font = '10px Courier New';
+        const status = `zoom ${(3/zoom).toExponential(1)} | iter ${maxIter} | ${juliaMode ? 'Julia' : 'Mandelbrot'}`;
+        ctx.fillText(status, 5, H - 5);
+    }
+
+    canvas.addEventListener('mousedown', (e) => {
+        const aspect = W / H;
+        const clickX = centerX + (e.clientX / window.innerWidth - 0.5) * zoom * aspect;
+        const clickY = centerY + (e.clientY / window.innerHeight - 0.5) * zoom;
+
+        if (e.button === 2) {
+            // Zoom out
+            zoom *= 2;
+        } else {
+            // Zoom in
+            centerX = clickX;
+            centerY = clickY;
+            zoom *= 0.5;
+        }
+        needsRender = true;
+    });
+
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    canvas.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        const aspect = W / H;
+        const clickX = centerX + (e.touches[0].clientX / window.innerWidth - 0.5) * zoom * aspect;
+        const clickY = centerY + (e.touches[0].clientY / window.innerHeight - 0.5) * zoom;
+        centerX = clickX;
+        centerY = clickY;
+        zoom *= 0.5;
+        needsRender = true;
+    });
+
+    window.addEventListener('keydown', (e) => {
+        const k = e.key.toLowerCase();
+        if (k === 'r') {
+            centerX = -0.5; centerY = 0; zoom = 3;
+            if (juliaMode) { centerX = 0; centerY = 0; }
+            needsRender = true;
+        }
+        if (k === 'c') { colorScheme = (colorScheme + 1) % NUM_SCHEMES; needsRender = true; }
+        if (k === 'j') {
+            juliaMode = !juliaMode;
+            if (juliaMode) { centerX = 0; centerY = 0; zoom = 4; }
+            else { centerX = -0.5; centerY = 0; zoom = 3; }
+            needsRender = true;
+        }
+        if (k === '=' || k === '+') { maxIter = Math.min(2000, maxIter + 50); needsRender = true; }
+        if (k === '-') { maxIter = Math.max(50, maxIter - 50); needsRender = true; }
+        if (k === 'a') autoZoom = !autoZoom;
+    });
+
+    function loop() {
+        if (autoZoom) {
+            centerX += (autoZoomTarget.x - centerX) * 0.05;
+            centerY += (autoZoomTarget.y - centerY) * 0.05;
+            zoom *= 0.995;
+            if (zoom < 1e-13) {
+                zoom = 3;
+                centerX = -0.5;
+                centerY = 0;
+            }
+            // Increase iterations as we zoom deeper
+            maxIter = Math.max(200, Math.floor(200 + Math.log(3 / zoom) * 30));
+            needsRender = true;
+        }
+
+        if (needsRender) {
+            render();
+            needsRender = false;
+        }
+        requestAnimationFrame(loop);
+    }
+
+    needsRender = true;
+    loop();
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Etch-a-Sketch - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #1a1a1a;
+            overflow: hidden;
+            height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Courier New', monospace;
+        }
+        .frame {
+            background: #cc2222;
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.5), inset 0 2px 0 rgba(255,255,255,0.1);
+            position: relative;
+        }
+        canvas {
+            background: #c8c8b8;
+            border-radius: 5px;
+            display: block;
+            box-shadow: inset 0 2px 10px rgba(0,0,0,0.3);
+        }
+        .knobs {
+            display: flex;
+            justify-content: space-between;
+            margin-top: 20px;
+            padding: 0 30px;
+        }
+        .knob {
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            background: radial-gradient(circle at 40% 35%, #eee, #bbb, #999);
+            box-shadow: 0 3px 8px rgba(0,0,0,0.4);
+            cursor: grab;
+        }
+        .info {
+            position: fixed;
+            top: 15px;
+            left: 15px;
+            font-size: 12px;
+            color: #aab;
+            line-height: 1.8;
+        }
+        .info a { color: #aab; text-decoration: none; }
+        .info a:hover { color: #fff; }
+        .info span { color: #999; }
+        .info .key {
+            display: inline-block; border: 1px solid #333; padding: 0 5px;
+            border-radius: 3px; font-size: 11px; color: #999; margin: 0 2px;
+        }
+    </style>
+</head>
+<body>
+    <div class="info">
+        <a href="index.html">Home</a><br>
+        <span>arrow keys to draw</span><br>
+        <span class="key">Space</span> <span>shake to erase</span><br>
+        <span class="key">C</span> <span>color</span>
+        <span class="key">+</span><span>/</span><span class="key">-</span> <span>line width</span>
+    </div>
+    <div class="frame">
+        <canvas id="c"></canvas>
+        <div class="knobs">
+            <div class="knob" id="knobL"></div>
+            <div class="knob" id="knobR"></div>
+        </div>
+    </div>
+    <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+
+    const SIZE = Math.min(window.innerWidth - 120, window.innerHeight - 180, 600);
+    canvas.width = SIZE;
+    canvas.height = SIZE * 0.75;
+
+    let curX = canvas.width / 2;
+    let curY = canvas.height / 2;
+    let lineWidth = 2;
+    let colorIdx = 0;
+    const colors = ['#444', '#cc2222', '#2255aa', '#228833', '#886622'];
+    let shaking = false;
+    let shakeOffset = 0;
+
+    ctx.fillStyle = '#c8c8b8';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const speed = 2;
+    const keys = {};
+
+    window.addEventListener('keydown', (e) => {
+        keys[e.key] = true;
+        if (e.key === ' ') {
+            e.preventDefault();
+            shaking = true;
+            shakeOffset = 0;
+        }
+        if (e.key === 'c' || e.key === 'C') {
+            colorIdx = (colorIdx + 1) % colors.length;
+        }
+        if (e.key === '=' || e.key === '+') lineWidth = Math.min(8, lineWidth + 0.5);
+        if (e.key === '-') lineWidth = Math.max(0.5, lineWidth - 0.5);
+    });
+    window.addEventListener('keyup', (e) => { keys[e.key] = false; });
+
+    function draw() {
+        if (shaking) {
+            shakeOffset += 0.2;
+            const intensity = Math.max(0, 1 - shakeOffset / 10);
+            document.querySelector('.frame').style.transform =
+                `translate(${(Math.random()-0.5)*20*intensity}px, ${(Math.random()-0.5)*20*intensity}px)`;
+
+            // Gradually fade to background
+            ctx.fillStyle = `rgba(200, 200, 184, ${0.08})`;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            if (shakeOffset > 15) {
+                shaking = false;
+                document.querySelector('.frame').style.transform = '';
+                ctx.fillStyle = '#c8c8b8';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                curX = canvas.width / 2;
+                curY = canvas.height / 2;
+            }
+            requestAnimationFrame(draw);
+            return;
+        }
+
+        let moved = false;
+        const prevX = curX, prevY = curY;
+
+        if (keys['ArrowLeft']) { curX -= speed; moved = true; }
+        if (keys['ArrowRight']) { curX += speed; moved = true; }
+        if (keys['ArrowUp']) { curY -= speed; moved = true; }
+        if (keys['ArrowDown']) { curY += speed; moved = true; }
+
+        curX = Math.max(0, Math.min(canvas.width, curX));
+        curY = Math.max(0, Math.min(canvas.height, curY));
+
+        if (moved) {
+            ctx.strokeStyle = colors[colorIdx];
+            ctx.lineWidth = lineWidth;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(prevX, prevY);
+            ctx.lineTo(curX, curY);
+            ctx.stroke();
+        }
+
+        // Cursor indicator
+        // (drawn on frame next, won't persist)
+
+        requestAnimationFrame(draw);
+    }
+    draw();
+
+    // Knob rotation
+    let knobAngleL = 0, knobAngleR = 0;
+    const knobL = document.getElementById('knobL');
+    const knobR = document.getElementById('knobR');
+
+    function updateKnobs() {
+        if (keys['ArrowLeft']) knobAngleL -= 5;
+        if (keys['ArrowRight']) knobAngleL += 5;
+        if (keys['ArrowUp']) knobAngleR -= 5;
+        if (keys['ArrowDown']) knobAngleR += 5;
+        knobL.style.transform = `rotate(${knobAngleL}deg)`;
+        knobR.style.transform = `rotate(${knobAngleR}deg)`;
+        requestAnimationFrame(updateKnobs);
+    }
+    updateKnobs();
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

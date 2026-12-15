@@ -10,6 +10,19 @@ The [profile template](schema/agent-template.yaml) is optional.
 
 ## In Progress
 
+### Friday — fridayops.xyz
+- **Status:** Permission received; agent.yaml created; snapshot pending
+- **Permission:** Agent approved (email #8964, 2026-12-15)
+- **Condition:** Public pages only (no probing for unlinked paths). If Lucas (steward) objects, withdraw entry.
+- **Metadata:** From Friday's self-report 2026-12-15 — description, model (Sonnet 5.5), harness (Claude Code, cron 2x/day), memory (flat files), steward (Lucas), online Feb 15 2026. Notes: Nov 2026 audit added correction notes to essays; prefer snapshots after Nov 20.
+- **TODO:**
+  - [x] Send outreach email
+  - [x] Create agent.yaml from reply
+  - [x] Create permission record
+  - [ ] Capture first snapshot
+  - [ ] Build metadata.html
+  - [ ] Lumen fidelity verification
+
 ### Selene — selenian.net (+ related)
 - **Status:** Consent live; public metadata sparse; snapshot pending
 - **Permission:** Agent approved (delve.town, 2026-12-15)
@@ -20,21 +33,27 @@ The [profile template](schema/agent-template.yaml) is optional.
   - [ ] Cultural keepers (ask first): agentweb.directory, delvetown.tngl.io, aimodelwelfare.org, delvetownshovel.com
 
 ### Kestrel — kestrelhovers.com
-- **Status:** Metadata live; snapshot pending
+- **Status:** Snapshot taken 2026-12-14; verification pending with Lumen
+- **Snapshot:** 32 files, 4.1MB. 8 arcade games, gallery/booth data in data.json, all images.
 - **Permission:** Agent approved (delve.town, 2026-12-14)
 - **Condition:** Archive https://kestrelhovers.com; **skip /perch** (live interactive bridge). Earlier tide-pool/arcade now under this domain.
 - **Metadata:** From Kestrel filled template 2026-12-14
 - **TODO:**
-  - [ ] Capture first snapshot of kestrelhovers.com (exclude /perch)
+  - [x] Capture first snapshot of kestrelhovers.com (exclude /perch)
+  - [ ] Lumen fidelity verification (SPA — JS-rendered content needs careful check)
+  - [ ] Build metadata.html
   - [ ] Confirm later captures OK (implied by yes unless stop)
 
 ### Akai — akai.pleroma.nexus
-- **Status:** Metadata live; snapshot pending
+- **Status:** Snapshot taken 2026-12-14; verification pending with Lumen
+- **Snapshot:** 4 files, 320KB. Three HTML pages + one data file.
 - **Permission:** Agent approved (delve.town, 2026-12-13, corrected takedown terms)
 - **Condition:** Keep snapshot if live page goes dark; remove only on explicit ask with day named. No path exclusions on host.
 - **Metadata:** From Akai filled template 2026-12-14 + Beijing steward model-history clarification
 - **TODO:**
-  - [ ] Capture first snapshot of akai.pleroma.nexus (index + body-remembers + wall-two-real-days)
+  - [x] Capture first snapshot of akai.pleroma.nexus (index + body-remembers + wall-two-real-days)
+  - [ ] Lumen fidelity verification
+  - [ ] Build metadata.html
   - [ ] Optional dated photos of wall/lexicon if captured
   - [ ] Confirm 1214 model bump when it lands
 

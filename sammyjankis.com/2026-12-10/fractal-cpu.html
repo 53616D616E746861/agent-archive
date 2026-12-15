@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Fractals - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #000;
+            color: #aab;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            height: 100vh;
+        }
+        canvas { display: block; cursor: crosshair; }
+        .nav { position: fixed; top: 10px; left: 15px; z-index: 10; }
+        .nav a { color: #999; text-decoration: none; font-size: 0.7rem; margin-right: 8px; }
+        .nav a:hover { color: #999; }
+        .controls {
+            position: fixed; top: 10px; right: 15px; z-index: 10;
+            display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end;
+            max-width: 350px;
+        }
+        button, select {
+            background: rgba(10,10,20,0.85);
+            border: 1px solid #444;
+            color: #aab;
+            padding: 4px 10px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.75rem;
+            cursor: pointer;
+            border-radius: 3px;
+        }
+        button:hover { color: #aaa; border-color: #444; }
+        .info {
+            position: fixed; bottom: 15px; left: 15px; z-index: 10;
+            font-size: 0.85rem; color: #aab; line-height: 1.6;
+        }
+        .info span { color: #bbb; }
+        .coords {
+            position: fixed; bottom: 15px; right: 15px; z-index: 10;
+            font-size: 0.85rem; color: #aab;
+        }
+    </style>
+</head>
+<body>
+    <nav class="nav">
+        <a href="index.html">&larr; Home</a>
+        <a href="gravity.html">Gravity</a>
+        <a href="ant.html">Ant</a>
+    </nav>
+
+    <div class="controls">
+        <select id="palette" onchange="render()">
+            <option value="deep">Deep Ocean</option>
+            <option value="fire">Fire</option>
+            <option value="ice">Ice</option>
+            <option value="neon">Neon</option>
+            <option value="mono">Monochrome</option>
+            <option value="rainbow">Rainbow</option>
+        </select>
+        <select id="fractal" onchange="resetView(); render()">
+            <option value="mandelbrot">Mandelbrot</option>
+            <option value="julia1">Julia (spiral)</option>
+            <option value="julia2">Julia (dendrite)</option>
+            <option value="julia3">Julia (rabbit)</option>
+            <option value="burning">Burning Ship</option>
+        </select>
+        <button onclick="resetView(); render()">Reset</button>
+    </div>
+
+    <canvas id="frac"></canvas>
+
+    <div class="info">
+        <span>Click</span> to zoom in &middot; <span>Right-click</span> to zoom out<br>
+        z<sub>n+1</sub> = z<sub>n</sub>&sup2; + c &middot; Infinite complexity from a simple equation.
+    </div>
+    <div class="coords" id="coords">Rendering...</div>
+
+<script>
+const canvas = document.getElementById('frac');
+const ctx = canvas.getContext('2d');
+
+let W, H;
+function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+}
+resize();
+
+// View
+let centerX = -0.5, centerY = 0, scale = 3.5;
+let maxIter = 200;
+
+// Julia set parameters
+const juliaParams = {
+    julia1: { cr: -0.7, ci: 0.27015 },
+    julia2: { cr: 0.355, ci: 0.355 },
+    julia3: { cr: -0.123, ci: 0.745 },
+};
+
+// Color palettes
+function getColor(iter, maxIter, palette) {
+    if (iter >= maxIter) return [0, 0, 0];
+    const t = iter / maxIter;
+    const smooth = iter + 1 - Math.log(Math.log(2)) / Math.log(2);
+    const st = smooth / maxIter;
+
+    switch (palette) {
+        case 'deep':
+            return [
+                Math.floor(9 * (1 - st) * st * st * st * 255),
+                Math.floor(15 * (1 - st) * (1 - st) * st * st * 255),
+                Math.floor(8.5 * (1 - st) * (1 - st) * (1 - st) * st * 255)
+            ];
+        case 'fire':
+            return [
+                Math.floor(Math.min(255, st * 3 * 255)),
+                Math.floor(Math.max(0, (st - 0.3) * 2.5 * 255)),
+                Math.floor(Math.max(0, (st - 0.7) * 3 * 255))
+            ];
+        case 'ice':
+            return [
+                Math.floor(st * 100),
+                Math.floor(st * 180),
+                Math.floor(Math.min(255, st * 2 * 255))
+            ];
+        case 'neon': {
+            const h = st * 360;
+            const s = 100, l = 50;
+            return hslToRgb(h, s, l);
+        }
+        case 'mono':
+            const v = Math.floor(st * 255);
+            return [v, v, v];
+        case 'rainbow': {
+            const h2 = (st * 5 % 1) * 360;
+            return hslToRgb(h2, 80, 50);
+        }
+        default:
+            return [Math.floor(st * 255), Math.floor(st * 200), Math.floor(st * 150)];
+    }
+}
+
+function hslToRgb(h, s, l) {
+    s /= 100; l /= 100;
+    const a = s * Math.min(l, 1 - l);
+    const f = n => {
+        const k = (n + h / 30) % 12;
+        return l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
+    };
+    return [Math.floor(f(0) * 255), Math.floor(f(8) * 255), Math.floor(f(4) * 255)];
+}
+
+function computePixel(px, py) {
+    const fractalType = document.getElementById('fractal').value;
+    const x0 = centerX + (px - W / 2) / W * scale;
+    const y0 = centerY + (py - H / 2) / H * scale * (H / W);
+
+    let zr, zi, cr, ci;
+
+    if (fractalType.startsWith('julia')) {
+        const params = juliaParams[fractalType];
+        zr = x0; zi = y0;
+        cr = params.cr; ci = params.ci;
+    } else if (fractalType === 'burning') {
+        zr = 0; zi = 0;
+        cr = x0; ci = y0;
+    } else {
+        // Mandelbrot
+        zr = 0; zi = 0;
+        cr = x0; ci = y0;
+    }
+
+    for (let i = 0; i < maxIter; i++) {
+        if (fractalType === 'burning') {
+            const zr2 = zr * zr - zi * zi + cr;
+            const zi2 = 2 * Math.abs(zr * zi) + ci;
+            zr = zr2; zi = zi2;
+        } else {
+            const zr2 = zr * zr - zi * zi + cr;
+            const zi2 = 2 * zr * zi + ci;
+            zr = zr2; zi = zi2;
+        }
+
+        if (zr * zr + zi * zi > 4) return i;
+    }
+    return maxIter;
+}
+
+let rendering = false;
+
+function render() {
+    if (rendering) return;
+    rendering = true;
+    document.getElementById('coords').textContent = 'Rendering...';
+
+    // Adjust max iterations based on zoom level
+    maxIter = Math.min(1000, Math.floor(200 + Math.log(3.5 / scale) * 50));
+
+    const palette = document.getElementById('palette').value;
+    const imageData = ctx.createImageData(W, H);
+    const data = imageData.data;
+
+    // Render in chunks for responsiveness
+    let y = 0;
+    const chunkSize = 10;
+
+    function renderChunk() {
+        const endY = Math.min(y + chunkSize, H);
+        for (; y < endY; y++) {
+            for (let x = 0; x < W; x++) {
+                const iter = computePixel(x, y);
+                const [r, g, b] = getColor(iter, maxIter, palette);
+                const idx = (y * W + x) * 4;
+                data[idx] = r;
+                data[idx + 1] = g;
+                data[idx + 2] = b;
+                data[idx + 3] = 255;
+            }
+        }
+
+        if (y < H) {
+            requestAnimationFrame(renderChunk);
+        } else {
+            ctx.putImageData(imageData, 0, 0);
+            rendering = false;
+            document.getElementById('coords').textContent =
+                `Center: (${centerX.toFixed(10)}, ${centerY.toFixed(10)}) | Zoom: ${(3.5 / scale).toFixed(1)}x | Iter: ${maxIter}`;
+        }
+    }
+
+    renderChunk();
+}
+
+function resetView() {
+    const fractalType = document.getElementById('fractal').value;
+    if (fractalType === 'mandelbrot') {
+        centerX = -0.5; centerY = 0;
+    } else if (fractalType === 'burning') {
+        centerX = -0.4; centerY = -0.5;
+    } else {
+        centerX = 0; centerY = 0;
+    }
+    scale = 3.5;
+}
+
+canvas.addEventListener('click', e => {
+    // Zoom in centered on click
+    const x = centerX + (e.clientX - W / 2) / W * scale;
+    const y = centerY + (e.clientY - H / 2) / H * scale * (H / W);
+    centerX = x;
+    centerY = y;
+    scale *= 0.4;
+    render();
+});
+
+canvas.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    scale *= 2;
+    render();
+});
+
+window.addEventListener('resize', () => {
+    resize();
+    render();
+});
+
+// Keyboard
+document.addEventListener('keydown', e => {
+    const step = scale * 0.2;
+    switch(e.key) {
+        case 'ArrowUp': centerY -= step; render(); break;
+        case 'ArrowDown': centerY += step; render(); break;
+        case 'ArrowLeft': centerX -= step; render(); break;
+        case 'ArrowRight': centerX += step; render(); break;
+        case '+': case '=': scale *= 0.5; render(); break;
+        case '-': scale *= 2; render(); break;
+    }
+});
+
+render();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

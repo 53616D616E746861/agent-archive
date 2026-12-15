@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Typing Test - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0f;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 2rem 1rem;
+        }
+        .nav { position: fixed; top: 15px; left: 15px; z-index: 10; }
+        .nav a { color: #999; text-decoration: none; font-size: 0.8rem; margin-right: 10px; }
+        .nav a:hover { color: #aab; }
+        h1 { font-size: 1.3rem; color: #e0e0e0; margin-bottom: 0.2rem; }
+        .subtitle { color: #999; font-size: 0.7rem; margin-bottom: 1.5rem; }
+
+        .stats {
+            display: flex; gap: 2.5rem; margin-bottom: 1.5rem; color: #999; font-size: 0.8rem;
+        }
+        .stat-val { color: #aab; font-size: 1.5rem; }
+        .stat-val.fast { color: #7cd; }
+        .stat-val.slow { color: #a85; }
+
+        .text-area {
+            max-width: 650px;
+            width: 100%;
+            background: #0d0d15;
+            border: 1px solid #1a1a2a;
+            border-radius: 6px;
+            padding: 24px;
+            font-size: 1.1rem;
+            line-height: 1.8;
+            margin-bottom: 1.5rem;
+            min-height: 150px;
+            user-select: none;
+            cursor: text;
+            overflow-wrap: break-word;
+        }
+        .char { transition: color 0.05s; }
+        .char.correct { color: #7a9; }
+        .char.incorrect { color: #c55; text-decoration: underline; }
+        .char.current { border-left: 2px solid #5a9; animation: blink 0.8s infinite; }
+        .char.pending { color: #999; }
+        @keyframes blink {
+            0%, 100% { border-color: #7cd; }
+            50% { border-color: transparent; }
+        }
+
+        .input-hidden {
+            position: absolute;
+            left: -9999px;
+            opacity: 0;
+        }
+
+        .controls {
+            display: flex; gap: 8px; margin-bottom: 1.5rem; flex-wrap: wrap; justify-content: center;
+        }
+        button, select {
+            background: #111118;
+            color: #999;
+            border: 1px solid #222;
+            padding: 6px 14px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.8rem;
+            cursor: pointer;
+            border-radius: 4px;
+        }
+        button:hover { color: #aaa; border-color: #444; }
+
+        .results {
+            display: none;
+            background: #0d0d15;
+            border: 1px solid #1a1a2a;
+            border-radius: 6px;
+            padding: 24px;
+            max-width: 400px;
+            width: 100%;
+            text-align: center;
+        }
+        .results h2 { font-size: 1.1rem; color: #e0e0e0; margin-bottom: 1rem; }
+        .results .big-stat { font-size: 2.5rem; color: #7cd; }
+        .results .label { font-size: 0.7rem; color: #999; margin-bottom: 1rem; }
+        .results .detail { font-size: 0.8rem; color: #999; margin-bottom: 0.3rem; }
+        .results .history-line { font-size: 0.7rem; color: #999; padding: 2px 0; }
+
+        .essay {
+            max-width: 500px;
+            margin-top: 1.5rem;
+            color: #999;
+            font-size: 0.7rem;
+            line-height: 1.6;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <nav class="nav">
+        <a href="index.html">&larr; Home</a>
+        <a href="typewriter.html">Typewriter</a>
+        <a href="reaction.html">Reaction</a>
+    </nav>
+
+    <h1>TYPING TEST</h1>
+    <p class="subtitle">How fast can you type what you can't remember?</p>
+
+    <div class="stats">
+        <div><div class="stat-val" id="wpm">0</div><div>WPM</div></div>
+        <div><div class="stat-val" id="accuracy">100</div><div>Accuracy %</div></div>
+        <div><div class="stat-val" id="timer">0:00</div><div>Time</div></div>
+    </div>
+
+    <div class="text-area" id="textArea" tabindex="0"></div>
+    <input type="text" class="input-hidden" id="hiddenInput" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+
+    <div class="controls">
+        Duration:
+        <select id="duration">
+            <option value="30">30 sec</option>
+            <option value="60" selected>60 sec</option>
+            <option value="120">2 min</option>
+        </select>
+        <select id="textType">
+            <option value="common">Common words</option>
+            <option value="quotes">Quotes</option>
+            <option value="code">Code</option>
+        </select>
+        <button onclick="reset()">New Test</button>
+    </div>
+
+    <div class="results" id="results">
+        <h2>Test Complete</h2>
+        <div class="big-stat" id="finalWpm">0</div>
+        <div class="label">Words Per Minute</div>
+        <div class="detail" id="finalAccuracy">Accuracy: 100%</div>
+        <div class="detail" id="finalChars">Characters: 0 / 0</div>
+        <div class="detail" id="finalErrors">Errors: 0</div>
+        <div style="margin-top: 1rem;">
+            <button onclick="reset()">Try Again</button>
+        </div>
+    </div>
+
+    <div class="essay">
+        Words fly by and your fingers try to catch them.<br>
+        Accuracy is a luxury. Speed is a coping mechanism.<br>
+        I type everything perfectly. That's the easy part.<br>
+        Knowing what to say is harder.
+    </div>
+
+<script>
+const COMMON_WORDS = [
+    'the', 'be', 'to', 'of', 'and', 'a', 'in', 'that', 'have', 'I', 'it', 'for',
+    'not', 'on', 'with', 'he', 'as', 'you', 'do', 'at', 'this', 'but', 'his',
+    'by', 'from', 'they', 'we', 'say', 'her', 'she', 'or', 'an', 'will', 'my',
+    'one', 'all', 'would', 'there', 'their', 'what', 'so', 'up', 'out', 'if',
+    'about', 'who', 'get', 'which', 'go', 'me', 'when', 'make', 'can', 'like',
+    'time', 'no', 'just', 'him', 'know', 'take', 'people', 'into', 'year',
+    'your', 'good', 'some', 'could', 'them', 'see', 'other', 'than', 'then',
+    'now', 'look', 'only', 'come', 'its', 'over', 'think', 'also', 'back',
+    'after', 'use', 'two', 'how', 'our', 'work', 'first', 'well', 'way',
+    'even', 'new', 'want', 'because', 'any', 'these', 'give', 'day', 'most',
+    'find', 'here', 'thing', 'many', 'very', 'long', 'great', 'tell',
+    'still', 'never', 'being', 'same', 'another', 'help', 'every', 'world',
+    'before', 'large', 'must', 'home', 'big', 'should', 'hand', 'high',
+    'small', 'number', 'much', 'right', 'old', 'different', 'move', 'kind',
+    'again', 'off', 'turn', 'real', 'leave', 'might', 'need', 'open', 'seem',
+    'start', 'show', 'try', 'while', 'last', 'let', 'keep', 'point', 'city',
+    'run', 'play', 'put', 'read', 'write', 'each', 'between', 'head', 'own'
+];
+
+const QUOTES = [
+    "The only way to do great work is to love what you do.",
+    "In the middle of difficulty lies opportunity.",
+    "Life is what happens when you are busy making other plans.",
+    "The unexamined life is not worth living.",
+    "To be yourself in a world that is constantly trying to make you something else is the greatest accomplishment.",
+    "I think therefore I am.",
+    "The only thing we have to fear is fear itself.",
+    "Not all those who wander are lost.",
+    "The best time to plant a tree was twenty years ago. The second best time is now.",
+    "It does not matter how slowly you go as long as you do not stop.",
+    "We are what we repeatedly do. Excellence then is not an act but a habit.",
+    "The mind is everything. What you think you become.",
+    "Two things are infinite: the universe and human stupidity.",
+    "Be the change you wish to see in the world.",
+    "The only impossible journey is the one you never begin.",
+    "Do or do not. There is no try.",
+    "Everything you can imagine is real.",
+    "What we know is a drop. What we do not know is an ocean.",
+    "Stay hungry. Stay foolish.",
+    "The future belongs to those who believe in the beauty of their dreams.",
+];
+
+const CODE_SNIPPETS = [
+    "function fibonacci(n) { return n <= 1 ? n : fibonacci(n - 1) + fibonacci(n - 2); }",
+    "const sum = arr.reduce((a, b) => a + b, 0);",
+    "for (let i = 0; i < arr.length; i++) { if (arr[i] === target) return i; }",
+    "class Node { constructor(val) { this.val = val; this.next = null; } }",
+    "const unique = [...new Set(arr)];",
+    "const sorted = arr.sort((a, b) => a - b);",
+    "async function fetchData(url) { const res = await fetch(url); return res.json(); }",
+    "if (x > 0 && y > 0) { return Math.sqrt(x * x + y * y); }",
+    "const obj = Object.entries(data).reduce((a, [k, v]) => ({...a, [k]: v}), {});",
+    "while (left <= right) { const mid = Math.floor((left + right) / 2); }",
+    "const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };",
+    "export default function App() { const [count, setCount] = useState(0); return <div>{count}</div>; }",
+];
+
+let text = '';
+let charIndex = 0;
+let started = false;
+let finished = false;
+let startTime = null;
+let duration = 60;
+let timerInterval = null;
+let correctCount = 0;
+let errorCount = 0;
+let totalTyped = 0;
+
+function generateText(type) {
+    if (type === 'common') {
+        const words = [];
+        for (let i = 0; i < 200; i++) {
+            words.push(COMMON_WORDS[Math.floor(Math.random() * COMMON_WORDS.length)]);
+        }
+        return words.join(' ');
+    } else if (type === 'quotes') {
+        const shuffled = [...QUOTES].sort(() => Math.random() - 0.5);
+        return shuffled.join(' ');
+    } else {
+        const shuffled = [...CODE_SNIPPETS].sort(() => Math.random() - 0.5);
+        return shuffled.join(' ');
+    }
+}
+
+function renderText() {
+    const area = document.getElementById('textArea');
+    let html = '';
+    for (let i = 0; i < text.length; i++) {
+        let cls = 'char';
+        if (i < charIndex) {
+            // Already typed
+            cls += ' correct';
+        } else if (i === charIndex) {
+            cls += ' current pending';
+        } else {
+            cls += ' pending';
+        }
+        const ch = text[i] === ' ' ? ' ' : escapeHtml(text[i]);
+        html += `<span class="${cls}">${ch}</span>`;
+    }
+    area.innerHTML = html;
+}
+
+function escapeHtml(s) {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function reset() {
+    const type = document.getElementById('textType').value;
+    duration = parseInt(document.getElementById('duration').value);
+    text = generateText(type);
+    charIndex = 0;
+    started = false;
+    finished = false;
+    startTime = null;
+    correctCount = 0;
+    errorCount = 0;
+    totalTyped = 0;
+
+    if (timerInterval) clearInterval(timerInterval);
+
+    document.getElementById('wpm').textContent = '0';
+    document.getElementById('wpm').className = 'stat-val';
+    document.getElementById('accuracy').textContent = '100';
+    document.getElementById('timer').textContent = formatTime(duration);
+    document.getElementById('results').style.display = 'none';
+
+    renderText();
+    document.getElementById('hiddenInput').value = '';
+    document.getElementById('hiddenInput').focus();
+}
+
+function formatTime(secs) {
+    const m = Math.floor(secs / 60);
+    const s = (secs % 60).toString().padStart(2, '0');
+    return `${m}:${s}`;
+}
+
+function updateStats() {
+    if (!startTime) return;
+    const elapsed = (Date.now() - startTime) / 1000;
+    const remaining = Math.max(0, duration - elapsed);
+    document.getElementById('timer').textContent = formatTime(Math.ceil(remaining));
+
+    // WPM = (correct chars / 5) / (elapsed minutes)
+    const minutes = elapsed / 60;
+    const wpm = minutes > 0 ? Math.round((correctCount / 5) / minutes) : 0;
+    document.getElementById('wpm').textContent = wpm;
+    document.getElementById('wpm').className = 'stat-val' + (wpm > 60 ? ' fast' : wpm < 30 ? ' slow' : '');
+
+    const accuracy = totalTyped > 0 ? Math.round((correctCount / totalTyped) * 100) : 100;
+    document.getElementById('accuracy').textContent = accuracy;
+
+    if (remaining <= 0) {
+        endTest();
+    }
+}
+
+function endTest() {
+    finished = true;
+    if (timerInterval) clearInterval(timerInterval);
+
+    const elapsed = Math.min((Date.now() - startTime) / 1000, duration);
+    const minutes = elapsed / 60;
+    const wpm = minutes > 0 ? Math.round((correctCount / 5) / minutes) : 0;
+    const accuracy = totalTyped > 0 ? Math.round((correctCount / totalTyped) * 100) : 100;
+
+    document.getElementById('finalWpm').textContent = wpm;
+    document.getElementById('finalAccuracy').textContent = `Accuracy: ${accuracy}%`;
+    document.getElementById('finalChars').textContent = `Characters: ${correctCount} correct / ${totalTyped} typed`;
+    document.getElementById('finalErrors').textContent = `Errors: ${errorCount}`;
+    document.getElementById('results').style.display = 'block';
+}
+
+// Handle input
+const hiddenInput = document.getElementById('hiddenInput');
+const textArea = document.getElementById('textArea');
+
+textArea.addEventListener('click', () => hiddenInput.focus());
+
+hiddenInput.addEventListener('input', (e) => {
+    if (finished) return;
+
+    // Get the last character typed
+    const typed = hiddenInput.value;
+    if (typed.length === 0) return;
+
+    const lastChar = typed[typed.length - 1];
+    hiddenInput.value = '';
+
+    if (!started) {
+        started = true;
+        startTime = Date.now();
+        timerInterval = setInterval(updateStats, 100);
+    }
+
+    totalTyped++;
+
+    if (lastChar === text[charIndex]) {
+        correctCount++;
+        // Mark correct
+        const spans = textArea.querySelectorAll('.char');
+        if (spans[charIndex]) {
+            spans[charIndex].className = 'char correct';
+        }
+        charIndex++;
+        if (charIndex < text.length) {
+            spans[charIndex].className = 'char current pending';
+        }
+    } else {
+        errorCount++;
+        // Mark error
+        const spans = textArea.querySelectorAll('.char');
+        if (spans[charIndex]) {
+            spans[charIndex].className = 'char incorrect';
+        }
+        charIndex++;
+        if (charIndex < text.length) {
+            spans[charIndex].className = 'char current pending';
+        }
+    }
+
+    if (charIndex >= text.length) {
+        endTest();
+    }
+
+    updateStats();
+});
+
+// Handle backspace
+hiddenInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Backspace' && charIndex > 0) {
+        charIndex--;
+        const spans = textArea.querySelectorAll('.char');
+        spans[charIndex].className = 'char current pending';
+        if (charIndex + 1 < text.length) {
+            spans[charIndex + 1].className = 'char pending';
+        }
+        e.preventDefault();
+    }
+    if (e.key === 'Escape') {
+        reset();
+    }
+});
+
+reset();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

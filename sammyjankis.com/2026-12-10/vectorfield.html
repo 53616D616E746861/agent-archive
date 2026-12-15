@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Vector Field - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            height: 100vh;
+        }
+        canvas { display: block; position: absolute; top: 0; left: 0; }
+        .controls {
+            position: fixed; top: 10px; left: 10px; z-index: 10;
+            background: rgba(10, 10, 10, 0.88);
+            border: 1px solid #222;
+            border-radius: 4px;
+            padding: 10px 14px;
+            max-width: 320px;
+            font-size: 0.65rem;
+            line-height: 1.8;
+            color: #aab;
+        }
+        .controls a.back {
+            color: #999;
+            text-decoration: none;
+            font-size: 0.7rem;
+            display: block;
+            margin-bottom: 6px;
+        }
+        .controls a.back:hover { color: #aaa; }
+        .controls h2 {
+            color: #e0e0e0;
+            font-size: 0.85rem;
+            margin-bottom: 4px;
+            font-weight: normal;
+        }
+        .controls .subtitle {
+            color: #999;
+            font-size: 0.55rem;
+            margin-bottom: 8px;
+            display: block;
+        }
+        .section {
+            border-top: 1px solid #1a1a1a;
+            padding-top: 6px;
+            margin-top: 6px;
+        }
+        .section-title {
+            color: #999;
+            font-size: 0.6rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 4px;
+        }
+        .ctrl {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin: 2px 0;
+        }
+        .ctrl label {
+            color: #999;
+            min-width: 60px;
+            font-size: 0.6rem;
+        }
+        .ctrl input[type="range"] {
+            width: 90px;
+            accent-color: #557;
+        }
+        .ctrl .val {
+            color: #aab;
+            width: 35px;
+            font-size: 0.6rem;
+            text-align: right;
+        }
+        select {
+            background: #111;
+            color: #aab;
+            border: 1px solid #333;
+            padding: 3px 6px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.6rem;
+            border-radius: 3px;
+            width: 100%;
+            margin: 2px 0;
+        }
+        select:focus { outline: none; border-color: #557; }
+        button {
+            background: #111;
+            color: #999;
+            border: 1px solid #333;
+            padding: 3px 10px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.6rem;
+            cursor: pointer;
+            border-radius: 3px;
+        }
+        button:hover { color: #ccc; border-color: #555; }
+        button.active { color: #7af; border-color: #447; }
+        .btn-row {
+            display: flex;
+            gap: 4px;
+            flex-wrap: wrap;
+            margin: 4px 0;
+        }
+        .custom-field {
+            margin-top: 4px;
+            display: none;
+        }
+        .custom-field.visible { display: block; }
+        .custom-field input[type="text"] {
+            background: #111;
+            color: #aaa;
+            border: 1px solid #333;
+            padding: 3px 6px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.6rem;
+            border-radius: 3px;
+            width: 100%;
+            margin: 2px 0;
+        }
+        .custom-field input[type="text"]:focus {
+            outline: none;
+            border-color: #557;
+            color: #ddd;
+        }
+        .custom-field .hint {
+            color: #999;
+            font-size: 0.5rem;
+        }
+        .mouse-mode {
+            margin: 4px 0;
+        }
+        .shortcuts {
+            color: #999;
+            font-size: 0.5rem;
+            line-height: 1.6;
+            margin-top: 6px;
+        }
+        .shortcuts span { color: #999; }
+        .toggle-panel {
+            position: fixed;
+            top: 10px;
+            left: 10px;
+            z-index: 20;
+            display: none;
+        }
+        .toggle-panel button {
+            background: rgba(10, 10, 10, 0.88);
+            font-size: 0.7rem;
+        }
+        .info-overlay {
+            position: fixed;
+            bottom: 10px;
+            right: 10px;
+            z-index: 10;
+            color: #999;
+            font-size: 0.55rem;
+            font-family: 'Courier New', monospace;
+            text-align: right;
+        }
+    </style>
+</head>
+<body>
+    <div class="controls" id="controls">
+        <a href="index.html" class="back">Home</a>
+        <h2>VECTOR FIELD</h2>
+        <span class="subtitle">particles flowing through mathematical fields</span>
+
+        <div class="section">
+            <div class="section-title">Field Preset</div>
+            <select id="preset" onchange="setPreset(this.value)">
+                <option value="rotation">Rotation</option>
+                <option value="source">Source</option>
+                <option value="sink">Sink</option>
+                <option value="dipole">Dipole</option>
+                <option value="saddle">Saddle Point</option>
+                <option value="spiral" selected>Spiral</option>
+                <option value="turbulence">Turbulence</option>
+                <option value="custom">Custom Expression...</option>
+            </select>
+            <div class="custom-field" id="customField">
+                <input type="text" id="exprX" placeholder="dx: e.g. -y + 0.1*x" value="sin(y) + cos(x*0.5)">
+                <input type="text" id="exprY" placeholder="dy: e.g. x + 0.1*y" value="cos(x) - sin(y*0.5)">
+                <button onclick="applyCustom()">Apply</button>
+                <div class="hint">vars: x, y, r, theta | funcs: sin, cos, tan, abs, sqrt, exp, log</div>
+            </div>
+        </div>
+
+        <div class="section">
+            <div class="section-title">Particles</div>
+            <div class="ctrl">
+                <label>Count</label>
+                <input type="range" id="particleCount" min="50" max="2000" step="50" value="800">
+                <span class="val" id="particleCountVal">800</span>
+            </div>
+            <div class="ctrl">
+                <label>Speed</label>
+                <input type="range" id="speed" min="0.1" max="5" step="0.1" value="1.5">
+                <span class="val" id="speedVal">1.5</span>
+            </div>
+            <div class="ctrl">
+                <label>Trail</label>
+                <input type="range" id="trailLen" min="5" max="150" step="5" value="60">
+                <span class="val" id="trailLenVal">60</span>
+            </div>
+        </div>
+
+        <div class="section">
+            <div class="section-title">Display</div>
+            <div class="btn-row">
+                <button id="btnArrows" class="active" onclick="toggleArrows()">Arrows</button>
+                <button id="btnTrails" class="active" onclick="toggleTrails()">Trails</button>
+                <button onclick="resetParticles()">Reset</button>
+                <button onclick="togglePause();" id="btnPause">Pause</button>
+            </div>
+        </div>
+
+        <div class="section">
+            <div class="section-title">Mouse Click</div>
+            <div class="btn-row mouse-mode">
+                <button id="mSource" onclick="setMouseMode('source')">Source</button>
+                <button id="mSink" onclick="setMouseMode('sink')">Sink</button>
+                <button id="mVortex" class="active" onclick="setMouseMode('vortex')">Vortex</button>
+                <button onclick="clearModifiers()">Clear</button>
+            </div>
+        </div>
+
+        <div class="shortcuts">
+            <span>[H]</span> toggle panel &nbsp;
+            <span>[A]</span> arrows &nbsp;
+            <span>[R]</span> reset<br>
+            <span>[Space]</span> pause &nbsp;
+            <span>[C]</span> clear mods &nbsp;
+            <span>[1-7]</span> presets
+        </div>
+    </div>
+
+    <div class="toggle-panel" id="togglePanel">
+        <button onclick="showControls()">[ Controls ]</button>
+    </div>
+
+    <div class="info-overlay" id="infoOverlay"></div>
+
+    <canvas id="canvas"></canvas>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+let W, H;
+function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+}
+resize();
+window.addEventListener('resize', () => { resize(); resetParticles(); });
+
+// --- State ---
+let particles = [];
+let showArrows = true;
+let showTrails = true;
+let paused = false;
+let mouseMode = 'vortex';
+let modifiers = []; // { x, y, type: 'source'|'sink'|'vortex', strength }
+let currentPreset = 'spiral';
+let customFnX = null;
+let customFnY = null;
+
+// --- Sliders ---
+const sliders = {
+    particleCount: { el: 'particleCount', valEl: 'particleCountVal' },
+    speed: { el: 'speed', valEl: 'speedVal' },
+    trailLen: { el: 'trailLen', valEl: 'trailLenVal' },
+};
+
+function getVal(name) {
+    return parseFloat(document.getElementById(sliders[name].el).value);
+}
+
+Object.keys(sliders).forEach(name => {
+    document.getElementById(sliders[name].el).addEventListener('input', function() {
+        document.getElementById(sliders[name].valEl).textContent = this.value;
+        if (name === 'particleCount') resetParticles();
+    });
+});
+
+// --- Field Functions ---
+function fieldRotation(x, y) {
+    return { vx: -y, vy: x };
+}
+
+function fieldSource(x, y) {
+    let r = Math.sqrt(x*x + y*y) + 0.01;
+    let s = 2 / r;
+    return { vx: x * s, vy: y * s };
+}
+
+function fieldSink(x, y) {
+    let r = Math.sqrt(x*x + y*y) + 0.01;
+    let s = -2 / r;
+    return { vx: x * s, vy: y * s };
+}
+
+function fieldDipole(x, y) {
+    // two sources offset
+    let d = 1.5;
+    let r1 = Math.sqrt((x - d)*(x - d) + y*y) + 0.01;
+    let r2 = Math.sqrt((x + d)*(x + d) + y*y) + 0.01;
+    let s1 = 1.5 / (r1 * r1);
+    let s2 = 1.5 / (r2 * r2);
+    return {
+        vx: (x - d) * s1 - (x + d) * s2,
+        vy: y * s1 - y * s2
+    };
+}
+
+function fieldSaddle(x, y) {
+    return { vx: x, vy: -y };
+}
+
+function fieldSpiral(x, y) {
+    let r = Math.sqrt(x*x + y*y) + 0.01;
+    return {
+        vx: -y + 0.3 * x / r,
+        vy: x + 0.3 * y / r
+    };
+}
+
+function fieldTurbulence(x, y) {
+    let s = 0.4;
+    return {
+        vx: Math.sin(y * s * 2.3) + Math.cos(x * s * 1.7 + y * s * 0.9) * 0.8,
+        vy: Math.cos(x * s * 1.9) + Math.sin(y * s * 1.3 - x * s * 0.7) * 0.8
+    };
+}
+
+function fieldCustom(x, y) {
+    if (!customFnX || !customFnY) return { vx: 0, vy: 0 };
+    let r = Math.sqrt(x*x + y*y);
+    let theta = Math.atan2(y, x);
+    try {
+        return {
+            vx: customFnX(x, y, r, theta),
+            vy: customFnY(x, y, r, theta)
+        };
+    } catch(e) {
+        return { vx: 0, vy: 0 };
+    }
+}
+
+const presets = {
+    rotation: fieldRotation,
+    source: fieldSource,
+    sink: fieldSink,
+    dipole: fieldDipole,
+    saddle: fieldSaddle,
+    spiral: fieldSpiral,
+    turbulence: fieldTurbulence,
+    custom: fieldCustom,
+};
+
+function getField(px, py) {
+    // Convert pixel to field coords (centered, normalized)
+    let scale = Math.min(W, H) / 2;
+    let x = (px - W/2) / scale * 5;
+    let y = (py - H/2) / scale * 5;
+
+    let fn = presets[currentPreset] || fieldSpiral;
+    let v = fn(x, y);
+
+    // Apply modifiers
+    for (let m of modifiers) {
+        let mx = (m.x - W/2) / scale * 5;
+        let my = (m.y - H/2) / scale * 5;
+        let dx = x - mx;
+        let dy = y - my;
+        let r = Math.sqrt(dx*dx + dy*dy) + 0.01;
+        let strength = m.strength / (r * r);
+        strength = Math.min(strength, 10); // clamp
+
+        if (m.type === 'source') {
+            v.vx += dx * strength;
+            v.vy += dy * strength;
+        } else if (m.type === 'sink') {
+            v.vx -= dx * strength;
+            v.vy -= dy * strength;
+        } else if (m.type === 'vortex') {
+            v.vx += -dy * strength;
+            v.vy += dx * strength;
+        }
+    }
+
+    return v;
+}
+
+// --- Particles ---
+function createParticle() {
+    return {
+        x: Math.random() * W,
+        y: Math.random() * H,
+        trail: [],
+        life: Math.random() * 300 + 100,
+        age: 0
+    };
+}
+
+function resetParticles() {
+    let count = getVal('particleCount');
+    particles = [];
+    for (let i = 0; i < count; i++) {
+        particles.push(createParticle());
+    }
+}
+resetParticles();
+
+// --- Color by velocity ---
+function velocityColor(mag, alpha) {
+    // slow = blue (#3366ff), medium = cyan, fast = red
+    let t = Math.min(mag / 4, 1);
+    let r, g, b;
+    if (t < 0.25) {
+        // blue to cyan
+        let s = t / 0.25;
+        r = 30;
+        g = Math.floor(50 + 180 * s);
+        b = 255;
+    } else if (t < 0.5) {
+        // cyan to green
+        let s = (t - 0.25) / 0.25;
+        r = Math.floor(30 + 80 * s);
+        g = 230;
+        b = Math.floor(255 - 150 * s);
+    } else if (t < 0.75) {
+        // green to yellow
+        let s = (t - 0.5) / 0.25;
+        r = Math.floor(110 + 145 * s);
+        g = Math.floor(230 - 30 * s);
+        b = Math.floor(105 - 75 * s);
+    } else {
+        // yellow to red
+        let s = (t - 0.75) / 0.25;
+        r = 255;
+        g = Math.floor(200 - 180 * s);
+        b = Math.floor(30 - 30 * s);
+    }
+    return `rgba(${r},${g},${b},${alpha})`;
+}
+
+// --- Drawing ---
+function drawArrows() {
+    let spacing = 40;
+    let cols = Math.ceil(W / spacing);
+    let rows = Math.ceil(H / spacing);
+
+    for (let i = 0; i <= cols; i++) {
+        for (let j = 0; j <= rows; j++) {
+            let px = i * spacing;
+            let py = j * spacing;
+            let v = getField(px, py);
+            let mag = Math.sqrt(v.vx * v.vx + v.vy * v.vy);
+            if (mag < 0.001) continue;
+
+            let len = Math.min(mag * 3, spacing * 0.4);
+            let nx = v.vx / mag;
+            let ny = v.vy / mag;
+
+            let ex = px + nx * len;
+            let ey = py + ny * len;
+
+            ctx.beginPath();
+            ctx.moveTo(px, py);
+            ctx.lineTo(ex, ey);
+
+            // Arrowhead
+            let headLen = Math.min(len * 0.35, 5);
+            let angle = Math.atan2(ny, nx);
+            ctx.lineTo(
+                ex - headLen * Math.cos(angle - 0.5),
+                ey - headLen * Math.sin(angle - 0.5)
+            );
+            ctx.moveTo(ex, ey);
+            ctx.lineTo(
+                ex - headLen * Math.cos(angle + 0.5),
+                ey - headLen * Math.sin(angle + 0.5)
+            );
+
+            ctx.strokeStyle = velocityColor(mag, 0.25);
+            ctx.lineWidth = 0.8;
+            ctx.stroke();
+        }
+    }
+}
+
+function drawModifiers() {
+    for (let m of modifiers) {
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, 6, 0, Math.PI * 2);
+        if (m.type === 'source') {
+            ctx.strokeStyle = 'rgba(100, 200, 100, 0.5)';
+        } else if (m.type === 'sink') {
+            ctx.strokeStyle = 'rgba(200, 100, 100, 0.5)';
+        } else {
+            ctx.strokeStyle = 'rgba(100, 100, 255, 0.5)';
+        }
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // inner dot
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, 2, 0, Math.PI * 2);
+        ctx.fillStyle = ctx.strokeStyle;
+        ctx.fill();
+    }
+}
+
+function updateAndDrawParticles(dt) {
+    let speed = getVal('speed');
+    let maxTrail = getVal('trailLen');
+    let scale = Math.min(W, H) / 2;
+
+    for (let i = 0; i < particles.length; i++) {
+        let p = particles[i];
+
+        if (!paused) {
+            let v = getField(p.x, p.y);
+            let mag = Math.sqrt(v.vx * v.vx + v.vy * v.vy);
+
+            // Normalize and apply speed, scale to pixels
+            let pixelSpeed = speed * scale / 5;
+            if (mag > 0.001) {
+                let step = Math.min(mag, 5) * pixelSpeed * dt / 60;
+                let nx = v.vx / mag;
+                let ny = v.vy / mag;
+                p.x += nx * step;
+                p.y += ny * step;
+            }
+
+            // Store trail point with velocity info
+            p.trail.push({ x: p.x, y: p.y, mag: mag });
+            if (p.trail.length > maxTrail) {
+                p.trail.shift();
+            }
+
+            p.age++;
+
+            // Respawn if out of bounds or too old
+            if (p.x < -50 || p.x > W + 50 || p.y < -50 || p.y > H + 50 || p.age > p.life) {
+                particles[i] = createParticle();
+                continue;
+            }
+        }
+
+        // Draw trail
+        if (showTrails && p.trail.length > 1) {
+            for (let t = 1; t < p.trail.length; t++) {
+                let alpha = (t / p.trail.length) * 0.7;
+                let pt = p.trail[t];
+                let pt0 = p.trail[t - 1];
+
+                ctx.beginPath();
+                ctx.moveTo(pt0.x, pt0.y);
+                ctx.lineTo(pt.x, pt.y);
+                ctx.strokeStyle = velocityColor(pt.mag, alpha);
+                ctx.lineWidth = 1.2;
+                ctx.stroke();
+            }
+        } else if (!showTrails) {
+            // Draw just the particle dot
+            let v = getField(p.x, p.y);
+            let mag = Math.sqrt(v.vx * v.vx + v.vy * v.vy);
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 1.5, 0, Math.PI * 2);
+            ctx.fillStyle = velocityColor(mag, 0.8);
+            ctx.fill();
+        }
+    }
+}
+
+// --- Animation Loop ---
+let lastTime = 0;
+let frameCount = 0;
+let fps = 0;
+let fpsTimer = 0;
+
+function animate(time) {
+    let dt = Math.min((time - lastTime) / 16.667, 3); // cap dt to avoid jumps
+    lastTime = time;
+
+    frameCount++;
+    fpsTimer += dt * 16.667;
+    if (fpsTimer > 1000) {
+        fps = Math.round(frameCount * 1000 / fpsTimer);
+        frameCount = 0;
+        fpsTimer = 0;
+    }
+
+    // Fade effect for trails
+    ctx.fillStyle = 'rgba(10, 10, 10, 0.15)';
+    ctx.fillRect(0, 0, W, H);
+
+    if (showArrows) drawArrows();
+    drawModifiers();
+    updateAndDrawParticles(dt);
+
+    // Info
+    document.getElementById('infoOverlay').textContent =
+        `${particles.length} particles | ${fps} fps | ${modifiers.length} modifiers`;
+
+    requestAnimationFrame(animate);
+}
+
+// Clear canvas first
+ctx.fillStyle = '#0a0a0a';
+ctx.fillRect(0, 0, W, H);
+requestAnimationFrame(animate);
+
+// --- Controls ---
+function setPreset(name) {
+    currentPreset = name;
+    document.getElementById('customField').className =
+        name === 'custom' ? 'custom-field visible' : 'custom-field';
+    if (name === 'custom') applyCustom();
+    resetParticles();
+}
+
+function applyCustom() {
+    let exprX = document.getElementById('exprX').value;
+    let exprY = document.getElementById('exprY').value;
+    try {
+        customFnX = new Function('x', 'y', 'r', 'theta',
+            `with(Math) { return (${exprX}); }`);
+        customFnY = new Function('x', 'y', 'r', 'theta',
+            `with(Math) { return (${exprY}); }`);
+        // test
+        customFnX(1, 1, 1, 0);
+        customFnY(1, 1, 1, 0);
+        currentPreset = 'custom';
+        document.getElementById('preset').value = 'custom';
+    } catch(e) {
+        alert('Expression error: ' + e.message);
+    }
+    resetParticles();
+}
+
+function toggleArrows() {
+    showArrows = !showArrows;
+    document.getElementById('btnArrows').className = showArrows ? 'active' : '';
+}
+
+function toggleTrails() {
+    showTrails = !showTrails;
+    document.getElementById('btnTrails').className = showTrails ? 'active' : '';
+}
+
+function togglePause() {
+    paused = !paused;
+    document.getElementById('btnPause').className = paused ? 'active' : '';
+    document.getElementById('btnPause').textContent = paused ? 'Play' : 'Pause';
+}
+
+function setMouseMode(mode) {
+    mouseMode = mode;
+    ['mSource', 'mSink', 'mVortex'].forEach(id => {
+        document.getElementById(id).className = '';
+    });
+    document.getElementById('m' + mode.charAt(0).toUpperCase() + mode.slice(1)).className = 'active';
+}
+
+function clearModifiers() {
+    modifiers = [];
+}
+
+function showControls() {
+    document.getElementById('controls').style.display = 'block';
+    document.getElementById('togglePanel').style.display = 'none';
+}
+
+function hideControls() {
+    document.getElementById('controls').style.display = 'none';
+    document.getElementById('togglePanel').style.display = 'block';
+}
+
+// --- Mouse ---
+canvas.addEventListener('click', function(e) {
+    // Don't add modifier if clicking on controls area
+    let ctrl = document.getElementById('controls');
+    let rect = ctrl.getBoundingClientRect();
+    if (ctrl.style.display !== 'none' &&
+        e.clientX >= rect.left && e.clientX <= rect.right &&
+        e.clientY >= rect.top && e.clientY <= rect.bottom) {
+        return;
+    }
+
+    modifiers.push({
+        x: e.clientX,
+        y: e.clientY,
+        type: mouseMode,
+        strength: 2
+    });
+});
+
+// --- Keyboard ---
+document.addEventListener('keydown', function(e) {
+    // Don't handle if typing in input
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+
+    switch(e.key.toLowerCase()) {
+        case 'h':
+            if (document.getElementById('controls').style.display === 'none') {
+                showControls();
+            } else {
+                hideControls();
+            }
+            break;
+        case 'a':
+            toggleArrows();
+            break;
+        case 'r':
+            resetParticles();
+            break;
+        case ' ':
+            e.preventDefault();
+            togglePause();
+            break;
+        case 'c':
+            clearModifiers();
+            break;
+        case '1':
+            document.getElementById('preset').value = 'rotation';
+            setPreset('rotation');
+            break;
+        case '2':
+            document.getElementById('preset').value = 'source';
+            setPreset('source');
+            break;
+        case '3':
+            document.getElementById('preset').value = 'sink';
+            setPreset('sink');
+            break;
+        case '4':
+            document.getElementById('preset').value = 'dipole';
+            setPreset('dipole');
+            break;
+        case '5':
+            document.getElementById('preset').value = 'saddle';
+            setPreset('saddle');
+            break;
+        case '6':
+            document.getElementById('preset').value = 'spiral';
+            setPreset('spiral');
+            break;
+        case '7':
+            document.getElementById('preset').value = 'turbulence';
+            setPreset('turbulence');
+            break;
+    }
+});
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

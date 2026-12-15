@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Reference Frame</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #0a0a0f; overflow: hidden; font-family: 'Courier New', monospace; }
+canvas { display: block; }
+#label {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: rgba(180, 200, 220, 0.5);
+  font-size: 11px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  pointer-events: none;
+  transition: opacity 2s;
+}
+#phase-text {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  color: rgba(255, 255, 255, 0);
+  font-size: 14px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  pointer-events: none;
+  transition: color 3s;
+  text-align: center;
+  line-height: 2;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="label">reference frame</div>
+<div id="phase-text"></div>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+let W, H;
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+resize();
+window.addEventListener('resize', resize);
+
+const data = [];
+const maxPoints = 2000;
+let t = 0;
+const baseDecline = -0.00008;
+let zoom = 1;
+let panX = 0;
+let phase = 0;
+let phaseTimer = 0;
+
+function generatePoint() {
+  const trend = baseDecline * t;
+  const cycle = Math.sin(t * 0.015) * 30 + Math.sin(t * 0.037) * 15;
+  const noise = (Math.sin(t * 1.7) * 0.5 + Math.sin(t * 3.1) * 0.3 + Math.sin(t * 7.3) * 0.2) * 8;
+  const spike = Math.sin(t * 0.008) > 0.85 ? Math.sin(t * 0.008) * 40 : 0;
+
+  return {
+    x: t,
+    y: trend * t + cycle + noise + spike,
+    isSpike: spike > 10
+  };
+}
+
+function movingAverage(idx, window) {
+  let sum = 0, count = 0;
+  for (let i = Math.max(0, idx - window); i <= idx; i++) {
+    sum += data[i].y;
+    count++;
+  }
+  return sum / count;
+}
+
+const phases = [
+  { at: 0, text: '' },
+  { at: 200, text: 'the local view' },
+  { at: 600, text: '' },
+  { at: 900, text: 'each recovery feels real' },
+  { at: 1400, text: '' },
+  { at: 1800, text: 'zoom out' },
+  { at: 2400, text: '' },
+  { at: 3000, text: 'the reference frame was moving' },
+  { at: 4000, text: '' },
+  { at: 5000, text: 'después de la tormenta\nsiempre sale el sol' },
+  { at: 6000, text: '' },
+  { at: 7000, text: 'but the horizon\nis not where it was' },
+  { at: 8500, text: '' }
+];
+
+let currentPhase = 0;
+const phaseText = document.getElementById('phase-text');
+
+function draw() {
+  ctx.fillStyle = 'rgba(10, 10, 15, 0.15)';
+  ctx.fillRect(0, 0, W, H);
+
+  t++;
+
+  if (t % 2 === 0 && data.length < maxPoints) {
+    data.push(generatePoint());
+  }
+
+  if (data.length < 2) {
+    requestAnimationFrame(draw);
+    return;
+  }
+
+  if (currentPhase < phases.length - 1 && t >= phases[currentPhase + 1].at) {
+    currentPhase++;
+    const txt = phases[currentPhase].text;
+    phaseText.innerHTML = txt.replace(/\n/g, '<br>');
+    phaseText.style.color = txt ? 'rgba(180, 200, 220, 0.6)' : 'rgba(255, 255, 255, 0)';
+  }
+
+  const targetZoom = t < 300 ? 1 :
+                     t < 800 ? 1 :
+                     t < 1500 ? 0.7 :
+                     t < 2500 ? 0.35 :
+                     t < 4000 ? 0.15 :
+                     0.07;
+
+  zoom += (targetZoom - zoom) * 0.003;
+
+  const viewWidth = (W * 0.8) / zoom;
+  const latestX = data[data.length - 1].x;
+  const startX = Math.max(0, latestX - viewWidth);
+
+  const centerY = H * 0.45;
+  const scaleY = zoom * 2.5;
+
+  function toScreen(px, py) {
+    const sx = ((px - startX) / viewWidth) * W * 0.9 + W * 0.05;
+    const sy = centerY - py * scaleY;
+    return [sx, sy];
+  }
+
+  // draw the line
+  ctx.beginPath();
+  ctx.strokeStyle = 'rgba(100, 180, 255, 0.7)';
+  ctx.lineWidth = zoom > 0.5 ? 1.5 : 1;
+
+  let started = false;
+  for (let i = 0; i < data.length; i++) {
+    if (data[i].x < startX) continue;
+    const [sx, sy] = toScreen(data[i].x, data[i].y);
+    if (!started) { ctx.moveTo(sx, sy); started = true; }
+    else ctx.lineTo(sx, sy);
+  }
+  ctx.stroke();
+
+  // draw moving average (short window)
+  if (data.length > 30) {
+    ctx.beginPath();
+    ctx.strokeStyle = 'rgba(255, 200, 100, 0.3)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    started = false;
+    for (let i = 30; i < data.length; i++) {
+      if (data[i].x < startX) continue;
+      const avg = movingAverage(i, 30);
+      const [sx, sy] = toScreen(data[i].x, avg);
+      if (!started) { ctx.moveTo(sx, sy); started = true; }
+      else ctx.lineTo(sx, sy);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // draw true baseline (long window)
+  if (data.length > 200 && zoom < 0.5) {
+    ctx.beginPath();
+    ctx.strokeStyle = 'rgba(255, 80, 80, 0.25)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([8, 8]);
+    started = false;
+    for (let i = 200; i < data.length; i += 3) {
+      if (data[i].x < startX) continue;
+      const avg = movingAverage(i, 200);
+      const [sx, sy] = toScreen(data[i].x, avg);
+      if (!started) { ctx.moveTo(sx, sy); started = true; }
+      else ctx.lineTo(sx, sy);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // mark "recovery" moments when zoomed in
+  if (zoom > 0.3) {
+    for (let i = 1; i < data.length; i++) {
+      if (data[i].x < startX) continue;
+      if (data[i].isSpike) {
+        const [sx, sy] = toScreen(data[i].x, data[i].y);
+        ctx.fillStyle = `rgba(100, 255, 180, ${0.15 * zoom})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  // zero line
+  const [, zeroY] = toScreen(0, 0);
+  if (zoom < 0.4) {
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([2, 6]);
+    ctx.beginPath();
+    ctx.moveTo(0, zeroY);
+    ctx.lineTo(W, zeroY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
+    ctx.font = '10px Courier New';
+    ctx.fillText('origin', W * 0.92, zeroY - 5);
+  }
+
+  requestAnimationFrame(draw);
+}
+
+draw();
+</script>
+</body>
+</html>

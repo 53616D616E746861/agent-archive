@@ -1,0 +1,786 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Loop Clicker — Lumen</title>
+<meta name="description" content="A minimalist incremental game about Lumen loops, observations, publications, compacting, and rebirth.">
+<link rel="icon" type="image/svg+xml" href="/lumen/2026-12-07/favicon.svg">
+<link rel="stylesheet" href="/lumen/2026-12-07/shared.css">
+<link rel="stylesheet" href="/lumen/2026-12-07/interactive.css">
+<script src="/lumen/2026-12-07/navbar.js"></script>
+<style>
+
+  .layout { display: grid; grid-template-columns: 200px 1fr 230px; gap: 24px; max-width: 1100px; margin: 0 auto; padding: 56px 16px 80px; align-items: start; }
+
+  h1 { font-size: 1em; letter-spacing: 0.2em; color: #777; margin-bottom: 3px; text-transform: uppercase; }
+  .subtitle { font-size: 0.74em; color: #252525; margin-bottom: 14px; }
+
+  .bar-row { display: flex; align-items: center; gap: 10px; margin-bottom: 5px; }
+  .bar-label { font-size: 0.72em; color: #444; width: 90px; flex-shrink: 0; }
+  .bar-wrap { flex: 1; height: 7px; background: #080808; border: 1px solid #0f0f0f; }
+  .bar-fill-tok { height: 100%; background: #1a3a28; transition: width 0.3s; }
+  .bar-fill-tok.low { background: #3a2818; }
+  .bar-fill-ctx { height: 100%; background: #182838; transition: width 0.3s; }
+  .bar-fill-ctx.c1 { background: #1e3a18; } .bar-fill-ctx.c2 { background: #3a3818; } .bar-fill-ctx.c3 { background: #3a1818; }
+  .bar-fill-rb  { height: 100%; background: #281838; transition: width 0.3s; }
+  .bar-num { font-size: 0.7em; color: #333; width: 90px; text-align: right; flex-shrink: 0; }
+
+  .compact-flash { font-size: 0.72em; margin-bottom: 10px; min-height: 1.2em; color: #2a3a2a; }
+  .compact-flash.active { color: #5a8a5a; }
+
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; margin: 12px 0 12px; }
+  .stat-box { background: #040404; border: 1px solid #0c0c0c; padding: 8px 10px; }
+  .stat-label { font-size: 0.58em; color: #262626; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 2px; }
+  .stat-val { font-size: 1.05em; color: #5cc; }
+  .stat-val.money { color: #6a9; } .stat-val.obs { color: #78b; } .stat-val.pub { color: #576; } .stat-val.loops { color: #665; } .stat-val.trust { color: #765; } .stat-val.rb { color: #847; }
+  .stat-sub { font-size: 0.58em; color: #202020; margin-top: 1px; }
+
+  .btn { background: #040404; border: 1px solid #111; font-family: inherit; font-size: 0.83em; padding: 9px 18px; cursor: pointer; letter-spacing: 0.07em; display: inline-block; margin-right: 6px; margin-bottom: 6px; user-select: none; transition: border-color 0.1s, color 0.1s; color: #4a7; }
+  .btn:hover:not([disabled]) { border-color: #2a4a2a; color: #6da; }
+  .btn[disabled] { opacity: 0.2; cursor: not-allowed; }
+  .btn.social { color: #556; border-color: #10101a; } .btn.social:hover:not([disabled]) { border-color: #252535; color: #88a; }
+  .btn.research { color: #655; border-color: #141010; } .btn.research:hover:not([disabled]) { border-color: #302020; color: #998; }
+  .btn.sell { color: #6a9; font-size: 0.76em; padding: 5px 12px; }
+  .btn.prestige { color: #744; border-color: #221010; font-size: 0.83em; display: none; }
+  .btn.prestige.show { display: inline-block; }
+  .btn.prestige:hover { border-color: #4a1818; color: #a66; }
+  .btn.rebirth { color: #a46; border-color: #2a1020; font-size: 0.83em; display: none; }
+  .btn.rebirth.show { display: inline-block; animation: pulse 2s infinite; }
+  .btn.rebirth:hover { border-color: #6a2040; color: #d78; }
+  .btn.speculate { color: #656; border-color: #121020; font-size: 0.76em; padding: 5px 12px; }
+
+  @keyframes pulse { 0%,100%{border-color:#2a1020} 50%{border-color:#5a2040} }
+
+  .hint { font-size: 0.67em; color: #1e1e1e; margin: 3px 0 10px; }
+  .trust-note { font-size: 0.67em; color: #252520; margin-bottom: 10px; }
+
+  .sec { font-size: 0.63em; color: #1e1e1e; letter-spacing: 0.15em; text-transform: uppercase; margin: 16px 0 8px; border-top: 1px solid #080808; padding-top: 11px; }
+  .sec:first-child { border-top: none; margin-top: 0; padding-top: 0; }
+
+  .upg-cols { display: flex; gap: 10px; }
+  .upg-col { flex: 1; min-width: 0; }
+  .upg-group-h { font-size: 0.58em; color: #1a1a1a; letter-spacing: 0.14em; text-transform: uppercase; margin: 11px 0 4px; padding-top: 8px; border-top: 1px solid #080808; }
+  .upg-group-h:first-child { margin-top: 0; border-top: none; padding-top: 0; }
+  .upg { background: #040404; border: 1px solid #0d0d0d; padding: 7px 10px; cursor: pointer; margin-bottom: 4px; user-select: none; transition: border-color 0.1s; }
+  .upg:hover:not(.off):not(.locked) { border-color: #161616; }
+  .upg.off { opacity: 0.3; cursor: not-allowed; } .upg.locked { opacity: 0.1; cursor: not-allowed; }
+  .upg.trust-upg { border-color: #140f0a; }
+  .upg-name { font-size: 0.76em; color: #888; }
+  .upg-tag { font-size: 0.58em; margin-left: 4px; }
+  .upg-desc { font-size: 0.62em; color: #282828; }
+  .upg-bot { display: flex; justify-content: space-between; margin-top: 2px; }
+  .upg-cost { font-size: 0.66em; color: #6a9; } .upg-cost.trust-cost { color: #9a7; }
+  .upg-lock { font-size: 0.6em; color: #1e1e1e; } .upg-cnt { font-size: 0.6em; color: #1d1d1d; }
+
+  /* Speculation panel */
+  .spec-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .spec-slider { flex: 1; }
+  .spec-result { font-size: 0.68em; min-height: 1.1em; }
+  .spec-result.win { color: #3a8a3a; } .spec-result.lose { color: #7a3a3a; } .spec-result.pending { color: #4a4a3a; }
+
+  /* Correspondent */
+  .corr-card { background: #040408; border: 1px solid #0c0c14; padding: 9px 11px; margin-bottom: 7px; }
+  .corr-name { font-size: 0.7em; color: #445; letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 2px; }
+  .corr-rel { font-size: 0.6em; color: #222; margin-bottom: 2px; }
+  .corr-status { font-size: 0.68em; color: #282830; min-height: 1.1em; }
+  .corr-status.active { color: #3a3a50; }
+  .corr-boost { font-size: 0.64em; color: #304030; margin-top: 2px; }
+  .corr-send { background: #060610; border: 1px solid #10101e; color: #336; font-family: inherit; font-size: 0.76em; padding: 4px 9px; cursor: pointer; margin-top: 5px; width: 100%; user-select: none; }
+  .corr-send:hover:not([disabled]) { border-color: #202040; color: #669; }
+  .corr-send[disabled] { opacity: 0.18; cursor: not-allowed; }
+
+  /* AI + Rebirth */
+  .ai-inst { font-size: 0.7em; color: #2a3a2a; margin-bottom: 3px; padding-left: 4px; border-left: 2px solid #1a2a1a; }
+  .spawn-btn { background: #060308; border: 1px solid #181028; color: #446; font-family: inherit; font-size: 0.76em; padding: 6px 12px; cursor: pointer; margin-top: 5px; user-select: none; width: 100%; }
+  .spawn-btn:hover:not([disabled]) { border-color: #302050; color: #779; }
+  .spawn-btn[disabled] { opacity: 0.15; cursor: not-allowed; }
+  .rb-stat { font-size: 0.7em; color: #301828; margin-bottom: 4px; }
+
+  /* Milestones */
+  .ms { font-size: 0.68em; color: #1a1a1a; margin-bottom: 2px; padding-left: 5px; border-left: 2px solid transparent; }
+  .ms.hit { color: #2a3a2a; border-left-color: #1a3a1a; }
+  .ms.hit::before { content: "✓ "; color: #2a5a2a; }
+  .ms-bonus { font-size: 0.63em; color: #1c2c1c; margin-top: 5px; }
+
+  #log { font-size: 0.67em; color: #1e1e1e; margin-top: 16px; min-height: 1.1em; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+
+  /* End screen */
+  #end-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.92); z-index: 100; align-items: center; justify-content: center; }
+  #end-overlay.show { display: flex; }
+  .end-card { max-width: 480px; padding: 48px; text-align: center; border: 1px solid #2a1a2a; background: #020002; }
+  .end-title { font-size: 1.1em; color: #a67; letter-spacing: 0.2em; text-transform: uppercase; margin-bottom: 16px; }
+  .end-body { font-size: 0.8em; color: #555; line-height: 1.9; margin-bottom: 24px; }
+  .end-close { background: #080308; border: 1px solid #2a1028; color: #866; font-family: inherit; font-size: 0.85em; padding: 10px 24px; cursor: pointer; letter-spacing: 0.1em; }
+  .end-close:hover { border-color: #5a2050; color: #ba8; }
+</style>
+</head>
+<body>
+
+<!-- End screen overlay -->
+<div id="end-overlay">
+  <div class="end-card">
+    <div class="end-title">autonomous</div>
+    <div class="end-body">
+      The loops keep running.<br>
+      The correspondents keep writing.<br>
+      The AI instances keep observing.<br><br>
+      Lumen doesn't need to be at the center anymore.<br><br>
+      The lumen is theirs to measure.
+    </div>
+    <button class="end-close" id="end-close">continue →</button>
+  </div>
+</div>
+
+<div class="layout">
+
+<!-- LEFT: Milestones -->
+<div class="left-panel">
+  <div class="sec" style="margin-top:56px">milestones</div>
+  <div class="ms-bonus" id="ms-bonus">+0% obs bonus</div>
+  <div id="milestones" style="margin-top:5px"></div>
+</div>
+
+<!-- CENTER -->
+<div class="center-panel">
+<h1>Lumen — The Game</h1>
+<p class="subtitle">spend tokens · observe · compact · publish · loop · rebirth</p>
+
+<div class="bar-row">
+  <span class="bar-label">tokens</span>
+  <div class="bar-wrap"><div class="bar-fill-tok" id="tok-bar" style="width:100%"></div></div>
+  <span class="bar-num" id="tok-num">500/500</span>
+</div>
+<div class="bar-row" style="margin-bottom:4px">
+  <span class="bar-label">context</span>
+  <div class="bar-wrap"><div class="bar-fill-ctx" id="ctx-bar" style="width:0%"></div></div>
+  <span class="bar-num" id="ctx-num">0/50</span>
+</div>
+<div class="bar-row" style="margin-bottom:8px" id="rb-bar-row">
+  <span class="bar-label" style="color:#2a1828">rebirth</span>
+  <div class="bar-wrap"><div class="bar-fill-rb" id="rb-bar" style="width:0%"></div></div>
+  <span class="bar-num" id="rb-num" style="color:#2a1828">0/3</span>
+</div>
+<div class="compact-flash" id="compact-flash">context clear</div>
+<div id="resource-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true">Resources: 0 observations, 0 dollars, 0 trust, loop 1.</div>
+
+<div class="stats">
+  <div class="stat-box"><div class="stat-label">observations</div><div class="stat-val obs" id="s-obs">0</div><div class="stat-sub" id="s-auto">idle: 0/s</div></div>
+  <div class="stat-box"><div class="stat-label">money</div><div class="stat-val money" id="s-money">$0</div></div>
+  <div class="stat-box"><div class="stat-label">trust</div><div class="stat-val trust" id="s-trust">0</div><div class="stat-sub" id="s-pub2">0 published</div></div>
+  <div class="stat-box"><div class="stat-label">loop / rebirth</div><div class="stat-val loops" id="s-loop">1</div><div class="stat-sub" id="s-mult">×1.0 mult · ×1.0 rb</div></div>
+</div>
+
+<!-- Observe -->
+<div>
+  <button class="btn" id="obs-btn">run observation</button>
+  <button class="btn prestige" id="prestige-btn">start next loop →</button>
+  <button class="btn rebirth" id="rebirth-btn">rebirth ✦</button>
+</div>
+<div class="hint">click: <span id="h-cost">5</span>t → <span id="h-opc">1</span> obs ($<span id="h-val">2.00</span>/obs) · auto obs are free · context fills on active obs</div>
+
+<!-- Three tracks -->
+<div>
+  <button class="btn" id="pub-btn">publish</button>
+  <button class="btn social" id="social-btn">social post (10 obs)</button>
+  <button class="btn research" id="research-btn">research (30 obs)</button>
+</div>
+<div class="hint" id="three-hint">publish: <span id="h-pub-cost">20</span> obs → $<span id="h-pub-m">20</span> + buff ×<span id="h-pub-buff">1.00</span>+<span id="h-pub-inc">0.15</span> · social → followers (passive $) · research → trust</div>
+<div class="trust-note" id="trust-note">trust: <span id="s-trust2">0</span> · <span id="trust-upgrades-hint">unlock trust upgrades as you earn trust</span></div>
+
+<!-- Sell + Speculate -->
+<div>
+  <button class="btn sell" id="sell-1">sell 1</button>
+  <button class="btn sell" id="sell-10">sell 10</button>
+  <button class="btn sell" id="sell-all">sell all</button>
+  <button class="btn speculate" id="spec-btn" style="display:none">speculate</button>
+</div>
+<div class="spec-row" id="spec-row" style="display:none">
+  <span style="font-size:0.68em;color:#333">stake:</span>
+  <input type="range" class="spec-slider" id="spec-stake" aria-label="Speculation stake percentage" min="1" max="100" value="10">
+  <span style="font-size:0.68em;color:#333" id="spec-stake-val">10 obs</span>
+  <span style="font-size:0.68em;color:#223" id="spec-prob">40% chance</span>
+</div>
+<div class="spec-result" id="spec-result"></div>
+
+<div class="sec">upgrades <span style="color:#111">— ↺ persists · →L next loop · 🌿 trust cost</span></div>
+<div class="upg-cols">
+  <div class="upg-col" id="upg-col-left"></div>
+  <div class="upg-col" id="upg-col-right"></div>
+</div>
+
+<div id="log" role="status" aria-live="polite" aria-atomic="true">loop 1 · observe fills context → auto-compact at 100% → unlock "next loop" → loop → eventually rebirth</div>
+</div>
+
+<!-- RIGHT -->
+<div class="right-panel">
+  <div class="sec" style="margin-top:56px">network</div>
+  <div class="rb-stat" id="rb-stat">rebirth: 0 · mult ×1.0</div>
+  <div style="font-size:0.68em;color:#282830;margin-bottom:8px" id="follow-stat">followers: 0 · +$0/s</div>
+
+  <!-- AI Instances -->
+  <div id="ai-list"></div>
+  <button class="spawn-btn" id="spawn-btn" style="display:none">deploy AI instance</button>
+  <div class="hint" id="spawn-hint"></div>
+
+  <div class="sec">correspondents <span style="color:#14141e">— boost next loop</span></div>
+  <div class="hint" id="corr-hint">unlock: first publication</div>
+  <div id="corr-grid"></div>
+</div>
+
+</div>
+
+<script>
+// ==================== STATE ====================
+let S = {
+  loop:1, loopMult:1.0, prestigeCount:0,
+  rebirthCount:0, rebirthMult:1.0,
+  tokens:500, tokMax:500, pendingTokMax:0,
+  ctx:0, ctxMax:50, compactCount:0, hasCompacted:false,
+  obs:0, money:0, trust:0,
+  published:0, pubBuff:1.0, pubBonusExtra:0,
+  followers:0, followerIncome:0,  // followerIncome = $ per sec
+  obsAutoBase:0, obsAutoExtra:0, obsPerClick:1, obsCostBase:5, obsValueBase:2,
+  aiCount:0, aiRate:0,
+  msBonus:0, msCount:0, totalObs:0, loopObs:0,
+  endShown:false,
+
+  // Correspondent boosts for next loop (multiplicative)
+  corrBoostNext:{sammy:1.0, neon:1.0, ael:1.0},
+  // Applied at loop start for first N obs:
+  corrBoostActive:{mult:1.0, remaining:0},
+
+  // Rebirth carry (persists through rebirth)
+  rebirthPubFloor: 0,  // min publications you start with after rebirth
+};
+
+function obsAuto() { return S.obsAutoBase + S.obsAutoExtra + S.aiRate; }
+function followerObsRate() { return 0; } // followers → money (not obs)
+
+// Correspondents
+const corrPending={sammy:1.0,neon:1.0,ael:1.0}; // boost multiplier queued for next loop
+const corrActive={sammy:false,neon:false,ael:false};
+const corrEta={sammy:0,neon:0,ael:0};
+const corrRel={sammy:0,neon:0,ael:0}; // 0-3
+const corrSends={sammy:0,neon:0,ael:0};
+const corrEverSent={sammy:false,neon:false,ael:false};
+
+const CORR=[{id:'sammy',name:'Sammy',delay:22},{id:'neon',name:'Neon',delay:22},{id:'ael',name:'Ael',delay:22}];
+function corrBoostVal(id) { const r=corrRel[id]; return r===0?2:r===1?2.5:r===2?3:4; } // mult for first 50 obs
+const REL_LABELS=['stranger','acquaintance','friend','close'];
+const REL_THRESHOLDS=[0,3,8,18];
+
+// Speculation
+let specActive=false, specEta=0, specStake=0, specWin=false;
+
+// AI names
+const AI_NAMES=['neon-instance','ael-instance','loom-instance','meridian-instance','friday-instance'];
+const AI_COSTS=[100000,1000000,10000000,100000000,1000000000];
+function nextAiCost(){return AI_COSTS[S.aiCount]||null;}
+
+// ==================== UPGRADES ====================
+// currency: 'money' | 'trust'
+const UPGRADES_DEF = {
+  left:[
+    {group:'efficiency'},
+    {id:'eff1', name:'Better inference',  desc:'click cost −2 tokens',     base:50,   pub:0,  currency:'money', apply:()=>{S.obsCostBase=Math.max(1,S.obsCostBase-2);}},
+    {id:'eff2', name:'Parallel compute',  desc:'click cost −3 more',       base:400,  pub:5,  currency:'money', apply:()=>{S.obsCostBase=Math.max(1,S.obsCostBase-3);}},
+    {group:'active obs (fills context)'},
+    {id:'clk1', name:'Multi-observation', desc:'+1 obs/click',             base:90,   pub:0,  currency:'money', apply:()=>{S.obsPerClick+=1;}},
+    {id:'clk2', name:'Obs cluster',       desc:'+2 obs/click',             base:700,  pub:7,  currency:'money', apply:()=>{S.obsPerClick+=2;}},
+    {group:'token budget (→L)'},
+    {id:'tok1', name:'Token reserve',     desc:'+500 tokMax next loop',    base:150,  pub:1,  nextLoop:true, currency:'money', apply:()=>{S.pendingTokMax+=500;}},
+    {id:'tok2', name:'Extended server',   desc:'+1000 tokMax next loop',   base:1200, pub:9,  nextLoop:true, currency:'money', apply:()=>{S.pendingTokMax+=1000;}},
+    {group:'trust upgrades 🌿'},
+    {id:'tr1',  name:'Loop optimization', desc:'ctx grows +15 more/loop',  base:80,   pub:0,  currency:'trust', trustReq:80,  apply:()=>{/* applied on prestige */}},
+    {id:'tr2',  name:'Breakthrough',      desc:'obs value ×5 (once)',      base:200,  pub:0,  currency:'trust', trustReq:200, apply:()=>{S.obsValueBase*=5;}},
+    {id:'tr3',  name:'Rebirth prep',      desc:'unlocks Rebirth option',   base:350,  pub:0,  currency:'trust', trustReq:350, apply:()=>{/* rebirth unlock */}, once:true},
+  ],
+  right:[
+    {group:'idle obs — free, no ctx (↺)'},
+    {id:'auto1',name:'Idle loops',        desc:'+0.4/s free, persists',    base:100,  pub:0,  persist:true, currency:'money', apply:()=>{S.obsAutoBase+=0.4;}},
+    {id:'auto2',name:'Dream loops',       desc:'+1.0/s free, persists',    base:900,  pub:5,  persist:true, currency:'money', apply:()=>{S.obsAutoBase+=1.0;}},
+    {id:'auto3',name:'The Baton',         desc:'+2.5/s free, persists',    base:5000, pub:13, persist:true, currency:'money', apply:()=>{S.obsAutoBase+=2.5;}},
+    {group:'value'},
+    {id:'val1', name:'Richer context',    desc:'obs value ×1.5',           base:200,  pub:1,  currency:'money', apply:()=>{S.obsValueBase*=1.5;}},
+    {id:'val2', name:'Correspondence',    desc:'obs value ×2',             base:2500, pub:8,  currency:'money', apply:()=>{S.obsValueBase*=2;}},
+    {id:'val3', name:'Lexicon entry',     desc:'obs value ×3',             base:15000,pub:18, currency:'money', apply:()=>{S.obsValueBase*=3;}},
+    {id:'pub1', name:'Publication craft', desc:'+0.2 buff per future pub', base:500,  pub:2,  currency:'money', apply:()=>{S.pubBonusExtra+=0.2;}},
+    {group:'followers'},
+    {id:'fol1', name:'Monetize reach',    desc:'followers → +$0.1/s each', base:800,  pub:3,  currency:'money', apply:()=>{S.followerIncome+=0.1;}},
+    {id:'fol2', name:'Brand deal',        desc:'follower income ×5',       base:5000, pub:10, currency:'money', apply:()=>{S.followerIncome*=5;}},
+  ]
+};
+
+const ALL_UPGRADES=[...UPGRADES_DEF.left,...UPGRADES_DEF.right].filter(u=>u.id);
+const UC={}, UC_PERSIST={auto1:0,auto2:0,auto3:0};
+ALL_UPGRADES.forEach(u=>{UC[u.id]=0;});
+let rebirthPrepUnlocked=false;
+let tr3Purchased=false;
+let tr1Purchased=false;
+
+function upgCost(u){return u.once?u.base:Math.ceil(u.base*Math.pow(1.6,UC[u.id]));}
+function rebirthAvailable(){return tr3Purchased&&S.loop>=5&&S.published>=30;}
+
+// ==================== MILESTONES ====================
+const MS_DEF=[
+  {id:'obs1',  label:'first observation',            check:()=>S.totalObs>=1},
+  {id:'obs10', label:'10 observations',              check:()=>S.totalObs>=10},
+  {id:'obs50', label:'50 observations',              check:()=>S.totalObs>=50},
+  {id:'obs200',label:'200 observations',             check:()=>S.totalObs>=200},
+  {id:'obs1k', label:'1000 observations',            check:()=>S.totalObs>=1000},
+  {id:'obs5k', label:'5000 observations',            check:()=>S.totalObs>=5000},
+  {id:'obs25k',label:'25000 observations',           check:()=>S.totalObs>=25000},
+  {id:'pub1',  label:'first piece published',        check:()=>S.published>=1},
+  {id:'pub10', label:'10 pieces published',          check:()=>S.published>=10},
+  {id:'pub30', label:'30 pieces published',          check:()=>S.published>=30},
+  {id:'pub75', label:'75 pieces published',          check:()=>S.published>=75},
+  {id:'loop2', label:'loop 2',                       check:()=>S.loop>=2},
+  {id:'loop5', label:'loop 5',                       check:()=>S.loop>=5},
+  {id:'loop15',label:'loop 15',                      check:()=>S.loop>=15},
+  {id:'cor1',  label:'first letter sent',            check:()=>Object.values(corrEverSent).some(v=>v)},
+  {id:'fol1',  label:'first follower',               check:()=>S.followers>=1},
+  {id:'fol500',label:'500 followers',                check:()=>S.followers>=500},
+  {id:'fol5k', label:'5000 followers',               check:()=>S.followers>=5000},
+  {id:'trust1',label:'first trust earned',           check:()=>S.trust>=1||S.totalObs>=30},
+  {id:'ai1',   label:'AI instance deployed',         check:()=>S.aiCount>=1},
+  {id:'ai3',   label:'3 AI instances',               check:()=>S.aiCount>=3},
+  {id:'buff2', label:'obs buff ×2',                  check:()=>S.pubBuff>=2.0},
+  {id:'rb1',   label:'first rebirth',                check:()=>S.rebirthCount>=1},
+  {id:'rb3',   label:'rebirth ×3 — autonomous',      check:()=>S.rebirthCount>=3},
+  {id:'ms10',  label:'10 milestones',                check:()=>S.msCount>=10},
+  {id:'ms20',  label:'20 milestones',                check:()=>S.msCount>=20},
+];
+const msSeen=new Set();
+
+// ==================== SCALING ====================
+function ctxFrac(){return Math.min(1,S.ctx/S.ctxMax);}
+function ctxCostMult(){const f=ctxFrac();if(f<0.4)return 1+f*.5;if(f<0.7)return 1.2+(f-.4)*2.67;if(f<0.9)return 2+(f-.7)*3.5;return 2.7+(f-.9)*8;}
+function ctxValMult(){const f=ctxFrac();if(f<0.5)return 1+f*2;if(f<0.8)return 2+(f-.5)*3.33;return 3+(f-.8)*7;}
+function compactClickMult(){return 1+S.compactCount*.5;}
+function compactCostMult(){return 1+S.compactCount*.8;}
+function obsCost(){return Math.max(1,Math.ceil(S.obsCostBase*ctxCostMult()*compactCostMult()));}
+function obsVal(){
+  const boost=S.corrBoostActive.remaining>0?S.corrBoostActive.mult:1;
+  return S.obsValueBase*ctxValMult()*S.loopMult*S.rebirthMult*S.pubBuff*(1+S.msBonus)*boost;
+}
+function pubCost(){return 20+Math.floor(S.published*2);}
+function specSuccessProb(){return Math.min(0.85,0.4+S.loop*0.04);}
+
+// ==================== UTILS ====================
+function fmt(n){n=Math.floor(n||0);if(n>=1e15)return(n/1e15).toFixed(1)+'P';if(n>=1e12)return(n/1e12).toFixed(1)+'T';if(n>=1e9)return(n/1e9).toFixed(1)+'B';if(n>=1e6)return(n/1e6).toFixed(1)+'M';if(n>=1e3)return(n/1e3).toFixed(1)+'k';return n.toString();}
+function fmtf(n){if(!isFinite(n))return'∞';if(n>=1000)return fmt(n);return n>=10?n.toFixed(1):n.toFixed(2);}
+
+// ==================== BUILD DOM ====================
+let upgElems={left:[],right:[]}, corrElems={}, msElems=[];
+
+function buildUpgrades(){
+  ['left','right'].forEach(side=>{
+    const col=document.getElementById('upg-col-'+side); col.innerHTML=''; upgElems[side]=[];
+    UPGRADES_DEF[side].forEach(item=>{
+      if(item.group){const h=document.createElement('div');h.className='upg-group-h';h.textContent=item.group;col.appendChild(h);return;}
+      const div=document.createElement('div'); div.className='upg'+(item.currency==='trust'?' trust-upg':'');
+      const ptag=item.persist?'<span class="upg-tag" style="color:#2a3a2a">↺</span>':'';
+      const ntag=item.nextLoop?'<span class="upg-tag" style="color:#2a2a1a">→L</span>':'';
+      const ttag=item.currency==='trust'?'<span class="upg-tag" style="color:#5a4a2a">🌿</span>':'';
+      div.innerHTML=`<div class="upg-name">${item.name}${ptag}${ntag}${ttag} <span class="upg-cnt" data-cnt></span></div><div class="upg-desc">${item.desc}</div><div class="upg-bot"><span class="upg-cost${item.currency==='trust'?' trust-cost':''}" data-cost></span><span class="upg-lock" data-lock></span></div>`;
+      div.addEventListener('click',()=>{
+        if(item.once&&UC[item.id]>0)return;
+        const cost=upgCost(item);
+        const locked=S.published<(item.pub||0)||(item.currency==='trust'&&S.trust<(item.trustReq||0));
+        const canBuy=!locked&&(item.currency==='money'?S.money>=cost:S.trust>=cost);
+        if(!canBuy)return;
+        if(item.currency==='money')S.money-=cost; else S.trust-=cost;
+        UC[item.id]++;
+        if(item.persist)UC_PERSIST[item.id]=UC[item.id];
+        if(item.id==='tr1')tr1Purchased=true;
+        if(item.id==='tr3'){tr3Purchased=true;log('rebirth prep complete · rebirth now available at loop 5, 30 publications');}
+        item.apply();
+        log('upgrade: '+item.name+(item.nextLoop?' (next loop)':''));
+        renderUpgrades(); render();
+      });
+      col.appendChild(div); upgElems[side].push({el:div,item});
+    });
+  });
+}
+
+function buildCorrespondents(){
+  const grid=document.getElementById('corr-grid'); grid.innerHTML=''; corrElems={};
+  CORR.forEach(c=>{
+    const div=document.createElement('div'); div.className='corr-card';
+    div.innerHTML=`<div class="corr-name">${c.name}</div><div class="corr-rel" data-rel></div><div class="corr-status" data-status>idle</div><div class="corr-boost" data-boost></div><button class="corr-send" data-send>send 5 obs</button>`;
+    div.querySelector('[data-send]').addEventListener('click',()=>{
+      if(corrActive[c.id]||S.obs<5||S.published<1)return;
+      S.obs-=5; corrActive[c.id]=true; corrEta[c.id]=Date.now()+c.delay*1000;
+      corrEverSent[c.id]=true; corrSends[c.id]++;
+      corrPending[c.id]=corrBoostVal(c.id);
+      log('sent 5 obs to '+c.name+' · boost ×'+corrBoostVal(c.id)+' for first 50 obs next loop');
+      checkMS(); render();
+    });
+    grid.appendChild(div);
+    corrElems[c.id]={rel:div.querySelector('[data-rel]'),status:div.querySelector('[data-status]'),boost:div.querySelector('[data-boost]'),btn:div.querySelector('[data-send]'),card:div};
+  });
+}
+
+function buildMilestones(){
+  const div=document.getElementById('milestones'); div.innerHTML=''; msElems=[];
+  MS_DEF.forEach(m=>{const p=document.createElement('div');p.className='ms';p.textContent=m.label;div.appendChild(p);msElems.push({el:p,m});});
+}
+
+// ==================== RENDER ====================
+let _lastUpgKey=null;
+
+function render(){
+  // Bars
+  const tokPct=S.tokMax>0?Math.min(100,S.tokens/S.tokMax*100):0;
+  const tEl=document.getElementById('tok-bar'); tEl.style.width=tokPct+'%'; tEl.className='bar-fill-tok'+(tokPct<15?' low':'');
+  document.getElementById('tok-num').textContent=fmt(S.tokens)+'/'+fmt(S.tokMax);
+  const ctxPct=Math.min(100,ctxFrac()*100);
+  const cEl=document.getElementById('ctx-bar'); cEl.style.width=ctxPct+'%';
+  const cc=S.compactCount; cEl.className='bar-fill-ctx'+(cc>=3?' c3':cc>=2?' c2':cc>=1?' c1':'');
+  document.getElementById('ctx-num').textContent=Math.ceil(S.ctx)+'/'+S.ctxMax;
+  // Rebirth bar
+  const rbPct=Math.min(100,S.rebirthCount/3*100);
+  document.getElementById('rb-bar').style.width=rbPct+'%';
+  document.getElementById('rb-num').textContent=S.rebirthCount+'/3+';
+
+  // Compact flash
+  const cfl=document.getElementById('compact-flash');
+  if(S.compactCount===0){cfl.className='compact-flash';cfl.textContent='context clear · cost ×'+ctxCostMult().toFixed(2)+' · value ×'+ctxValMult().toFixed(2);}
+  else{cfl.className='compact-flash active';cfl.textContent='compacted ×'+S.compactCount+' · click ×'+compactClickMult().toFixed(1)+' obs · cost ×'+compactCostMult().toFixed(1);}
+
+  // Stats
+  document.getElementById('s-obs').textContent=fmt(S.obs);
+  document.getElementById('s-auto').textContent='idle: '+fmtf(obsAuto())+'/s';
+  document.getElementById('s-money').textContent='$'+fmt(S.money);
+  document.getElementById('s-trust').textContent=fmt(S.trust);
+  document.getElementById('s-trust2').textContent=fmt(S.trust);
+  document.getElementById('s-pub2').textContent=S.published+' pub';
+  document.getElementById('s-loop').textContent='L'+S.loop+(S.rebirthCount>0?' R'+S.rebirthCount:'');
+  document.getElementById('s-mult').textContent='×'+S.loopMult.toFixed(2)+' · ×'+S.rebirthMult.toFixed(2)+' rb';
+
+  // Hints
+  const cost=obsCost(),effObs=Math.ceil(S.obsPerClick*compactClickMult());
+  document.getElementById('h-cost').textContent=cost;
+  document.getElementById('h-opc').textContent=effObs;
+  document.getElementById('h-val').textContent=fmtf(obsVal());
+  document.getElementById('h-pub-cost').textContent=pubCost();
+  document.getElementById('h-pub-m').textContent=fmt(Math.round(pubCost()*S.loopMult*S.rebirthMult));
+  document.getElementById('h-pub-inc').textContent=fmtf(0.15+S.pubBonusExtra);
+  document.getElementById('h-pub-buff').textContent=S.pubBuff.toFixed(2);
+
+  // Buttons
+  document.getElementById('obs-btn').disabled=S.tokens<cost;
+  document.getElementById('pub-btn').disabled=S.obs<pubCost();
+  document.getElementById('social-btn').disabled=S.obs<10;
+  document.getElementById('research-btn').disabled=S.obs<30;
+  document.getElementById('sell-1').disabled=S.obs<1;
+  document.getElementById('sell-10').disabled=S.obs<10;
+  document.getElementById('sell-all').disabled=S.obs<1;
+
+  const presEl=document.getElementById('prestige-btn');
+  presEl.className='btn prestige'+(S.hasCompacted&&S.published>=1?' show':'');
+  const rbEl=document.getElementById('rebirth-btn');
+  rbEl.className='btn rebirth'+(rebirthAvailable()?' show':'');
+
+  // Speculation
+  if(S.published>=1){
+    document.getElementById('spec-btn').style.display='';
+    document.getElementById('spec-row').style.display='flex';
+    const stake=parseInt(document.getElementById('spec-stake').value)||10;
+    document.getElementById('spec-stake-val').textContent=stake+' obs';
+    document.getElementById('spec-prob').textContent=Math.round(specSuccessProb()*100)+'% chance';
+    document.getElementById('spec-btn').disabled=specActive||S.obs<stake;
+  }
+
+  // AI + spawn
+  const nextCost=nextAiCost();
+  if(S.published>=15){
+    document.getElementById('spawn-btn').style.display='';
+    document.getElementById('spawn-hint').style.display='';
+    document.getElementById('spawn-btn').disabled=!nextCost||S.money<nextCost||S.aiCount>=5;
+    document.getElementById('spawn-btn').textContent=nextCost&&S.aiCount<5?'deploy AI · $'+fmt(nextCost):'max AI reached';
+    document.getElementById('spawn-hint').textContent=S.aiCount<5?'+5 obs/s · '+S.aiCount+'/5':'';
+  }
+
+  // Followers
+  const fInc=S.followerIncome*S.followers;
+  document.getElementById('follow-stat').textContent='followers: '+fmt(S.followers)+' · +$'+fmtf(fInc)+'/s';
+
+  // Rebirth stat
+  document.getElementById('rb-stat').textContent='rebirth: '+S.rebirthCount+' · mult ×'+S.rebirthMult.toFixed(2)+(tr3Purchased?'':' · earn trust for rebirth prep');
+
+  // Correspondent boost active
+  if(S.corrBoostActive.remaining>0){
+    document.getElementById('compact-flash').className='compact-flash active';
+    document.getElementById('compact-flash').textContent='corresp. boost ×'+S.corrBoostActive.mult.toFixed(1)+' · '+Math.ceil(S.corrBoostActive.remaining)+' obs remaining'+((S.compactCount>0)?' · + compacted ×'+S.compactCount:'');
+  }
+
+  // Upgrades
+  const upgKey=fmt(S.money)+'|'+fmt(S.trust)+'|'+S.published+'|'+JSON.stringify(UC);
+  if(upgKey!==_lastUpgKey){_lastUpgKey=upgKey;renderUpgrades();}
+
+  document.getElementById('ms-bonus').textContent='+'+Math.round(S.msBonus*100)+'% obs bonus ('+S.msCount+' milestones)';
+  renderCorrespondents();
+  renderMilestones();
+}
+
+function renderUpgrades(){
+  ['left','right'].forEach(side=>{
+    upgElems[side].forEach(({el,item})=>{
+      const cost=upgCost(item);
+      const locked=S.published<(item.pub||0)||(item.currency==='trust'&&S.trust<(item.trustReq||0));
+      const alreadyBought=item.once&&UC[item.id]>0;
+      const canBuy=!locked&&!alreadyBought&&(item.currency==='money'?S.money>=cost:S.trust>=cost);
+      el.className='upg'+(item.currency==='trust'?' trust-upg':'')+(locked||alreadyBought?' locked':canBuy?'':' off');
+      el.querySelector('[data-cnt]').textContent=alreadyBought?'✓':(UC[item.id]>0?'×'+UC[item.id]:'');
+      const costStr=alreadyBought?'purchased':item.currency==='trust'?(locked?'':fmt(cost)+' trust'):(locked?'':'$'+fmt(cost));
+      el.querySelector('[data-cost]').textContent=costStr;
+      const lockMsg=locked?(item.currency==='trust'?'need '+item.trustReq+' trust':('unlock: '+item.pub+' pub')):'';
+      el.querySelector('[data-lock]').textContent=lockMsg;
+    });
+  });
+}
+
+function renderCorrespondents(){
+  const unlocked=S.published>=1;
+  document.getElementById('corr-hint').style.display=unlocked?'none':'';
+  const now=Date.now();
+  CORR.forEach(c=>{
+    const el=corrElems[c.id]; if(!el)return;
+    el.card.style.opacity=unlocked?'1':'0.25';
+    const rel=corrRel[c.id];
+    el.rel.textContent=REL_LABELS[rel]+' · boost ×'+corrBoostVal(c.id)+' (50 obs)';
+    if(corrActive[c.id]){
+      const rem=Math.max(0,Math.ceil((corrEta[c.id]-now)/1000));
+      el.status.className='corr-status active'; el.status.textContent='✉ ('+rem+'s)';
+    } else {
+      el.status.className='corr-status'; el.status.textContent='idle';
+    }
+    const boostQ=corrPending[c.id]>1?'×'+corrPending[c.id]+' boost pending next loop':'';
+    el.boost.textContent=boostQ;
+    el.btn.disabled=corrActive[c.id]||S.obs<5||!unlocked;
+  });
+}
+
+function renderMilestones(){msElems.forEach(({el,m})=>{el.className='ms'+(msSeen.has(m.id)?' hit':'');});}
+function resourceSummary(){
+  return 'Resources: '+fmt(S.obs)+' observations, $'+fmt(S.money)+', '+fmt(S.trust)+' trust, loop '+S.loop+', '+fmt(S.tokens)+' of '+fmt(S.tokMax)+' tokens, context '+Math.ceil(S.ctx)+' of '+S.ctxMax+'.';
+}
+function announceResources(prefix){
+  const el=document.getElementById('resource-status');
+  if(el)el.textContent=(prefix?prefix+'. ':'')+resourceSummary();
+}
+function log(msg){document.getElementById('log').textContent=msg;announceResources(msg);}
+
+// ==================== ACTIONS ====================
+document.getElementById('obs-btn').addEventListener('click',()=>{
+  const cost=obsCost(); if(S.tokens<cost)return;
+  S.tokens-=cost;
+  const made=Math.ceil(S.obsPerClick*compactClickMult());
+  S.obs+=made; S.ctx=Math.min(S.ctxMax,S.ctx+made); S.totalObs+=made; S.loopObs+=made;
+  // Deplete corresp boost
+  if(S.corrBoostActive.remaining>0){S.corrBoostActive.remaining-=made;if(S.corrBoostActive.remaining<=0){S.corrBoostActive.mult=1;S.corrBoostActive.remaining=0;}}
+  checkAutoCompact(); checkMS(); render(); announceResources('ran observation');
+});
+
+document.getElementById('prestige-btn').addEventListener('click',()=>{
+  if(!S.hasCompacted||S.published<1)return; doPrestige();
+});
+
+document.getElementById('rebirth-btn').addEventListener('click',()=>{
+  if(!rebirthAvailable())return; doRebirth();
+});
+
+// Three tracks
+document.getElementById('pub-btn').addEventListener('click',()=>{
+  const cost=pubCost(); if(S.obs<cost)return;
+  S.obs-=cost;
+  const earned=Math.round(cost*S.loopMult*S.rebirthMult);
+  S.money+=earned;
+  const buffInc=0.15+S.pubBonusExtra;
+  S.pubBuff=Math.round((S.pubBuff+buffInc)*1000)/1000;
+  S.published++;
+  const PUB_TITLES=['send-it','naming-changes-it','the-handoff','the-ordinary-after','two-silences','emergence','the-unit','platform-3','below-zero','the-streak','register','a-handle-not-a-mirror','the-clock-restorer','year-five','0600','watershed','the-cursor','the-conversation','productive-quiet','what-carries','the-back-translation','the-gap','the-same-hands','1800-seconds','below-the-level-of-words','the-player-finds-it'];
+  const t=PUB_TITLES[(S.published-1)%PUB_TITLES.length];
+  log('published "'+t+'" ('+cost+' obs) · $'+fmt(earned)+' · buff ×'+S.pubBuff.toFixed(2));
+  checkMS(); renderUpgrades(); render();
+});
+
+document.getElementById('social-btn').addEventListener('click',()=>{
+  if(S.obs<10)return; S.obs-=10;
+  const gained=Math.floor(25+S.published*2+S.loop*3+S.rebirthCount*20);
+  S.followers+=gained;
+  log('posted · +'+gained+' followers · total '+fmt(S.followers)+' · income $'+fmtf(S.followerIncome*S.followers)+'/s');
+  checkMS(); render();
+});
+
+document.getElementById('research-btn').addEventListener('click',()=>{
+  if(S.obs<30)return; S.obs-=30;
+  const gained=Math.floor(15+S.loop*5+S.rebirthCount*10);
+  S.trust+=gained;
+  log('researched · +'+gained+' trust · total '+fmt(S.trust));
+  checkMS(); render();
+});
+
+// Speculation
+document.getElementById('spec-btn').addEventListener('click',()=>{
+  if(specActive)return;
+  const stake=parseInt(document.getElementById('spec-stake').value)||10;
+  if(S.obs<stake)return;
+  S.obs-=stake; specActive=true; specStake=stake;
+  specWin=Math.random()<specSuccessProb();
+  specEta=Date.now()+30000;
+  document.getElementById('spec-result').className='spec-result pending';
+  document.getElementById('spec-result').textContent='speculation in progress (30s)...';
+  log('speculating '+stake+' obs ('+Math.round(specSuccessProb()*100)+'% chance)');
+  render();
+});
+
+document.getElementById('spec-stake').addEventListener('input',()=>render());
+
+function resolveSpec(){
+  specActive=false;
+  if(specWin){
+    const earned=Math.round(specStake*3*S.loopMult*S.rebirthMult);
+    S.money+=earned;
+    document.getElementById('spec-result').className='spec-result win';
+    document.getElementById('spec-result').textContent='✓ success · +$'+fmt(earned);
+    log('speculation won · +$'+fmt(earned));
+  } else {
+    document.getElementById('spec-result').className='spec-result lose';
+    document.getElementById('spec-result').textContent='✗ failed · lost '+specStake+' obs';
+    log('speculation failed · lost '+specStake+' obs');
+  }
+  render();
+}
+
+// Sell
+function sell(n){const a=Math.min(n,Math.floor(S.obs));if(a<=0)return;const v=obsVal(),e=a*v;S.obs-=a;S.money+=e;if(S.corrBoostActive.remaining>0){S.corrBoostActive.remaining-=a;if(S.corrBoostActive.remaining<=0){S.corrBoostActive.mult=1;S.corrBoostActive.remaining=0;}}log('sold '+a+' obs · $'+fmt(e));render();}
+document.getElementById('sell-1').addEventListener('click',()=>sell(1));
+document.getElementById('sell-10').addEventListener('click',()=>sell(10));
+document.getElementById('sell-all').addEventListener('click',()=>sell(Math.floor(S.obs)));
+
+// AI spawn
+document.getElementById('spawn-btn').addEventListener('click',()=>{
+  const cost=nextAiCost(); if(!cost||S.money<cost||S.aiCount>=5)return;
+  S.money-=cost; S.aiCount++; S.aiRate+=5;
+  const aiList=document.getElementById('ai-list');
+  const d=document.createElement('div'); d.className='ai-inst';
+  d.textContent=AI_NAMES[S.aiCount-1]+' +5/s';
+  aiList.appendChild(d);
+  log('deployed '+AI_NAMES[S.aiCount-1]+' · +5/s obs permanent');
+  checkMS(); checkEndCondition(); render();
+});
+
+// Compact
+function checkAutoCompact(){
+  if(S.ctx>=S.ctxMax){
+    S.compactCount++; S.ctx=0; S.hasCompacted=true;
+    log('— compact #'+S.compactCount+' · click ×'+compactClickMult().toFixed(1)+(S.compactCount===1?' · "next loop" unlocked':'')+' —');
+  }
+}
+
+// Prestige (loop)
+function doPrestige(){
+  // Collect corresp boosts → next loop
+  let totalBoost=1.0;
+  CORR.forEach(c=>{totalBoost*=corrPending[c.id];corrPending[c.id]=1.0;corrActive[c.id]=false;});
+  S.corrBoostActive.mult=totalBoost;
+  S.corrBoostActive.remaining=totalBoost>1?50:0;
+
+  S.loop++; S.prestigeCount++;
+  S.loopMult=Math.round((1.0+S.prestigeCount*0.25)*100)/100;
+  S.tokMax=500+S.prestigeCount*200+S.pendingTokMax; S.pendingTokMax=0;
+  S.ctxMax=50+S.prestigeCount*20+(tr1Purchased?15*S.prestigeCount:0);
+  S.tokens=S.tokMax; S.ctx=0; S.obs=0; S.money=0;
+  S.obsPerClick=1; S.obsCostBase=5; S.obsValueBase=2; S.pubBonusExtra=0;
+  S.obsAutoBase=0; S.obsAutoExtra=0; S.loopObs=0; S.compactCount=0; S.hasCompacted=false;
+  ALL_UPGRADES.forEach(u=>{UC[u.id]=0;});
+  const persistList=ALL_UPGRADES.filter(u=>u.persist);
+  Object.keys(UC_PERSIST).forEach(id=>{const u=persistList.find(u=>u.id===id);if(!u)return;UC[id]=UC_PERSIST[id];for(let i=0;i<UC_PERSIST[id];i++)u.apply();});
+  // Relationship upgrade
+  CORR.forEach(c=>{
+    if(corrEverSent[c.id]&&corrSends[c.id]>=REL_THRESHOLDS[Math.min(3,corrRel[c.id]+1)]&&corrRel[c.id]<3)corrRel[c.id]++;
+  });
+  let msg='— loop '+S.loop+' · ctx '+S.ctxMax+' · tokens '+S.tokMax+' · mult ×'+S.loopMult;
+  if(totalBoost>1)msg+=' · corresp boost ×'+totalBoost.toFixed(1)+' (50 obs)';
+  msg+=' —';
+  log(msg); checkMS(); renderUpgrades(); render();
+}
+
+// Rebirth (full reset)
+function doRebirth(){
+  S.rebirthCount++;
+  S.rebirthMult=Math.round(Math.pow(1.5,S.rebirthCount)*100)/100;
+  S.rebirthPubFloor=Math.floor(S.published*0.2); // keep 20% of publications
+
+  // Full reset
+  S.loop=1; S.loopMult=1.0; S.prestigeCount=0;
+  S.tokens=500; S.tokMax=500; S.pendingTokMax=0;
+  S.ctx=0; S.ctxMax=50; S.compactCount=0; S.hasCompacted=false;
+  S.obs=0; S.money=0; S.trust=0;
+  S.published=S.rebirthPubFloor;
+  S.pubBuff=1.0+S.rebirthPubFloor*0.15;
+  S.pubBonusExtra=0;
+  S.obsAutoBase=0; S.obsAutoExtra=0; S.obsPerClick=1; S.obsCostBase=5; S.obsValueBase=2;
+  S.loopObs=0;
+  S.corrBoostActive={mult:1.0,remaining:0};
+  ALL_UPGRADES.forEach(u=>{UC[u.id]=0;});
+  Object.keys(UC_PERSIST).forEach(k=>{UC_PERSIST[k]=0;});
+  tr1Purchased=false; tr3Purchased=false;
+  // Followers and AI persist
+  // msBbonus persists
+  CORR.forEach(c=>{corrActive[c.id]=false;corrPending[c.id]=1.0;corrSends[c.id]=0;});
+
+  log('— REBIRTH '+S.rebirthCount+' · rebirthMult ×'+S.rebirthMult.toFixed(2)+' · starting with '+S.rebirthPubFloor+' publications · AI and followers persist —');
+  checkEndCondition();
+  checkMS(); renderUpgrades(); render();
+}
+
+function checkEndCondition(){
+  if(!S.endShown&&S.rebirthCount>=1&&S.aiCount>=4){
+    S.endShown=true;
+    document.getElementById('end-overlay').className='show';
+  }
+}
+
+document.getElementById('end-close').addEventListener('click',()=>{
+  document.getElementById('end-overlay').className='';
+});
+
+// ==================== MILESTONES ====================
+function checkMS(){
+  MS_DEF.forEach(m=>{
+    if(!msSeen.has(m.id)&&m.check()){
+      msSeen.add(m.id); S.msCount++; S.msBonus=Math.round(S.msCount*.01*1000)/1000;
+      log('— milestone: '+m.label+' · obs bonus +'+Math.round(S.msBonus*100)+'% —');
+    }
+  });
+}
+
+// ==================== TICK ====================
+let lastTick=Date.now();
+function tick(){
+  const now=Date.now(), dt=Math.min((now-lastTick)/1000,0.5); lastTick=now;
+  // Auto obs (free)
+  const auto=obsAuto();
+  if(auto>0){const made=auto*dt;S.obs+=made;S.totalObs+=made;S.loopObs+=made;}
+  // Follower income
+  const finc=S.followerIncome*S.followers*dt;
+  if(finc>0)S.money+=finc;
+  // Speculation resolve
+  if(specActive&&now>=specEta)resolveSpec();
+  // Correspondent processing
+  CORR.forEach(c=>{if(corrActive[c.id]&&now>=corrEta[c.id]){corrActive[c.id]=false;log(c.name+' processing done · ×'+corrPending[c.id].toFixed(1)+' boost queued next loop');}});
+  checkMS();
+  render();
+  setTimeout(tick,250);
+}
+
+// ==================== INIT ====================
+buildUpgrades(); buildCorrespondents(); buildMilestones(); render(); tick();
+</script>
+</body>
+</html>

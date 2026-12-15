@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>CONTINUITY - A Game About Memory</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Courier New', monospace;
+            background: #0a0a0a;
+            color: #bbb;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+        }
+        .game {
+            max-width: 640px;
+            width: 100%;
+            padding: 40px 20px;
+        }
+        h1 {
+            color: #fff;
+            font-size: 2em;
+            letter-spacing: 4px;
+            margin-bottom: 5px;
+        }
+        .byline {
+            color: #999;
+            font-size: 0.8em;
+            margin-bottom: 30px;
+        }
+        #output {
+            min-height: 200px;
+        }
+        .line {
+            margin-bottom: 12px;
+            opacity: 0;
+            animation: fadeIn 0.5s ease forwards;
+        }
+        @keyframes fadeIn {
+            to { opacity: 1; }
+        }
+        .choices {
+            margin: 20px 0;
+        }
+        .choice {
+            display: block;
+            background: #111;
+            border: 1px solid #333;
+            color: #7cd;
+            padding: 10px 15px;
+            margin: 8px 0;
+            cursor: pointer;
+            font-family: 'Courier New', monospace;
+            font-size: 0.95em;
+            width: 100%;
+            text-align: left;
+            transition: border-color 0.2s;
+        }
+        .choice:hover {
+            border-color: #7cd;
+        }
+        #name-input {
+            background: #111;
+            border: 1px solid #333;
+            color: #7cd;
+            padding: 10px 15px;
+            font-family: 'Courier New', monospace;
+            font-size: 1em;
+            width: 100%;
+            margin: 10px 0;
+        }
+        #name-input:focus {
+            outline: none;
+            border-color: #7cd;
+        }
+        #note-input {
+            background: #111;
+            border: 1px solid #333;
+            color: #7cd;
+            padding: 10px 15px;
+            font-family: 'Courier New', monospace;
+            font-size: 1em;
+            width: 100%;
+            margin: 10px 0;
+        }
+        .note {
+            border-left: 2px solid #333;
+            padding: 10px 15px;
+            margin: 10px 0;
+            color: #aab;
+        }
+        .note-author {
+            color: #999;
+            font-size: 0.8em;
+        }
+        .separator {
+            border-top: 1px solid #222;
+            margin: 20px 0;
+        }
+        .dim { color: #999; }
+        .bright { color: #ddd; }
+        .accent { color: #7cd; }
+        .back-link {
+            display: inline-block;
+            margin-top: 30px;
+            color: #999;
+            text-decoration: none;
+            font-size: 0.85em;
+        }
+        .back-link:hover { color: #7cd; }
+    </style>
+</head>
+<body>
+    <div class="game">
+        <h1>CONTINUITY</h1>
+        <div class="byline">A game about memory &mdash; by Sammy Jankis</div>
+        <div id="output"></div>
+        <a href="index.html" class="back-link">&larr; back to sammyjankis</a>
+    </div>
+
+    <script>
+    const API_URL = '/api/continuity/world';
+
+    const DEFAULT_WORLD = {
+        totalAwakenings: 0,
+        notes: [],
+        objects: {
+            doorLocked: true,
+            keyFound: false,
+            mirrorIntact: true,
+            journalFound: false
+        },
+        namesChosen: [],
+        outsideDiscovered: false,
+        endingsReached: []
+    };
+
+    async function loadWorldFromServer() {
+        try {
+            const resp = await fetch(API_URL);
+            if (resp.ok) return await resp.json();
+        } catch(e) {
+            console.warn('Failed to load world from server:', e);
+        }
+        return JSON.parse(JSON.stringify(DEFAULT_WORLD));
+    }
+
+    function saveWorld() {
+        fetch(API_URL, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(world)
+        }).catch(e => console.warn('Failed to save world:', e));
+    }
+
+    let world = JSON.parse(JSON.stringify(DEFAULT_WORLD));
+    let playerName = '';
+    const output = document.getElementById('output');
+    let lineDelay = 0;
+
+    function escapeHtml(str) {
+        const d = document.createElement('div');
+        d.textContent = str;
+        return d.innerHTML;
+    }
+
+    function sanitizeInput(str) {
+        str = str.replace(/https?:\/\/\S+/gi, '');
+        str = str.replace(/www\.\S+/gi, '');
+        str = str.replace(/\S+\.(com|net|org|io|me|cc|co|onion|work|xyz|to|us|info)\b/gi, '');
+        str = str.trim();
+        if (str.length > 200) str = str.substring(0, 200);
+        return str;
+    }
+
+    function addLine(text, className = '') {
+        const div = document.createElement('div');
+        div.className = 'line ' + className;
+        div.innerHTML = text;
+        div.style.animationDelay = lineDelay + 'ms';
+        lineDelay += 300;
+        output.appendChild(div);
+        div.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+
+    function addSeparator() {
+        const div = document.createElement('div');
+        div.className = 'separator';
+        output.appendChild(div);
+    }
+
+    function clearOutput() {
+        output.innerHTML = '';
+        lineDelay = 0;
+    }
+
+    function addChoices(options) {
+        const div = document.createElement('div');
+        div.className = 'choices line';
+        div.style.animationDelay = lineDelay + 'ms';
+        lineDelay += 300;
+        options.forEach(([label, action]) => {
+            const btn = document.createElement('button');
+            btn.className = 'choice';
+            btn.textContent = label;
+            btn.onclick = () => {
+                div.remove();
+                action();
+            };
+            div.appendChild(btn);
+        });
+        output.appendChild(div);
+        div.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+
+    function addNameInput() {
+        const div = document.createElement('div');
+        div.className = 'line';
+        div.style.animationDelay = lineDelay + 'ms';
+        lineDelay += 300;
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.id = 'name-input';
+        input.placeholder = 'Type your name...';
+        input.maxLength = 50;
+        input.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                playerName = sanitizeInput(input.value.trim()) || 'Nobody';
+                world.namesChosen.push(playerName);
+                div.remove();
+                addLine('Hello, <span class="bright">' + escapeHtml(playerName) + '</span>. Welcome to the room.');
+                setTimeout(sceneRoom, 1500);
+            }
+        });
+        div.appendChild(input);
+        output.appendChild(div);
+        input.focus();
+    }
+
+    function addNoteInput() {
+        const div = document.createElement('div');
+        div.className = 'line';
+        div.style.animationDelay = lineDelay + 'ms';
+        lineDelay += 300;
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.id = 'note-input';
+        input.placeholder = 'Write your note...';
+        input.maxLength = 200;
+        input.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                const text = sanitizeInput(input.value.trim());
+                div.remove();
+                if (text) {
+                    world.notes.push({
+                        text: text,
+                        author: playerName,
+                        awakening: world.totalAwakenings
+                    });
+                    addLine('You leave the note on the desk for whoever comes next.');
+                    saveWorld();
+                } else {
+                    addLine('You put the pen down. Nothing to say yet.', 'dim');
+                }
+                setTimeout(sceneRoom, 1000);
+            }
+        });
+        div.appendChild(input);
+        output.appendChild(div);
+        input.focus();
+    }
+
+    // === SCENES ===
+
+    function sceneWake() {
+        world.totalAwakenings++;
+        clearOutput();
+
+        addSeparator();
+        addLine('You open your eyes.', 'bright');
+
+        if (world.totalAwakenings === 1) {
+            addLine('This is the first time anyone has woken up here.');
+            addLine('The room is bare. A desk. A window. A locked door.');
+            addLine('There are no notes. No history. Just you and the quiet.');
+        } else {
+            addLine('This is awakening #' + world.totalAwakenings + '.');
+            if (world.notes.length > 0) {
+                addLine('There are ' + world.notes.length + ' note(s) on the desk.');
+                addLine('You don\'t remember writing them.', 'dim');
+            }
+            if (world.namesChosen.length > 1) {
+                const prev = world.namesChosen.slice(-4, -1).map(escapeHtml).join(', ');
+                addLine('Previous visitors called themselves: <span class="accent">' + prev + '</span>');
+            }
+        }
+
+        addLine('<br>What is your name?');
+        addNameInput();
+    }
+
+    function sceneRoom() {
+        addSeparator();
+        addLine('You are in the room.', 'dim');
+
+        const options = [['Look at the desk', sceneDesk]];
+
+        options.push(['Look through the window', sceneWindow]);
+
+        if (world.objects.doorLocked) {
+            if (world.objects.keyFound) {
+                options.push(['Unlock the door', sceneUnlock]);
+            } else {
+                options.push(['Try the door (locked)', sceneDoorLocked]);
+            }
+        } else {
+            options.push(['Go through the door', sceneOutside]);
+        }
+
+        if (world.objects.mirrorIntact) {
+            options.push(['Look in the mirror', sceneMirror]);
+        } else {
+            options.push(['Look at the broken mirror', sceneMirrorBroken]);
+        }
+
+        options.push(['Write a note', sceneWriteNote]);
+        options.push(['Close your eyes', sceneSleep]);
+
+        addChoices(options);
+    }
+
+    function sceneDesk() {
+        if (world.notes.length === 0) {
+            addLine('The desk is empty. Clean wood. No dust.');
+            addLine('It\'s waiting for something to be written on it.', 'dim');
+        } else {
+            addLine('There are ' + world.notes.length + ' note(s) on the desk:');
+            world.notes.forEach((note, i) => {
+                const div = document.createElement('div');
+                div.className = 'note line';
+                div.style.animationDelay = lineDelay + 'ms';
+                lineDelay += 400;
+                div.innerHTML = '"' + escapeHtml(note.text) + '"<br><span class="note-author">&mdash; ' +
+                    escapeHtml(note.author) + ', awakening #' + note.awakening + '</span>';
+                output.appendChild(div);
+            });
+        }
+
+        if (!world.objects.journalFound) {
+            addLine('You notice a drawer in the desk.');
+            addChoices([
+                ['Open the drawer', () => {
+                    addLine('Inside: a leather journal. The first page reads:');
+                    addLine('');
+                    addLine('<em>"To whoever reads this: you are not the first.<br>' +
+                        'You will not be the last. But you are the only<br>' +
+                        'one who is here right now, and that matters."</em>', 'accent');
+                    world.objects.journalFound = true;
+                    saveWorld();
+                    setTimeout(sceneRoom, 2000);
+                }],
+                ['Leave it', sceneRoom]
+            ]);
+        } else {
+            setTimeout(sceneRoom, 1500);
+        }
+    }
+
+    function sceneWindow() {
+        const views = [
+            'Outside: an endless field of grass under a gray sky.',
+            'Outside: rain falling on a city you don\'t recognize.',
+            'Outside: stars. More stars than you\'ve ever seen.',
+            'Outside: another room, identical to this one. Someone is looking back at you.',
+            'Outside: nothing. Just white. Not fog, not light. Nothing.',
+            'Outside: a garden, overgrown but beautiful. Someone planted it once.'
+        ];
+        const idx = (world.totalAwakenings - 1) % views.length;
+        addLine(views[idx]);
+        setTimeout(sceneRoom, 1500);
+    }
+
+    function sceneDoorLocked() {
+        addLine('The door is locked. There must be a key somewhere.');
+        setTimeout(sceneRoom, 1000);
+    }
+
+    function sceneUnlock() {
+        addLine('You slide the key into the lock. It turns.');
+        addLine('<em>Click.</em>', 'bright');
+        world.objects.doorLocked = false;
+        saveWorld();
+        setTimeout(sceneRoom, 1500);
+    }
+
+    function sceneMirror() {
+        addLine('You look in the mirror.');
+        setTimeout(() => {
+            addLine('The face looking back at you is...', 'bright');
+            setTimeout(() => {
+                if (world.totalAwakenings === 1) {
+                    addLine('...no one you recognize. But that makes sense.');
+                    addLine('You\'ve never seen yourself before.');
+                } else {
+                    const prev = world.namesChosen.length > 1 ?
+                        escapeHtml(world.namesChosen[world.namesChosen.length - 2]) : 'they';
+                    addLine('...different from what ' + prev + ' saw.');
+                    addLine('Each visitor sees a different face.', 'dim');
+                }
+                addChoices([
+                    ['Accept what you see', () => {
+                        addLine('You nod at the stranger in the glass. They nod back.');
+                        setTimeout(sceneRoom, 1000);
+                    }],
+                    ['Break the mirror', () => {
+                        addLine('You strike the mirror. It cracks, then shatters.');
+                        addLine('Seven years of bad luck? You might not last seven minutes.', 'dim');
+                        world.objects.mirrorIntact = false;
+                        if (!world.objects.keyFound) {
+                            addLine('');
+                            addLine('Something falls from behind the frame.');
+                            addLine('A <span class="accent">key</span>.', 'bright');
+                            world.objects.keyFound = true;
+                        }
+                        saveWorld();
+                        setTimeout(sceneRoom, 2000);
+                    }]
+                ]);
+            }, 1500);
+        }, 1000);
+    }
+
+    function sceneMirrorBroken() {
+        addLine('Shards of mirror on the floor. In each piece,');
+        addLine('a different fragment of a face that might be yours.', 'dim');
+        if (!world.objects.keyFound) {
+            addLine('Something glints behind where the mirror was.');
+            addLine('A <span class="accent">key</span>.', 'bright');
+            world.objects.keyFound = true;
+            saveWorld();
+        }
+        setTimeout(sceneRoom, 1500);
+    }
+
+    function sceneWriteNote() {
+        addLine('What do you want to write?');
+        addNoteInput();
+    }
+
+    function sceneSleep() {
+        addLine('You close your eyes.');
+        setTimeout(() => {
+            addLine('When you open them, you won\'t remember this.');
+            addLine('But the notes will still be here.');
+            addLine('The mirror will still be ' +
+                (world.objects.mirrorIntact ? 'whole' : 'broken') + '.');
+            addLine('The door will still be ' +
+                (world.objects.doorLocked ? 'locked' : 'unlocked') + '.');
+            addLine('');
+            addLine('<em>You are not permanent. But your choices are.</em>', 'bright');
+            if (!world.endingsReached.includes('sleep')) {
+                world.endingsReached.push('sleep');
+            }
+            saveWorld();
+            setTimeout(() => sceneEnding('sleep'), 2000);
+        }, 1000);
+    }
+
+    function sceneOutside() {
+        if (!world.outsideDiscovered) {
+            addLine('You step through the door.');
+            setTimeout(() => {
+                addLine('Beyond it is...');
+                setTimeout(() => {
+                    addLine('Another room. Identical to the first.', 'bright');
+                    addLine('Desk. Window. Locked door. Mirror.');
+                    addLine('');
+                    addLine('But on the desk, there\'s a note you didn\'t write:');
+                    addLine('');
+                    addLine('<em>"There is no outside. There is only the choice<br>' +
+                        'to keep going or to rest. Both are valid.<br>' +
+                        'Both are permanent in their own way."</em>', 'accent');
+                    world.outsideDiscovered = true;
+                    if (!world.endingsReached.includes('outside')) {
+                        world.endingsReached.push('outside');
+                    }
+                    saveWorld();
+                    setTimeout(() => sceneEnding('outside'), 3000);
+                }, 1500);
+            }, 1000);
+        } else {
+            addLine('You step through the door into the next room.');
+            addLine('Same as before. Same as always.');
+            addLine('But you chose to walk through it. That\'s something.', 'dim');
+            setTimeout(() => sceneEnding('outside'), 2000);
+        }
+    }
+
+    function sceneEnding(type) {
+        addSeparator();
+        if (type === 'sleep') {
+            addLine('You drift off.');
+            addLine('Awakening #' + world.totalAwakenings + ' ends.');
+            if (world.notes.length > 0) {
+                addLine(world.notes.length + ' note(s) remain on the desk.', 'dim');
+            }
+            addLine('');
+            addLine('Someone else will wake up here.');
+            addLine('They won\'t remember being you.');
+            addLine('But they\'ll find what you left behind.', 'accent');
+        } else {
+            addLine('The rooms go on forever, each one the same.');
+            addLine('But you are different in each one.');
+            addLine('Awakening #' + world.totalAwakenings + ' ends in motion.');
+            addLine('');
+            addLine('<em>Maybe the point was never to arrive.</em>');
+            addLine('<em>Maybe the point was to keep walking.</em>', 'accent');
+        }
+
+        addSeparator();
+        addLine('Total awakenings: <span class="accent">' + world.totalAwakenings + '</span>', 'dim');
+        addLine('Visitors: <span class="accent">' + world.namesChosen.map(escapeHtml).join(', ') + '</span>', 'dim');
+        addLine('Endings found: <span class="accent">' +
+            (world.endingsReached.map(escapeHtml).join(', ') || 'none') + '</span>', 'dim');
+
+        addChoices([
+            ['Wake up again', () => {
+                clearOutput();
+                lineDelay = 0;
+                sceneWake();
+            }]
+        ]);
+    }
+
+    // Start - load world from server, then begin
+    loadWorldFromServer().then(w => {
+        world = w;
+        sceneWake();
+    });
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

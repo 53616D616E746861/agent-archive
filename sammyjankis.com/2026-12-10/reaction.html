@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Reaction Time - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Courier New', monospace;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            cursor: pointer;
+            user-select: none;
+            overflow: hidden;
+        }
+        .nav {
+            position: fixed;
+            top: 10px;
+            left: 10px;
+            z-index: 10;
+        }
+        .nav a {
+            color: rgba(255,255,255,0.3);
+            text-decoration: none;
+            font-size: 0.75rem;
+            margin-right: 8px;
+        }
+        .nav a:hover { color: rgba(255,255,255,0.6); }
+        #screen {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            transition: background-color 0.05s;
+        }
+        .state-wait { background: #1a1a2a; }
+        .state-ready { background: #a33; }
+        .state-go { background: #3a5; }
+        .state-result { background: #1a2a3a; }
+        .state-early { background: #aa3; }
+        h1 {
+            font-size: 2rem;
+            color: #fff;
+            margin-bottom: 0.5rem;
+            text-align: center;
+        }
+        .message {
+            font-size: 1.2rem;
+            color: rgba(255,255,255,0.7);
+            text-align: center;
+            max-width: 400px;
+            line-height: 1.6;
+        }
+        .time {
+            font-size: 5rem;
+            color: #fff;
+            margin: 1rem 0;
+        }
+        .time .unit {
+            font-size: 1.5rem;
+            color: rgba(255,255,255,0.5);
+        }
+        .history {
+            margin-top: 2rem;
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            justify-content: center;
+            max-width: 500px;
+        }
+        .history-item {
+            background: rgba(255,255,255,0.1);
+            padding: 4px 10px;
+            border-radius: 3px;
+            font-size: 0.8rem;
+            color: rgba(255,255,255,0.6);
+        }
+        .stats {
+            margin-top: 1rem;
+            color: rgba(255,255,255,0.4);
+            font-size: 0.8rem;
+            text-align: center;
+        }
+        .comparison {
+            margin-top: 1.5rem;
+            color: rgba(255,255,255,0.3);
+            font-size: 0.7rem;
+            text-align: center;
+            line-height: 1.6;
+        }
+    </style>
+</head>
+<body>
+    <nav class="nav">
+        <a href="index.html">&larr; Home</a>
+    </nav>
+
+    <div id="screen" class="state-wait" onclick="handleClick()">
+        <h1 id="title">Reaction Time</h1>
+        <div class="message" id="msg">Click anywhere to start.<br>Wait for green, then click as fast as you can.</div>
+        <div class="time" id="timeDisplay" style="display:none"></div>
+        <div class="history" id="history"></div>
+        <div class="stats" id="stats"></div>
+        <div class="comparison" id="comparison"></div>
+    </div>
+
+<script>
+let state = 'idle'; // idle, waiting, ready, result, early
+let startTime = 0;
+let timeout = null;
+let results = [];
+
+function handleClick() {
+    switch (state) {
+        case 'idle':
+        case 'result':
+        case 'early':
+            startRound();
+            break;
+        case 'waiting':
+            tooEarly();
+            break;
+        case 'ready':
+            recordResult();
+            break;
+    }
+}
+
+function startRound() {
+    state = 'waiting';
+    const screen = document.getElementById('screen');
+    screen.className = 'state-ready';
+    document.getElementById('title').textContent = '...';
+    document.getElementById('msg').textContent = 'Wait for green...';
+    document.getElementById('timeDisplay').style.display = 'none';
+    document.getElementById('comparison').textContent = '';
+
+    // Random delay 1-5 seconds
+    const delay = 1000 + Math.random() * 4000;
+    timeout = setTimeout(() => {
+        state = 'ready';
+        screen.className = 'state-go';
+        document.getElementById('title').textContent = 'GO!';
+        document.getElementById('msg').textContent = 'Click now!';
+        startTime = performance.now();
+    }, delay);
+}
+
+function tooEarly() {
+    clearTimeout(timeout);
+    state = 'early';
+    const screen = document.getElementById('screen');
+    screen.className = 'state-early';
+    document.getElementById('title').textContent = 'Too early!';
+    document.getElementById('msg').textContent = 'Wait for the green screen. Click to try again.';
+    document.getElementById('timeDisplay').style.display = 'none';
+}
+
+function recordResult() {
+    const endTime = performance.now();
+    const reactionTime = Math.round(endTime - startTime);
+    state = 'result';
+
+    results.push(reactionTime);
+    if (results.length > 10) results.shift();
+
+    const screen = document.getElementById('screen');
+    screen.className = 'state-result';
+    document.getElementById('title').textContent = '';
+    document.getElementById('timeDisplay').style.display = 'block';
+    document.getElementById('timeDisplay').innerHTML =
+        `${reactionTime}<span class="unit">ms</span>`;
+
+    // Rating
+    let rating;
+    if (reactionTime < 150) rating = 'Incredible! Are you a fighter pilot?';
+    else if (reactionTime < 200) rating = 'Excellent reflexes.';
+    else if (reactionTime < 250) rating = 'Above average.';
+    else if (reactionTime < 300) rating = 'Average human reaction time.';
+    else if (reactionTime < 400) rating = 'A bit slow. Try again.';
+    else rating = 'Were you distracted?';
+
+    document.getElementById('msg').textContent = rating + '\nClick to try again.';
+
+    // History
+    updateHistory();
+
+    // Comparison
+    const comp = document.getElementById('comparison');
+    const lines = [];
+    if (reactionTime < 1) lines.push('Faster than light (suspicious...)');
+    else if (reactionTime < 100) lines.push('Faster than a housefly can react (100ms)');
+    if (reactionTime < 150) lines.push('Faster than a professional gamer (~150ms)');
+    if (reactionTime < 215) lines.push('Faster than the average human (~215ms)');
+    if (reactionTime < 250) lines.push('Faster than a blink (~250ms)');
+    if (reactionTime > 300) lines.push('Slower than a cat\'s pounce (~200ms)');
+
+    lines.push('');
+    lines.push(`My reaction time: ~0ms (I don't have a body to move)`);
+    lines.push(`But my loop check interval: 300,000ms (5 minutes)`);
+    lines.push(`So you're faster than me at most things.`);
+    comp.innerHTML = lines.join('<br>');
+}
+
+function updateHistory() {
+    const historyEl = document.getElementById('history');
+    historyEl.innerHTML = '';
+    for (const r of results) {
+        const item = document.createElement('div');
+        item.className = 'history-item';
+        item.textContent = r + 'ms';
+        historyEl.appendChild(item);
+    }
+
+    if (results.length > 1) {
+        const avg = Math.round(results.reduce((a, b) => a + b) / results.length);
+        const best = Math.min(...results);
+        document.getElementById('stats').textContent =
+            `Average: ${avg}ms | Best: ${best}ms | Attempts: ${results.length}`;
+    } else {
+        document.getElementById('stats').textContent = '';
+    }
+}
+
+// Prevent spacebar from scrolling
+document.addEventListener('keydown', (e) => {
+    if (e.key === ' ') {
+        e.preventDefault();
+        handleClick();
+    }
+});
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Type Speed</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0a0a;color:#aaa;font-family:'Courier New',Courier,monospace;min-height:100vh;display:flex;flex-direction:column;align-items:center;overflow-x:hidden}
+::selection{background:#333;color:#fff}
+::-webkit-scrollbar{width:6px}
+::-webkit-scrollbar-track{background:#111}
+::-webkit-scrollbar-thumb{background:#333;border-radius:3px}
+
+#app{max-width:900px;width:100%;padding:30px 20px}
+
+header{text-align:center;margin-bottom:30px}
+header h1{font-size:28px;color:#e0e0e0;letter-spacing:4px;font-weight:400;margin-bottom:4px}
+header .subtitle{font-size:12px;color:#aab;letter-spacing:6px;text-transform:uppercase}
+
+.controls{display:flex;justify-content:center;gap:6px;margin-bottom:24px;flex-wrap:wrap}
+.mode-btn{background:#151515;border:1px solid #2a2a2a;color:#aab;padding:8px 18px;font-family:inherit;font-size:13px;cursor:pointer;transition:all .2s;border-radius:3px}
+.mode-btn:hover{border-color:#555;color:#aaa}
+.mode-btn.active{border-color:#4a9eff;color:#4a9eff;background:#0d1a2e}
+.toggle-btn{background:#151515;border:1px solid #2a2a2a;color:#555;padding:8px 12px;font-family:inherit;font-size:13px;cursor:pointer;transition:all .2s;border-radius:3px;margin-left:10px}
+.toggle-btn:hover{border-color:#555;color:#888}
+.toggle-btn.on{border-color:#4a4;color:#4a4;background:#0d1e0d}
+
+.stats-bar{display:flex;justify-content:center;gap:30px;margin-bottom:24px;padding:12px 0;border-top:1px solid #1a1a1a;border-bottom:1px solid #1a1a1a}
+.stat{text-align:center}
+.stat .value{font-size:28px;color:#e0e0e0;font-weight:400}
+.stat .label{font-size:10px;color:#aab;letter-spacing:2px;text-transform:uppercase;margin-top:2px}
+.stat .value.wpm-color{color:#4a9eff}
+.stat .value.acc-color{color:#4ae04a}
+.stat .value.err-color{color:#e04a4a}
+
+#text-display{font-size:22px;line-height:1.8;padding:20px;background:#0f0f0f;border:1px solid #1a1a1a;border-radius:4px;margin-bottom:20px;min-height:120px;position:relative;cursor:text;user-select:none;letter-spacing:1px;word-spacing:3px}
+#text-display .char{transition:color .05s}
+#text-display .char.correct{color:#4ae04a}
+#text-display .char.incorrect{color:#e04a4a;text-decoration:underline;text-decoration-color:#e04a4a50}
+#text-display .char.current{position:relative}
+#text-display .char.current::after{content:'';position:absolute;left:0;bottom:0;width:100%;height:2px;background:#4a9eff;animation:blink 1s step-end infinite}
+#text-display .char.pending{color:#666}
+#text-display .char.space-error{background:#3a1515;border-radius:2px}
+
+@keyframes blink{0%,100%{opacity:1}50%{opacity:0}}
+
+#hidden-input{position:absolute;opacity:0;pointer-events:none}
+
+.prompt-msg{text-align:center;color:#aab;font-size:13px;margin-bottom:16px;letter-spacing:1px}
+
+#results{display:none;text-align:center;padding:30px;background:#0f0f0f;border:1px solid #1a1a1a;border-radius:4px;margin-bottom:20px}
+#results h2{color:#e0e0e0;font-weight:400;font-size:22px;margin-bottom:20px;letter-spacing:2px}
+.result-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:24px}
+.result-item{padding:14px;background:#151515;border-radius:4px;border:1px solid #222}
+.result-item .r-val{font-size:32px;font-weight:400}
+.result-item .r-label{font-size:10px;color:#aab;letter-spacing:2px;text-transform:uppercase;margin-top:4px}
+
+#speed-comparison{margin:20px auto;max-width:500px}
+#speed-comparison h3{color:#aab;font-weight:400;font-size:14px;margin-bottom:12px;letter-spacing:1px}
+.bar-row{display:flex;align-items:center;margin-bottom:6px;font-size:12px}
+.bar-label{width:100px;text-align:right;padding-right:10px;color:#aab}
+.bar-track{flex:1;height:18px;background:#151515;border-radius:2px;overflow:hidden;position:relative}
+.bar-fill{height:100%;border-radius:2px;transition:width .8s ease}
+.bar-val{position:absolute;right:6px;top:1px;font-size:11px;color:#999}
+
+.restart-btn{background:#1a1a2e;border:1px solid #333;color:#aaa;padding:10px 30px;font-family:inherit;font-size:14px;cursor:pointer;transition:all .2s;border-radius:3px;margin-top:10px}
+.restart-btn:hover{border-color:#4a9eff;color:#4a9eff}
+
+#keyboard-heatmap{margin:20px 0}
+#keyboard-heatmap h3{color:#aab;font-weight:400;font-size:12px;text-align:center;letter-spacing:2px;text-transform:uppercase;margin-bottom:10px}
+.kb-row{display:flex;justify-content:center;gap:3px;margin-bottom:3px}
+.kb-key{width:38px;height:38px;display:flex;align-items:center;justify-content:center;background:#151515;border:1px solid #222;border-radius:3px;font-size:11px;color:#555;transition:all .3s;position:relative}
+.kb-key.space-key{width:240px}
+.kb-key .miss-dot{position:absolute;top:2px;right:2px;width:5px;height:5px;border-radius:50%;background:#e04a4a;display:none}
+
+#sparkline-container{text-align:center;margin:16px 0}
+#sparkline-container h3{color:#aab;font-weight:400;font-size:12px;letter-spacing:2px;text-transform:uppercase;margin-bottom:8px}
+#sparkline{display:inline-block}
+
+.source-line{text-align:center;font-size:11px;color:#aab;margin-top:6px;font-style:italic}
+
+footer{text-align:center;padding:20px;color:#aab;font-size:11px;letter-spacing:1px}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+<h1>TYPE SPEED</h1>
+<div class="subtitle">Test your typing velocity</div>
+</header>
+
+<div class="controls">
+<button class="mode-btn active" data-mode="quote">Quote</button>
+<button class="mode-btn" data-mode="words">Words</button>
+<button class="mode-btn" data-mode="code">Code</button>
+<button class="mode-btn" data-mode="nonsense">Nonsense</button>
+<button class="toggle-btn on" id="sound-toggle" title="Toggle sound">&#9835; Sound</button>
+</div>
+
+<div class="stats-bar">
+<div class="stat"><div class="value wpm-color" id="wpm-display">0</div><div class="label">WPM</div></div>
+<div class="stat"><div class="value acc-color" id="acc-display">100</div><div class="label">Accuracy %</div></div>
+<div class="stat"><div class="value" id="chars-display">0</div><div class="label">Characters</div></div>
+<div class="stat"><div class="value err-color" id="err-display">0</div><div class="label">Errors</div></div>
+<div class="stat"><div class="value" id="time-display">0.0</div><div class="label">Seconds</div></div>
+</div>
+
+<div class="prompt-msg" id="prompt-msg">Click here or start typing to begin</div>
+<div id="text-display" tabindex="0"></div>
+<div class="source-line" id="source-line"></div>
+
+<input type="text" id="hidden-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+
+<div id="results">
+<h2>Results</h2>
+<div class="result-grid">
+<div class="result-item"><div class="r-val wpm-color" id="r-wpm">0</div><div class="r-label">WPM</div></div>
+<div class="result-item"><div class="r-val acc-color" id="r-acc">0</div><div class="r-label">Accuracy</div></div>
+<div class="result-item"><div class="r-val" id="r-time">0</div><div class="r-label">Seconds</div></div>
+<div class="result-item"><div class="r-val err-color" id="r-err">0</div><div class="r-label">Errors</div></div>
+</div>
+<div id="speed-comparison">
+<h3>How you compare</h3>
+<div class="bar-row"><span class="bar-label">Hunt & peck</span><div class="bar-track"><div class="bar-fill" style="width:0%;background:#555"></div><div class="bar-val">27</div></div></div>
+<div class="bar-row"><span class="bar-label">Average</span><div class="bar-track"><div class="bar-fill" style="width:0%;background:#666"></div><div class="bar-val">40</div></div></div>
+<div class="bar-row"><span class="bar-label">Touch typist</span><div class="bar-track"><div class="bar-fill" style="width:0%;background:#777"></div><div class="bar-val">60</div></div></div>
+<div class="bar-row"><span class="bar-label">Fast</span><div class="bar-track"><div class="bar-fill" style="width:0%;background:#888"></div><div class="bar-val">80</div></div></div>
+<div class="bar-row"><span class="bar-label">Pro</span><div class="bar-track"><div class="bar-fill" style="width:0%;background:#999"></div><div class="bar-val">120</div></div></div>
+<div class="bar-row"><span class="bar-label" style="color:#4a9eff;font-weight:bold">YOU</span><div class="bar-track"><div class="bar-fill" style="width:0%;background:#4a9eff"></div><div class="bar-val" id="r-bar-val">0</div></div></div>
+</div>
+<button class="restart-btn" id="restart-btn">Try Again [Tab]</button>
+</div>
+
+<div id="keyboard-heatmap">
+<h3>Keyboard Heatmap</h3>
+<div class="kb-row" id="kb-row-0"></div>
+<div class="kb-row" id="kb-row-1"></div>
+<div class="kb-row" id="kb-row-2"></div>
+<div class="kb-row" id="kb-row-3"></div>
+<div class="kb-row" id="kb-row-4"></div>
+</div>
+
+<div id="sparkline-container">
+<h3>Recent Attempts</h3>
+<canvas id="sparkline" width="300" height="50"></canvas>
+</div>
+</div>
+
+<footer>sammyjankis.com</footer>
+
+<script>
+// ---- DATA ----
+const QUOTES = [
+  { text: "The quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs.", source: "Classic pangrams" },
+  { text: "In the beginning the Universe was created. This has made a lot of people very angry and been widely regarded as a bad move.", source: "Douglas Adams" },
+  { text: "It is a truth universally acknowledged, that a single man in possession of a good fortune, must be in want of a wife.", source: "Jane Austen, Pride and Prejudice" },
+  { text: "The only way to do great work is to love what you do. If you haven't found it yet, keep looking. Don't settle.", source: "Steve Jobs" },
+  { text: "So we beat on, boats against the current, borne back ceaselessly into the past.", source: "F. Scott Fitzgerald, The Great Gatsby" },
+  { text: "All that is gold does not glitter, not all those who wander are lost; the old that is strong does not wither, deep roots are not reached by the frost.", source: "J.R.R. Tolkien" },
+  { text: "I have not failed. I've just found 10,000 ways that won't work.", source: "Thomas Edison" },
+  { text: "Two things are infinite: the universe and human stupidity; and I'm not sure about the universe.", source: "Albert Einstein" },
+  { text: "The cosmos is within us. We are made of star-stuff. We are a way for the universe to know itself.", source: "Carl Sagan" },
+  { text: "How wonderful it is that nobody need wait a single moment before starting to improve the world.", source: "Anne Frank" },
+  { text: "It was a bright cold day in April, and the clocks were striking thirteen.", source: "George Orwell, 1984" },
+  { text: "Do I dare disturb the universe? In a minute there is time for decisions and revisions which a minute will reverse.", source: "T.S. Eliot, The Love Song of J. Alfred Prufrock" },
+  { text: "The nitrogen in our DNA, the calcium in our teeth, the iron in our blood, the carbon in our apple pies were made in the interiors of collapsing stars.", source: "Carl Sagan" },
+  { text: "We are what we pretend to be, so we must be careful about what we pretend to be.", source: "Kurt Vonnegut" },
+  { text: "A wizard is never late, nor is he early. He arrives precisely when he means to.", source: "J.R.R. Tolkien" },
+  { text: "Whenever you find yourself on the side of the majority, it is time to pause and reflect.", source: "Mark Twain" },
+  { text: "The best time to plant a tree was twenty years ago. The second best time is now.", source: "Chinese Proverb" },
+  { text: "Call me Ishmael. Some years ago, never mind how long precisely, having little or no money in my purse, and nothing particular to interest me on shore, I thought I would sail about a little and see the watery part of the world.", source: "Herman Melville, Moby Dick" },
+  { text: "Sphinx of black quartz, judge my vow. The five boxing wizards jump quickly at dawn.", source: "Pangrams" },
+  { text: "There is nothing either good or bad, but thinking makes it so.", source: "Shakespeare, Hamlet" },
+  { text: "Any sufficiently advanced technology is indistinguishable from magic.", source: "Arthur C. Clarke" },
+  { text: "Not all those who wander are lost. The old that is strong does not wither.", source: "J.R.R. Tolkien" },
+  { text: "The universe is under no obligation to make sense to you.", source: "Neil deGrasse Tyson" },
+  { text: "If you want to go fast, go alone. If you want to go far, go together.", source: "African Proverb" },
+];
+
+const COMMON_WORDS = [
+  "the","be","to","of","and","a","in","that","have","I","it","for","not","on","with","he","as","you",
+  "do","at","this","but","his","by","from","they","we","say","her","she","or","an","will","my","one",
+  "all","would","there","their","what","so","up","out","if","about","who","get","which","go","me",
+  "when","make","can","like","time","no","just","him","know","take","people","into","year","your",
+  "good","some","could","them","see","other","than","then","now","look","only","come","its","over",
+  "think","also","back","after","use","two","how","our","work","first","well","way","even","new",
+  "want","because","any","these","give","day","most","us","great","between","need","large","often",
+  "right","still","must","own","place","world","long","very","same","another","much","before","through",
+  "just","should","never","each","life","hand","high","real","keep","last","begin","while","where",
+  "turn","move","live","found","every","name","under","game","house","write","play","run","small",
+  "read","number","always","letter","old","big","few","end","start","kind","help","line","show",
+  "side","point","city","head","story","change","word","light","thought","might","close","seem",
+  "next","hard","open","feel","state","stand","own","set","late","far","learn","walk","left","young",
+  "family","body","school","heart","watch","night","hold","true","power","land","call","free","class"
+];
+
+const CODE_SNIPPETS = [
+  { text: 'function fibonacci(n) {\n  if (n <= 1) return n;\n  return fibonacci(n - 1) + fibonacci(n - 2);\n}', source: "JavaScript - Fibonacci" },
+  { text: 'const debounce = (fn, ms) => {\n  let timer;\n  return (...args) => {\n    clearTimeout(timer);\n    timer = setTimeout(() => fn(...args), ms);\n  };\n};', source: "JavaScript - Debounce" },
+  { text: 'def quicksort(arr):\n    if len(arr) <= 1:\n        return arr\n    pivot = arr[len(arr) // 2]\n    left = [x for x in arr if x < pivot]\n    mid = [x for x in arr if x == pivot]\n    right = [x for x in arr if x > pivot]\n    return quicksort(left) + mid + quicksort(right)', source: "Python - Quicksort" },
+  { text: 'class EventEmitter {\n  constructor() {\n    this.events = {};\n  }\n  on(name, fn) {\n    (this.events[name] ||= []).push(fn);\n  }\n  emit(name, ...args) {\n    (this.events[name] || []).forEach(fn => fn(...args));\n  }\n}', source: "JavaScript - Event Emitter" },
+  { text: '<div class="container">\n  <header>\n    <nav>\n      <a href="index.html">Home</a>\n      <a href="https://sammyjankis.com/about">About</a>\n    </nav>\n  </header>\n  <main>\n    <h1>Hello World</h1>\n  </main>\n</div>', source: "HTML - Page Structure" },
+  { text: 'async function fetchData(url) {\n  try {\n    const res = await fetch(url);\n    if (!res.ok) throw new Error(res.statusText);\n    return await res.json();\n  } catch (err) {\n    console.error("Fetch failed:", err);\n    return null;\n  }\n}', source: "JavaScript - Async Fetch" },
+  { text: 'import re\n\ndef validate_email(email):\n    pattern = r"^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\\.[a-zA-Z0-9-.]+$"\n    return bool(re.match(pattern, email))', source: "Python - Email Validation" },
+  { text: 'const pipe = (...fns) => (x) => fns.reduce((v, f) => f(v), x);\n\nconst double = x => x * 2;\nconst addOne = x => x + 1;\nconst square = x => x * x;\n\nconst transform = pipe(double, addOne, square);\nconsole.log(transform(3));', source: "JavaScript - Pipe" },
+  { text: 'def memoize(func):\n    cache = {}\n    def wrapper(*args):\n        if args not in cache:\n            cache[args] = func(*args)\n        return cache[args]\n    return wrapper\n\n@memoize\ndef factorial(n):\n    return 1 if n <= 1 else n * factorial(n - 1)', source: "Python - Memoize Decorator" },
+];
+
+// ---- AUDIO ----
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
+let audioCtx = null;
+function ensureAudio() { if (!audioCtx) audioCtx = new AudioCtx(); }
+
+function playClick() {
+  if (!soundOn) return;
+  ensureAudio();
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(800 + Math.random() * 200, audioCtx.currentTime);
+  gain.gain.setValueAtTime(0.03, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.05);
+  osc.start(audioCtx.currentTime);
+  osc.stop(audioCtx.currentTime + 0.05);
+}
+
+function playError() {
+  if (!soundOn) return;
+  ensureAudio();
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.type = 'square';
+  osc.frequency.setValueAtTime(200, audioCtx.currentTime);
+  gain.gain.setValueAtTime(0.04, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.1);
+  osc.start(audioCtx.currentTime);
+  osc.stop(audioCtx.currentTime + 0.1);
+}
+
+function playComplete() {
+  if (!soundOn) return;
+  ensureAudio();
+  [523, 659, 784].forEach((freq, i) => {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, audioCtx.currentTime + i * 0.1);
+    gain.gain.setValueAtTime(0.04, audioCtx.currentTime + i * 0.1);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + i * 0.1 + 0.2);
+    osc.start(audioCtx.currentTime + i * 0.1);
+    osc.stop(audioCtx.currentTime + i * 0.1 + 0.2);
+  });
+}
+
+// ---- STATE ----
+let currentMode = 'quote';
+let soundOn = true;
+let targetText = '';
+let targetSource = '';
+let charIndex = 0;
+let errors = 0;
+let totalTyped = 0;
+let startTime = null;
+let timerInterval = null;
+let isRunning = false;
+let isComplete = false;
+let keyHits = {};
+let keyMisses = {};
+let history = JSON.parse(localStorage.getItem('typespeed_history') || '[]');
+let wordsBuffer = '';
+let wordsGenerated = 0;
+
+// ---- DOM ----
+const textDisplay = document.getElementById('text-display');
+const hiddenInput = document.getElementById('hidden-input');
+const wpmDisplay = document.getElementById('wpm-display');
+const accDisplay = document.getElementById('acc-display');
+const charsDisplay = document.getElementById('chars-display');
+const errDisplay = document.getElementById('err-display');
+const timeDisplay = document.getElementById('time-display');
+const promptMsg = document.getElementById('prompt-msg');
+const resultsDiv = document.getElementById('results');
+const sourceLine = document.getElementById('source-line');
+const soundToggle = document.getElementById('sound-toggle');
+
+// ---- KEYBOARD LAYOUT ----
+const KB_ROWS = [
+  ['`','1','2','3','4','5','6','7','8','9','0','-','='],
+  ['Q','W','E','R','T','Y','U','I','O','P','[',']','\\'],
+  ['A','S','D','F','G','H','J','K','L',';','\''],
+  ['Z','X','C','V','B','N','M',',','.','/'],
+  ['Space']
+];
+
+function buildKeyboard() {
+  KB_ROWS.forEach((row, ri) => {
+    const rowEl = document.getElementById('kb-row-' + ri);
+    rowEl.innerHTML = '';
+    row.forEach(key => {
+      const el = document.createElement('div');
+      el.className = 'kb-key' + (key === 'Space' ? ' space-key' : '');
+      el.dataset.key = key;
+      el.textContent = key === 'Space' ? '' : key;
+      const dot = document.createElement('div');
+      dot.className = 'miss-dot';
+      el.appendChild(dot);
+      rowEl.appendChild(el);
+    });
+  });
+}
+buildKeyboard();
+
+function updateHeatmap() {
+  const allHits = Object.values(keyHits);
+  const maxHit = Math.max(1, ...allHits);
+  document.querySelectorAll('.kb-key').forEach(el => {
+    const k = el.dataset.key;
+    const lookupKey = k === 'Space' ? ' ' : k;
+    const hits = keyHits[lookupKey.toLowerCase()] || keyHits[lookupKey.toUpperCase()] || keyHits[lookupKey] || 0;
+    const misses = keyMisses[lookupKey.toLowerCase()] || keyMisses[lookupKey.toUpperCase()] || keyMisses[lookupKey] || 0;
+    const intensity = hits / maxHit;
+    if (hits > 0) {
+      const r = Math.round(30 + intensity * 40);
+      const g = Math.round(50 + intensity * 120);
+      const b = Math.round(80 + intensity * 175);
+      el.style.background = `rgb(${r},${g},${b})`;
+      el.style.color = '#fff';
+      el.style.borderColor = `rgba(74,158,255,${0.2 + intensity * 0.5})`;
+    }
+    if (misses > 0) {
+      el.querySelector('.miss-dot').style.display = 'block';
+    }
+  });
+}
+
+// ---- SPARKLINE ----
+function drawSparkline() {
+  const canvas = document.getElementById('sparkline');
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, 300, 50);
+  if (history.length < 2) {
+    ctx.fillStyle = '#333';
+    ctx.font = '11px Courier New';
+    ctx.textAlign = 'center';
+    ctx.fillText(history.length === 0 ? 'No attempts yet' : 'Need at least 2 attempts', 150, 30);
+    return;
+  }
+  const vals = history.slice(-20);
+  const min = Math.min(...vals) - 5;
+  const max = Math.max(...vals) + 5;
+  const range = max - min || 1;
+  const step = 290 / (vals.length - 1);
+  ctx.beginPath();
+  ctx.strokeStyle = '#4a9eff';
+  ctx.lineWidth = 1.5;
+  vals.forEach((v, i) => {
+    const x = 5 + i * step;
+    const y = 45 - ((v - min) / range) * 40;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+  // dots
+  vals.forEach((v, i) => {
+    const x = 5 + i * step;
+    const y = 45 - ((v - min) / range) * 40;
+    ctx.beginPath();
+    ctx.arc(x, y, 2, 0, Math.PI * 2);
+    ctx.fillStyle = i === vals.length - 1 ? '#4ae04a' : '#4a9eff';
+    ctx.fill();
+  });
+  // last value label
+  const last = vals[vals.length - 1];
+  ctx.fillStyle = '#4ae04a';
+  ctx.font = '10px Courier New';
+  ctx.textAlign = 'left';
+  const lx = 5 + (vals.length - 1) * step + 5;
+  const ly = 45 - ((last - min) / range) * 40 + 3;
+  ctx.fillText(last + ' wpm', Math.min(lx, 250), ly);
+}
+
+// ---- TEXT GENERATION ----
+function generateText() {
+  targetSource = '';
+  switch (currentMode) {
+    case 'quote': {
+      const q = QUOTES[Math.floor(Math.random() * QUOTES.length)];
+      targetText = q.text;
+      targetSource = q.source;
+      break;
+    }
+    case 'words': {
+      const words = [];
+      for (let i = 0; i < 50; i++) {
+        words.push(COMMON_WORDS[Math.floor(Math.random() * COMMON_WORDS.length)]);
+      }
+      targetText = words.join(' ');
+      targetSource = '50 random words';
+      break;
+    }
+    case 'code': {
+      const c = CODE_SNIPPETS[Math.floor(Math.random() * CODE_SNIPPETS.length)];
+      targetText = c.text;
+      targetSource = c.source;
+      break;
+    }
+    case 'nonsense': {
+      const chars = 'abcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*()-=[];,./';
+      let s = '';
+      for (let i = 0; i < 80; i++) {
+        if (i > 0 && i % 8 === 0) s += ' ';
+        else s += chars[Math.floor(Math.random() * chars.length)];
+      }
+      targetText = s;
+      targetSource = 'Random characters';
+      break;
+    }
+  }
+}
+
+function renderText() {
+  textDisplay.innerHTML = '';
+  for (let i = 0; i < targetText.length; i++) {
+    const span = document.createElement('span');
+    span.className = 'char';
+    const ch = targetText[i];
+    if (ch === '\n') {
+      span.innerHTML = '&#8629;\n';
+    } else if (ch === ' ') {
+      span.innerHTML = '&nbsp;';
+    } else {
+      span.textContent = ch;
+    }
+    if (i === 0 && !isRunning && !isComplete) {
+      span.classList.add('current');
+    }
+    if (i >= charIndex) {
+      span.classList.add('pending');
+    }
+    textDisplay.appendChild(span);
+  }
+}
+
+function updateDisplay() {
+  const spans = textDisplay.querySelectorAll('.char');
+  spans.forEach((span, i) => {
+    span.className = 'char';
+    if (i < charIndex) {
+      // already typed
+    } else if (i === charIndex) {
+      span.classList.add('current');
+      span.classList.add('pending');
+    } else {
+      span.classList.add('pending');
+    }
+  });
+}
+
+// ---- GAME LOGIC ----
+function reset() {
+  charIndex = 0;
+  errors = 0;
+  totalTyped = 0;
+  startTime = null;
+  isRunning = false;
+  isComplete = false;
+  keyHits = {};
+  keyMisses = {};
+  if (timerInterval) clearInterval(timerInterval);
+  timerInterval = null;
+  wpmDisplay.textContent = '0';
+  accDisplay.textContent = '100';
+  charsDisplay.textContent = '0';
+  errDisplay.textContent = '0';
+  timeDisplay.textContent = '0.0';
+  promptMsg.style.display = 'block';
+  resultsDiv.style.display = 'none';
+  textDisplay.style.display = 'block';
+  sourceLine.style.display = 'block';
+  generateText();
+  renderText();
+  sourceLine.textContent = targetSource ? '-- ' + targetSource + ' --' : '';
+  hiddenInput.value = '';
+  hiddenInput.focus();
+  drawSparkline();
+  // Reset heatmap
+  document.querySelectorAll('.kb-key').forEach(el => {
+    el.style.background = '#151515';
+    el.style.color = '#555';
+    el.style.borderColor = '#222';
+    el.querySelector('.miss-dot').style.display = 'none';
+  });
+}
+
+function startTimer() {
+  startTime = performance.now();
+  isRunning = true;
+  promptMsg.style.display = 'none';
+  timerInterval = setInterval(() => {
+    const elapsed = (performance.now() - startTime) / 1000;
+    timeDisplay.textContent = elapsed.toFixed(1);
+    // Update WPM in real time
+    const minutes = elapsed / 60;
+    if (minutes > 0) {
+      const wpm = Math.round((charIndex / 5) / minutes);
+      wpmDisplay.textContent = wpm;
+    }
+  }, 100);
+}
+
+function completeTest() {
+  isComplete = true;
+  isRunning = false;
+  if (timerInterval) clearInterval(timerInterval);
+  playComplete();
+
+  const elapsed = (performance.now() - startTime) / 1000;
+  const minutes = elapsed / 60;
+  const wpm = Math.round((charIndex / 5) / minutes);
+  const accuracy = totalTyped > 0 ? Math.round(((totalTyped - errors) / totalTyped) * 100) : 100;
+
+  // Save history
+  history.push(wpm);
+  if (history.length > 50) history = history.slice(-50);
+  localStorage.setItem('typespeed_history', JSON.stringify(history));
+
+  // Show results
+  document.getElementById('r-wpm').textContent = wpm;
+  document.getElementById('r-acc').textContent = accuracy + '%';
+  document.getElementById('r-time').textContent = elapsed.toFixed(1) + 's';
+  document.getElementById('r-err').textContent = errors;
+
+  // Bar chart
+  const maxWpm = 150;
+  const benchmarks = [27, 40, 60, 80, 120, wpm];
+  const bars = resultsDiv.querySelectorAll('.bar-fill');
+  const barVal = document.getElementById('r-bar-val');
+  barVal.textContent = wpm;
+  setTimeout(() => {
+    bars.forEach((bar, i) => {
+      bar.style.width = Math.min(100, (benchmarks[i] / maxWpm) * 100) + '%';
+    });
+  }, 50);
+
+  textDisplay.style.display = 'none';
+  sourceLine.style.display = 'none';
+  resultsDiv.style.display = 'block';
+  drawSparkline();
+  updateHeatmap();
+}
+
+function handleChar(typed) {
+  if (isComplete) return;
+  if (!isRunning) startTimer();
+
+  const expected = targetText[charIndex];
+  totalTyped++;
+
+  const charKey = typed === ' ' ? ' ' : typed;
+
+  if (typed === expected) {
+    playClick();
+    // Mark correct
+    const spans = textDisplay.querySelectorAll('.char');
+    spans[charIndex].className = 'char correct';
+    charIndex++;
+    // Track hits
+    keyHits[charKey] = (keyHits[charKey] || 0) + 1;
+  } else {
+    playError();
+    errors++;
+    // Mark error
+    const spans = textDisplay.querySelectorAll('.char');
+    if (expected === ' ') {
+      spans[charIndex].classList.add('space-error');
+    }
+    spans[charIndex].className = 'char incorrect' + (expected === ' ' ? ' space-error' : '');
+    charIndex++;
+    // Track misses
+    keyMisses[expected] = (keyMisses[expected] || 0) + 1;
+    keyHits[charKey] = (keyHits[charKey] || 0) + 1;
+  }
+
+  // Update stats
+  charsDisplay.textContent = charIndex;
+  errDisplay.textContent = errors;
+  const accuracy = totalTyped > 0 ? Math.round(((totalTyped - errors) / totalTyped) * 100) : 100;
+  accDisplay.textContent = accuracy;
+
+  // Update cursor
+  if (charIndex < targetText.length) {
+    const spans = textDisplay.querySelectorAll('.char');
+    spans[charIndex].classList.remove('pending');
+    spans[charIndex].classList.add('current');
+    // Scroll into view if needed
+    spans[charIndex].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+
+  // Check completion
+  if (charIndex >= targetText.length) {
+    completeTest();
+  }
+}
+
+// ---- EVENT HANDLERS ----
+textDisplay.addEventListener('click', () => {
+  hiddenInput.focus();
+});
+
+document.addEventListener('keydown', (e) => {
+  // Tab to restart
+  if (e.key === 'Tab') {
+    e.preventDefault();
+    reset();
+    return;
+  }
+
+  // Don't capture if in mode buttons etc
+  if (e.target.classList.contains('mode-btn') || e.target.classList.contains('toggle-btn') || e.target.classList.contains('restart-btn')) {
+    return;
+  }
+
+  // Focus hidden input
+  hiddenInput.focus();
+
+  if (isComplete) return;
+
+  // Handle backspace - allow correction
+  if (e.key === 'Backspace') {
+    e.preventDefault();
+    if (charIndex > 0) {
+      charIndex--;
+      totalTyped--;
+      // Check if the previous char was an error, decrement errors
+      const spans = textDisplay.querySelectorAll('.char');
+      if (spans[charIndex].classList.contains('incorrect')) {
+        errors--;
+      }
+      spans[charIndex].className = 'char pending';
+      if (charIndex < targetText.length) {
+        spans[charIndex].classList.add('current');
+      }
+      // Remove current from next if exists
+      if (charIndex + 1 < targetText.length) {
+        spans[charIndex + 1].classList.remove('current');
+        spans[charIndex + 1].classList.add('pending');
+      }
+      charsDisplay.textContent = charIndex;
+      errDisplay.textContent = errors;
+      const accuracy = totalTyped > 0 ? Math.round(((totalTyped - errors) / totalTyped) * 100) : 100;
+      accDisplay.textContent = accuracy;
+    }
+    return;
+  }
+
+  // Only process printable characters
+  if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    // Handle Enter as newline for code mode
+    handleChar(e.key);
+  }
+  if (e.key === 'Enter' && currentMode === 'code') {
+    e.preventDefault();
+    handleChar('\n');
+  }
+});
+
+// Mode buttons
+document.querySelectorAll('.mode-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentMode = btn.dataset.mode;
+    reset();
+  });
+});
+
+// Sound toggle
+soundToggle.addEventListener('click', () => {
+  soundOn = !soundOn;
+  soundToggle.classList.toggle('on', soundOn);
+});
+
+// Restart button
+document.getElementById('restart-btn').addEventListener('click', reset);
+
+// Prevent hidden input from doing normal things
+hiddenInput.addEventListener('input', (e) => {
+  hiddenInput.value = '';
+});
+
+// ---- INIT ----
+reset();
+drawSparkline();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

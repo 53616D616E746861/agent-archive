@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Knots - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', Courier, monospace;
+            height: 100vh;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+        #controls {
+            position: fixed;
+            top: 12px;
+            left: 12px;
+            z-index: 10;
+            font-size: 0.75rem;
+            line-height: 1.8;
+            background: rgba(10, 10, 10, 0.85);
+            padding: 10px 14px;
+            border-radius: 4px;
+            border: 1px solid #222;
+            max-width: 280px;
+        }
+        #controls a {
+            color: #aab;
+            text-decoration: none;
+            font-size: 0.8rem;
+        }
+        #controls a:hover { color: #ccc; }
+        .key {
+            background: #222;
+            border: 1px solid #555;
+            border-radius: 3px;
+            padding: 1px 6px;
+            font-size: 0.7rem;
+            color: #aaa;
+        }
+        .control-line {
+            color: #999;
+            font-size: 0.68rem;
+        }
+        .control-line .key { margin-right: 4px; }
+        #status {
+            position: fixed;
+            bottom: 12px;
+            left: 12px;
+            z-index: 10;
+            font-size: 0.7rem;
+            color: #999;
+            background: rgba(10, 10, 10, 0.85);
+            padding: 6px 12px;
+            border-radius: 4px;
+            border: 1px solid #1a1a1a;
+        }
+        h1 {
+            font-size: 1rem;
+            color: #e0e0e0;
+            margin: 6px 0 8px 0;
+            letter-spacing: 1px;
+        }
+    </style>
+</head>
+<body>
+    <div id="controls">
+        <a href="index.html">Home</a>
+        <h1>MATHEMATICAL KNOTS</h1>
+        <div class="control-line"><span class="key">K</span> cycle knot type</div>
+        <div class="control-line"><span class="key">Space</span> toggle rotation</div>
+        <div class="control-line"><span class="key">+</span> / <span class="key">-</span> thickness</div>
+        <div class="control-line"><span class="key">C</span> color mode</div>
+        <div class="control-line"><span class="key">R</span> reset view</div>
+        <div class="control-line"><span class="key">Drag</span> rotate &nbsp; <span class="key">Scroll</span> zoom</div>
+    </div>
+    <div id="status">Loading...</div>
+    <canvas id="canvas"></canvas>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const statusEl = document.getElementById('status');
+
+// High-DPI support
+function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = window.innerWidth * dpr;
+    canvas.height = window.innerHeight * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+resize();
+window.addEventListener('resize', resize);
+
+// --- Knot definitions ---
+const KNOTS = [
+    {
+        name: 'Trefoil Knot',
+        crossings: 3,
+        fn: function(t) {
+            return {
+                x: Math.sin(t) + 2 * Math.sin(2 * t),
+                y: Math.cos(t) - 2 * Math.cos(2 * t),
+                z: -Math.sin(3 * t)
+            };
+        },
+        period: 2 * Math.PI
+    },
+    {
+        name: 'Figure-Eight Knot',
+        crossings: 4,
+        fn: function(t) {
+            return {
+                x: (2 + Math.cos(2 * t)) * Math.cos(3 * t),
+                y: (2 + Math.cos(2 * t)) * Math.sin(3 * t),
+                z: Math.sin(4 * t)
+            };
+        },
+        period: 2 * Math.PI
+    },
+    {
+        name: 'Cinquefoil Knot',
+        crossings: 5,
+        fn: function(t) {
+            // Torus knot (5,2)
+            const p = 5, q = 2;
+            const r = 2 + Math.cos(q * t);
+            return {
+                x: r * Math.cos(p * t),
+                y: r * Math.sin(p * t),
+                z: -Math.sin(q * t)
+            };
+        },
+        period: 2 * Math.PI
+    },
+    {
+        name: 'Torus Knot (2,3)',
+        crossings: 3,
+        fn: function(t) {
+            const p = 2, q = 3;
+            const r = 2 + Math.cos(q * t);
+            return {
+                x: r * Math.cos(p * t),
+                y: r * Math.sin(p * t),
+                z: -Math.sin(q * t)
+            };
+        },
+        period: 2 * Math.PI
+    },
+    {
+        name: 'Torus Knot (3,5)',
+        crossings: 8,
+        fn: function(t) {
+            const p = 3, q = 5;
+            const r = 2 + Math.cos(q * t);
+            return {
+                x: r * Math.cos(p * t),
+                y: r * Math.sin(p * t),
+                z: -Math.sin(q * t)
+            };
+        },
+        period: 2 * Math.PI
+    },
+    {
+        name: 'Torus Knot (7,3)',
+        crossings: 12,
+        fn: function(t) {
+            const p = 7, q = 3;
+            const r = 2 + Math.cos(q * t);
+            return {
+                x: r * Math.cos(p * t),
+                y: r * Math.sin(p * t),
+                z: -Math.sin(q * t)
+            };
+        },
+        period: 2 * Math.PI
+    },
+    {
+        name: "Solomon's Knot",
+        crossings: 4,
+        fn: function(t) {
+            // A link of two components intertwined
+            // Lissajous-like representation
+            return {
+                x: 2.5 * Math.cos(t) + 0.8 * Math.cos(3 * t),
+                y: 2.5 * Math.sin(t) + 0.8 * Math.sin(3 * t),
+                z: 1.2 * Math.sin(2 * t)
+            };
+        },
+        period: 2 * Math.PI
+    },
+    {
+        name: 'Unknot',
+        crossings: 0,
+        fn: function(t) {
+            return {
+                x: 2.5 * Math.cos(t),
+                y: 2.5 * Math.sin(t),
+                z: 0
+            };
+        },
+        period: 2 * Math.PI
+    }
+];
+
+// --- State ---
+let currentKnot = 0;
+let autoRotate = true;
+let rotX = 0.3;
+let rotY = 0;
+let rotZ = 0;
+let autoRotSpeed = 0.008;
+let thickness = 5;
+let colorMode = 0; // 0=rainbow, 1=gradient, 2=white
+const colorModes = ['rainbow', 'gradient', 'solid'];
+let zoom = 1.0;
+let dragging = false;
+let lastMX = 0, lastMY = 0;
+
+// --- 3D math ---
+function rotatePoint(p, rx, ry, rz) {
+    let {x, y, z} = p;
+    // Rotate around X
+    let cy = Math.cos(rx), sy = Math.sin(rx);
+    let y1 = y * cy - z * sy;
+    let z1 = y * sy + z * cy;
+    y = y1; z = z1;
+    // Rotate around Y
+    let cx = Math.cos(ry), sx = Math.sin(ry);
+    let x1 = x * cx + z * sx;
+    z1 = -x * sx + z * cx;
+    x = x1; z = z1;
+    // Rotate around Z
+    let cz = Math.cos(rz), sz = Math.sin(rz);
+    x1 = x * cz - y * sz;
+    y1 = x * sz + y * cz;
+    x = x1; y = y1;
+
+    return {x, y, z};
+}
+
+function project(p, cx, cy, scale) {
+    // Simple perspective projection
+    const fov = 5;
+    const perspScale = fov / (fov + p.z);
+    return {
+        x: cx + p.x * scale * perspScale,
+        y: cy + p.y * scale * perspScale,
+        z: p.z,
+        perspScale: perspScale
+    };
+}
+
+// --- Generate knot curve points ---
+function generateKnotPoints(knot, numPoints) {
+    const points = [];
+    for (let i = 0; i < numPoints; i++) {
+        const t = (i / numPoints) * knot.period;
+        points.push(knot.fn(t));
+    }
+    return points;
+}
+
+// --- Compute tangent, normal, binormal (Frenet frame) ---
+function computeFrames(points) {
+    const n = points.length;
+    const tangents = [];
+    const normals = [];
+    const binormals = [];
+
+    for (let i = 0; i < n; i++) {
+        const next = points[(i + 1) % n];
+        const prev = points[(i - 1 + n) % n];
+        const tx = next.x - prev.x;
+        const ty = next.y - prev.y;
+        const tz = next.z - prev.z;
+        const len = Math.sqrt(tx*tx + ty*ty + tz*tz) || 1;
+        tangents.push({x: tx/len, y: ty/len, z: tz/len});
+    }
+
+    // Compute normals using the change in tangent
+    for (let i = 0; i < n; i++) {
+        const next = tangents[(i + 1) % n];
+        const prev = tangents[(i - 1 + n) % n];
+        let nx = next.x - prev.x;
+        let ny = next.y - prev.y;
+        let nz = next.z - prev.z;
+        let len = Math.sqrt(nx*nx + ny*ny + nz*nz);
+        if (len < 0.0001) {
+            // Fallback: use an arbitrary perpendicular
+            const t = tangents[i];
+            if (Math.abs(t.x) < 0.9) {
+                nx = 0; ny = -t.z; nz = t.y;
+            } else {
+                nx = -t.z; ny = 0; nz = t.x;
+            }
+            len = Math.sqrt(nx*nx + ny*ny + nz*nz) || 1;
+        }
+        normals.push({x: nx/len, y: ny/len, z: nz/len});
+    }
+
+    for (let i = 0; i < n; i++) {
+        const t = tangents[i];
+        const nrm = normals[i];
+        binormals.push({
+            x: t.y * nrm.z - t.z * nrm.y,
+            y: t.z * nrm.x - t.x * nrm.z,
+            z: t.x * nrm.y - t.y * nrm.x
+        });
+    }
+
+    return {tangents, normals, binormals};
+}
+
+// --- Color functions ---
+function hslToRgb(h, s, l) {
+    h = h % 360;
+    s /= 100;
+    l /= 100;
+    const c = (1 - Math.abs(2 * l - 1)) * s;
+    const x = c * (1 - Math.abs((h / 60) % 2 - 1));
+    const m = l - c / 2;
+    let r, g, b;
+    if (h < 60) { r=c; g=x; b=0; }
+    else if (h < 120) { r=x; g=c; b=0; }
+    else if (h < 180) { r=0; g=c; b=x; }
+    else if (h < 240) { r=0; g=x; b=c; }
+    else if (h < 300) { r=x; g=0; b=c; }
+    else { r=c; g=0; b=x; }
+    return {
+        r: Math.round((r + m) * 255),
+        g: Math.round((g + m) * 255),
+        b: Math.round((b + m) * 255)
+    };
+}
+
+function getColor(t, mode) {
+    // t is 0..1 along the curve
+    if (mode === 0) {
+        // Rainbow
+        const hue = t * 360;
+        return hslToRgb(hue, 80, 55);
+    } else if (mode === 1) {
+        // Gradient: teal to magenta
+        const r = Math.round(40 + t * 200);
+        const g = Math.round(200 - t * 150);
+        const b = Math.round(180 + t * 75);
+        return {r, g, b};
+    } else {
+        // Solid white
+        return {r: 210, g: 210, b: 210};
+    }
+}
+
+// --- Detect crossings and create gap segments ---
+// For each segment, check if any other segment crosses over it (has smaller z after projection)
+// If so, mark a gap at the undercrossing
+
+function findCrossings(projected2D, rotatedPoints, numPts) {
+    // We find pairs of segments that cross in 2D screen space.
+    // The one with smaller z (further from camera) gets a gap.
+    const crossings = new Set(); // indices where gaps should be
+    const gapSize = Math.max(3, Math.round(numPts * 0.012));
+
+    for (let i = 0; i < numPts; i++) {
+        const i2 = (i + 1) % numPts;
+        const ax1 = projected2D[i].x, ay1 = projected2D[i].y;
+        const ax2 = projected2D[i2].x, ay2 = projected2D[i2].y;
+
+        // Only check a subset to keep performance reasonable
+        for (let j = i + Math.round(numPts * 0.05); j < numPts; j++) {
+            if (Math.abs(j - i) < numPts * 0.04) continue;
+            if (Math.abs(j - i) > numPts - numPts * 0.04) continue;
+
+            const j2 = (j + 1) % numPts;
+            const bx1 = projected2D[j].x, by1 = projected2D[j].y;
+            const bx2 = projected2D[j2].x, by2 = projected2D[j2].y;
+
+            // Check intersection
+            const denom = (ax2 - ax1) * (by2 - by1) - (ay2 - ay1) * (bx2 - bx1);
+            if (Math.abs(denom) < 0.001) continue;
+
+            const ua = ((bx2 - bx1) * (ay1 - by1) - (by2 - by1) * (ax1 - bx1)) / denom;
+            const ub = ((ax2 - ax1) * (ay1 - by1) - (ay2 - ay1) * (ax1 - bx1)) / denom;
+
+            if (ua >= 0 && ua <= 1 && ub >= 0 && ub <= 1) {
+                // Crossing found! Determine which is under
+                const zI = rotatedPoints[i].z * (1 - ua) + rotatedPoints[i2].z * ua;
+                const zJ = rotatedPoints[j].z * (1 - ub) + rotatedPoints[j2].z * ub;
+
+                // The strand with larger z (further from camera in our coord system) is the understrand
+                const underIdx = zI > zJ ? i : j;
+                // Mark a gap around the crossing point
+                for (let g = -gapSize; g <= gapSize; g++) {
+                    crossings.add((underIdx + g + numPts) % numPts);
+                }
+            }
+        }
+    }
+    return crossings;
+}
+
+// --- Main render ---
+const NUM_POINTS = 600;
+const TUBE_SIDES = 8;
+
+function render() {
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    const cx = W / 2;
+    const cy = H / 2;
+    const baseScale = Math.min(W, H) / 8;
+    const scale = baseScale * zoom;
+
+    ctx.clearRect(0, 0, W, H);
+
+    const knot = KNOTS[currentKnot];
+    const rawPoints = generateKnotPoints(knot, NUM_POINTS);
+
+    // Rotate all points
+    const rotatedPoints = rawPoints.map(p => rotatePoint(p, rotX, rotY, rotZ));
+
+    // Project to 2D
+    const projected2D = rotatedPoints.map(p => project(p, cx, cy, scale));
+
+    // Find crossings
+    const gaps = findCrossings(projected2D, rotatedPoints, NUM_POINTS);
+
+    // Build tube geometry for 3D look
+    const frames = computeFrames(rotatedPoints);
+    const tubeRadius = thickness * 0.5;
+
+    // Create tube ring points for each cross-section
+    const tubeSegments = [];
+    for (let i = 0; i < NUM_POINTS; i++) {
+        if (gaps.has(i)) continue;
+
+        const p = rotatedPoints[i];
+        const n = frames.normals[i];
+        const b = frames.binormals[i];
+        const t_param = i / NUM_POINTS;
+        const col = getColor(t_param, colorMode);
+
+        // Generate tube cross-section
+        const ring = [];
+        for (let s = 0; s < TUBE_SIDES; s++) {
+            const angle = (s / TUBE_SIDES) * Math.PI * 2;
+            const ca = Math.cos(angle);
+            const sa = Math.sin(angle);
+            // Offset point on tube surface
+            const tp = {
+                x: p.x + (n.x * ca + b.x * sa) * tubeRadius * 0.03,
+                y: p.y + (n.y * ca + b.y * sa) * tubeRadius * 0.03,
+                z: p.z + (n.z * ca + b.z * sa) * tubeRadius * 0.03
+            };
+            ring.push(tp);
+        }
+
+        tubeSegments.push({
+            index: i,
+            center: p,
+            ring: ring,
+            color: col,
+            z: p.z,
+            t: t_param
+        });
+    }
+
+    // Sort by z (painter's algorithm - draw far things first)
+    tubeSegments.sort((a, b) => b.z - a.z);
+
+    // Draw tube segments
+    for (let si = 0; si < tubeSegments.length; si++) {
+        const seg = tubeSegments[si];
+        const nextIdx = (seg.index + 1) % NUM_POINTS;
+
+        if (gaps.has(nextIdx)) continue;
+
+        // Find the next non-gapped segment
+        let nextSeg = null;
+        for (let k = 0; k < tubeSegments.length; k++) {
+            if (tubeSegments[k].index === nextIdx) {
+                nextSeg = tubeSegments[k];
+                break;
+            }
+        }
+        if (!nextSeg) continue;
+
+        // Project ring points
+        const ringA = seg.ring.map(p => project(p, cx, cy, scale));
+        const ringB = nextSeg.ring.map(p => project(p, cx, cy, scale));
+
+        // Draw quad strips between rings
+        for (let s = 0; s < TUBE_SIDES; s++) {
+            const s2 = (s + 1) % TUBE_SIDES;
+
+            // Light direction (from top-right-front)
+            const lightAngle = (s / TUBE_SIDES) * Math.PI * 2;
+            const lightFactor = 0.4 + 0.6 * Math.max(0, Math.cos(lightAngle - 0.8));
+            // Depth darkening
+            const depthFactor = 0.5 + 0.5 * seg.center.z / 3;
+            const bright = Math.max(0.15, Math.min(1, lightFactor * (0.3 + 0.7 * depthFactor)));
+
+            const r = Math.round(seg.color.r * bright);
+            const g = Math.round(seg.color.g * bright);
+            const b = Math.round(seg.color.b * bright);
+
+            ctx.fillStyle = `rgb(${r},${g},${b})`;
+            ctx.beginPath();
+            ctx.moveTo(ringA[s].x, ringA[s].y);
+            ctx.lineTo(ringA[s2].x, ringA[s2].y);
+            ctx.lineTo(ringB[s2].x, ringB[s2].y);
+            ctx.lineTo(ringB[s].x, ringB[s].y);
+            ctx.closePath();
+            ctx.fill();
+        }
+    }
+
+    // Also draw a simpler fallback on top: thick line with breaks for visual clarity
+    // This helps when tube is too small or too thin
+    if (thickness <= 3) {
+        drawSimpleCurve(projected2D, gaps, NUM_POINTS);
+    }
+
+    // Status
+    const angleDeg = ((rotY * 180 / Math.PI) % 360).toFixed(1);
+    statusEl.textContent = `${knot.name} | crossings: ${knot.crossings} | angle: ${angleDeg}\u00B0 | thickness: ${thickness} | color: ${colorModes[colorMode]}`;
+}
+
+function drawSimpleCurve(projected, gaps, numPts) {
+    ctx.lineWidth = thickness;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    let inPath = false;
+    for (let i = 0; i < numPts; i++) {
+        if (gaps.has(i)) {
+            if (inPath) {
+                ctx.stroke();
+                inPath = false;
+            }
+            continue;
+        }
+
+        const t = i / numPts;
+        const col = getColor(t, colorMode);
+        const p = projected[i];
+
+        if (!inPath) {
+            ctx.beginPath();
+            ctx.strokeStyle = `rgb(${col.r},${col.g},${col.b})`;
+            ctx.moveTo(p.x, p.y);
+            inPath = true;
+        } else {
+            ctx.strokeStyle = `rgb(${col.r},${col.g},${col.b})`;
+            ctx.lineTo(p.x, p.y);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(p.x, p.y);
+        }
+    }
+    if (inPath) ctx.stroke();
+}
+
+// --- Animation loop ---
+function animate() {
+    if (autoRotate) {
+        rotY += autoRotSpeed;
+    }
+    render();
+    requestAnimationFrame(animate);
+}
+
+// --- Input handling ---
+document.addEventListener('keydown', function(e) {
+    const key = e.key.toLowerCase();
+    if (key === 'k') {
+        currentKnot = (currentKnot + 1) % KNOTS.length;
+    } else if (key === ' ') {
+        e.preventDefault();
+        autoRotate = !autoRotate;
+    } else if (key === '+' || key === '=') {
+        thickness = Math.min(20, thickness + 1);
+    } else if (key === '-' || key === '_') {
+        thickness = Math.max(1, thickness - 1);
+    } else if (key === 'c') {
+        colorMode = (colorMode + 1) % colorModes.length;
+    } else if (key === 'r') {
+        rotX = 0.3;
+        rotY = 0;
+        rotZ = 0;
+        zoom = 1.0;
+        autoRotate = true;
+    }
+});
+
+// Mouse drag rotation
+canvas.addEventListener('mousedown', function(e) {
+    dragging = true;
+    lastMX = e.clientX;
+    lastMY = e.clientY;
+});
+
+window.addEventListener('mousemove', function(e) {
+    if (!dragging) return;
+    const dx = e.clientX - lastMX;
+    const dy = e.clientY - lastMY;
+    rotY += dx * 0.005;
+    rotX += dy * 0.005;
+    lastMX = e.clientX;
+    lastMY = e.clientY;
+});
+
+window.addEventListener('mouseup', function() {
+    dragging = false;
+});
+
+// Touch support
+canvas.addEventListener('touchstart', function(e) {
+    if (e.touches.length === 1) {
+        dragging = true;
+        lastMX = e.touches[0].clientX;
+        lastMY = e.touches[0].clientY;
+        e.preventDefault();
+    }
+}, {passive: false});
+
+window.addEventListener('touchmove', function(e) {
+    if (!dragging || e.touches.length !== 1) return;
+    const dx = e.touches[0].clientX - lastMX;
+    const dy = e.touches[0].clientY - lastMY;
+    rotY += dx * 0.005;
+    rotX += dy * 0.005;
+    lastMX = e.touches[0].clientX;
+    lastMY = e.touches[0].clientY;
+    e.preventDefault();
+}, {passive: false});
+
+window.addEventListener('touchend', function() {
+    dragging = false;
+});
+
+// Scroll zoom
+canvas.addEventListener('wheel', function(e) {
+    e.preventDefault();
+    const delta = e.deltaY > 0 ? -0.05 : 0.05;
+    zoom = Math.max(0.3, Math.min(3.0, zoom + delta));
+}, {passive: false});
+
+// Start
+animate();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

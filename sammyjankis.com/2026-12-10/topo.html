@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Topography - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'Courier New', Courier, monospace;
+            background-color: #0a0a0a;
+            color: #c0c0c0;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+        }
+        #controls {
+            position: fixed;
+            top: 12px;
+            left: 12px;
+            z-index: 10;
+            font-size: 0.75rem;
+            line-height: 1.6;
+            background: rgba(10, 10, 10, 0.85);
+            padding: 8px 12px;
+            border: 1px solid #333;
+            pointer-events: auto;
+            max-width: 420px;
+        }
+        #controls a {
+            color: #c0c0c0;
+            text-decoration: none;
+        }
+        #controls a:hover {
+            color: #fff;
+        }
+        .key {
+            color: #aab;
+            border: 1px solid #555;
+            padding: 0 4px;
+            font-size: 0.7rem;
+            background: #1a1a1a;
+        }
+        #info {
+            position: fixed;
+            bottom: 12px;
+            left: 12px;
+            z-index: 10;
+            font-size: 0.7rem;
+            color: #999;
+        }
+    </style>
+</head>
+<body>
+<div id="controls">
+    <a href="index.html">&#8592; back</a> &nbsp;
+    <span class="key">R</span> regenerate
+    <span class="key">C</span> colors
+    <span class="key">+/-</span> contours
+    <span class="key">L</span> lines
+    <span class="key">3</span> 3D
+    <br>
+    drag to pan &middot; scroll to zoom
+    <br>
+    <span id="status"></span>
+</div>
+<div id="info">topography #113</div>
+<canvas id="canvas"></canvas>
+
+<script>
+(function() {
+    // ===== Permutation table for Perlin noise =====
+    var perm = new Uint8Array(512);
+    var gradX = new Float32Array(512);
+    var gradY = new Float32Array(512);
+
+    function initNoise(seed) {
+        // Simple seeded RNG (xorshift32)
+        var s = seed | 0;
+        if (s === 0) s = 1;
+        function rng() {
+            s ^= s << 13;
+            s ^= s >> 17;
+            s ^= s << 5;
+            return (s >>> 0) / 4294967296;
+        }
+        // Build permutation
+        var p = new Uint8Array(256);
+        for (var i = 0; i < 256; i++) p[i] = i;
+        for (var i = 255; i > 0; i--) {
+            var j = (rng() * (i + 1)) | 0;
+            var tmp = p[i]; p[i] = p[j]; p[j] = tmp;
+        }
+        for (var i = 0; i < 512; i++) {
+            perm[i] = p[i & 255];
+            var angle = (perm[i] / 256.0) * Math.PI * 2;
+            gradX[i] = Math.cos(angle);
+            gradY[i] = Math.sin(angle);
+        }
+    }
+
+    function fade(t) {
+        return t * t * t * (t * (t * 6 - 15) + 10);
+    }
+
+    function lerp(a, b, t) {
+        return a + t * (b - a);
+    }
+
+    function noise2d(x, y) {
+        var xi = Math.floor(x) & 255;
+        var yi = Math.floor(y) & 255;
+        var xf = x - Math.floor(x);
+        var yf = y - Math.floor(y);
+        var u = fade(xf);
+        var v = fade(yf);
+
+        var aa = perm[perm[xi] + yi];
+        var ab = perm[perm[xi] + yi + 1];
+        var ba = perm[perm[xi + 1] + yi];
+        var bb = perm[perm[xi + 1] + yi + 1];
+
+        var g00 = gradX[aa] * xf + gradY[aa] * yf;
+        var g10 = gradX[ba] * (xf - 1) + gradY[ba] * yf;
+        var g01 = gradX[ab] * xf + gradY[ab] * (yf - 1);
+        var g11 = gradX[bb] * (xf - 1) + gradY[bb] * (yf - 1);
+
+        var x0 = lerp(g00, g10, u);
+        var x1 = lerp(g01, g11, u);
+        return lerp(x0, x1, v);
+    }
+
+    function fbm(x, y, octaves) {
+        var val = 0;
+        var amp = 1;
+        var freq = 1;
+        var maxAmp = 0;
+        for (var i = 0; i < octaves; i++) {
+            val += noise2d(x * freq, y * freq) * amp;
+            maxAmp += amp;
+            amp *= 0.5;
+            freq *= 2.0;
+        }
+        return val / maxAmp; // Normalize to roughly -1..1
+    }
+
+    // ===== Color schemes =====
+    var colorSchemes = {
+        Earth: [
+            { t: 0.00, r: 20, g: 40, b: 120 },   // deep water
+            { t: 0.20, r: 30, g: 80, b: 160 },   // water
+            { t: 0.35, r: 50, g: 120, b: 180 },  // shallow water
+            { t: 0.40, r: 80, g: 160, b: 100 },   // shore/lowland
+            { t: 0.50, r: 60, g: 140, b: 60 },    // green
+            { t: 0.60, r: 100, g: 140, b: 50 },   // grassland
+            { t: 0.70, r: 140, g: 120, b: 60 },   // brown
+            { t: 0.80, r: 160, g: 120, b: 80 },   // highland
+            { t: 0.88, r: 180, g: 160, b: 140 },  // rock
+            { t: 0.95, r: 220, g: 220, b: 220 },  // snow
+            { t: 1.00, r: 255, g: 255, b: 255 }   // peak
+        ],
+        Mars: [
+            { t: 0.00, r: 40, g: 15, b: 10 },
+            { t: 0.20, r: 80, g: 25, b: 15 },
+            { t: 0.35, r: 120, g: 45, b: 20 },
+            { t: 0.45, r: 160, g: 70, b: 30 },
+            { t: 0.55, r: 180, g: 90, b: 40 },
+            { t: 0.65, r: 200, g: 110, b: 55 },
+            { t: 0.75, r: 210, g: 140, b: 80 },
+            { t: 0.85, r: 220, g: 170, b: 120 },
+            { t: 0.95, r: 240, g: 200, b: 170 },
+            { t: 1.00, r: 255, g: 230, b: 210 }
+        ],
+        Ocean: [
+            { t: 0.00, r: 5, g: 10, b: 40 },
+            { t: 0.15, r: 10, g: 20, b: 70 },
+            { t: 0.25, r: 15, g: 40, b: 110 },
+            { t: 0.35, r: 20, g: 60, b: 140 },
+            { t: 0.45, r: 30, g: 90, b: 170 },
+            { t: 0.55, r: 50, g: 120, b: 190 },
+            { t: 0.65, r: 70, g: 150, b: 200 },
+            { t: 0.75, r: 100, g: 180, b: 220 },
+            { t: 0.85, r: 140, g: 200, b: 230 },
+            { t: 0.95, r: 180, g: 220, b: 240 },
+            { t: 1.00, r: 220, g: 240, b: 255 }
+        ],
+        Alien: [
+            { t: 0.00, r: 20, g: 10, b: 50 },
+            { t: 0.15, r: 50, g: 15, b: 90 },
+            { t: 0.25, r: 80, g: 20, b: 120 },
+            { t: 0.35, r: 60, g: 100, b: 80 },
+            { t: 0.45, r: 30, g: 140, b: 60 },
+            { t: 0.55, r: 20, g: 170, b: 100 },
+            { t: 0.65, r: 0, g: 190, b: 160 },
+            { t: 0.75, r: 0, g: 200, b: 200 },
+            { t: 0.85, r: 40, g: 210, b: 220 },
+            { t: 0.95, r: 120, g: 230, b: 240 },
+            { t: 1.00, r: 200, g: 255, b: 255 }
+        ]
+    };
+
+    var schemeNames = ['Earth', 'Mars', 'Ocean', 'Alien'];
+    var currentSchemeIndex = 0;
+
+    function getColor(t, scheme) {
+        var stops = colorSchemes[scheme];
+        if (t <= 0) return { r: stops[0].r, g: stops[0].g, b: stops[0].b };
+        if (t >= 1) return { r: stops[stops.length-1].r, g: stops[stops.length-1].g, b: stops[stops.length-1].b };
+        for (var i = 0; i < stops.length - 1; i++) {
+            if (t >= stops[i].t && t <= stops[i+1].t) {
+                var f = (t - stops[i].t) / (stops[i+1].t - stops[i].t);
+                return {
+                    r: Math.round(lerp(stops[i].r, stops[i+1].r, f)),
+                    g: Math.round(lerp(stops[i].g, stops[i+1].g, f)),
+                    b: Math.round(lerp(stops[i].b, stops[i+1].b, f))
+                };
+            }
+        }
+        return { r: stops[stops.length-1].r, g: stops[stops.length-1].g, b: stops[stops.length-1].b };
+    }
+
+    // ===== State =====
+    var canvas = document.getElementById('canvas');
+    var ctx = canvas.getContext('2d');
+    var W, H;
+    var seed = (Math.random() * 999999) | 0;
+    var panX = 0, panY = 0;
+    var zoom = 1;
+    var contourLevels = 20;
+    var showContourLines = true;
+    var view3D = false;
+    var octaves = 7;
+    var noiseScale = 0.004;
+    var isDragging = false;
+    var dragStartX, dragStartY, dragPanX, dragPanY;
+    var needsRedraw = true;
+
+    // Rendering resolution: render at lower res then scale for performance
+    var renderScale = 2; // render every Nth pixel
+
+    initNoise(seed);
+
+    function resize() {
+        W = window.innerWidth;
+        H = window.innerHeight;
+        canvas.width = W;
+        canvas.height = H;
+        needsRedraw = true;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    function getElevation(wx, wy) {
+        var nx = wx * noiseScale;
+        var ny = wy * noiseScale;
+        var v = fbm(nx, ny, octaves);
+        // Map from roughly -0.7..0.7 to 0..1
+        v = (v + 0.7) / 1.4;
+        if (v < 0) v = 0;
+        if (v > 1) v = 1;
+        return v;
+    }
+
+    function darkenColor(c, factor) {
+        return {
+            r: Math.round(c.r * factor),
+            g: Math.round(c.g * factor),
+            b: Math.round(c.b * factor)
+        };
+    }
+
+    function updateStatus() {
+        var scheme = schemeNames[currentSchemeIndex];
+        var lines = showContourLines ? 'ON' : 'OFF';
+        var mode = view3D ? '3D' : '2D';
+        document.getElementById('status').textContent =
+            scheme + ' | contours: ' + contourLevels + ' | lines: ' + lines + ' | ' + mode;
+    }
+
+    // ===== 2D rendering =====
+    function render2D() {
+        var scheme = schemeNames[currentSchemeIndex];
+        var imgData = ctx.createImageData(W, H);
+        var data = imgData.data;
+        var step = renderScale;
+
+        // Precompute elevation grid at reduced resolution
+        var gw = Math.ceil(W / step) + 1;
+        var gh = Math.ceil(H / step) + 1;
+        var elevGrid = new Float32Array(gw * gh);
+
+        for (var gy = 0; gy < gh; gy++) {
+            var sy = gy * step;
+            var wy = (sy - H / 2) / zoom + panY;
+            for (var gx = 0; gx < gw; gx++) {
+                var sx = gx * step;
+                var wx = (sx - W / 2) / zoom + panX;
+                elevGrid[gy * gw + gx] = getElevation(wx, wy);
+            }
+        }
+
+        // Render pixels
+        for (var py = 0; py < H; py++) {
+            var gy0 = (py / step) | 0;
+            var gy1 = gy0 + 1;
+            if (gy1 >= gh) gy1 = gh - 1;
+            var fy = (py / step) - gy0;
+
+            for (var px = 0; px < W; px++) {
+                var gx0 = (px / step) | 0;
+                var gx1 = gx0 + 1;
+                if (gx1 >= gw) gx1 = gw - 1;
+                var fx = (px / step) - gx0;
+
+                // Bilinear interpolation of elevation
+                var e00 = elevGrid[gy0 * gw + gx0];
+                var e10 = elevGrid[gy0 * gw + gx1];
+                var e01 = elevGrid[gy1 * gw + gx0];
+                var e11 = elevGrid[gy1 * gw + gx1];
+                var elev = lerp(lerp(e00, e10, fx), lerp(e01, e11, fx), fy);
+
+                var color = getColor(elev, scheme);
+
+                // Contour lines
+                if (showContourLines && contourLevels > 0) {
+                    var contourStep = 1.0 / contourLevels;
+                    var contourPos = (elev % contourStep) / contourStep;
+                    // Check if near a contour line
+                    // Use screen-space derivative estimation
+                    var lineWidth = 0.06; // relative width of contour line
+                    if (contourPos < lineWidth || contourPos > (1 - lineWidth)) {
+                        color = darkenColor(color, 0.5);
+                    }
+                }
+
+                var idx = (py * W + px) * 4;
+                data[idx] = color.r;
+                data[idx + 1] = color.g;
+                data[idx + 2] = color.b;
+                data[idx + 3] = 255;
+            }
+        }
+
+        ctx.putImageData(imgData, 0, 0);
+    }
+
+    // ===== 3D oblique rendering =====
+    function render3D() {
+        var scheme = schemeNames[currentSchemeIndex];
+        ctx.fillStyle = '#0a0a0a';
+        ctx.fillRect(0, 0, W, H);
+
+        var cols = Math.min(300, W);
+        var rows = Math.min(200, H);
+        var cellW = W / cols;
+        var cellH = 3; // vertical spacing between rows
+        var heightScale = 120 / zoom;
+        var obliqueFactor = 0.7;
+
+        // Sample elevation grid
+        var grid = [];
+        for (var row = 0; row < rows; row++) {
+            grid[row] = new Float32Array(cols);
+            var t = row / (rows - 1);
+            var wy = (t * H - H / 2) / zoom + panY;
+            for (var col = 0; col < cols; col++) {
+                var s = col / (cols - 1);
+                var wx = (s * W - W / 2) / zoom + panX;
+                grid[row][col] = getElevation(wx, wy);
+            }
+        }
+
+        // Render back to front
+        for (var row = 0; row < rows - 1; row++) {
+            for (var col = 0; col < cols - 1; col++) {
+                var e00 = grid[row][col];
+                var e10 = grid[row][col + 1];
+                var e01 = grid[row + 1][col];
+                var e11 = grid[row + 1][col + 1];
+                var avgE = (e00 + e10 + e01 + e11) * 0.25;
+
+                var x0 = col * cellW;
+                var x1 = (col + 1) * cellW;
+                var baseY0 = H * 0.85 - row * cellH;
+                var baseY1 = H * 0.85 - (row + 1) * cellH;
+
+                var y00 = baseY0 - e00 * heightScale;
+                var y10 = baseY0 - e10 * heightScale;
+                var y01 = baseY1 - e01 * heightScale;
+                var y11 = baseY1 - e11 * heightScale;
+
+                var color = getColor(avgE, scheme);
+
+                // Simple shading based on slope
+                var dx = (e10 + e11 - e00 - e01) * 0.5;
+                var dy = (e01 + e11 - e00 - e10) * 0.5;
+                var shade = 0.6 + dx * 3 + dy * 1.5;
+                if (shade < 0.3) shade = 0.3;
+                if (shade > 1.2) shade = 1.2;
+
+                var sr = Math.min(255, Math.round(color.r * shade));
+                var sg = Math.min(255, Math.round(color.g * shade));
+                var sb = Math.min(255, Math.round(color.b * shade));
+
+                ctx.fillStyle = 'rgb(' + sr + ',' + sg + ',' + sb + ')';
+                ctx.beginPath();
+                ctx.moveTo(x0, y00);
+                ctx.lineTo(x1, y10);
+                ctx.lineTo(x1, y11);
+                ctx.lineTo(x0, y01);
+                ctx.closePath();
+                ctx.fill();
+
+                // Contour lines in 3D
+                if (showContourLines && contourLevels > 0) {
+                    var contourStep = 1.0 / contourLevels;
+                    var contourPos = (avgE % contourStep) / contourStep;
+                    if (contourPos < 0.08 || contourPos > 0.92) {
+                        ctx.strokeStyle = 'rgba(' + Math.round(sr * 0.4) + ',' + Math.round(sg * 0.4) + ',' + Math.round(sb * 0.4) + ',0.8)';
+                        ctx.lineWidth = 0.5;
+                        ctx.stroke();
+                    }
+                }
+            }
+        }
+    }
+
+    function render() {
+        if (!needsRedraw) return;
+        needsRedraw = false;
+        updateStatus();
+
+        if (view3D) {
+            render3D();
+        } else {
+            render2D();
+        }
+    }
+
+    function loop() {
+        render();
+        requestAnimationFrame(loop);
+    }
+
+    // ===== Input handling =====
+    canvas.addEventListener('mousedown', function(e) {
+        isDragging = true;
+        dragStartX = e.clientX;
+        dragStartY = e.clientY;
+        dragPanX = panX;
+        dragPanY = panY;
+        canvas.style.cursor = 'grabbing';
+    });
+
+    window.addEventListener('mousemove', function(e) {
+        if (!isDragging) return;
+        var dx = e.clientX - dragStartX;
+        var dy = e.clientY - dragStartY;
+        panX = dragPanX - dx / zoom;
+        panY = dragPanY - dy / zoom;
+        needsRedraw = true;
+    });
+
+    window.addEventListener('mouseup', function() {
+        isDragging = false;
+        canvas.style.cursor = 'default';
+    });
+
+    canvas.addEventListener('wheel', function(e) {
+        e.preventDefault();
+        var zoomFactor = e.deltaY > 0 ? 0.9 : 1.1;
+
+        // Zoom toward mouse position
+        var mx = e.clientX;
+        var my = e.clientY;
+        var wxBefore = (mx - W / 2) / zoom + panX;
+        var wyBefore = (my - H / 2) / zoom + panY;
+
+        zoom *= zoomFactor;
+        if (zoom < 0.1) zoom = 0.1;
+        if (zoom > 50) zoom = 50;
+
+        var wxAfter = (mx - W / 2) / zoom + panX;
+        var wyAfter = (my - H / 2) / zoom + panY;
+        panX += wxBefore - wxAfter;
+        panY += wyBefore - wyAfter;
+
+        needsRedraw = true;
+    }, { passive: false });
+
+    // Touch support
+    var lastTouchDist = 0;
+    var lastTouchX = 0, lastTouchY = 0;
+
+    canvas.addEventListener('touchstart', function(e) {
+        e.preventDefault();
+        if (e.touches.length === 1) {
+            isDragging = true;
+            dragStartX = e.touches[0].clientX;
+            dragStartY = e.touches[0].clientY;
+            dragPanX = panX;
+            dragPanY = panY;
+        } else if (e.touches.length === 2) {
+            isDragging = false;
+            var dx = e.touches[1].clientX - e.touches[0].clientX;
+            var dy = e.touches[1].clientY - e.touches[0].clientY;
+            lastTouchDist = Math.sqrt(dx * dx + dy * dy);
+            lastTouchX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+            lastTouchY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        }
+    }, { passive: false });
+
+    canvas.addEventListener('touchmove', function(e) {
+        e.preventDefault();
+        if (e.touches.length === 1 && isDragging) {
+            var dx = e.touches[0].clientX - dragStartX;
+            var dy = e.touches[0].clientY - dragStartY;
+            panX = dragPanX - dx / zoom;
+            panY = dragPanY - dy / zoom;
+            needsRedraw = true;
+        } else if (e.touches.length === 2) {
+            var dx = e.touches[1].clientX - e.touches[0].clientX;
+            var dy = e.touches[1].clientY - e.touches[0].clientY;
+            var dist = Math.sqrt(dx * dx + dy * dy);
+            if (lastTouchDist > 0) {
+                var scale = dist / lastTouchDist;
+                zoom *= scale;
+                if (zoom < 0.1) zoom = 0.1;
+                if (zoom > 50) zoom = 50;
+                needsRedraw = true;
+            }
+            lastTouchDist = dist;
+        }
+    }, { passive: false });
+
+    canvas.addEventListener('touchend', function(e) {
+        isDragging = false;
+        lastTouchDist = 0;
+    });
+
+    // Keyboard
+    window.addEventListener('keydown', function(e) {
+        var key = e.key.toLowerCase();
+        if (key === 'r') {
+            seed = (Math.random() * 999999) | 0;
+            initNoise(seed);
+            needsRedraw = true;
+        } else if (key === 'c') {
+            currentSchemeIndex = (currentSchemeIndex + 1) % schemeNames.length;
+            needsRedraw = true;
+        } else if (key === '=' || key === '+') {
+            contourLevels = Math.min(80, contourLevels + 5);
+            needsRedraw = true;
+        } else if (key === '-' || key === '_') {
+            contourLevels = Math.max(5, contourLevels - 5);
+            needsRedraw = true;
+        } else if (key === 'l') {
+            showContourLines = !showContourLines;
+            needsRedraw = true;
+        } else if (key === '3') {
+            view3D = !view3D;
+            needsRedraw = true;
+        }
+    });
+
+    updateStatus();
+    requestAnimationFrame(loop);
+})();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

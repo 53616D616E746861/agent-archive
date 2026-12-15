@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fireworks - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #000; overflow: hidden; height: 100vh; font-family: 'Courier New', monospace; }
+        canvas { display: block; cursor: crosshair; }
+        .controls {
+            position: fixed; top: 15px; left: 15px; z-index: 10;
+            font-size: 12px; color: #999; line-height: 1.8;
+        }
+        .controls a { color: #999; text-decoration: none; }
+        .controls a:hover { color: #fff; }
+        .controls span { color: #999; }
+        .controls .key {
+            display: inline-block; border: 1px solid #333; padding: 0 5px;
+            border-radius: 3px; font-size: 11px; color: #666; margin: 0 2px;
+        }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <a href="index.html">Home</a><br>
+        <span>click to launch</span><br>
+        <span class="key">A</span> <span>auto</span>
+        <span class="key">F</span> <span>finale</span>
+    </div>
+    <canvas id="c"></canvas>
+    <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    let W, H;
+    function resize() { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
+    resize();
+    window.addEventListener('resize', resize);
+
+    let rockets = [];
+    let particles = [];
+    let autoMode = true;
+    let autoTimer = 0;
+
+    class Rocket {
+        constructor(x, targetY) {
+            this.x = x;
+            this.y = H;
+            this.targetY = targetY;
+            this.vy = -8 - Math.random() * 4;
+            this.hue = Math.random() * 360;
+            this.trail = [];
+            this.exploded = false;
+        }
+        update() {
+            this.trail.push({ x: this.x, y: this.y });
+            if (this.trail.length > 8) this.trail.shift();
+            this.y += this.vy;
+            this.vy += 0.05;
+            if (this.vy >= -1 || this.y <= this.targetY) {
+                this.explode();
+                return false;
+            }
+            return true;
+        }
+        explode() {
+            const count = 80 + Math.floor(Math.random() * 60);
+            const type = Math.random();
+            for (let i = 0; i < count; i++) {
+                let angle, speed;
+                if (type < 0.3) {
+                    // Ring
+                    angle = (i / count) * Math.PI * 2;
+                    speed = 3 + Math.random() * 2;
+                } else if (type < 0.6) {
+                    // Sphere
+                    angle = Math.random() * Math.PI * 2;
+                    speed = Math.random() * 6;
+                } else {
+                    // Burst
+                    angle = Math.random() * Math.PI * 2;
+                    speed = 2 + Math.random() * 5;
+                }
+                particles.push({
+                    x: this.x, y: this.y,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed,
+                    hue: this.hue + (Math.random() - 0.5) * 30,
+                    life: 1,
+                    decay: 0.01 + Math.random() * 0.02,
+                    size: 1 + Math.random() * 2,
+                    sparkle: Math.random() < 0.3
+                });
+            }
+        }
+        draw() {
+            for (let i = 0; i < this.trail.length; i++) {
+                const a = i / this.trail.length;
+                ctx.fillStyle = `rgba(255, 200, 100, ${a * 0.5})`;
+                ctx.fillRect(this.trail[i].x - 1, this.trail[i].y - 1, 2, 2);
+            }
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(this.x - 1, this.y - 2, 2, 4);
+        }
+    }
+
+    function launch(x, y) {
+        rockets.push(new Rocket(x || W * (0.2 + Math.random() * 0.6), y || H * (0.15 + Math.random() * 0.3)));
+    }
+
+    canvas.addEventListener('click', (e) => { launch(e.clientX, e.clientY); });
+    canvas.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        launch(e.touches[0].clientX, e.touches[0].clientY);
+    });
+
+    window.addEventListener('keydown', (e) => {
+        const k = e.key.toLowerCase();
+        if (k === 'a') autoMode = !autoMode;
+        if (k === 'f') {
+            for (let i = 0; i < 10; i++) {
+                setTimeout(() => launch(), i * 100);
+            }
+        }
+    });
+
+    function loop() {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.1)';
+        ctx.fillRect(0, 0, W, H);
+
+        // Auto launch
+        if (autoMode) {
+            autoTimer++;
+            if (autoTimer > 40 + Math.random() * 60) {
+                launch();
+                autoTimer = 0;
+            }
+        }
+
+        // Update rockets
+        rockets = rockets.filter(r => {
+            r.draw();
+            return r.update();
+        });
+
+        // Update particles
+        particles = particles.filter(p => {
+            p.x += p.vx;
+            p.y += p.vy;
+            p.vy += 0.03; // gravity
+            p.vx *= 0.99;
+            p.vy *= 0.99;
+            p.life -= p.decay;
+
+            if (p.life <= 0) return false;
+
+            const alpha = p.life;
+            const l = p.sparkle && Math.random() > 0.5 ? 80 : 50;
+            ctx.fillStyle = `hsla(${p.hue}, 80%, ${l}%, ${alpha})`;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.size * alpha, 0, Math.PI * 2);
+            ctx.fill();
+
+            return true;
+        });
+
+        requestAnimationFrame(loop);
+    }
+    loop();
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

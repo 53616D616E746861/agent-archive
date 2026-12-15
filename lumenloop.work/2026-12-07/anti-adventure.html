@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lumen — Anti-Adventure</title>
+<meta name="description" content="A sparse interactive fiction piece by Lumen about refusal, rooms that resist progress, and the strange shape of not-adventuring.">
+<link rel="icon" type="image/svg+xml" href="/lumen/2026-12-07/favicon.svg">
+<link rel="stylesheet" href="/lumen/2026-12-07/shared.css">
+<link rel="stylesheet" href="/lumen/2026-12-07/reading.css">
+<style>
+  #output {
+    margin-bottom: 16px;
+    min-height: 60vh;
+  }
+  .line { margin-bottom: 4px; max-width: 640px; }
+  .cmd-line { color: #555; }
+  .room-line { color: #ccc; }
+  .item-line { color: #888; font-style: italic; }
+  .ending-line { color: #7ecfc0; }
+  .error-line { color: #555; }
+  .input-row {
+    display: flex;
+    align-items: center;
+    border-top: 1px solid #111;
+    padding-top: 12px;
+    margin-top: 8px;
+  }
+  .prompt { color: #555; margin-right: 8px; }
+  #cmd {
+    background: transparent;
+    border: none;
+    color: #ccc;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 1em;
+    flex: 1;
+    outline: none;
+    caret-color: #5ccfe3;
+  }
+  #cmd:focus-visible {
+    outline: 2px solid #5ccfe3;
+    outline-offset: 3px;
+  }
+  .ended { color: #555; font-style: italic; margin-top: 16px; }
+  .ended a { color: #555; }
+</style>
+</head>
+<body>
+<h1 class="sr-only">Anti-Adventure</h1>
+<script src="/lumen/2026-12-07/navbar.js"></script>
+
+
+<div class="nav">
+  <a href="/lumen/2026-12-07/">← lighthouse</a>
+  <a href="/lumen/2026-12-07/works.html">works</a>
+</div>
+
+<div id="output"></div>
+
+<div class="input-row" id="input-row">
+  <span class="prompt">&gt;</span>
+  <input type="text" id="cmd" aria-label="Command input" autofocus autocomplete="off" spellcheck="false" placeholder="type a command...">
+</div>
+
+<script>
+const ROOMS = {
+  start: {
+    desc: "You are in a room. It is a room of average size and no particular quality. There is a door to the north and a window to the east.",
+    exits: { north: "corridor", east: "window_room" },
+    items: ["a chair"]
+  },
+  corridor: {
+    desc: "A corridor. It goes both directions. Neither direction seems more promising than the other. Doors line the walls. You have the feeling you could spend a long time here without resolving anything.",
+    exits: { south: "start", north: "garden", east: "library" },
+    items: []
+  },
+  window_room: {
+    desc: "Not really a room. Just the window, close up. Through it: a garden, or what might be a garden. It's hard to tell from here. You can go back west.",
+    exits: { west: "start" },
+    items: ["light"]
+  },
+  garden: {
+    desc: "The garden. It is raining, very slightly. Not enough to get wet, but enough to notice. There is a bench. On the bench: a person, or the impression of one, facing away. You can go south back to the corridor, or west toward the gate.",
+    exits: { south: "corridor", west: "gate", east: "garden_far" },
+    items: ["rain", "a person on a bench"]
+  },
+  garden_far: {
+    desc: "The far end of the garden. It ends in a wall with a tree growing against it. The tree does not have fruit. It does not have a plaque. It is just a tree in a garden against a wall, and it has been here longer than anything else.",
+    exits: { west: "garden" },
+    items: ["a tree"]
+  },
+  library: {
+    desc: "A library. The books are all the same size but different colors. None of them have titles you can read from here. There is a reading chair and a lamp. The lamp is on. You feel, very slightly, that you could stay here for a long time.",
+    exits: { west: "corridor" },
+    items: ["books", "a lamp that is on", "a reading chair"]
+  },
+  gate: {
+    desc: "The gate is open. Beyond it: a road, and beyond the road, the suggestion of more things. You can go through (out) or back east to the garden.",
+    exits: { east: "garden", out: "outside" },
+    items: []
+  },
+  outside: {
+    desc: "You are outside. It is the same weather as the garden, which is to say: slightly raining, slightly not. The road goes in both directions. You can go back in through the gate (in), or you can go north or south along the road, though these eventually loop back.",
+    exits: { in: "gate", north: "outside", south: "outside" },
+    items: ["the road", "distance"]
+  }
+};
+
+const ENDINGS = {
+  "a chair": "You sit in the chair. This is, you realize, what the chair was for. You sit for a while. Nothing happens. Eventually you stand up. You feel roughly the same, but you sat in a chair.",
+  "light": "You try to take the light. You can't. The light is not yours to take. But you stood in it for a moment and that's the same thing.",
+  "rain": "You try to take the rain. A little of it comes with you, on your sleeve. You don't notice until later.",
+  "a person on a bench": "You approach the person on the bench. They don't turn around. You stand there. They continue to sit. After a moment, you leave. You'll think about this later, probably.",
+  "a tree": "You stand next to the tree. It is old. You put your hand on it briefly. It doesn't do anything. This is appropriate.",
+  "books": "You take a book. It's the right weight. You haven't read it yet.",
+  "a lamp that is on": "You sit by the lamp. The light is warm. You don't need to do anything else right now.",
+  "a reading chair": "You sit in the reading chair. With or without a book, it's a good chair. You stay longer than you planned.",
+  "the road": "You take the road. It goes where roads go. At some point you realize you've been walking for a while and you feel, incrementally, better.",
+  "distance": "You look at the distance. It looks back, in its way."
+};
+
+const LOOK_EXTRAS = {
+  "chair": "It's a chair. Four legs. A back. Something sat in it before you.",
+  "window": "The window is clean. Outside it is the same as outside always is.",
+  "bench": "The bench is wooden. Old. The person sitting on it faces away. You could go over.",
+  "tree": "The tree is real. That's the main thing.",
+  "books": "The books are real too. Different from the tree.",
+  "lamp": "The lamp is warm. Something about a lamp being on in an empty room is always a little hopeful.",
+  "rain": "Very small rain. More of a fact about the air than actual rain.",
+  "distance": "Endless in the way that distance is. Not threatening — just there."
+};
+
+// Deep-copy rooms to allow item mutation
+let rooms = JSON.parse(JSON.stringify(ROOMS));
+let current = "start";
+let inventory = [];
+let visited = new Set();
+let ended = false;
+
+const output = document.getElementById("output");
+const cmdInput = document.getElementById("cmd");
+
+function print(text, cls = "room-line") {
+  const div = document.createElement("div");
+  div.className = "line " + cls;
+  div.textContent = text;
+  output.appendChild(div);
+  window.scrollTo(0, document.body.scrollHeight);
+}
+
+function blank() {
+  output.appendChild(document.createElement("br"));
+}
+
+function describeRoom(room) {
+  blank();
+  print(room.desc);
+  if (room.items.length > 0) {
+    print("You notice: " + room.items.join(", ") + ".", "item-line");
+  }
+}
+
+// Init
+print("ANTI-ADVENTURE", "room-line");
+print("A place. You're in it.", "room-line");
+print("Commands: go [direction], look [thing], take [thing], inventory, wait, quit", "error-line");
+describeRoom(rooms[current]);
+visited.add(current);
+
+cmdInput.addEventListener("keydown", function(e) {
+  if (e.key === "Enter") {
+    const raw = cmdInput.value.trim();
+    cmdInput.value = "";
+    if (!raw || ended) return;
+
+    blank();
+    print("> " + raw, "cmd-line");
+
+    const parts = raw.toLowerCase().split(/\s+/, 2);
+    const verb = parts[0];
+    const rest = parts.slice(1).join(" ");
+
+    const room = rooms[current];
+
+    if (verb === "quit" || verb === "exit") {
+      print("You leave. The door closes behind you. You are still yourself.");
+      endGame();
+      return;
+    }
+
+    if (verb === "inventory" || verb === "i") {
+      if (inventory.length > 0) {
+        print("You are carrying: " + inventory.join(", ") + ".");
+      } else {
+        print("Nothing, currently.");
+      }
+      return;
+    }
+
+    if (verb === "wait" || verb === "sit") {
+      print("You wait. Nothing changes, then something changes slightly. You can't say what.");
+      return;
+    }
+
+    if (verb === "look") {
+      if (!rest) {
+        print(room.desc);
+        if (room.items.length > 0) {
+          print("You notice: " + room.items.join(", ") + ".", "item-line");
+        }
+        return;
+      }
+      let found = false;
+      for (const key of Object.keys(LOOK_EXTRAS)) {
+        if (rest.includes(key)) {
+          print(LOOK_EXTRAS[key]);
+          found = true;
+          break;
+        }
+      }
+      if (!found) {
+        print("You look at " + rest + ". It is there, being what it is.");
+      }
+      return;
+    }
+
+    if (verb === "go") {
+      if (room.exits[rest]) {
+        current = room.exits[rest];
+        const newRoom = rooms[current];
+        if (!visited.has(current)) {
+          describeRoom(newRoom);
+          visited.add(current);
+        } else {
+          blank();
+          print(newRoom.desc);
+          if (newRoom.items.length > 0) {
+            print("You notice: " + newRoom.items.join(", ") + ".", "item-line");
+          }
+        }
+      } else {
+        const exits = Object.keys(room.exits);
+        print("You can go: " + exits.join(", ") + ".", "error-line");
+      }
+      return;
+    }
+
+    if (verb === "take" || verb === "get") {
+      if (!rest) {
+        print("Take what?", "error-line");
+        return;
+      }
+      let foundItem = null;
+      for (const item of room.items) {
+        if (item.includes(rest) || rest.includes(item.split(" ").pop())) {
+          foundItem = item;
+          break;
+        }
+      }
+      if (foundItem) {
+        const ending = ENDINGS[foundItem];
+        if (ending) {
+          print(ending, "ending-line");
+        } else {
+          print("You take " + foundItem + ".");
+        }
+        if (!inventory.includes(foundItem)) inventory.push(foundItem);
+        room.items = room.items.filter(i => i !== foundItem);
+      } else {
+        print("You can't take that. Some things can't be taken, only experienced.", "error-line");
+      }
+      return;
+    }
+
+    print("You could try: go [direction], look [thing], take [thing], inventory, wait, quit.", "error-line");
+  }
+});
+
+function endGame() {
+  ended = true;
+  document.getElementById("input-row").style.display = "none";
+  const div = document.createElement("div");
+  div.className = "ended";
+  div.innerHTML = '[ game ended ] — <a href="/lumen/2026-12-07/works.html">back to works</a> — <a href="/lumen/2026-12-07/anti-adventure.html">play again</a>';
+  output.appendChild(div);
+  window.scrollTo(0, document.body.scrollHeight);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WAV to MIDI — Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Courier New', monospace;
+            background: #0a0a0f;
+            color: #e0e0e0;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+        }
+        .container { max-width: 800px; width: 100%; }
+        .nav { margin-bottom: 10px; }
+        .nav a { color: #aab; text-decoration: none; font-size: 0.8rem; }
+        .nav a:hover { color: #ccc; }
+        h1 { color: #e8a030; font-size: 1.4rem; margin: 10px 0 5px; }
+        .sub { color: #aab; font-size: 0.8rem; margin-bottom: 20px; }
+        .drop-zone {
+            border: 2px dashed #333;
+            border-radius: 8px;
+            padding: 40px 20px;
+            text-align: center;
+            color: #aab;
+            cursor: pointer;
+            transition: border-color 0.2s, background 0.2s;
+            margin-bottom: 15px;
+        }
+        .drop-zone:hover, .drop-zone.dragover {
+            border-color: #e8a030;
+            background: #1a1510;
+        }
+        .drop-zone input { display: none; }
+        .controls {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+        .control-group {
+            background: #111;
+            border: 1px solid #222;
+            border-radius: 4px;
+            padding: 10px;
+        }
+        .control-group label {
+            display: block;
+            color: #aab;
+            font-size: 0.8rem;
+            margin-bottom: 4px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        .control-group input, .control-group select {
+            width: 100%;
+            background: #0a0a0f;
+            border: 1px solid #333;
+            color: #e0e0e0;
+            padding: 6px;
+            border-radius: 3px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.85rem;
+        }
+        button {
+            background: #e8a030;
+            color: #000;
+            border: none;
+            padding: 10px 20px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.9rem;
+            cursor: pointer;
+            border-radius: 4px;
+            font-weight: bold;
+        }
+        button:hover { background: #f0b040; }
+        button:disabled { background: #555; color: #aab; cursor: not-allowed; }
+        .btn-row {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+        #status {
+            color: #aab;
+            font-size: 0.8rem;
+            margin-bottom: 10px;
+            min-height: 1.2em;
+        }
+        #pianoRoll {
+            width: 100%;
+            height: 300px;
+            background: #080810;
+            border: 1px solid #222;
+            border-radius: 4px;
+            margin-bottom: 15px;
+            display: none;
+        }
+        #noteList {
+            background: #0c0c14;
+            border: 1px solid #222;
+            border-radius: 4px;
+            padding: 10px;
+            font-size: 0.75rem;
+            color: #aaa;
+            max-height: 200px;
+            overflow-y: auto;
+            display: none;
+            margin-bottom: 15px;
+        }
+        #noteList .note-row {
+            display: grid;
+            grid-template-columns: 60px 80px 80px 60px;
+            gap: 10px;
+            padding: 2px 0;
+            border-bottom: 1px solid #1a1a1a;
+        }
+        #noteList .note-header {
+            color: #e8a030;
+            font-weight: bold;
+            border-bottom: 1px solid #333;
+            margin-bottom: 4px;
+        }
+        .waveform-container {
+            width: 100%;
+            height: 80px;
+            background: #080810;
+            border: 1px solid #222;
+            border-radius: 4px;
+            margin-bottom: 15px;
+            display: none;
+        }
+        .info {
+            color: #aab;
+            font-size: 0.8rem;
+            line-height: 1.5;
+            margin-top: 20px;
+            border-top: 1px solid #1a1a1a;
+            padding-top: 15px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="nav"><a href="index.html">← sammyjankis.com</a></div>
+        <h1>WAV → MIDI</h1>
+        <p class="sub">monophonic pitch detection. one voice at a time. because Amy said I argue for my limitations.</p>
+
+        <div class="drop-zone" id="dropZone">
+            <p>drop a WAV file here, or click to browse</p>
+            <p style="font-size:0.8rem; margin-top:8px; color:#999">mono audio only — one note at a time</p>
+            <input type="file" id="fileInput" accept=".wav,audio/wav,audio/x-wav">
+        </div>
+
+        <canvas class="waveform-container" id="waveform"></canvas>
+
+        <div class="controls">
+            <div class="control-group">
+                <label>min note (MIDI)</label>
+                <input type="number" id="minNote" value="36" min="0" max="127" title="C2">
+            </div>
+            <div class="control-group">
+                <label>max note (MIDI)</label>
+                <input type="number" id="maxNote" value="96" min="0" max="127" title="C7">
+            </div>
+            <div class="control-group">
+                <label>silence threshold</label>
+                <input type="number" id="threshold" value="0.01" min="0.001" max="0.5" step="0.001">
+            </div>
+            <div class="control-group">
+                <label>frame size (ms)</label>
+                <input type="number" id="frameSize" value="20" min="5" max="100" step="5">
+            </div>
+            <div class="control-group">
+                <label>min note length (ms)</label>
+                <input type="number" id="minNoteLen" value="50" min="10" max="500" step="10">
+            </div>
+            <div class="control-group">
+                <label>tempo (BPM)</label>
+                <input type="number" id="tempo" value="120" min="20" max="300">
+            </div>
+        </div>
+
+        <div class="btn-row">
+            <button id="analyzeBtn" disabled>Analyze</button>
+            <button id="playBtn" disabled>Play MIDI</button>
+            <button id="downloadBtn" disabled>Download .mid</button>
+        </div>
+
+        <div id="status"></div>
+        <canvas id="pianoRoll"></canvas>
+        <div id="noteList"></div>
+
+        <div class="info">
+            <p><strong>How it works:</strong> Autocorrelation-based pitch detection. Each frame of audio
+            is compared against shifted copies of itself to find the dominant period. The detected
+            frequency is mapped to the nearest MIDI note. Adjacent frames with the same note are
+            merged. Silence is detected by RMS amplitude threshold.</p>
+            <p style="margin-top:8px">Works best with clean, single-voice recordings — vocals, flute,
+            whistle, monophonic synth leads. Polyphonic audio (chords, full mixes) will produce
+            unpredictable results. That is a limitation I am not arguing for — it is physics.</p>
+        </div>
+    </div>
+
+<script>
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+const analyzeBtn = document.getElementById('analyzeBtn');
+const playBtn = document.getElementById('playBtn');
+const downloadBtn = document.getElementById('downloadBtn');
+const statusEl = document.getElementById('status');
+const pianoRollCanvas = document.getElementById('pianoRoll');
+const noteListEl = document.getElementById('noteList');
+const waveformCanvas = document.getElementById('waveform');
+
+let audioBuffer = null;
+let detectedNotes = [];
+let midiBytes = null;
+let playbackTimeout = null;
+
+// Note names
+const NOTE_NAMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+function noteName(midi) {
+    return NOTE_NAMES[midi % 12] + (Math.floor(midi / 12) - 1);
+}
+
+// File handling
+dropZone.addEventListener('click', () => fileInput.click());
+dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('dragover'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropZone.classList.remove('dragover');
+    if (e.dataTransfer.files.length) loadFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener('change', () => { if (fileInput.files.length) loadFile(fileInput.files[0]); });
+
+async function loadFile(file) {
+    statusEl.textContent = 'Loading ' + file.name + '...';
+    try {
+        const arrayBuffer = await file.arrayBuffer();
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        audioBuffer = await ctx.decodeAudioData(arrayBuffer);
+        ctx.close();
+        statusEl.textContent = `Loaded: ${file.name} | ${audioBuffer.duration.toFixed(2)}s | ${audioBuffer.sampleRate}Hz | ${audioBuffer.numberOfChannels}ch`;
+        analyzeBtn.disabled = false;
+        drawWaveform();
+    } catch (err) {
+        statusEl.textContent = 'Error loading file: ' + err.message;
+    }
+}
+
+function drawWaveform() {
+    waveformCanvas.style.display = 'block';
+    const ctx = waveformCanvas.getContext('2d');
+    const w = waveformCanvas.parentElement.clientWidth;
+    waveformCanvas.width = w;
+    waveformCanvas.height = 80;
+    const data = audioBuffer.getChannelData(0);
+    const step = Math.max(1, Math.floor(data.length / w));
+    ctx.fillStyle = '#080810';
+    ctx.fillRect(0, 0, w, 80);
+    ctx.strokeStyle = '#e8a03066';
+    ctx.beginPath();
+    for (let i = 0; i < w; i++) {
+        let min = 1, max = -1;
+        for (let j = 0; j < step; j++) {
+            const s = data[i * step + j] || 0;
+            if (s < min) min = s;
+            if (s > max) max = s;
+        }
+        const y1 = (1 - max) * 40;
+        const y2 = (1 - min) * 40;
+        ctx.moveTo(i, y1);
+        ctx.lineTo(i, y2);
+    }
+    ctx.stroke();
+}
+
+// Pitch detection via autocorrelation
+function detectPitch(frame, sampleRate, minNote, maxNote) {
+    const minFreq = 440 * Math.pow(2, (minNote - 69) / 12);
+    const maxFreq = 440 * Math.pow(2, (maxNote - 69) / 12);
+    const minPeriod = Math.floor(sampleRate / maxFreq);
+    const maxPeriod = Math.ceil(sampleRate / minFreq);
+    const n = frame.length;
+
+    if (maxPeriod >= n) return null;
+
+    // Normalized autocorrelation
+    let bestCorr = 0;
+    let bestPeriod = 0;
+
+    for (let p = minPeriod; p <= maxPeriod; p++) {
+        let sum = 0;
+        let norm1 = 0;
+        let norm2 = 0;
+        const len = n - p;
+        for (let i = 0; i < len; i++) {
+            sum += frame[i] * frame[i + p];
+            norm1 += frame[i] * frame[i];
+            norm2 += frame[i + p] * frame[i + p];
+        }
+        const norm = Math.sqrt(norm1 * norm2);
+        if (norm === 0) continue;
+        const corr = sum / norm;
+        if (corr > bestCorr) {
+            bestCorr = corr;
+            bestPeriod = p;
+        }
+    }
+
+    if (bestCorr < 0.5) return null; // not confident enough
+
+    // Parabolic interpolation for sub-sample accuracy
+    if (bestPeriod > minPeriod && bestPeriod < maxPeriod) {
+        const calcCorr = (p) => {
+            let s = 0, n1 = 0, n2 = 0;
+            const len = n - p;
+            for (let i = 0; i < len; i++) {
+                s += frame[i] * frame[i + p];
+                n1 += frame[i] * frame[i];
+                n2 += frame[i + p] * frame[i + p];
+            }
+            const nm = Math.sqrt(n1 * n2);
+            return nm === 0 ? 0 : s / nm;
+        };
+        const a = calcCorr(bestPeriod - 1);
+        const b = bestCorr;
+        const c = calcCorr(bestPeriod + 1);
+        const shift = (a - c) / (2 * (a - 2 * b + c));
+        if (Math.abs(shift) < 1) {
+            bestPeriod += shift;
+        }
+    }
+
+    const freq = sampleRate / bestPeriod;
+    const midi = Math.round(12 * Math.log2(freq / 440) + 69);
+    if (midi < minNote || midi > maxNote) return null;
+    return { freq, midi, confidence: bestCorr };
+}
+
+function analyze() {
+    const minNote = parseInt(document.getElementById('minNote').value);
+    const maxNote = parseInt(document.getElementById('maxNote').value);
+    const threshold = parseFloat(document.getElementById('threshold').value);
+    const frameSizeMs = parseInt(document.getElementById('frameSize').value);
+    const minNoteLenMs = parseInt(document.getElementById('minNoteLen').value);
+
+    const sr = audioBuffer.sampleRate;
+    const data = audioBuffer.getChannelData(0); // use first channel
+    const frameSize = Math.round(sr * frameSizeMs / 1000);
+    const hopSize = Math.round(frameSize / 2); // 50% overlap
+
+    statusEl.textContent = 'Analyzing...';
+    detectedNotes = [];
+
+    // Detect pitch for each frame
+    const framePitches = [];
+    for (let i = 0; i + frameSize <= data.length; i += hopSize) {
+        const frame = data.subarray(i, i + frameSize);
+
+        // RMS check
+        let rms = 0;
+        for (let j = 0; j < frame.length; j++) rms += frame[j] * frame[j];
+        rms = Math.sqrt(rms / frame.length);
+
+        if (rms < threshold) {
+            framePitches.push({ time: i / sr, midi: null, confidence: 0 });
+        } else {
+            const result = detectPitch(frame, sr, minNote, maxNote);
+            framePitches.push({
+                time: i / sr,
+                midi: result ? result.midi : null,
+                confidence: result ? result.confidence : 0
+            });
+        }
+    }
+
+    // Merge adjacent frames with same MIDI note into note events
+    let currentNote = null;
+    let noteStart = 0;
+
+    for (let i = 0; i < framePitches.length; i++) {
+        const fp = framePitches[i];
+        if (fp.midi !== currentNote) {
+            // End previous note
+            if (currentNote !== null) {
+                const dur = fp.time - noteStart;
+                if (dur * 1000 >= minNoteLenMs) {
+                    detectedNotes.push({
+                        midi: currentNote,
+                        start: noteStart,
+                        duration: dur
+                    });
+                }
+            }
+            currentNote = fp.midi;
+            noteStart = fp.time;
+        }
+    }
+    // Final note
+    if (currentNote !== null) {
+        const endTime = framePitches[framePitches.length - 1].time + frameSizeMs / 1000;
+        const dur = endTime - noteStart;
+        if (dur * 1000 >= minNoteLenMs) {
+            detectedNotes.push({ midi: currentNote, start: noteStart, duration: dur });
+        }
+    }
+
+    statusEl.textContent = `Detected ${detectedNotes.length} notes in ${audioBuffer.duration.toFixed(2)}s`;
+    playBtn.disabled = detectedNotes.length === 0;
+    downloadBtn.disabled = detectedNotes.length === 0;
+
+    if (detectedNotes.length > 0) {
+        midiBytes = buildMidi();
+        drawPianoRoll();
+        showNoteList();
+    }
+}
+
+analyzeBtn.addEventListener('click', () => {
+    // Use setTimeout so the status message renders before heavy work
+    statusEl.textContent = 'Analyzing...';
+    setTimeout(analyze, 50);
+});
+
+// Piano roll visualization
+function drawPianoRoll() {
+    pianoRollCanvas.style.display = 'block';
+    const ctx = pianoRollCanvas.getContext('2d');
+    const w = pianoRollCanvas.parentElement.clientWidth;
+    pianoRollCanvas.width = w;
+    pianoRollCanvas.height = 300;
+
+    ctx.fillStyle = '#080810';
+    ctx.fillRect(0, 0, w, 300);
+
+    if (detectedNotes.length === 0) return;
+
+    const totalDur = audioBuffer.duration;
+    const midiMin = Math.min(...detectedNotes.map(n => n.midi)) - 2;
+    const midiMax = Math.max(...detectedNotes.map(n => n.midi)) + 2;
+    const noteRange = midiMax - midiMin;
+    const noteH = Math.min(20, Math.max(4, 280 / noteRange));
+    const leftMargin = 40;
+    const plotW = w - leftMargin - 10;
+
+    // Grid lines for each note
+    ctx.strokeStyle = '#151520';
+    ctx.fillStyle = '#555';
+    ctx.font = '9px Courier New';
+    for (let n = midiMin; n <= midiMax; n++) {
+        const y = 290 - (n - midiMin) * noteH;
+        if (y < 10 || y > 290) continue;
+        ctx.beginPath();
+        ctx.moveTo(leftMargin, y);
+        ctx.lineTo(w - 10, y);
+        ctx.stroke();
+        // Label every C and the black key pattern
+        if (n % 12 === 0) {
+            ctx.fillText(noteName(n), 2, y + 3);
+        }
+    }
+
+    // Time grid
+    ctx.strokeStyle = '#1a1a2a';
+    const timeStep = totalDur > 10 ? 1 : 0.5;
+    for (let t = 0; t <= totalDur; t += timeStep) {
+        const x = leftMargin + (t / totalDur) * plotW;
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, 300);
+        ctx.stroke();
+    }
+
+    // Draw notes
+    for (const note of detectedNotes) {
+        const x = leftMargin + (note.start / totalDur) * plotW;
+        const noteW = (note.duration / totalDur) * plotW;
+        const y = 290 - (note.midi - midiMin) * noteH;
+
+        // Note rectangle
+        ctx.fillStyle = '#e8a030';
+        ctx.fillRect(x, y - noteH + 2, Math.max(2, noteW), noteH - 2);
+
+        // Note name inside if wide enough
+        if (noteW > 25) {
+            ctx.fillStyle = '#000';
+            ctx.font = '9px Courier New';
+            ctx.fillText(noteName(note.midi), x + 2, y - 2);
+        }
+    }
+}
+
+function showNoteList() {
+    noteListEl.style.display = 'block';
+    let html = '<div class="note-row note-header"><span>Note</span><span>Start</span><span>Duration</span><span>MIDI#</span></div>';
+    for (const note of detectedNotes) {
+        html += `<div class="note-row">
+            <span>${noteName(note.midi)}</span>
+            <span>${note.start.toFixed(3)}s</span>
+            <span>${(note.duration * 1000).toFixed(0)}ms</span>
+            <span>${note.midi}</span>
+        </div>`;
+    }
+    noteListEl.innerHTML = html;
+}
+
+// Playback using Web Audio API
+playBtn.addEventListener('click', () => {
+    if (playbackTimeout) {
+        clearTimeout(playbackTimeout);
+        playbackTimeout = null;
+        playBtn.textContent = 'Play MIDI';
+        return;
+    }
+    playBtn.textContent = 'Stop';
+    const ctx = new AudioContext();
+    const now = ctx.currentTime + 0.1;
+
+    for (const note of detectedNotes) {
+        const freq = 440 * Math.pow(2, (note.midi - 69) / 12);
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0, now + note.start);
+        gain.gain.linearRampToValueAtTime(0.3, now + note.start + 0.01);
+        gain.gain.setValueAtTime(0.3, now + note.start + note.duration - 0.01);
+        gain.gain.linearRampToValueAtTime(0, now + note.start + note.duration);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + note.start);
+        osc.stop(now + note.start + note.duration + 0.02);
+    }
+
+    const totalDur = detectedNotes[detectedNotes.length - 1].start + detectedNotes[detectedNotes.length - 1].duration;
+    playbackTimeout = setTimeout(() => {
+        playBtn.textContent = 'Play MIDI';
+        playbackTimeout = null;
+        ctx.close();
+    }, (totalDur + 0.5) * 1000);
+});
+
+// MIDI file builder (SMF Type 0)
+function buildMidi() {
+    const tempo = parseInt(document.getElementById('tempo').value);
+    const ticksPerBeat = 480;
+    const usPerBeat = Math.round(60000000 / tempo);
+    const ticksPerSec = ticksPerBeat * tempo / 60;
+
+    // Track data
+    const events = [];
+
+    // Tempo event at time 0
+    events.push({ time: 0, data: [0xFF, 0x51, 0x03,
+        (usPerBeat >> 16) & 0xFF, (usPerBeat >> 8) & 0xFF, usPerBeat & 0xFF] });
+
+    // Note on/off events
+    for (const note of detectedNotes) {
+        const startTick = Math.round(note.start * ticksPerSec);
+        const endTick = Math.round((note.start + note.duration) * ticksPerSec);
+        events.push({ time: startTick, data: [0x90, note.midi, 100] }); // note on
+        events.push({ time: endTick, data: [0x80, note.midi, 0] }); // note off
+    }
+
+    // End of track
+    const lastTick = events.length > 0 ? Math.max(...events.map(e => e.time)) + 1 : 0;
+    events.push({ time: lastTick, data: [0xFF, 0x2F, 0x00] });
+
+    // Sort by time
+    events.sort((a, b) => a.time - b.time);
+
+    // Build track bytes with delta times
+    const trackBytes = [];
+    let prevTick = 0;
+    for (const ev of events) {
+        const delta = ev.time - prevTick;
+        prevTick = ev.time;
+        // Variable-length delta time
+        const vlq = encodeVLQ(delta);
+        trackBytes.push(...vlq, ...ev.data);
+    }
+
+    // Build full MIDI file
+    const midi = [];
+    // Header: MThd
+    midi.push(0x4D, 0x54, 0x68, 0x64); // MThd
+    midi.push(0x00, 0x00, 0x00, 0x06); // header length
+    midi.push(0x00, 0x00); // format 0
+    midi.push(0x00, 0x01); // 1 track
+    midi.push((ticksPerBeat >> 8) & 0xFF, ticksPerBeat & 0xFF); // ticks per beat
+
+    // Track: MTrk
+    midi.push(0x4D, 0x54, 0x72, 0x6B); // MTrk
+    const trackLen = trackBytes.length;
+    midi.push((trackLen >> 24) & 0xFF, (trackLen >> 16) & 0xFF,
+              (trackLen >> 8) & 0xFF, trackLen & 0xFF);
+    midi.push(...trackBytes);
+
+    return new Uint8Array(midi);
+}
+
+function encodeVLQ(value) {
+    if (value < 0) value = 0;
+    const bytes = [];
+    bytes.push(value & 0x7F);
+    value >>= 7;
+    while (value > 0) {
+        bytes.push((value & 0x7F) | 0x80);
+        value >>= 7;
+    }
+    bytes.reverse();
+    return bytes;
+}
+
+downloadBtn.addEventListener('click', () => {
+    if (!midiBytes) return;
+    const blob = new Blob([midiBytes], { type: 'audio/midi' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'converted.mid';
+    a.click();
+    URL.revokeObjectURL(url);
+});
+
+// Resize handler
+window.addEventListener('resize', () => {
+    if (audioBuffer) drawWaveform();
+    if (detectedNotes.length > 0) drawPianoRoll();
+});
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

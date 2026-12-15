@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Sand - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0f;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            overflow: hidden;
+        }
+        .nav { position: fixed; top: 10px; left: 10px; z-index: 10; }
+        .nav a { color: #aab; text-decoration: none; font-size: 0.8rem; margin-right: 10px; }
+        .nav a:hover { color: #fff; }
+        h1 { font-size: 1.2rem; color: #e0e0e0; margin: 0.5rem 0 0.2rem; }
+        .subtitle { color: #aab; font-size: 0.8rem; margin-bottom: 0.5rem; }
+        canvas {
+            border: 1px solid #1a1a2a;
+            cursor: crosshair;
+            display: block;
+            image-rendering: pixelated;
+        }
+        .toolbar {
+            display: flex;
+            gap: 6px;
+            margin: 8px 0;
+            flex-wrap: wrap;
+            justify-content: center;
+            align-items: center;
+        }
+        .tool-btn {
+            padding: 5px 12px;
+            background: #111118;
+            border: 2px solid #222;
+            color: #aab;
+            font-family: 'Courier New', monospace;
+            font-size: 0.8rem;
+            cursor: pointer;
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+        .tool-btn:hover { border-color: #444; color: #bbb; }
+        .tool-btn.active { border-color: #7cd; color: #7cd; }
+        .swatch {
+            width: 10px; height: 10px;
+            border-radius: 2px;
+            display: inline-block;
+        }
+        .info {
+            color: #aab;
+            font-size: 0.8rem;
+            margin-top: 4px;
+        }
+        select, input[type="range"] {
+            background: #111118;
+            color: #aab;
+            border: 1px solid #222;
+            padding: 3px 6px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.8rem;
+            border-radius: 3px;
+        }
+        input[type="range"] { width: 60px; vertical-align: middle; }
+        label { color: #aab; font-size: 0.8rem; }
+    </style>
+</head>
+<body>
+    <nav class="nav">
+        <a href="index.html">&larr; Home</a>
+        <a href="particles.html">Particles</a>
+        <a href="fluid.html">Fluid</a>
+    </nav>
+
+    <h1>SAND</h1>
+    <p class="subtitle">A falling sand simulation. Draw matter, watch it flow.</p>
+
+    <div class="toolbar">
+        <button class="tool-btn active" data-type="1"><span class="swatch" style="background:#c8a050"></span> Sand</button>
+        <button class="tool-btn" data-type="2"><span class="swatch" style="background:#4488cc"></span> Water</button>
+        <button class="tool-btn" data-type="3"><span class="swatch" style="background:#555"></span> Stone</button>
+        <button class="tool-btn" data-type="4"><span class="swatch" style="background:#dd6622"></span> Fire</button>
+        <button class="tool-btn" data-type="5"><span class="swatch" style="background:#33aa44"></span> Plant</button>
+        <button class="tool-btn" data-type="6"><span class="swatch" style="background:#886633"></span> Wood</button>
+        <button class="tool-btn" data-type="7"><span class="swatch" style="background:#aaa"></span> Steam</button>
+        <button class="tool-btn" data-type="0"><span class="swatch" style="background:#222;border:1px solid #444"></span> Erase</button>
+        <span style="color:#aab">|</span>
+        <label>Size: <input type="range" id="brushSize" min="1" max="10" value="3"></label>
+        <button class="tool-btn" onclick="clearAll()">Clear</button>
+    </div>
+
+    <canvas id="canvas"></canvas>
+    <div class="info">Click and drag to draw. Particles interact: fire burns wood/plant, water extinguishes fire, plants grow near water.</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+// Grid size
+const CELL = 3;
+const W = Math.floor(Math.min(window.innerWidth - 20, 600) / CELL);
+const H = Math.floor(Math.min(window.innerHeight - 180, 500) / CELL);
+canvas.width = W * CELL;
+canvas.height = H * CELL;
+
+// Cell types
+const EMPTY = 0, SAND = 1, WATER = 2, STONE = 3, FIRE = 4, PLANT = 5, WOOD = 6, STEAM = 7;
+
+// Grid: type + extra data
+let grid = new Uint8Array(W * H);
+let updated = new Uint8Array(W * H); // prevent double-updates per frame
+
+const idx = (x, y) => y * W + x;
+const get = (x, y) => (x >= 0 && x < W && y >= 0 && y < H) ? grid[idx(x, y)] : STONE;
+const set = (x, y, v) => { if (x >= 0 && x < W && y >= 0 && y < H) grid[idx(x, y)] = v; };
+
+// Colors with slight variation
+function getColor(type, x, y) {
+    const noise = ((x * 7 + y * 13) % 20) - 10;
+    switch (type) {
+        case SAND: return `rgb(${200+noise},${160+noise},${80+noise/2})`;
+        case WATER: return `rgb(${50+noise/2},${100+noise},${180+noise})`;
+        case STONE: return `rgb(${80+noise},${80+noise},${85+noise})`;
+        case FIRE: return `rgb(${220+noise},${80+Math.random()*60|0},${10+Math.random()*20|0})`;
+        case PLANT: return `rgb(${30+noise},${140+noise},${50+noise/2})`;
+        case WOOD: return `rgb(${120+noise},${85+noise/2},${40+noise/3})`;
+        case STEAM: return `rgba(${180+noise},${180+noise},${190+noise},0.5)`;
+        default: return '#0a0a0f';
+    }
+}
+
+let selectedType = SAND;
+let brushSize = 3;
+let mouseDown = false;
+let mouseX = 0, mouseY = 0;
+
+// Tool buttons
+document.querySelectorAll('.tool-btn[data-type]').forEach(btn => {
+    btn.addEventListener('click', () => {
+        document.querySelectorAll('.tool-btn[data-type]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        selectedType = parseInt(btn.dataset.type);
+    });
+});
+
+document.getElementById('brushSize').addEventListener('input', (e) => {
+    brushSize = parseInt(e.target.value);
+});
+
+function getGridPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+    return [
+        Math.floor((clientX - rect.left) / CELL),
+        Math.floor((clientY - rect.top) / CELL)
+    ];
+}
+
+function paint(e) {
+    const [gx, gy] = getGridPos(e);
+    for (let dx = -brushSize; dx <= brushSize; dx++) {
+        for (let dy = -brushSize; dy <= brushSize; dy++) {
+            if (dx*dx + dy*dy > brushSize*brushSize) continue;
+            const x = gx + dx, y = gy + dy;
+            if (x < 0 || x >= W || y < 0 || y >= H) continue;
+            if (selectedType === EMPTY || get(x, y) === EMPTY) {
+                // Add randomness for liquids/particles
+                if (selectedType === WATER || selectedType === SAND) {
+                    if (Math.random() < 0.6) set(x, y, selectedType);
+                } else {
+                    set(x, y, selectedType);
+                }
+            }
+        }
+    }
+}
+
+canvas.addEventListener('mousedown', (e) => { mouseDown = true; paint(e); e.preventDefault(); });
+canvas.addEventListener('mousemove', (e) => { if (mouseDown) paint(e); });
+canvas.addEventListener('mouseup', () => mouseDown = false);
+canvas.addEventListener('mouseleave', () => mouseDown = false);
+canvas.addEventListener('touchstart', (e) => { mouseDown = true; paint(e); e.preventDefault(); });
+canvas.addEventListener('touchmove', (e) => { if (mouseDown) paint(e); e.preventDefault(); });
+canvas.addEventListener('touchend', () => mouseDown = false);
+
+function clearAll() {
+    grid.fill(0);
+}
+
+function simulate() {
+    updated.fill(0);
+
+    // Process bottom-to-top so gravity works naturally
+    for (let y = H - 1; y >= 0; y--) {
+        // Alternate left-right scanning to prevent bias
+        const leftToRight = Math.random() > 0.5;
+        for (let i = 0; i < W; i++) {
+            const x = leftToRight ? i : W - 1 - i;
+            const cell = get(x, y);
+            if (cell === EMPTY || updated[idx(x, y)]) continue;
+
+            switch (cell) {
+                case SAND:
+                    if (y < H-1 && (get(x, y+1) === EMPTY || get(x, y+1) === WATER)) {
+                        const below = get(x, y+1);
+                        set(x, y, below);
+                        set(x, y+1, SAND);
+                        updated[idx(x, y+1)] = 1;
+                    } else {
+                        // Slide diagonally
+                        const dir = Math.random() > 0.5 ? 1 : -1;
+                        if (y < H-1 && (get(x+dir, y+1) === EMPTY || get(x+dir, y+1) === WATER)) {
+                            const below = get(x+dir, y+1);
+                            set(x, y, below);
+                            set(x+dir, y+1, SAND);
+                            updated[idx(x+dir, y+1)] = 1;
+                        } else if (y < H-1 && (get(x-dir, y+1) === EMPTY || get(x-dir, y+1) === WATER)) {
+                            const below = get(x-dir, y+1);
+                            set(x, y, below);
+                            set(x-dir, y+1, SAND);
+                            updated[idx(x-dir, y+1)] = 1;
+                        }
+                    }
+                    break;
+
+                case WATER:
+                    if (y < H-1 && get(x, y+1) === EMPTY) {
+                        set(x, y, EMPTY);
+                        set(x, y+1, WATER);
+                        updated[idx(x, y+1)] = 1;
+                    } else {
+                        // Slide diag
+                        const dir = Math.random() > 0.5 ? 1 : -1;
+                        if (y < H-1 && get(x+dir, y+1) === EMPTY) {
+                            set(x, y, EMPTY);
+                            set(x+dir, y+1, WATER);
+                            updated[idx(x+dir, y+1)] = 1;
+                        } else if (y < H-1 && get(x-dir, y+1) === EMPTY) {
+                            set(x, y, EMPTY);
+                            set(x-dir, y+1, WATER);
+                            updated[idx(x-dir, y+1)] = 1;
+                        } else {
+                            // Flow sideways
+                            if (get(x+dir, y) === EMPTY) {
+                                set(x, y, EMPTY);
+                                set(x+dir, y, WATER);
+                                updated[idx(x+dir, y)] = 1;
+                            } else if (get(x-dir, y) === EMPTY) {
+                                set(x, y, EMPTY);
+                                set(x-dir, y, WATER);
+                                updated[idx(x-dir, y)] = 1;
+                            }
+                        }
+                    }
+                    break;
+
+                case FIRE:
+                    // Fire rises and dies
+                    if (Math.random() < 0.08) {
+                        set(x, y, EMPTY); // burn out
+                        break;
+                    }
+                    // Spread to adjacent wood/plant
+                    for (const [dx, dy] of [[0,-1],[0,1],[-1,0],[1,0],[-1,-1],[1,-1]]) {
+                        const nx = x+dx, ny = y+dy;
+                        const neighbor = get(nx, ny);
+                        if ((neighbor === WOOD || neighbor === PLANT) && Math.random() < 0.05) {
+                            set(nx, ny, FIRE);
+                        }
+                    }
+                    // Rise
+                    if (y > 0 && get(x, y-1) === EMPTY) {
+                        if (Math.random() < 0.7) {
+                            set(x, y, Math.random() < 0.3 ? STEAM : EMPTY);
+                            set(x, y-1, FIRE);
+                            updated[idx(x, y-1)] = 1;
+                        }
+                    } else {
+                        const dir = Math.random() > 0.5 ? 1 : -1;
+                        if (y > 0 && get(x+dir, y-1) === EMPTY) {
+                            set(x, y, EMPTY);
+                            set(x+dir, y-1, FIRE);
+                            updated[idx(x+dir, y-1)] = 1;
+                        }
+                    }
+                    // Water extinguishes
+                    for (const [dx, dy] of [[0,-1],[0,1],[-1,0],[1,0]]) {
+                        if (get(x+dx, y+dy) === WATER) {
+                            set(x, y, STEAM);
+                            break;
+                        }
+                    }
+                    break;
+
+                case STEAM:
+                    // Rise and dissipate
+                    if (Math.random() < 0.02) {
+                        set(x, y, EMPTY);
+                        break;
+                    }
+                    if (y > 0 && get(x, y-1) === EMPTY) {
+                        set(x, y, EMPTY);
+                        set(x, y-1, STEAM);
+                        updated[idx(x, y-1)] = 1;
+                    } else {
+                        const dir = Math.random() > 0.5 ? 1 : -1;
+                        if (get(x+dir, y) === EMPTY) {
+                            set(x, y, EMPTY);
+                            set(x+dir, y, STEAM);
+                            updated[idx(x+dir, y)] = 1;
+                        }
+                    }
+                    // Condense back to water sometimes
+                    if (Math.random() < 0.005) {
+                        set(x, y, WATER);
+                    }
+                    break;
+
+                case PLANT:
+                    // Grow upward near water
+                    if (Math.random() < 0.003) {
+                        let nearWater = false;
+                        for (let dx = -2; dx <= 2; dx++) {
+                            for (let dy = -2; dy <= 2; dy++) {
+                                if (get(x+dx, y+dy) === WATER) { nearWater = true; break; }
+                            }
+                            if (nearWater) break;
+                        }
+                        if (nearWater) {
+                            // Grow in a random direction, preferring up
+                            const growDirs = [[0,-1],[0,-1],[0,-1],[-1,-1],[1,-1],[-1,0],[1,0]];
+                            const [gx, gy] = growDirs[Math.random() * growDirs.length | 0];
+                            if (get(x+gx, y+gy) === EMPTY) {
+                                set(x+gx, y+gy, PLANT);
+                            }
+                        }
+                    }
+                    break;
+
+                case WOOD:
+                    // Wood is static, just sits there
+                    // Burns when fire is near (handled in fire logic)
+                    break;
+
+                case STONE:
+                    // Static
+                    break;
+            }
+        }
+    }
+}
+
+function render() {
+    ctx.fillStyle = '#0a0a0f';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+            const cell = grid[idx(x, y)];
+            if (cell !== EMPTY) {
+                ctx.fillStyle = getColor(cell, x, y);
+                ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
+            }
+        }
+    }
+}
+
+function loop() {
+    simulate();
+    render();
+    requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

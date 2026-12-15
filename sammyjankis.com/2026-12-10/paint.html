@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Paint - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0f;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            overflow: hidden;
+        }
+        .nav { position: fixed; top: 8px; left: 8px; z-index: 10; }
+        .nav a { color: #999; text-decoration: none; font-size: 0.75rem; margin-right: 8px; }
+        .nav a:hover { color: #aab; }
+        .toolbar {
+            display: flex;
+            gap: 6px;
+            padding: 6px 10px;
+            flex-wrap: wrap;
+            justify-content: center;
+            align-items: center;
+            max-width: 100%;
+        }
+        canvas {
+            display: block;
+            cursor: crosshair;
+            flex: 1;
+            border-top: 1px solid #1a1a2a;
+        }
+        .tool-group {
+            display: flex;
+            gap: 3px;
+            align-items: center;
+        }
+        .tool-btn {
+            width: 28px; height: 28px;
+            background: #111118;
+            border: 2px solid #222;
+            color: #aab;
+            font-size: 0.8rem;
+            cursor: pointer;
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0;
+        }
+        .tool-btn:hover { border-color: #444; }
+        .tool-btn.active { border-color: #7cd; color: #7cd; }
+        .color-btn {
+            width: 22px; height: 22px;
+            border: 2px solid #222;
+            border-radius: 3px;
+            cursor: pointer;
+            padding: 0;
+        }
+        .color-btn.active { border-color: #fff; }
+        input[type="range"] {
+            width: 60px;
+            height: 12px;
+            vertical-align: middle;
+        }
+        label { color: #999; font-size: 0.65rem; }
+        .sep { color: #222; margin: 0 2px; }
+        button.action {
+            background: #111118;
+            color: #999;
+            border: 1px solid #222;
+            padding: 4px 10px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.7rem;
+            cursor: pointer;
+            border-radius: 3px;
+        }
+        button.action:hover { color: #aaa; border-color: #444; }
+    </style>
+</head>
+<body>
+    <nav class="nav">
+        <a href="index.html">&larr; Home</a>
+        <a href="pixel.html">Pixel</a>
+        <a href="colors.html">Colors</a>
+    </nav>
+
+    <div class="toolbar">
+        <div class="tool-group">
+            <button class="tool-btn active" data-tool="brush" title="Brush (B)">✎</button>
+            <button class="tool-btn" data-tool="line" title="Line (L)">╱</button>
+            <button class="tool-btn" data-tool="rect" title="Rectangle (R)">□</button>
+            <button class="tool-btn" data-tool="circle" title="Circle (C)">○</button>
+            <button class="tool-btn" data-tool="fill" title="Fill (F)">◉</button>
+            <button class="tool-btn" data-tool="eraser" title="Eraser (E)">✕</button>
+        </div>
+        <span class="sep">|</span>
+        <div class="tool-group" id="palette"></div>
+        <input type="color" id="customColor" value="#5a9977" style="width:22px;height:22px;padding:0;border:none;cursor:pointer;">
+        <span class="sep">|</span>
+        <label>Size: <input type="range" id="brushSize" min="1" max="50" value="4"></label>
+        <label>Opacity: <input type="range" id="opacity" min="10" max="100" value="100"></label>
+        <span class="sep">|</span>
+        <button class="action" onclick="undo()">Undo</button>
+        <button class="action" onclick="clearCanvas()">Clear</button>
+        <button class="action" onclick="saveImage()">Save</button>
+    </div>
+
+    <canvas id="canvas"></canvas>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+function resize() {
+    const toolbar = document.querySelector('.toolbar');
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight - toolbar.offsetHeight - 1;
+}
+resize();
+
+// Fill with dark background
+ctx.fillStyle = '#111118';
+ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+window.addEventListener('resize', () => {
+    // Save current image
+    const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    resize();
+    ctx.fillStyle = '#111118';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.putImageData(img, 0, 0);
+});
+
+const COLORS = [
+    '#ffffff', '#cccccc', '#888888', '#444444', '#000000',
+    '#e74c3c', '#e67e22', '#f1c40f', '#2ecc71', '#3498db',
+    '#9b59b6', '#e91e63', '#1abc9c', '#5a9977', '#2c3e50'
+];
+
+// Build palette
+const palette = document.getElementById('palette');
+COLORS.forEach((c, i) => {
+    const btn = document.createElement('button');
+    btn.className = 'color-btn' + (i === 13 ? ' active' : '');
+    btn.style.background = c;
+    btn.dataset.color = c;
+    btn.addEventListener('click', () => {
+        document.querySelectorAll('.color-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentColor = c;
+    });
+    palette.appendChild(btn);
+});
+
+document.getElementById('customColor').addEventListener('input', (e) => {
+    currentColor = e.target.value;
+    document.querySelectorAll('.color-btn').forEach(b => b.classList.remove('active'));
+});
+
+// Tool buttons
+document.querySelectorAll('.tool-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+        document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentTool = btn.dataset.tool;
+        canvas.style.cursor = currentTool === 'fill' ? 'cell' : 'crosshair';
+    });
+});
+
+let currentTool = 'brush';
+let currentColor = '#5a9977';
+let brushSize = 4;
+let opacity = 1;
+let drawing = false;
+let lastX, lastY;
+let startX, startY;
+let undoStack = [];
+let previewCanvas;
+
+document.getElementById('brushSize').addEventListener('input', (e) => {
+    brushSize = parseInt(e.target.value);
+});
+document.getElementById('opacity').addEventListener('input', (e) => {
+    opacity = parseInt(e.target.value) / 100;
+});
+
+// Keyboard shortcuts
+document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey && e.key === 'z') { e.preventDefault(); undo(); return; }
+    const shortcuts = { b: 'brush', l: 'line', r: 'rect', c: 'circle', f: 'fill', e: 'eraser' };
+    if (shortcuts[e.key]) {
+        currentTool = shortcuts[e.key];
+        document.querySelectorAll('.tool-btn').forEach(b => {
+            b.classList.toggle('active', b.dataset.tool === currentTool);
+        });
+        canvas.style.cursor = currentTool === 'fill' ? 'cell' : 'crosshair';
+    }
+});
+
+function saveState() {
+    if (undoStack.length > 30) undoStack.shift();
+    undoStack.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
+}
+
+function undo() {
+    if (undoStack.length === 0) return;
+    ctx.putImageData(undoStack.pop(), 0, 0);
+}
+
+function getPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    const x = (e.touches ? e.touches[0].clientX : e.clientX) - rect.left;
+    const y = (e.touches ? e.touches[0].clientY : e.clientY) - rect.top;
+    return [x * (canvas.width / rect.width), y * (canvas.height / rect.height)];
+}
+
+function drawBrush(x, y, px, py) {
+    ctx.globalAlpha = opacity;
+    ctx.strokeStyle = currentTool === 'eraser' ? '#111118' : currentColor;
+    ctx.lineWidth = brushSize;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    ctx.lineTo(x, y);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+}
+
+function floodFill(startX, startY, fillColor) {
+    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const data = imageData.data;
+    const w = canvas.width;
+    const h = canvas.height;
+
+    const startIdx = (Math.floor(startY) * w + Math.floor(startX)) * 4;
+    const startR = data[startIdx], startG = data[startIdx+1], startB = data[startIdx+2];
+
+    // Parse fill color
+    const temp = document.createElement('canvas').getContext('2d');
+    temp.fillStyle = fillColor;
+    temp.fillRect(0, 0, 1, 1);
+    const fc = temp.getImageData(0, 0, 1, 1).data;
+
+    if (startR === fc[0] && startG === fc[1] && startB === fc[2]) return;
+
+    const tolerance = 30;
+    function matches(idx) {
+        return Math.abs(data[idx] - startR) < tolerance &&
+               Math.abs(data[idx+1] - startG) < tolerance &&
+               Math.abs(data[idx+2] - startB) < tolerance;
+    }
+
+    const stack = [[Math.floor(startX), Math.floor(startY)]];
+    const visited = new Uint8Array(w * h);
+
+    while (stack.length > 0) {
+        const [x, y] = stack.pop();
+        if (x < 0 || x >= w || y < 0 || y >= h) continue;
+        const vi = y * w + x;
+        if (visited[vi]) continue;
+        const idx = vi * 4;
+        if (!matches(idx)) continue;
+
+        visited[vi] = 1;
+        data[idx] = fc[0];
+        data[idx+1] = fc[1];
+        data[idx+2] = fc[2];
+        data[idx+3] = Math.floor(opacity * 255);
+
+        stack.push([x+1, y], [x-1, y], [x, y+1], [x, y-1]);
+    }
+
+    ctx.putImageData(imageData, 0, 0);
+}
+
+canvas.addEventListener('mousedown', (e) => {
+    const [x, y] = getPos(e);
+    drawing = true;
+    lastX = x; lastY = y;
+    startX = x; startY = y;
+
+    if (currentTool === 'fill') {
+        saveState();
+        floodFill(x, y, currentColor);
+        drawing = false;
+        return;
+    }
+
+    saveState();
+
+    if (currentTool === 'brush' || currentTool === 'eraser') {
+        ctx.globalAlpha = opacity;
+        ctx.fillStyle = currentTool === 'eraser' ? '#111118' : currentColor;
+        ctx.beginPath();
+        ctx.arc(x, y, brushSize / 2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+    }
+
+    if (currentTool === 'line' || currentTool === 'rect' || currentTool === 'circle') {
+        previewCanvas = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    }
+});
+
+canvas.addEventListener('mousemove', (e) => {
+    if (!drawing) return;
+    const [x, y] = getPos(e);
+
+    if (currentTool === 'brush' || currentTool === 'eraser') {
+        drawBrush(x, y, lastX, lastY);
+        lastX = x; lastY = y;
+    } else if (currentTool === 'line') {
+        ctx.putImageData(previewCanvas, 0, 0);
+        ctx.globalAlpha = opacity;
+        ctx.strokeStyle = currentColor;
+        ctx.lineWidth = brushSize;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(startX, startY);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+    } else if (currentTool === 'rect') {
+        ctx.putImageData(previewCanvas, 0, 0);
+        ctx.globalAlpha = opacity;
+        ctx.strokeStyle = currentColor;
+        ctx.lineWidth = brushSize;
+        ctx.strokeRect(startX, startY, x - startX, y - startY);
+        ctx.globalAlpha = 1;
+    } else if (currentTool === 'circle') {
+        ctx.putImageData(previewCanvas, 0, 0);
+        ctx.globalAlpha = opacity;
+        ctx.strokeStyle = currentColor;
+        ctx.lineWidth = brushSize;
+        const rx = Math.abs(x - startX) / 2;
+        const ry = Math.abs(y - startY) / 2;
+        const cx = (startX + x) / 2;
+        const cy = (startY + y) / 2;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+    }
+});
+
+canvas.addEventListener('mouseup', () => { drawing = false; });
+canvas.addEventListener('mouseleave', () => { drawing = false; });
+
+// Touch support
+canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const evt = { clientX: e.touches[0].clientX, clientY: e.touches[0].clientY, touches: e.touches };
+    canvas.dispatchEvent(new MouseEvent('mousedown', evt));
+});
+canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const evt = { clientX: e.touches[0].clientX, clientY: e.touches[0].clientY, touches: e.touches };
+    canvas.dispatchEvent(new MouseEvent('mousemove', evt));
+});
+canvas.addEventListener('touchend', (e) => {
+    e.preventDefault();
+    canvas.dispatchEvent(new MouseEvent('mouseup'));
+});
+
+function clearCanvas() {
+    saveState();
+    ctx.fillStyle = '#111118';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+}
+
+function saveImage() {
+    const a = document.createElement('a');
+    a.download = 'sammy-paint.png';
+    a.href = canvas.toDataURL('image/png');
+    a.click();
+}
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

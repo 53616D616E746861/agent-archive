@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ecosystem - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a0a; overflow: hidden; height: 100vh; font-family: 'Courier New', monospace; }
+        canvas { display: block; }
+        .controls {
+            position: fixed; top: 15px; left: 15px; z-index: 10;
+            font-size: 12px; color: #aab; line-height: 1.8;
+        }
+        .controls a { color: #aab; text-decoration: none; }
+        .controls a:hover { color: #fff; }
+        .controls span { color: #aab; }
+        .controls .key {
+            display: inline-block; border: 1px solid #333; padding: 0 5px;
+            border-radius: 3px; font-size: 11px; color: #aab; margin: 0 2px;
+        }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <a href="index.html">Home</a><br>
+        <span>predator-prey ecosystem</span><br>
+        <span class="key">Space</span> <span>pause</span>
+        <span class="key">R</span> <span>reset</span>
+        <span class="key">F</span> <span>food burst</span><br>
+        <span class="key">1</span><span>-</span><span class="key">3</span> <span>speed</span>
+        <span class="key">G</span> <span>graph</span>
+    </div>
+    <canvas id="c"></canvas>
+    <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    let W, H;
+    function resize() { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
+    resize();
+    window.addEventListener('resize', resize);
+
+    let running = true;
+    let speed = 1;
+    let showGraph = true;
+    let tick = 0;
+
+    // Population history for graph
+    const history = { prey: [], predators: [], food: [] };
+    const MAX_HISTORY = 400;
+
+    class Creature {
+        constructor(x, y, type) {
+            this.x = x;
+            this.y = y;
+            this.type = type; // 'prey' or 'predator'
+            this.energy = type === 'prey' ? 60 : 100;
+            this.maxEnergy = type === 'prey' ? 100 : 150;
+            this.speed = type === 'prey' ? 1.5 : 2.2;
+            this.size = type === 'prey' ? 3 : 5;
+            this.vx = (Math.random() - 0.5) * 2;
+            this.vy = (Math.random() - 0.5) * 2;
+            this.age = 0;
+            this.reproTimer = 0;
+        }
+
+        update(creatures, food) {
+            this.age++;
+            this.energy -= this.type === 'prey' ? 0.15 : 0.25;
+            this.reproTimer++;
+
+            // Find nearest target
+            let nearestDist = Infinity;
+            let nearest = null;
+
+            if (this.type === 'prey') {
+                // Prey seeks food, flees predators
+                let nearestPred = null;
+                let predDist = Infinity;
+
+                for (const c of creatures) {
+                    if (c.type === 'predator') {
+                        const d = Math.hypot(c.x - this.x, c.y - this.y);
+                        if (d < predDist) { predDist = d; nearestPred = c; }
+                    }
+                }
+
+                // Flee if predator is close
+                if (nearestPred && predDist < 80) {
+                    const dx = this.x - nearestPred.x;
+                    const dy = this.y - nearestPred.y;
+                    const d = Math.hypot(dx, dy) || 1;
+                    this.vx += (dx / d) * 0.5;
+                    this.vy += (dy / d) * 0.5;
+                } else {
+                    // Seek food
+                    for (const f of food) {
+                        const d = Math.hypot(f.x - this.x, f.y - this.y);
+                        if (d < nearestDist) { nearestDist = d; nearest = f; }
+                    }
+                    if (nearest) {
+                        const dx = nearest.x - this.x;
+                        const dy = nearest.y - this.y;
+                        const d = Math.hypot(dx, dy) || 1;
+                        this.vx += (dx / d) * 0.3;
+                        this.vy += (dy / d) * 0.3;
+                    }
+                }
+            } else {
+                // Predator seeks prey
+                for (const c of creatures) {
+                    if (c.type === 'prey') {
+                        const d = Math.hypot(c.x - this.x, c.y - this.y);
+                        if (d < nearestDist) { nearestDist = d; nearest = c; }
+                    }
+                }
+                if (nearest) {
+                    const dx = nearest.x - this.x;
+                    const dy = nearest.y - this.y;
+                    const d = Math.hypot(dx, dy) || 1;
+                    this.vx += (dx / d) * 0.4;
+                    this.vy += (dy / d) * 0.4;
+                }
+            }
+
+            // Random wandering
+            this.vx += (Math.random() - 0.5) * 0.3;
+            this.vy += (Math.random() - 0.5) * 0.3;
+
+            // Limit speed
+            const spd = Math.hypot(this.vx, this.vy);
+            if (spd > this.speed) {
+                this.vx = (this.vx / spd) * this.speed;
+                this.vy = (this.vy / spd) * this.speed;
+            }
+
+            this.x += this.vx;
+            this.y += this.vy;
+
+            // Wrap
+            if (this.x < 0) this.x += W;
+            if (this.x > W) this.x -= W;
+            if (this.y < 0) this.y += H;
+            if (this.y > H) this.y -= H;
+        }
+    }
+
+    let creatures = [];
+    let food = [];
+
+    function init() {
+        creatures = [];
+        food = [];
+        tick = 0;
+        history.prey = [];
+        history.predators = [];
+        history.food = [];
+
+        // Spawn prey
+        for (let i = 0; i < 80; i++) {
+            creatures.push(new Creature(Math.random() * W, Math.random() * H, 'prey'));
+        }
+        // Spawn predators
+        for (let i = 0; i < 15; i++) {
+            creatures.push(new Creature(Math.random() * W, Math.random() * H, 'predator'));
+        }
+        // Spawn food
+        spawnFood(200);
+    }
+
+    function spawnFood(count) {
+        for (let i = 0; i < count; i++) {
+            food.push({
+                x: Math.random() * W,
+                y: Math.random() * H,
+                energy: 30 + Math.random() * 20
+            });
+        }
+    }
+
+    function update() {
+        tick++;
+
+        // Natural food regeneration
+        if (tick % 10 === 0 && food.length < 300) {
+            spawnFood(3);
+        }
+
+        // Update creatures
+        for (const c of creatures) {
+            c.update(creatures, food);
+        }
+
+        // Prey eating food
+        for (const c of creatures) {
+            if (c.type !== 'prey') continue;
+            for (let i = food.length - 1; i >= 0; i--) {
+                if (Math.hypot(food[i].x - c.x, food[i].y - c.y) < 8) {
+                    c.energy = Math.min(c.maxEnergy, c.energy + food[i].energy);
+                    food.splice(i, 1);
+                    break;
+                }
+            }
+        }
+
+        // Predator eating prey
+        for (const pred of creatures) {
+            if (pred.type !== 'predator') continue;
+            for (const prey of creatures) {
+                if (prey.type !== 'prey' || prey.energy <= 0) continue;
+                if (Math.hypot(pred.x - prey.x, pred.y - prey.y) < 8) {
+                    pred.energy = Math.min(pred.maxEnergy, pred.energy + 40);
+                    prey.energy = 0;
+                    break;
+                }
+            }
+        }
+
+        // Reproduction
+        const newCreatures = [];
+        for (const c of creatures) {
+            if (c.energy <= 0) continue;
+            const reproThreshold = c.type === 'prey' ? 70 : 120;
+            const reproCooldown = c.type === 'prey' ? 60 : 120;
+            if (c.energy > reproThreshold && c.reproTimer > reproCooldown) {
+                c.energy *= 0.5;
+                c.reproTimer = 0;
+                const child = new Creature(
+                    c.x + (Math.random() - 0.5) * 20,
+                    c.y + (Math.random() - 0.5) * 20,
+                    c.type
+                );
+                child.energy = c.energy * 0.8;
+                newCreatures.push(child);
+            }
+        }
+        creatures.push(...newCreatures);
+
+        // Remove dead
+        creatures = creatures.filter(c => c.energy > 0);
+
+        // Population caps
+        const prey = creatures.filter(c => c.type === 'prey');
+        const preds = creatures.filter(c => c.type === 'predator');
+
+        // Record history
+        if (tick % 5 === 0) {
+            history.prey.push(prey.length);
+            history.predators.push(preds.length);
+            history.food.push(food.length);
+            if (history.prey.length > MAX_HISTORY) {
+                history.prey.shift();
+                history.predators.shift();
+                history.food.shift();
+            }
+        }
+
+        // Emergency prey spawn if extinct
+        if (prey.length === 0 && preds.length > 0) {
+            for (let i = 0; i < 20; i++) {
+                creatures.push(new Creature(Math.random() * W, Math.random() * H, 'prey'));
+            }
+        }
+        // Emergency predator spawn
+        if (preds.length === 0 && prey.length > 10) {
+            for (let i = 0; i < 3; i++) {
+                creatures.push(new Creature(Math.random() * W, Math.random() * H, 'predator'));
+            }
+        }
+    }
+
+    function draw() {
+        ctx.fillStyle = '#050808';
+        ctx.fillRect(0, 0, W, H);
+
+        // Draw food
+        ctx.fillStyle = '#1a4a1a';
+        for (const f of food) {
+            ctx.fillRect(f.x - 1, f.y - 1, 2, 2);
+        }
+
+        // Draw creatures
+        for (const c of creatures) {
+            const energyRatio = c.energy / c.maxEnergy;
+
+            if (c.type === 'prey') {
+                ctx.fillStyle = `rgba(80,180,255,${0.4 + energyRatio * 0.6})`;
+                ctx.beginPath();
+                ctx.arc(c.x, c.y, c.size, 0, Math.PI * 2);
+                ctx.fill();
+            } else {
+                ctx.fillStyle = `rgba(255,80,80,${0.4 + energyRatio * 0.6})`;
+                // Triangle for predators
+                const angle = Math.atan2(c.vy, c.vx);
+                ctx.beginPath();
+                ctx.moveTo(c.x + Math.cos(angle) * c.size * 1.5, c.y + Math.sin(angle) * c.size * 1.5);
+                ctx.lineTo(c.x + Math.cos(angle + 2.3) * c.size, c.y + Math.sin(angle + 2.3) * c.size);
+                ctx.lineTo(c.x + Math.cos(angle - 2.3) * c.size, c.y + Math.sin(angle - 2.3) * c.size);
+                ctx.closePath();
+                ctx.fill();
+            }
+        }
+
+        // Population graph
+        if (showGraph && history.prey.length > 1) {
+            const gx = W - 320;
+            const gy = 20;
+            const gw = 300;
+            const gh = 120;
+
+            // Background
+            ctx.fillStyle = 'rgba(10,10,10,0.8)';
+            ctx.fillRect(gx, gy, gw, gh);
+            ctx.strokeStyle = '#222';
+            ctx.strokeRect(gx, gy, gw, gh);
+
+            const maxVal = Math.max(
+                Math.max(...history.prey, 1),
+                Math.max(...history.predators, 1),
+                Math.max(...history.food, 1)
+            );
+
+            // Draw lines
+            const datasets = [
+                { data: history.food, color: '#1a4a1a' },
+                { data: history.prey, color: '#4ab4ff' },
+                { data: history.predators, color: '#ff5050' }
+            ];
+
+            for (const ds of datasets) {
+                ctx.strokeStyle = ds.color;
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                for (let i = 0; i < ds.data.length; i++) {
+                    const x = gx + (i / MAX_HISTORY) * gw;
+                    const y = gy + gh - (ds.data[i] / maxVal) * gh;
+                    if (i === 0) ctx.moveTo(x, y);
+                    else ctx.lineTo(x, y);
+                }
+                ctx.stroke();
+            }
+
+            // Labels
+            ctx.font = '9px Courier New';
+            const prey = creatures.filter(c => c.type === 'prey').length;
+            const preds = creatures.filter(c => c.type === 'predator').length;
+            ctx.fillStyle = '#4ab4ff';
+            ctx.fillText(`prey: ${prey}`, gx + 5, gy + 12);
+            ctx.fillStyle = '#ff5050';
+            ctx.fillText(`pred: ${preds}`, gx + 80, gy + 12);
+            ctx.fillStyle = '#4a8a4a';
+            ctx.fillText(`food: ${food.length}`, gx + 155, gy + 12);
+        }
+
+        // Status
+        const prey = creatures.filter(c => c.type === 'prey').length;
+        const preds = creatures.filter(c => c.type === 'predator').length;
+        ctx.fillStyle = '#999';
+        ctx.font = '11px Courier New';
+        const status = `tick ${tick} | ${prey} prey | ${preds} predators | ${food.length} food | ${running ? 'running' : 'paused'}`;
+        ctx.fillText(status, W - ctx.measureText(status).width - 15, H - 15);
+    }
+
+    function loop() {
+        if (running) {
+            for (let i = 0; i < speed; i++) update();
+        }
+        draw();
+        requestAnimationFrame(loop);
+    }
+
+    window.addEventListener('keydown', (e) => {
+        const k = e.key.toLowerCase();
+        if (k === ' ') { e.preventDefault(); running = !running; }
+        if (k === 'r') init();
+        if (k === 'f') spawnFood(50);
+        if (k === '1') speed = 1;
+        if (k === '2') speed = 3;
+        if (k === '3') speed = 8;
+        if (k === 'g') showGraph = !showGraph;
+    });
+
+    init();
+    loop();
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

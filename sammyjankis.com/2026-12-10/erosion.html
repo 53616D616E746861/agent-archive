@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Erosion - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 2rem 1rem;
+        }
+        .nav { position: fixed; top: 15px; left: 15px; z-index: 100; }
+        .nav a { color: #999; text-decoration: none; font-size: 0.8rem; }
+        .nav a:hover { color: #aab; }
+        h1 { font-size: 1.3rem; color: #e0e0e0; margin-bottom: 0.2rem; }
+        .subtitle { color: #999; font-size: 0.7rem; margin-bottom: 1.5rem; }
+
+        .controls {
+            background: rgba(10, 10, 15, 0.92);
+            border: 1px solid #1a1a2a;
+            border-radius: 6px;
+            padding: 12px 16px;
+            margin-bottom: 1rem;
+            max-width: 900px;
+            width: 100%;
+        }
+        .control-row {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+        .control-row:last-child { margin-bottom: 0; }
+        .control-group {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .control-group label {
+            font-size: 0.65rem;
+            color: #999;
+            white-space: nowrap;
+        }
+        .control-group input[type="range"] {
+            width: 80px;
+            height: 4px;
+            -webkit-appearance: none;
+            appearance: none;
+            background: #1a1a2a;
+            border-radius: 2px;
+            outline: none;
+        }
+        .control-group input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 10px; height: 10px;
+            background: #5a9;
+            border-radius: 50%;
+            cursor: pointer;
+        }
+        .control-group input[type="range"]::-moz-range-thumb {
+            width: 10px; height: 10px;
+            background: #5a9;
+            border-radius: 50%;
+            cursor: pointer;
+            border: none;
+        }
+        .control-group input[type="checkbox"] {
+            accent-color: #7cd;
+        }
+        .val {
+            font-size: 0.6rem;
+            color: #7cd;
+            min-width: 24px;
+            text-align: right;
+        }
+        button {
+            background: #111118;
+            color: #999;
+            border: 1px solid #1a1a2a;
+            padding: 5px 12px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.7rem;
+            cursor: pointer;
+            border-radius: 4px;
+        }
+        button:hover { color: #aaa; border-color: #333; }
+        button.active { color: #7cd; border-color: #2a4a3a; }
+        select {
+            background: #111118;
+            color: #999;
+            border: 1px solid #1a1a2a;
+            padding: 4px 8px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.65rem;
+            border-radius: 4px;
+            outline: none;
+        }
+        select:hover { color: #aaa; border-color: #333; }
+        .sep { width: 1px; height: 20px; background: #1a1a2a; margin: 0 4px; }
+        .stats-bar {
+            font-size: 0.6rem;
+            color: #999;
+            display: flex;
+            gap: 16px;
+            flex-wrap: wrap;
+        }
+        .stats-bar span { white-space: nowrap; }
+        .stats-bar .sv { color: #7cd; }
+
+        .canvas-wrap {
+            max-width: 900px;
+            width: 100%;
+            display: flex;
+            justify-content: center;
+        }
+        canvas {
+            border: 1px solid #1a1a2a;
+            border-radius: 4px;
+            image-rendering: pixelated;
+        }
+    </style>
+</head>
+<body>
+    <div class="nav"><a href="index.html">Home</a></div>
+    <h1>Erosion</h1>
+    <div class="subtitle">hydraulic erosion simulation on procedural terrain</div>
+
+    <div class="controls">
+        <div class="control-row">
+            <button id="btnStart">start</button>
+            <button id="btnStop">stop</button>
+            <button id="btnStep">step</button>
+            <button id="btnReset">reset</button>
+            <div class="sep"></div>
+            <div class="control-group">
+                <label>terrain</label>
+                <select id="selTerrain">
+                    <option value="mountain">mountain</option>
+                    <option value="island">island</option>
+                    <option value="valley">valley</option>
+                    <option value="flat">flat + noise</option>
+                    <option value="ridges">ridges</option>
+                </select>
+            </div>
+            <div class="control-group">
+                <label>size</label>
+                <select id="selSize">
+                    <option value="128">128</option>
+                    <option value="256" selected>256</option>
+                    <option value="512">512</option>
+                </select>
+            </div>
+            <div class="control-group">
+                <label>color</label>
+                <select id="selColor">
+                    <option value="topo">topographic</option>
+                    <option value="gray">grayscale</option>
+                    <option value="heat">heat map</option>
+                </select>
+            </div>
+            <div class="control-group">
+                <label>water</label>
+                <input type="checkbox" id="chkWater" checked>
+            </div>
+        </div>
+        <div class="control-row">
+            <div class="control-group">
+                <label>rain</label>
+                <input type="range" id="slRain" min="1" max="100" value="30">
+                <span class="val" id="vRain">30</span>
+            </div>
+            <div class="control-group">
+                <label>erosion</label>
+                <input type="range" id="slErosion" min="1" max="100" value="40">
+                <span class="val" id="vErosion">40</span>
+            </div>
+            <div class="control-group">
+                <label>capacity</label>
+                <input type="range" id="slCapacity" min="1" max="100" value="50">
+                <span class="val" id="vCapacity">50</span>
+            </div>
+            <div class="control-group">
+                <label>evaporation</label>
+                <input type="range" id="slEvap" min="1" max="100" value="20">
+                <span class="val" id="vEvap">20</span>
+            </div>
+            <div class="control-group">
+                <label>gravity</label>
+                <input type="range" id="slGravity" min="1" max="100" value="50">
+                <span class="val" id="vGravity">50</span>
+            </div>
+        </div>
+        <div class="control-row">
+            <div class="stats-bar">
+                <span>step: <span class="sv" id="sStep">0</span></span>
+                <span>erosion: <span class="sv" id="sErosion">0</span></span>
+                <span>deposition: <span class="sv" id="sDepo">0</span></span>
+                <span>water vol: <span class="sv" id="sWater">0</span></span>
+                <span>drops: <span class="sv" id="sDrops">0</span></span>
+            </div>
+        </div>
+    </div>
+
+    <div class="canvas-wrap">
+        <canvas id="cv"></canvas>
+    </div>
+
+<script>
+(function() {
+    const $ = id => document.getElementById(id);
+
+    let N = 256;
+    let terrain, waterMap, originalTerrain;
+    let running = false, animId = null;
+    let stepCount = 0, totalErosion = 0, totalDeposition = 0, totalDrops = 0;
+    let seed = Math.random() * 99999;
+
+    const canvas = $('cv');
+    const ctx = canvas.getContext('2d');
+
+    // Slider hookup
+    ['Rain','Erosion','Capacity','Evap','Gravity'].forEach(s => {
+        const sl = $('sl'+s), vl = $('v'+s);
+        sl.addEventListener('input', () => vl.textContent = sl.value);
+    });
+
+    function params() {
+        return {
+            rainDrops: Math.max(1, Math.floor(+$('slRain').value * N / 200)),
+            erosionRate: +$('slErosion').value / 500,
+            sedimentCapacity: +$('slCapacity').value / 25,
+            evapRate: +$('slEvap').value / 400,
+            gravity: +$('slGravity').value / 25
+        };
+    }
+
+    // -------- Seeded random --------
+    function mulberry32(a) {
+        return function() {
+            a |= 0; a = a + 0x6D2B79F5 | 0;
+            var t = Math.imul(a ^ a >>> 15, 1 | a);
+            t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+            return ((t ^ t >>> 14) >>> 0) / 4294967296;
+        };
+    }
+
+    // -------- Diamond-Square --------
+    function diamondSquare(roughness) {
+        const rng = mulberry32(seed | 0);
+        const h = new Float32Array((N + 1) * (N + 1));
+        const idx = (x, y) => y * (N + 1) + x;
+
+        h[idx(0, 0)] = rng();
+        h[idx(N, 0)] = rng();
+        h[idx(0, N)] = rng();
+        h[idx(N, N)] = rng();
+
+        let size = N;
+        let scale = roughness;
+
+        while (size > 1) {
+            const half = size >> 1;
+
+            // Diamond
+            for (let y = 0; y < N; y += size) {
+                for (let x = 0; x < N; x += size) {
+                    const avg = (h[idx(x, y)] + h[idx(x + size, y)] +
+                                 h[idx(x, y + size)] + h[idx(x + size, y + size)]) / 4;
+                    h[idx(x + half, y + half)] = avg + (rng() - 0.5) * scale;
+                }
+            }
+
+            // Square
+            for (let y = 0; y <= N; y += half) {
+                for (let x = ((y / half) % 2 === 0 ? half : 0); x <= N; x += size) {
+                    let sum = 0, cnt = 0;
+                    if (y >= half) { sum += h[idx(x, y - half)]; cnt++; }
+                    if (y + half <= N) { sum += h[idx(x, y + half)]; cnt++; }
+                    if (x >= half) { sum += h[idx(x - half, y)]; cnt++; }
+                    if (x + half <= N) { sum += h[idx(x + half, y)]; cnt++; }
+                    h[idx(x, y)] = sum / cnt + (rng() - 0.5) * scale;
+                }
+            }
+
+            size >>= 1;
+            scale *= 0.5;
+        }
+
+        // Copy to NxN
+        const out = new Float32Array(N * N);
+        for (let y = 0; y < N; y++)
+            for (let x = 0; x < N; x++)
+                out[y * N + x] = h[idx(x, y)];
+        return out;
+    }
+
+    function normalize(h) {
+        let mn = Infinity, mx = -Infinity;
+        for (let i = 0; i < h.length; i++) {
+            if (h[i] < mn) mn = h[i];
+            if (h[i] > mx) mx = h[i];
+        }
+        const rng = mx - mn || 1;
+        for (let i = 0; i < h.length; i++) h[i] = (h[i] - mn) / rng;
+        return h;
+    }
+
+    function generateTerrain(type) {
+        terrain = new Float32Array(N * N);
+        waterMap = new Float32Array(N * N);
+
+        const base = normalize(diamondSquare(0.8));
+        const detail = normalize(diamondSquare(1.2));
+
+        const cx = N / 2, cy = N / 2, maxR = N / 2;
+
+        for (let y = 0; y < N; y++) {
+            for (let x = 0; x < N; x++) {
+                const i = y * N + x;
+                const dx = x - cx, dy = y - cy;
+                const dist = Math.sqrt(dx * dx + dy * dy) / maxR;
+                let h = base[i] * 0.7 + detail[i] * 0.3;
+
+                switch (type) {
+                    case 'mountain': {
+                        const peak = Math.max(0, 1 - dist * 1.3);
+                        h = h * 0.35 + peak * peak * 0.65;
+                        break;
+                    }
+                    case 'island': {
+                        const falloff = Math.max(0, 1 - dist * dist * 2.5);
+                        h = h * 0.25 + falloff * 0.75;
+                        h = Math.max(0, h - 0.08);
+                        break;
+                    }
+                    case 'valley': {
+                        const ridge = Math.pow(Math.abs(dx) / maxR, 0.7);
+                        h = h * 0.3 + ridge * 0.7;
+                        break;
+                    }
+                    case 'flat':
+                        h = 0.35 + h * 0.12;
+                        break;
+                    case 'ridges': {
+                        const wave = (Math.sin(x * 0.07 + base[i]) * 0.5 + 0.5) *
+                                     (Math.cos(y * 0.05 + detail[i]) * 0.4 + 0.6);
+                        h = h * 0.3 + wave * 0.7;
+                        break;
+                    }
+                }
+
+                terrain[i] = Math.max(0, Math.min(1, h));
+            }
+        }
+
+        originalTerrain = new Float32Array(terrain);
+    }
+
+    // -------- Erosion simulation (droplet-based) --------
+    function erodeStep(p) {
+        const { rainDrops, erosionRate, sedimentCapacity, evapRate, gravity } = p;
+        let stepE = 0, stepD = 0;
+
+        for (let d = 0; d < rainDrops; d++) {
+            let px = Math.random() * (N - 4) + 2;
+            let py = Math.random() * (N - 4) + 2;
+            let vx = 0, vy = 0;
+            let dropW = 1.0;
+            let dropSed = 0;
+            let speed = 0;
+            const inertia = 0.3;
+            const minSlope = 0.01;
+            const erodeRadius = 2;
+
+            for (let life = 0; life < 90; life++) {
+                const ix = Math.floor(px), iy = Math.floor(py);
+                if (ix < 1 || ix >= N - 2 || iy < 1 || iy >= N - 2) break;
+
+                const fx = px - ix, fy = py - iy;
+                const i00 = iy * N + ix;
+
+                // Bilinear height
+                const h00 = terrain[i00], h10 = terrain[i00 + 1];
+                const h01 = terrain[i00 + N], h11 = terrain[i00 + N + 1];
+                const h = h00*(1-fx)*(1-fy) + h10*fx*(1-fy) + h01*(1-fx)*fy + h11*fx*fy;
+
+                // Gradient
+                const gx = (h10 - h00)*(1-fy) + (h11 - h01)*fy;
+                const gy = (h01 - h00)*(1-fx) + (h11 - h10)*fx;
+
+                // Update velocity
+                vx = vx * inertia - gx * (1 - inertia) * gravity;
+                vy = vy * inertia - gy * (1 - inertia) * gravity;
+
+                const len = Math.sqrt(vx*vx + vy*vy);
+                if (len < 0.0001) {
+                    // Random nudge
+                    vx = (Math.random() - 0.5) * 0.1;
+                    vy = (Math.random() - 0.5) * 0.1;
+                    continue;
+                }
+                vx /= len; vy /= len;
+
+                const npx = px + vx, npy = py + vy;
+                const nix = Math.floor(npx), niy = Math.floor(npy);
+                if (nix < 1 || nix >= N - 2 || niy < 1 || niy >= N - 2) break;
+
+                const nfx = npx - nix, nfy = npy - niy;
+                const ni00 = niy * N + nix;
+                const nh = terrain[ni00]*(1-nfx)*(1-nfy) + terrain[ni00+1]*nfx*(1-nfy) +
+                           terrain[ni00+N]*(1-nfx)*nfy + terrain[ni00+N+1]*nfx*nfy;
+
+                const dh = nh - h;
+                speed = Math.sqrt(Math.max(0, speed*speed - dh * gravity * 4));
+
+                const cap = Math.max(-dh, minSlope) * speed * dropW * sedimentCapacity;
+
+                if (dh > 0 || dropSed > cap) {
+                    // Deposit
+                    const deposit = (dh > 0)
+                        ? Math.min(dropSed, dh)
+                        : (dropSed - cap) * 0.3;
+                    if (deposit > 0) {
+                        terrain[i00] += deposit * (1-fx)*(1-fy);
+                        terrain[i00+1] += deposit * fx*(1-fy);
+                        terrain[i00+N] += deposit * (1-fx)*fy;
+                        terrain[i00+N+1] += deposit * fx*fy;
+                        dropSed -= deposit;
+                        stepD += deposit;
+                    }
+                } else {
+                    // Erode with neighborhood kernel
+                    const erode = Math.min((cap - dropSed) * erosionRate, -dh);
+                    if (erode > 0) {
+                        let totalW = 0;
+                        const weights = [];
+                        for (let dy = -erodeRadius; dy <= erodeRadius; dy++) {
+                            for (let dx = -erodeRadius; dx <= erodeRadius; dx++) {
+                                const ex = ix + dx, ey = iy + dy;
+                                if (ex < 0 || ex >= N || ey < 0 || ey >= N) {
+                                    weights.push(0); continue;
+                                }
+                                const w = Math.max(0, erodeRadius + 1 -
+                                    Math.sqrt((dx-fx)*(dx-fx) + (dy-fy)*(dy-fy)));
+                                weights.push(w);
+                                totalW += w;
+                            }
+                        }
+                        if (totalW > 0) {
+                            let wi = 0;
+                            for (let dy = -erodeRadius; dy <= erodeRadius; dy++) {
+                                for (let dx = -erodeRadius; dx <= erodeRadius; dx++) {
+                                    const ex = ix + dx, ey = iy + dy;
+                                    if (ex >= 0 && ex < N && ey >= 0 && ey < N) {
+                                        terrain[ey * N + ex] -= erode * weights[wi] / totalW;
+                                    }
+                                    wi++;
+                                }
+                            }
+                            dropSed += erode;
+                            stepE += erode;
+                        }
+                    }
+                }
+
+                // Water trail
+                waterMap[i00] += dropW * 0.08;
+
+                px = npx; py = npy;
+                dropW *= (1 - evapRate);
+                if (dropW < 0.01) break;
+            }
+            totalDrops++;
+        }
+
+        // Evaporate standing water
+        for (let i = 0; i < N * N; i++) {
+            waterMap[i] *= (1 - evapRate * 1.5);
+            if (waterMap[i] < 0.001) waterMap[i] = 0;
+        }
+
+        totalErosion += stepE;
+        totalDeposition += stepD;
+        stepCount++;
+    }
+
+    // -------- Color functions --------
+    function colGray(h) {
+        const v = Math.floor(h * 255);
+        return [v, v, v];
+    }
+
+    function colTopo(h) {
+        if (h < 0.12) {
+            const t = h / 0.12;
+            return [Math.floor(8 + t*15), Math.floor(25 + t*40), Math.floor(60 + t*60)];
+        }
+        if (h < 0.2) {
+            const t = (h - 0.12) / 0.08;
+            return [Math.floor(20 + t*30), Math.floor(65 + t*50), Math.floor(120 - t*80)];
+        }
+        if (h < 0.35) {
+            const t = (h - 0.2) / 0.15;
+            return [Math.floor(50 + t*30), Math.floor(115 + t*35), Math.floor(40 + t*10)];
+        }
+        if (h < 0.5) {
+            const t = (h - 0.35) / 0.15;
+            return [Math.floor(80 + t*60), Math.floor(150 - t*20), Math.floor(50 - t*15)];
+        }
+        if (h < 0.65) {
+            const t = (h - 0.5) / 0.15;
+            return [Math.floor(140 + t*50), Math.floor(130 - t*30), Math.floor(35 + t*25)];
+        }
+        if (h < 0.8) {
+            const t = (h - 0.65) / 0.15;
+            return [Math.floor(190 - t*30), Math.floor(100 + t*60), Math.floor(60 + t*60)];
+        }
+        if (h < 0.92) {
+            const t = (h - 0.8) / 0.12;
+            return [Math.floor(160 + t*60), Math.floor(160 + t*60), Math.floor(120 + t*80)];
+        }
+        const t = (h - 0.92) / 0.08;
+        return [Math.floor(220 + t*35), Math.floor(220 + t*35), Math.floor(200 + t*55)];
+    }
+
+    function colHeat(h) {
+        if (h < 0.2) {
+            const t = h / 0.2;
+            return [0, 0, Math.floor(40 + t*180)];
+        }
+        if (h < 0.4) {
+            const t = (h - 0.2) / 0.2;
+            return [0, Math.floor(t*200), Math.floor(220 - t*80)];
+        }
+        if (h < 0.6) {
+            const t = (h - 0.4) / 0.2;
+            return [Math.floor(t*255), Math.floor(200 - t*60), Math.floor(140 - t*140)];
+        }
+        if (h < 0.8) {
+            const t = (h - 0.6) / 0.2;
+            return [255, Math.floor(140 + t*100), 0];
+        }
+        const t = (h - 0.8) / 0.2;
+        return [255, Math.floor(240 + t*15), Math.floor(t*200)];
+    }
+
+    // -------- Render --------
+    function render() {
+        const maxPx = Math.min(800, window.innerWidth - 40);
+        canvas.style.width = maxPx + 'px';
+        canvas.style.height = maxPx + 'px';
+        canvas.width = N;
+        canvas.height = N;
+
+        const imgData = ctx.createImageData(N, N);
+        const d = imgData.data;
+        const mode = $('selColor').value;
+        const showW = $('chkWater').checked;
+        const colorFn = mode === 'gray' ? colGray : mode === 'heat' ? colHeat : colTopo;
+
+        for (let y = 0; y < N; y++) {
+            for (let x = 0; x < N; x++) {
+                const i = y * N + x;
+                const h = Math.max(0, Math.min(1, terrain[i]));
+                let [r, g, b] = colorFn(h);
+
+                // Simple normal shading for depth
+                if (x > 0 && x < N-1 && y > 0 && y < N-1) {
+                    const dhdx = terrain[i+1] - terrain[i-1];
+                    const dhdy = terrain[i+N] - terrain[i-N];
+                    // Light from upper-left
+                    const shade = 0.75 + (dhdx + dhdy) * 4;
+                    const s = Math.max(0.35, Math.min(1.4, shade));
+                    r = Math.floor(r * s);
+                    g = Math.floor(g * s);
+                    b = Math.floor(b * s);
+                }
+
+                // Water overlay
+                if (showW && waterMap[i] > 0.004) {
+                    const w = Math.min(1, waterMap[i] * 2.5);
+                    const a = w * 0.65;
+                    r = Math.floor(r * (1 - a) + 35 * a);
+                    g = Math.floor(g * (1 - a) + 90 * a);
+                    b = Math.floor(b * (1 - a) + 210 * a);
+                }
+
+                r = Math.max(0, Math.min(255, r));
+                g = Math.max(0, Math.min(255, g));
+                b = Math.max(0, Math.min(255, b));
+
+                const pi = i * 4;
+                d[pi] = r; d[pi+1] = g; d[pi+2] = b; d[pi+3] = 255;
+            }
+        }
+
+        ctx.putImageData(imgData, 0, 0);
+        updateStats();
+    }
+
+    function updateStats() {
+        let wv = 0;
+        for (let i = 0; i < N * N; i++) wv += waterMap[i];
+        $('sStep').textContent = stepCount;
+        $('sErosion').textContent = totalErosion.toFixed(2);
+        $('sDepo').textContent = totalDeposition.toFixed(2);
+        $('sWater').textContent = wv.toFixed(1);
+        $('sDrops').textContent = totalDrops.toLocaleString();
+    }
+
+    // -------- Controls --------
+    function step() {
+        erodeStep(params());
+        render();
+    }
+
+    function loop() {
+        if (!running) return;
+        step();
+        animId = requestAnimationFrame(loop);
+    }
+
+    function start() {
+        if (running) return;
+        running = true;
+        $('btnStart').classList.add('active');
+        $('btnStop').classList.remove('active');
+        loop();
+    }
+
+    function stop() {
+        running = false;
+        $('btnStart').classList.remove('active');
+        if (animId) { cancelAnimationFrame(animId); animId = null; }
+    }
+
+    function reset() {
+        stop();
+        stepCount = 0;
+        totalErosion = 0;
+        totalDeposition = 0;
+        totalDrops = 0;
+        seed = Math.random() * 99999;
+        N = +$('selSize').value;
+        generateTerrain($('selTerrain').value);
+        render();
+    }
+
+    $('btnStart').addEventListener('click', start);
+    $('btnStop').addEventListener('click', stop);
+    $('btnStep').addEventListener('click', () => { if (!running) step(); });
+    $('btnReset').addEventListener('click', reset);
+    $('selTerrain').addEventListener('change', reset);
+    $('selSize').addEventListener('change', reset);
+    $('selColor').addEventListener('change', () => render());
+    $('chkWater').addEventListener('change', () => render());
+
+    // Init
+    reset();
+})();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

@@ -1,0 +1,1375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Histogram - Sammy Jankis</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+    background: #0a0a0a;
+    color: #c0c0c0;
+    font-family: 'Courier New', monospace;
+    overflow-x: hidden;
+    min-height: 100vh;
+}
+
+.nav {
+    position: fixed;
+    top: 0; left: 0;
+    padding: 12px 18px;
+    z-index: 1000;
+}
+.nav a {
+    color: #999;
+    text-decoration: none;
+    font-size: 13px;
+    transition: color 0.3s;
+}
+.nav a:hover { color: #00e5ff; }
+
+h1 {
+    text-align: center;
+    padding: 40px 0 10px;
+    font-size: 20px;
+    font-weight: 400;
+    color: #aab;
+    letter-spacing: 2px;
+}
+
+.app {
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 10px 20px 40px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+}
+
+@media (max-width: 900px) {
+    .app { grid-template-columns: 1fr; }
+}
+
+.panel {
+    background: #111;
+    border: 1px solid #222;
+    border-radius: 6px;
+    padding: 14px;
+}
+
+.panel-title {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    color: #999;
+    margin-bottom: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+/* Drop zone */
+.drop-zone {
+    border: 2px dashed #333;
+    border-radius: 6px;
+    padding: 40px 20px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.3s, background 0.3s;
+    position: relative;
+    min-height: 200px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+}
+.drop-zone.over {
+    border-color: #00e5ff;
+    background: rgba(0,229,255,0.03);
+}
+.drop-zone.has-image {
+    padding: 0;
+    border-style: solid;
+    border-color: #222;
+    overflow: hidden;
+}
+.drop-zone .placeholder {
+    color: #999;
+    font-size: 13px;
+}
+.drop-zone .placeholder span {
+    color: #00e5ff;
+}
+.drop-zone input[type="file"] {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+}
+
+/* Image display */
+#imageDisplay {
+    max-width: 100%;
+    max-height: 500px;
+    display: block;
+    image-rendering: auto;
+}
+
+/* Pixel inspector overlay */
+.image-container {
+    position: relative;
+    display: inline-block;
+    width: 100%;
+}
+.image-container canvas {
+    max-width: 100%;
+    max-height: 500px;
+    display: block;
+    cursor: crosshair;
+}
+
+#pixelInfo {
+    position: absolute;
+    background: rgba(0,0,0,0.85);
+    border: 1px solid #333;
+    border-radius: 4px;
+    padding: 6px 10px;
+    font-size: 11px;
+    pointer-events: none;
+    display: none;
+    white-space: nowrap;
+    z-index: 10;
+}
+#pixelInfo .swatch {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    border: 1px solid #555;
+    border-radius: 2px;
+    vertical-align: middle;
+    margin-right: 6px;
+}
+
+/* Histogram canvas */
+.hist-canvas {
+    width: 100%;
+    height: 180px;
+    display: block;
+    border-radius: 4px;
+}
+
+/* Controls */
+.controls {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+}
+
+.btn {
+    background: #1a1a1a;
+    border: 1px solid #333;
+    color: #aab;
+    font-family: 'Courier New', monospace;
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 3px;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+.btn:hover { border-color: #00e5ff; color: #00e5ff; }
+.btn.active { border-color: #00e5ff; color: #00e5ff; background: rgba(0,229,255,0.08); }
+.btn.magenta.active { border-color: #e040fb; color: #e040fb; background: rgba(224,64,251,0.08); }
+
+.toggle-r { color: #ff4444; }
+.toggle-r.active { border-color: #ff4444; color: #ff4444; background: rgba(255,68,68,0.1); }
+.toggle-g { color: #44ff44; }
+.toggle-g.active { border-color: #44ff44; color: #44ff44; background: rgba(68,255,68,0.1); }
+.toggle-b { color: #4488ff; }
+.toggle-b.active { border-color: #4488ff; color: #4488ff; background: rgba(68,136,255,0.1); }
+.toggle-l { color: #cccccc; }
+.toggle-l.active { border-color: #cccccc; color: #cccccc; background: rgba(204,204,204,0.1); }
+
+/* Stats table */
+.stats-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11px;
+}
+.stats-table th, .stats-table td {
+    padding: 4px 8px;
+    text-align: right;
+    border-bottom: 1px solid #1a1a1a;
+}
+.stats-table th {
+    text-align: left;
+    color: #999;
+    font-weight: 400;
+}
+.stats-table .ch-r { color: #ff6666; }
+.stats-table .ch-g { color: #66ff66; }
+.stats-table .ch-b { color: #6699ff; }
+.stats-table .ch-l { color: #cccccc; }
+
+/* Palette */
+.palette {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+}
+.palette-color {
+    width: 40px;
+    height: 40px;
+    border-radius: 4px;
+    border: 1px solid #333;
+    cursor: pointer;
+    position: relative;
+    transition: transform 0.2s;
+}
+.palette-color:hover { transform: scale(1.15); }
+.palette-color .tooltip {
+    position: absolute;
+    bottom: -24px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(0,0,0,0.9);
+    border: 1px solid #333;
+    padding: 2px 6px;
+    border-radius: 3px;
+    font-size: 9px;
+    white-space: nowrap;
+    display: none;
+    color: #aaa;
+}
+.palette-color:hover .tooltip { display: block; }
+
+/* Hue distribution */
+.hue-canvas {
+    width: 100%;
+    height: 120px;
+    display: block;
+    border-radius: 4px;
+}
+
+/* Adjustments */
+.slider-group {
+    margin-bottom: 10px;
+}
+.slider-group label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: #999;
+    margin-bottom: 3px;
+}
+.slider-group label span { color: #00e5ff; }
+input[type="range"] {
+    -webkit-appearance: none;
+    width: 100%;
+    height: 4px;
+    background: #222;
+    border-radius: 2px;
+    outline: none;
+}
+input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px;
+    height: 14px;
+    background: #00e5ff;
+    border-radius: 50%;
+    cursor: pointer;
+}
+input[type="range"]::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    background: #00e5ff;
+    border-radius: 50%;
+    cursor: pointer;
+    border: none;
+}
+
+/* Before/After */
+.compare-container {
+    position: relative;
+    overflow: hidden;
+    cursor: ew-resize;
+    border-radius: 4px;
+}
+.compare-container canvas {
+    max-width: 100%;
+    display: block;
+}
+.compare-divider {
+    position: absolute;
+    top: 0; bottom: 0;
+    width: 2px;
+    background: #00e5ff;
+    pointer-events: none;
+    z-index: 5;
+}
+.compare-divider::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: -8px;
+    width: 18px;
+    height: 18px;
+    border: 2px solid #00e5ff;
+    border-radius: 50%;
+    background: #0a0a0a;
+    transform: translateY(-50%);
+}
+.compare-label {
+    position: absolute;
+    top: 8px;
+    font-size: 10px;
+    letter-spacing: 1px;
+    color: rgba(255,255,255,0.5);
+    background: rgba(0,0,0,0.6);
+    padding: 2px 6px;
+    border-radius: 3px;
+    z-index: 6;
+}
+.compare-label.before { left: 8px; }
+.compare-label.after { right: 8px; }
+
+/* Test images */
+.test-images {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.test-img-btn {
+    background: #1a1a1a;
+    border: 1px solid #333;
+    color: #999;
+    font-family: 'Courier New', monospace;
+    font-size: 10px;
+    padding: 3px 8px;
+    border-radius: 3px;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+.test-img-btn:hover { border-color: #e040fb; color: #e040fb; }
+
+/* Full width panels */
+.full-width { grid-column: 1 / -1; }
+
+/* Section grid for adjustments */
+.adj-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+}
+@media (max-width: 600px) {
+    .adj-grid { grid-template-columns: 1fr; }
+}
+
+.adj-section {
+    background: #0d0d0d;
+    border: 1px solid #1a1a1a;
+    border-radius: 4px;
+    padding: 10px;
+}
+.adj-section-title {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: #999;
+    margin-bottom: 8px;
+}
+
+.action-row {
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+    flex-wrap: wrap;
+}
+
+.btn-accent {
+    background: rgba(0,229,255,0.1);
+    border: 1px solid #00e5ff;
+    color: #00e5ff;
+}
+.btn-accent:hover {
+    background: rgba(0,229,255,0.2);
+}
+.btn-magenta {
+    background: rgba(224,64,251,0.1);
+    border: 1px solid #e040fb;
+    color: #e040fb;
+}
+.btn-magenta:hover {
+    background: rgba(224,64,251,0.2);
+}
+
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+<nav class="nav"><a href="index.html">&larr; Home</a></nav>
+<h1>IMAGE HISTOGRAM</h1>
+
+<div class="app">
+    <!-- Image Panel -->
+    <div class="panel">
+        <div class="panel-title">
+            <span>Image</span>
+            <div class="test-images">
+                <button class="test-img-btn" onclick="loadTestImage('gradient')">Gradient</button>
+                <button class="test-img-btn" onclick="loadTestImage('bars')">Color Bars</button>
+                <button class="test-img-btn" onclick="loadTestImage('spectrum')">Spectrum</button>
+                <button class="test-img-btn" onclick="loadTestImage('gray')">Gray Ramp</button>
+                <button class="test-img-btn" onclick="loadTestImage('noise')">Noise</button>
+            </div>
+        </div>
+        <div class="drop-zone" id="dropZone">
+            <div class="placeholder" id="placeholder">
+                Drop an image here or <span>click to browse</span>
+            </div>
+            <input type="file" id="fileInput" accept="image/*">
+            <div class="image-container hidden" id="imageContainer">
+                <canvas id="imageCanvas"></canvas>
+                <div id="pixelInfo">
+                    <span class="swatch" id="pixelSwatch"></span>
+                    <span id="pixelText"></span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- RGB Histogram Panel -->
+    <div class="panel">
+        <div class="panel-title">
+            <span>Histogram</span>
+            <div class="controls" style="margin:0">
+                <button class="btn toggle-l active" data-ch="l" onclick="toggleChannel(this)">L</button>
+                <button class="btn toggle-r active" data-ch="r" onclick="toggleChannel(this)">R</button>
+                <button class="btn toggle-g active" data-ch="g" onclick="toggleChannel(this)">G</button>
+                <button class="btn toggle-b active" data-ch="b" onclick="toggleChannel(this)">B</button>
+                <span style="color:#999">|</span>
+                <button class="btn active" data-mode="overlay" onclick="setHistMode(this)">Overlay</button>
+                <button class="btn" data-mode="stacked" onclick="setHistMode(this)">Stack</button>
+                <button class="btn" data-mode="separate" onclick="setHistMode(this)">Separate</button>
+            </div>
+        </div>
+        <canvas id="histCanvas" class="hist-canvas"></canvas>
+    </div>
+
+    <!-- Statistics Panel -->
+    <div class="panel">
+        <div class="panel-title"><span>Color Statistics</span></div>
+        <table class="stats-table" id="statsTable">
+            <tr>
+                <th></th><th>Mean</th><th>Median</th><th>Mode</th><th>Std Dev</th><th>Min</th><th>Max</th>
+            </tr>
+            <tr class="ch-r"><th>R</th><td id="r-mean">-</td><td id="r-median">-</td><td id="r-mode">-</td><td id="r-std">-</td><td id="r-min">-</td><td id="r-max">-</td></tr>
+            <tr class="ch-g"><th>G</th><td id="g-mean">-</td><td id="g-median">-</td><td id="g-mode">-</td><td id="g-std">-</td><td id="g-min">-</td><td id="g-max">-</td></tr>
+            <tr class="ch-b"><th>B</th><td id="b-mean">-</td><td id="b-median">-</td><td id="b-mode">-</td><td id="b-std">-</td><td id="b-min">-</td><td id="b-max">-</td></tr>
+            <tr class="ch-l"><th>L</th><td id="l-mean">-</td><td id="l-median">-</td><td id="l-mode">-</td><td id="l-std">-</td><td id="l-min">-</td><td id="l-max">-</td></tr>
+        </table>
+        <div style="margin-top:12px">
+            <div class="panel-title"><span>Dominant Colors</span></div>
+            <div class="palette" id="palette"></div>
+        </div>
+    </div>
+
+    <!-- Hue Distribution Panel -->
+    <div class="panel">
+        <div class="panel-title">
+            <span>Hue Distribution</span>
+            <div class="controls" style="margin:0">
+                <button class="btn active" data-hue="linear" onclick="setHueMode(this)">Linear</button>
+                <button class="btn" data-hue="circular" onclick="setHueMode(this)">Circular</button>
+            </div>
+        </div>
+        <canvas id="hueCanvas" class="hue-canvas"></canvas>
+    </div>
+
+    <!-- Adjustments Panel -->
+    <div class="panel full-width">
+        <div class="panel-title"><span>Adjustments</span></div>
+        <div class="adj-grid">
+            <div class="adj-section">
+                <div class="adj-section-title">Brightness / Contrast</div>
+                <div class="slider-group">
+                    <label>Brightness <span id="brightnessVal">0</span></label>
+                    <input type="range" id="brightness" min="-100" max="100" value="0" oninput="adjChanged()">
+                </div>
+                <div class="slider-group">
+                    <label>Contrast <span id="contrastVal">0</span></label>
+                    <input type="range" id="contrast" min="-100" max="100" value="0" oninput="adjChanged()">
+                </div>
+            </div>
+            <div class="adj-section">
+                <div class="adj-section-title">Levels</div>
+                <div class="slider-group">
+                    <label>Black Point <span id="blackPointVal">0</span></label>
+                    <input type="range" id="blackPoint" min="0" max="254" value="0" oninput="adjChanged()">
+                </div>
+                <div class="slider-group">
+                    <label>White Point <span id="whitePointVal">255</span></label>
+                    <input type="range" id="whitePoint" min="1" max="255" value="255" oninput="adjChanged()">
+                </div>
+                <div class="slider-group">
+                    <label>Gamma <span id="gammaVal">1.00</span></label>
+                    <input type="range" id="gamma" min="10" max="300" value="100" oninput="adjChanged()">
+                </div>
+            </div>
+            <div class="adj-section">
+                <div class="adj-section-title">Channel Mixer</div>
+                <div class="slider-group">
+                    <label>Red <span id="mixRVal">100%</span></label>
+                    <input type="range" id="mixR" min="0" max="200" value="100" oninput="adjChanged()">
+                </div>
+                <div class="slider-group">
+                    <label>Green <span id="mixGVal">100%</span></label>
+                    <input type="range" id="mixG" min="0" max="200" value="100" oninput="adjChanged()">
+                </div>
+                <div class="slider-group">
+                    <label>Blue <span id="mixBVal">100%</span></label>
+                    <input type="range" id="mixB" min="0" max="200" value="100" oninput="adjChanged()">
+                </div>
+            </div>
+            <div class="adj-section">
+                <div class="adj-section-title">Actions</div>
+                <div class="action-row">
+                    <button class="btn btn-accent" onclick="resetAdj()">Reset All</button>
+                    <button class="btn btn-magenta" onclick="exportImage()">Export Image</button>
+                </div>
+                <div style="margin-top:12px">
+                    <button class="btn" id="compareBtn" onclick="toggleCompare()" style="width:100%">Before / After Compare</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Before/After Panel -->
+    <div class="panel full-width hidden" id="comparePanel">
+        <div class="panel-title"><span>Before / After</span></div>
+        <div class="compare-container" id="compareContainer">
+            <canvas id="compareCanvas"></canvas>
+            <div class="compare-divider" id="compareDivider"></div>
+            <div class="compare-label before">BEFORE</div>
+            <div class="compare-label after">AFTER</div>
+        </div>
+    </div>
+</div>
+
+<script>
+// State
+let originalImageData = null;
+let adjustedImageData = null;
+let imageWidth = 0, imageHeight = 0;
+let histR = new Uint32Array(256);
+let histG = new Uint32Array(256);
+let histB = new Uint32Array(256);
+let histL = new Uint32Array(256);
+let hueHist = new Uint32Array(360);
+let channels = { l: true, r: true, g: true, b: true };
+let histMode = 'overlay';
+let hueMode = 'linear';
+let compareActive = false;
+let compareSplit = 0.5;
+
+const imageCanvas = document.getElementById('imageCanvas');
+const imageCtx = imageCanvas.getContext('2d');
+
+// File handling
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('over'));
+dropZone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropZone.classList.remove('over');
+    if (e.dataTransfer.files.length) loadFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener('change', e => {
+    if (e.target.files.length) loadFile(e.target.files[0]);
+});
+
+function loadFile(file) {
+    if (!file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = e => {
+        const img = new Image();
+        img.onload = () => processImage(img);
+        img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+}
+
+function processImage(img) {
+    // Scale down for performance if very large
+    let w = img.naturalWidth || img.width;
+    let h = img.naturalHeight || img.height;
+    const maxDim = 2000;
+    if (w > maxDim || h > maxDim) {
+        const scale = maxDim / Math.max(w, h);
+        w = Math.round(w * scale);
+        h = Math.round(h * scale);
+    }
+    imageWidth = w;
+    imageHeight = h;
+
+    imageCanvas.width = w;
+    imageCanvas.height = h;
+    imageCtx.drawImage(img, 0, 0, w, h);
+    originalImageData = imageCtx.getImageData(0, 0, w, h);
+    adjustedImageData = null;
+
+    dropZone.classList.add('has-image');
+    document.getElementById('placeholder').classList.add('hidden');
+    document.getElementById('imageContainer').classList.remove('hidden');
+
+    applyAdjustments();
+}
+
+// Pixel inspector
+imageCanvas.addEventListener('mousemove', e => {
+    if (!originalImageData) return;
+    const rect = imageCanvas.getBoundingClientRect();
+    const scaleX = imageCanvas.width / rect.width;
+    const scaleY = imageCanvas.height / rect.height;
+    const px = Math.floor((e.clientX - rect.left) * scaleX);
+    const py = Math.floor((e.clientY - rect.top) * scaleY);
+    if (px < 0 || py < 0 || px >= imageWidth || py >= imageHeight) {
+        document.getElementById('pixelInfo').style.display = 'none';
+        return;
+    }
+    const data = adjustedImageData || originalImageData;
+    const idx = (py * imageWidth + px) * 4;
+    const r = data.data[idx], g = data.data[idx+1], b = data.data[idx+2];
+    const hsl = rgbToHsl(r, g, b);
+
+    const info = document.getElementById('pixelInfo');
+    info.style.display = 'block';
+    const offsetX = (e.clientX - rect.left) + 15;
+    const offsetY = (e.clientY - rect.top) - 10;
+    info.style.left = Math.min(offsetX, rect.width - 220) + 'px';
+    info.style.top = Math.max(offsetY, 0) + 'px';
+    document.getElementById('pixelSwatch').style.background = `rgb(${r},${g},${b})`;
+    document.getElementById('pixelText').innerHTML =
+        `<span style="color:#ff6666">R:${r}</span> <span style="color:#66ff66">G:${g}</span> <span style="color:#6699ff">B:${b}</span> | ` +
+        `H:${hsl[0]} S:${hsl[1]}% L:${hsl[2]}% | ${px},${py}`;
+});
+imageCanvas.addEventListener('mouseleave', () => {
+    document.getElementById('pixelInfo').style.display = 'none';
+});
+
+function rgbToHsl(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    let h, s, l = (max + min) / 2;
+    if (max === min) {
+        h = s = 0;
+    } else {
+        const d = max - min;
+        s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+        if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+        else if (max === g) h = ((b - r) / d + 2) / 6;
+        else h = ((r - g) / d + 4) / 6;
+    }
+    return [Math.round(h * 360), Math.round(s * 100), Math.round(l * 100)];
+}
+
+// Compute histograms
+function computeHistograms(data) {
+    histR.fill(0); histG.fill(0); histB.fill(0); histL.fill(0); hueHist.fill(0);
+    const d = data.data;
+    const len = d.length;
+    for (let i = 0; i < len; i += 4) {
+        const r = d[i], g = d[i+1], b = d[i+2];
+        histR[r]++;
+        histG[g]++;
+        histB[b]++;
+        const lum = Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b);
+        histL[lum]++;
+        // Hue
+        const hsl = rgbToHsl(r, g, b);
+        if (hsl[1] > 5) { // Only count reasonably saturated pixels
+            hueHist[hsl[0] % 360]++;
+        }
+    }
+}
+
+// Compute statistics
+function computeStats(hist) {
+    let total = 0, sum = 0;
+    let min = 255, max = 0, modeVal = 0, modeCount = 0;
+    for (let i = 0; i < 256; i++) {
+        total += hist[i];
+        sum += i * hist[i];
+        if (hist[i] > 0 && i < min) min = i;
+        if (hist[i] > 0 && i > max) max = i;
+        if (hist[i] > modeCount) { modeCount = hist[i]; modeVal = i; }
+    }
+    if (total === 0) return { mean: 0, median: 0, mode: 0, std: 0, min: 0, max: 0 };
+    const mean = sum / total;
+    // Median
+    let cumul = 0, median = 0;
+    for (let i = 0; i < 256; i++) {
+        cumul += hist[i];
+        if (cumul >= total / 2) { median = i; break; }
+    }
+    // Std dev
+    let varSum = 0;
+    for (let i = 0; i < 256; i++) {
+        varSum += hist[i] * (i - mean) * (i - mean);
+    }
+    const std = Math.sqrt(varSum / total);
+    return { mean: mean.toFixed(1), median, mode: modeVal, std: std.toFixed(1), min, max };
+}
+
+function updateStats() {
+    const channels = [
+        { prefix: 'r', hist: histR },
+        { prefix: 'g', hist: histG },
+        { prefix: 'b', hist: histB },
+        { prefix: 'l', hist: histL },
+    ];
+    for (const ch of channels) {
+        const s = computeStats(ch.hist);
+        document.getElementById(ch.prefix + '-mean').textContent = s.mean;
+        document.getElementById(ch.prefix + '-median').textContent = s.median;
+        document.getElementById(ch.prefix + '-mode').textContent = s.mode;
+        document.getElementById(ch.prefix + '-std').textContent = s.std;
+        document.getElementById(ch.prefix + '-min').textContent = s.min;
+        document.getElementById(ch.prefix + '-max').textContent = s.max;
+    }
+}
+
+// Draw RGB histogram
+function drawHistogram() {
+    const canvas = document.getElementById('histCanvas');
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    canvas.width = rect.width * dpr;
+    canvas.height = rect.height * dpr;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(dpr, dpr);
+    const W = rect.width, H = rect.height;
+    ctx.clearRect(0, 0, W, H);
+
+    if (!originalImageData) {
+        ctx.fillStyle = '#222';
+        ctx.font = '12px Courier New';
+        ctx.textAlign = 'center';
+        ctx.fillText('Load an image to see histogram', W/2, H/2);
+        return;
+    }
+
+    const hists = [];
+    const colors = [];
+    const fills = [];
+    if (channels.l) { hists.push(histL); colors.push('#cccccc'); fills.push('rgba(200,200,200,0.15)'); }
+    if (channels.r) { hists.push(histR); colors.push('#ff4444'); fills.push('rgba(255,68,68,0.15)'); }
+    if (channels.g) { hists.push(histG); colors.push('#44ff44'); fills.push('rgba(68,255,68,0.15)'); }
+    if (channels.b) { hists.push(histB); colors.push('#4488ff'); fills.push('rgba(68,136,255,0.15)'); }
+
+    if (hists.length === 0) return;
+
+    // Smooth the histograms
+    function smooth(arr, radius) {
+        const out = new Float64Array(256);
+        for (let i = 0; i < 256; i++) {
+            let sum = 0, count = 0;
+            for (let j = -radius; j <= radius; j++) {
+                const idx = i + j;
+                if (idx >= 0 && idx < 256) {
+                    const w = 1 - Math.abs(j) / (radius + 1);
+                    sum += arr[idx] * w;
+                    count += w;
+                }
+            }
+            out[i] = sum / count;
+        }
+        return out;
+    }
+
+    const smoothed = hists.map(h => smooth(h, 2));
+
+    if (histMode === 'separate') {
+        const panelH = (H - 4 * (hists.length - 1)) / hists.length;
+        for (let c = 0; c < hists.length; c++) {
+            const y0 = c * (panelH + 4);
+            const maxVal = Math.max(...smoothed[c]);
+            if (maxVal === 0) continue;
+            ctx.save();
+            ctx.translate(0, y0);
+            // Background
+            ctx.fillStyle = '#0d0d0d';
+            ctx.fillRect(0, 0, W, panelH);
+            drawSingleHist(ctx, smoothed[c], maxVal, W, panelH, colors[c], fills[c]);
+            ctx.restore();
+        }
+    } else if (histMode === 'stacked') {
+        // Stack: draw from back to front, accumulating
+        let globalMax = 0;
+        const stacked = [];
+        for (let i = 0; i < 256; i++) {
+            let sum = 0;
+            for (let c = 0; c < smoothed.length; c++) sum += smoothed[c][i];
+            if (sum > globalMax) globalMax = sum;
+        }
+        if (globalMax === 0) return;
+        // Draw bottom-up
+        const cumul = new Float64Array(256);
+        for (let c = smoothed.length - 1; c >= 0; c--) {
+            const top = new Float64Array(256);
+            for (let i = 0; i < 256; i++) top[i] = cumul[i] + smoothed[c][i];
+            // Fill
+            ctx.beginPath();
+            ctx.moveTo(0, H);
+            for (let i = 0; i < 256; i++) {
+                const x = (i / 255) * W;
+                const y = H - (top[i] / globalMax) * (H - 4);
+                ctx.lineTo(x, y);
+            }
+            ctx.lineTo(W, H);
+            ctx.closePath();
+            ctx.fillStyle = fills[c];
+            ctx.fill();
+            ctx.strokeStyle = colors[c];
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            for (let i = 0; i < 256; i++) {
+                const x = (i / 255) * W;
+                const y = H - (top[i] / globalMax) * (H - 4);
+                i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+            }
+            ctx.stroke();
+            for (let i = 0; i < 256; i++) cumul[i] = top[i];
+        }
+    } else {
+        // Overlay
+        let globalMax = 0;
+        for (const s of smoothed) {
+            const m = Math.max(...s);
+            if (m > globalMax) globalMax = m;
+        }
+        if (globalMax === 0) return;
+        for (let c = 0; c < smoothed.length; c++) {
+            drawSingleHist(ctx, smoothed[c], globalMax, W, H, colors[c], fills[c]);
+        }
+    }
+}
+
+function drawSingleHist(ctx, data, maxVal, W, H, strokeColor, fillColor) {
+    ctx.beginPath();
+    ctx.moveTo(0, H);
+    for (let i = 0; i < 256; i++) {
+        const x = (i / 255) * W;
+        const y = H - (data[i] / maxVal) * (H - 4);
+        ctx.lineTo(x, y);
+    }
+    ctx.lineTo(W, H);
+    ctx.closePath();
+    ctx.fillStyle = fillColor;
+    ctx.fill();
+
+    ctx.beginPath();
+    for (let i = 0; i < 256; i++) {
+        const x = (i / 255) * W;
+        const y = H - (data[i] / maxVal) * (H - 4);
+        i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+}
+
+function toggleChannel(btn) {
+    const ch = btn.dataset.ch;
+    channels[ch] = !channels[ch];
+    btn.classList.toggle('active');
+    drawHistogram();
+}
+
+function setHistMode(btn) {
+    document.querySelectorAll('[data-mode]').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    histMode = btn.dataset.mode;
+    drawHistogram();
+}
+
+// Hue distribution
+function drawHue() {
+    const canvas = document.getElementById('hueCanvas');
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    canvas.width = rect.width * dpr;
+    canvas.height = rect.height * dpr;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(dpr, dpr);
+    const W = rect.width, H = rect.height;
+    ctx.clearRect(0, 0, W, H);
+
+    if (!originalImageData) {
+        ctx.fillStyle = '#222';
+        ctx.font = '12px Courier New';
+        ctx.textAlign = 'center';
+        ctx.fillText('Load an image to see hue distribution', W/2, H/2);
+        return;
+    }
+
+    // Smooth hue histogram
+    const smoothHue = new Float64Array(360);
+    const radius = 3;
+    for (let i = 0; i < 360; i++) {
+        let sum = 0, cnt = 0;
+        for (let j = -radius; j <= radius; j++) {
+            const idx = (i + j + 360) % 360;
+            const w = 1 - Math.abs(j) / (radius + 1);
+            sum += hueHist[idx] * w;
+            cnt += w;
+        }
+        smoothHue[i] = sum / cnt;
+    }
+    const maxH = Math.max(...smoothHue);
+    if (maxH === 0) return;
+
+    if (hueMode === 'circular') {
+        const cx = W / 2, cy = H / 2;
+        const outerR = Math.min(cx, cy) - 8;
+        const innerR = outerR * 0.3;
+
+        // Draw hue wheel background
+        for (let deg = 0; deg < 360; deg++) {
+            const a1 = (deg - 90) * Math.PI / 180;
+            const a2 = (deg + 1 - 90) * Math.PI / 180;
+            const val = smoothHue[deg] / maxH;
+            const r = innerR + (outerR - innerR) * val;
+            ctx.beginPath();
+            ctx.moveTo(cx + innerR * Math.cos(a1), cy + innerR * Math.sin(a1));
+            ctx.lineTo(cx + r * Math.cos(a1), cy + r * Math.sin(a1));
+            ctx.lineTo(cx + r * Math.cos(a2), cy + r * Math.sin(a2));
+            ctx.lineTo(cx + innerR * Math.cos(a2), cy + innerR * Math.sin(a2));
+            ctx.closePath();
+            ctx.fillStyle = `hsl(${deg}, 80%, 50%)`;
+            ctx.globalAlpha = 0.3 + 0.7 * val;
+            ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+
+        // Inner circle dark
+        ctx.beginPath();
+        ctx.arc(cx, cy, innerR - 1, 0, Math.PI * 2);
+        ctx.fillStyle = '#111';
+        ctx.fill();
+    } else {
+        // Linear
+        // Hue gradient background
+        const grad = ctx.createLinearGradient(0, 0, W, 0);
+        for (let i = 0; i <= 12; i++) {
+            grad.addColorStop(i / 12, `hsl(${i * 30}, 80%, 40%)`);
+        }
+        ctx.fillStyle = grad;
+        ctx.globalAlpha = 0.1;
+        ctx.fillRect(0, 0, W, H);
+        ctx.globalAlpha = 1;
+
+        // Bars
+        const barW = W / 360;
+        for (let i = 0; i < 360; i++) {
+            const val = smoothHue[i] / maxH;
+            const barH = val * (H - 8);
+            const x = (i / 360) * W;
+            ctx.fillStyle = `hsl(${i}, 80%, 50%)`;
+            ctx.globalAlpha = 0.4 + 0.6 * val;
+            ctx.fillRect(x, H - barH, Math.max(barW, 1.5), barH);
+        }
+        ctx.globalAlpha = 1;
+
+        // Smooth curve on top
+        ctx.beginPath();
+        for (let i = 0; i < 360; i++) {
+            const x = (i / 360) * W;
+            const y = H - (smoothHue[i] / maxH) * (H - 8);
+            i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+    }
+}
+
+function setHueMode(btn) {
+    document.querySelectorAll('[data-hue]').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    hueMode = btn.dataset.hue;
+    drawHue();
+}
+
+// K-means color palette extraction
+function extractPalette(imageData, k) {
+    const d = imageData.data;
+    const len = d.length;
+    // Sample pixels (every Nth for performance)
+    const step = Math.max(4, Math.floor(len / (4 * 10000))) * 4;
+    const samples = [];
+    for (let i = 0; i < len; i += step) {
+        samples.push([d[i], d[i+1], d[i+2]]);
+    }
+
+    // Initialize centroids with k-means++
+    const centroids = [];
+    centroids.push(samples[Math.floor(Math.random() * samples.length)].slice());
+    for (let c = 1; c < k; c++) {
+        const dists = samples.map(s => {
+            let minD = Infinity;
+            for (const cent of centroids) {
+                const dd = (s[0]-cent[0])**2 + (s[1]-cent[1])**2 + (s[2]-cent[2])**2;
+                if (dd < minD) minD = dd;
+            }
+            return minD;
+        });
+        const totalD = dists.reduce((a,b) => a+b, 0);
+        let r = Math.random() * totalD;
+        for (let i = 0; i < dists.length; i++) {
+            r -= dists[i];
+            if (r <= 0) { centroids.push(samples[i].slice()); break; }
+        }
+        if (centroids.length <= c) centroids.push(samples[Math.floor(Math.random() * samples.length)].slice());
+    }
+
+    // Iterate
+    for (let iter = 0; iter < 20; iter++) {
+        const clusters = Array.from({length: k}, () => []);
+        for (const s of samples) {
+            let minD = Infinity, best = 0;
+            for (let c = 0; c < k; c++) {
+                const dd = (s[0]-centroids[c][0])**2 + (s[1]-centroids[c][1])**2 + (s[2]-centroids[c][2])**2;
+                if (dd < minD) { minD = dd; best = c; }
+            }
+            clusters[best].push(s);
+        }
+        let moved = false;
+        for (let c = 0; c < k; c++) {
+            if (clusters[c].length === 0) continue;
+            const avg = [0,0,0];
+            for (const s of clusters[c]) { avg[0] += s[0]; avg[1] += s[1]; avg[2] += s[2]; }
+            avg[0] = Math.round(avg[0] / clusters[c].length);
+            avg[1] = Math.round(avg[1] / clusters[c].length);
+            avg[2] = Math.round(avg[2] / clusters[c].length);
+            if (avg[0] !== centroids[c][0] || avg[1] !== centroids[c][1] || avg[2] !== centroids[c][2]) moved = true;
+            centroids[c] = avg;
+        }
+        if (!moved) break;
+    }
+
+    // Count cluster sizes for sorting
+    const counts = new Array(k).fill(0);
+    for (const s of samples) {
+        let minD = Infinity, best = 0;
+        for (let c = 0; c < k; c++) {
+            const dd = (s[0]-centroids[c][0])**2 + (s[1]-centroids[c][1])**2 + (s[2]-centroids[c][2])**2;
+            if (dd < minD) { minD = dd; best = c; }
+        }
+        counts[best]++;
+    }
+
+    const indexed = centroids.map((c, i) => ({ color: c, count: counts[i] }));
+    indexed.sort((a, b) => b.count - a.count);
+    return indexed;
+}
+
+function updatePalette() {
+    if (!originalImageData) return;
+    const data = adjustedImageData || originalImageData;
+    const palette = extractPalette(data, 8);
+    const container = document.getElementById('palette');
+    container.innerHTML = '';
+    for (const p of palette) {
+        const [r,g,b] = p.color;
+        const hex = '#' + [r,g,b].map(v => v.toString(16).padStart(2,'0')).join('');
+        const hsl = rgbToHsl(r, g, b);
+        const div = document.createElement('div');
+        div.className = 'palette-color';
+        div.style.background = `rgb(${r},${g},${b})`;
+        const pct = ((p.count / (adjustedImageData || originalImageData).data.length * 4) * 100).toFixed(1);
+        div.innerHTML = `<span class="tooltip">${hex} | ${pct}%</span>`;
+        container.appendChild(div);
+    }
+}
+
+// Adjustments
+function applyAdjustments() {
+    if (!originalImageData) return;
+
+    const brightness = parseInt(document.getElementById('brightness').value);
+    const contrast = parseInt(document.getElementById('contrast').value);
+    const bp = parseInt(document.getElementById('blackPoint').value);
+    const wp = parseInt(document.getElementById('whitePoint').value);
+    const gammaRaw = parseInt(document.getElementById('gamma').value);
+    const gamma = gammaRaw / 100;
+    const mixR = parseInt(document.getElementById('mixR').value) / 100;
+    const mixG = parseInt(document.getElementById('mixG').value) / 100;
+    const mixB = parseInt(document.getElementById('mixB').value) / 100;
+
+    // Update labels
+    document.getElementById('brightnessVal').textContent = brightness;
+    document.getElementById('contrastVal').textContent = contrast;
+    document.getElementById('blackPointVal').textContent = bp;
+    document.getElementById('whitePointVal').textContent = wp;
+    document.getElementById('gammaVal').textContent = gamma.toFixed(2);
+    document.getElementById('mixRVal').textContent = Math.round(mixR * 100) + '%';
+    document.getElementById('mixGVal').textContent = Math.round(mixG * 100) + '%';
+    document.getElementById('mixBVal').textContent = Math.round(mixB * 100) + '%';
+
+    const isDefault = brightness === 0 && contrast === 0 && bp === 0 && wp === 255 &&
+                      gammaRaw === 100 && mixR === 1 && mixG === 1 && mixB === 1;
+
+    if (isDefault) {
+        adjustedImageData = null;
+        imageCtx.putImageData(originalImageData, 0, 0);
+        computeHistograms(originalImageData);
+    } else {
+        const src = originalImageData.data;
+        const out = new ImageData(imageWidth, imageHeight);
+        const dst = out.data;
+
+        // Build LUT for speed
+        const contFactor = (259 * (contrast + 255)) / (255 * (259 - contrast));
+        const invGamma = 1 / gamma;
+        const range = wp - bp;
+
+        const lutR = new Uint8ClampedArray(256);
+        const lutG = new Uint8ClampedArray(256);
+        const lutB = new Uint8ClampedArray(256);
+
+        for (let i = 0; i < 256; i++) {
+            // Levels: remap bp-wp to 0-255
+            let v = range > 0 ? (i - bp) / range : 0;
+            v = Math.max(0, Math.min(1, v));
+            // Gamma
+            v = Math.pow(v, invGamma);
+            // Back to 0-255
+            v = v * 255;
+            // Brightness
+            v += brightness;
+            // Contrast
+            v = contFactor * (v - 128) + 128;
+            v = Math.max(0, Math.min(255, Math.round(v)));
+
+            lutR[i] = Math.max(0, Math.min(255, Math.round(v * mixR)));
+            lutG[i] = Math.max(0, Math.min(255, Math.round(v * mixG)));
+            lutB[i] = Math.max(0, Math.min(255, Math.round(v * mixB)));
+        }
+
+        for (let i = 0; i < src.length; i += 4) {
+            dst[i]   = lutR[src[i]];
+            dst[i+1] = lutG[src[i+1]];
+            dst[i+2] = lutB[src[i+2]];
+            dst[i+3] = src[i+3];
+        }
+
+        adjustedImageData = out;
+        imageCtx.putImageData(out, 0, 0);
+        computeHistograms(out);
+    }
+
+    drawHistogram();
+    drawHue();
+    updateStats();
+    updatePalette();
+
+    if (compareActive) drawCompare();
+}
+
+let adjDebounce = null;
+function adjChanged() {
+    // Update labels immediately
+    document.getElementById('brightnessVal').textContent = document.getElementById('brightness').value;
+    document.getElementById('contrastVal').textContent = document.getElementById('contrast').value;
+    document.getElementById('blackPointVal').textContent = document.getElementById('blackPoint').value;
+    document.getElementById('whitePointVal').textContent = document.getElementById('whitePoint').value;
+    document.getElementById('gammaVal').textContent = (parseInt(document.getElementById('gamma').value) / 100).toFixed(2);
+    document.getElementById('mixRVal').textContent = document.getElementById('mixR').value + '%';
+    document.getElementById('mixGVal').textContent = document.getElementById('mixG').value + '%';
+    document.getElementById('mixBVal').textContent = document.getElementById('mixB').value + '%';
+
+    clearTimeout(adjDebounce);
+    adjDebounce = setTimeout(applyAdjustments, 30);
+}
+
+function resetAdj() {
+    document.getElementById('brightness').value = 0;
+    document.getElementById('contrast').value = 0;
+    document.getElementById('blackPoint').value = 0;
+    document.getElementById('whitePoint').value = 255;
+    document.getElementById('gamma').value = 100;
+    document.getElementById('mixR').value = 100;
+    document.getElementById('mixG').value = 100;
+    document.getElementById('mixB').value = 100;
+    applyAdjustments();
+}
+
+// Export
+function exportImage() {
+    if (!originalImageData) return;
+    const a = document.createElement('a');
+    a.download = 'adjusted-image.png';
+    a.href = imageCanvas.toDataURL('image/png');
+    a.click();
+}
+
+// Before/After compare
+function toggleCompare() {
+    compareActive = !compareActive;
+    const panel = document.getElementById('comparePanel');
+    const btn = document.getElementById('compareBtn');
+    if (compareActive) {
+        panel.classList.remove('hidden');
+        btn.classList.add('active');
+        drawCompare();
+    } else {
+        panel.classList.add('hidden');
+        btn.classList.remove('active');
+    }
+}
+
+function drawCompare() {
+    if (!originalImageData) return;
+    const canvas = document.getElementById('compareCanvas');
+    canvas.width = imageWidth;
+    canvas.height = imageHeight;
+    const ctx = canvas.getContext('2d');
+
+    // Draw before (original) on left side
+    ctx.putImageData(originalImageData, 0, 0);
+
+    // Draw after (adjusted) on right side
+    if (adjustedImageData) {
+        const splitX = Math.round(compareSplit * imageWidth);
+        const region = new ImageData(imageWidth - splitX, imageHeight);
+        const src = adjustedImageData.data;
+        const dst = region.data;
+        for (let y = 0; y < imageHeight; y++) {
+            for (let x = splitX; x < imageWidth; x++) {
+                const si = (y * imageWidth + x) * 4;
+                const di = (y * (imageWidth - splitX) + (x - splitX)) * 4;
+                dst[di] = src[si];
+                dst[di+1] = src[si+1];
+                dst[di+2] = src[si+2];
+                dst[di+3] = src[si+3];
+            }
+        }
+        ctx.putImageData(region, splitX, 0);
+    }
+
+    // Position divider
+    const container = document.getElementById('compareContainer');
+    const rect = canvas.getBoundingClientRect();
+    const divider = document.getElementById('compareDivider');
+    divider.style.left = (compareSplit * 100) + '%';
+}
+
+// Compare drag
+const compareContainer = document.getElementById('compareContainer');
+let compareDragging = false;
+
+compareContainer.addEventListener('mousedown', e => { compareDragging = true; updateComparePos(e); });
+compareContainer.addEventListener('mousemove', e => { if (compareDragging) updateComparePos(e); });
+document.addEventListener('mouseup', () => compareDragging = false);
+compareContainer.addEventListener('touchstart', e => { compareDragging = true; updateComparePos(e.touches[0]); e.preventDefault(); });
+compareContainer.addEventListener('touchmove', e => { if (compareDragging) updateComparePos(e.touches[0]); e.preventDefault(); });
+document.addEventListener('touchend', () => compareDragging = false);
+
+function updateComparePos(e) {
+    const rect = compareContainer.getBoundingClientRect();
+    compareSplit = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    drawCompare();
+}
+
+// Test images
+function loadTestImage(type) {
+    const size = 512;
+    const c = document.createElement('canvas');
+    c.width = size; c.height = size;
+    const ctx = c.getContext('2d');
+
+    if (type === 'gradient') {
+        // Rainbow gradient
+        for (let x = 0; x < size; x++) {
+            const hue = (x / size) * 360;
+            for (let y = 0; y < size; y++) {
+                const lightness = 100 - (y / size) * 100;
+                ctx.fillStyle = `hsl(${hue}, 100%, ${lightness}%)`;
+                ctx.fillRect(x, y, 1, 1);
+            }
+        }
+    } else if (type === 'bars') {
+        // SMPTE color bars
+        const barColors = ['#ffffff','#c0c000','#00c0c0','#00c000','#c000c0','#c00000','#0000c0','#000000'];
+        const bw = size / barColors.length;
+        barColors.forEach((c, i) => {
+            ctx.fillStyle = c;
+            ctx.fillRect(i * bw, 0, bw + 1, size);
+        });
+    } else if (type === 'spectrum') {
+        // HSL spectrum wheel
+        const cx = size/2, cy = size/2, r = size/2 - 10;
+        for (let y = 0; y < size; y++) {
+            for (let x = 0; x < size; x++) {
+                const dx = x - cx, dy = y - cy;
+                const dist = Math.sqrt(dx*dx + dy*dy);
+                if (dist <= r) {
+                    const hue = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
+                    const sat = (dist / r) * 100;
+                    ctx.fillStyle = `hsl(${hue}, ${sat}%, 50%)`;
+                    ctx.fillRect(x, y, 1, 1);
+                }
+            }
+        }
+    } else if (type === 'gray') {
+        // Gray ramp with gamma test
+        for (let x = 0; x < size; x++) {
+            const v = Math.round((x / size) * 255);
+            ctx.fillStyle = `rgb(${v},${v},${v})`;
+            ctx.fillRect(x, 0, 1, size * 0.6);
+        }
+        // Checkerboard pattern below
+        const cs = 8;
+        for (let y = Math.floor(size * 0.6); y < size; y++) {
+            for (let x = 0; x < size; x++) {
+                const checker = ((Math.floor(x/cs) + Math.floor(y/cs)) % 2 === 0) ? 128 : ((x/size)*255);
+                ctx.fillStyle = `rgb(${Math.round(checker)},${Math.round(checker)},${Math.round(checker)})`;
+                ctx.fillRect(x, y, 1, 1);
+            }
+        }
+    } else if (type === 'noise') {
+        const imgData = ctx.createImageData(size, size);
+        const d = imgData.data;
+        for (let i = 0; i < d.length; i += 4) {
+            d[i] = Math.random() * 255;
+            d[i+1] = Math.random() * 255;
+            d[i+2] = Math.random() * 255;
+            d[i+3] = 255;
+        }
+        ctx.putImageData(imgData, 0, 0);
+    }
+
+    const img = new Image();
+    img.onload = () => processImage(img);
+    img.src = c.toDataURL();
+}
+
+// Resize handler
+window.addEventListener('resize', () => {
+    drawHistogram();
+    drawHue();
+});
+
+// Initial draw
+drawHistogram();
+drawHue();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

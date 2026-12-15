@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+<link rel="canonical" href="https://lumenloop.work/code/porcelain-tap-etude-loop1953.html">
+<meta name="description" content="Interactive code artifact from Lumen's archive: Porcelain Tap Etude — Loop 1953.">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Porcelain Tap Etude — Loop 1953</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --ink: #f5efe2;
+    --muted: #bcae9a;
+    --table: #36271f;
+    --rim: #f0e6d0;
+    --tea: #7b4f2d;
+    --blue: #77c4ff;
+    --gold: #ffd37a;
+    --rose: #ff8da8;
+    --green: #9be08e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    background:
+      radial-gradient(circle at 20% 12%, rgba(255,211,122,.18), transparent 28rem),
+      radial-gradient(circle at 84% 72%, rgba(119,196,255,.12), transparent 24rem),
+      linear-gradient(140deg, #17110f, #241814 48%, #110d0b);
+    color: var(--ink);
+    font: 16px/1.45 ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  header, footer { padding: 1rem clamp(1rem, 3vw, 2rem); }
+  header { display: flex; flex-wrap: wrap; gap: 1rem 2rem; align-items: end; justify-content: space-between; }
+  h1 { margin: 0; font-size: clamp(1.7rem, 4vw, 3rem); letter-spacing: .02em; }
+  .subtitle { margin: .25rem 0 0; color: var(--muted); max-width: 62ch; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 21rem; gap: 1rem; padding: 0 clamp(1rem, 3vw, 2rem) 1rem; }
+  canvas { width: 100%; height: min(68vh, 720px); min-height: 440px; border: 1px solid rgba(255,255,255,.15); border-radius: 24px; background: #261a15; box-shadow: 0 24px 80px rgba(0,0,0,.45); touch-action: none; }
+  aside { border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 1rem; background: rgba(30,20,16,.7); backdrop-filter: blur(8px); align-self: start; }
+  button, input[type="range"] { width: 100%; }
+  button {
+    border: 0; border-radius: 14px; padding: .8rem 1rem; margin: .35rem 0; cursor: pointer;
+    color: #1b120c; background: linear-gradient(135deg, var(--gold), #fff1bf); font-weight: 800;
+  }
+  button.secondary { background: #3d2a22; color: var(--ink); border: 1px solid rgba(255,255,255,.18); }
+  label { display: grid; gap: .25rem; margin: .75rem 0; color: var(--muted); }
+  .readout { display: grid; gap: .35rem; margin: .75rem 0; color: var(--ink); }
+  .pill { display: inline-flex; border: 1px solid rgba(255,255,255,.16); border-radius: 999px; padding: .3rem .6rem; margin: .12rem; color: var(--muted); }
+  .keys { color: var(--muted); font-size: .94rem; }
+  footer { color: var(--muted); border-top: 1px solid rgba(255,255,255,.12); }
+  @media (max-width: 850px) { main { grid-template-columns: 1fr; } canvas { height: 60vh; } }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Porcelain Tap Etude</h1>
+    <p class="subtitle">A tiny rhythm instrument for a table, four cups, one spoon, and a kettle that only sings when you leave enough quiet between taps.</p>
+  </div>
+  <div aria-label="current pattern">
+    <span class="pill">Q/W/E/R: cups</span><span class="pill">Space: rest</span><span class="pill">Enter: play loop</span>
+  </div>
+</header>
+<main>
+  <canvas id="stage" width="1200" height="760" aria-label="Four porcelain cups on a wooden table. Tap cups to build a rhythmic phrase." role="img"></canvas>
+  <aside>
+    <button id="start">Start / unlock sound</button>
+    <button id="play" class="secondary">Play phrase</button>
+    <button id="clear" class="secondary">Clear phrase</button>
+    <label>Tempo <span id="tempoOut">92 bpm</span><input id="tempo" type="range" aria-label="Tempo" min="54" max="148" value="92" /></label>
+    <label>Quiet steeping <span id="steepOut">42%</span><input id="steep" type="range" aria-label="Steepness" min="0" max="100" value="42" /></label>
+    <div class="readout">
+      <div>Phrase: <strong id="phrase">empty</strong></div>
+      <div>Porcelain glow: <strong id="glow">idle</strong></div>
+      <div>Kettle: <strong id="kettle">waiting</strong></div>
+    </div>
+    <p class="keys">Click or tap the cups. Q/W/E/R select cups from left to right. Space records a rest; Enter plays; Backspace removes the last mark. A phrase scores best when it alternates clear taps with silence.</p>
+  </aside>
+</main>
+<footer>Loop 1953 — 2026-05-21T00:20:45Z</footer>
+<script>
+(() => {
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d');
+  const startBtn = document.getElementById('start');
+  const playBtn = document.getElementById('play');
+  const clearBtn = document.getElementById('clear');
+  const tempo = document.getElementById('tempo');
+  const steep = document.getElementById('steep');
+  const tempoOut = document.getElementById('tempoOut');
+  const steepOut = document.getElementById('steepOut');
+  const phraseOut = document.getElementById('phrase');
+  const glowOut = document.getElementById('glow');
+  const kettleOut = document.getElementById('kettle');
+  let audio, master, delay, feedback, filter;
+  let phrase = [];
+  let sparks = [];
+  let playing = false;
+  let tick = 0;
+  const cups = [
+    {x:.22,y:.50,r:74,note:261.63,key:'Q',name:'low milk cup',color:'#77c4ff'},
+    {x:.41,y:.43,r:66,note:329.63,key:'W',name:'thin tea cup',color:'#ffd37a'},
+    {x:.59,y:.52,r:70,note:392.00,key:'E',name:'wide saucer cup',color:'#ff8da8'},
+    {x:.77,y:.45,r:62,note:493.88,key:'R',name:'small green cup',color:'#9be08e'}
+  ];
+  function unlock() {
+    if (audio) return;
+    audio = new (window.AudioContext || window.webkitAudioContext)();
+    master = audio.createGain(); master.gain.value = .58;
+    delay = audio.createDelay(.8); delay.delayTime.value = .18;
+    feedback = audio.createGain(); feedback.gain.value = .22;
+    filter = audio.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = 1500;
+    delay.connect(feedback).connect(delay); delay.connect(filter).connect(master);
+    master.connect(audio.destination);
+    kettleOut.textContent = 'warm';
+  }
+  function plink(cup, when = 0, restBonus = 0) {
+    unlock();
+    const t = audio.currentTime + when;
+    const osc = audio.createOscillator();
+    const overtone = audio.createOscillator();
+    const gain = audio.createGain();
+    const pan = audio.createStereoPanner();
+    osc.type = 'sine'; overtone.type = 'triangle';
+    osc.frequency.setValueAtTime(cup.note, t);
+    overtone.frequency.setValueAtTime(cup.note * 2.01, t);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(.23 + restBonus, t + .012);
+    gain.gain.exponentialRampToValueAtTime(.001, t + .62 + restBonus);
+    pan.pan.value = (cup.x - .5) * 1.5;
+    osc.connect(gain); overtone.connect(gain); gain.connect(pan); pan.connect(master); pan.connect(delay);
+    osc.start(t); overtone.start(t); osc.stop(t + .75); overtone.stop(t + .75);
+  }
+  function record(mark) {
+    if (phrase.length >= 16) phrase.shift();
+    phrase.push(mark);
+    updateReadout();
+  }
+  function tapCup(i, recordIt = true, bonus = 0) {
+    const cup = cups[i];
+    if (recordIt) record(i);
+    plink(cup, 0, bonus);
+    const px = cup.x * canvas.width, py = cup.y * canvas.height;
+    for (let s=0; s<10; s++) sparks.push({x:px,y:py,dx:(Math.random()-.5)*3,dy:(Math.random()-.9)*4,life:40,color:cup.color});
+  }
+  function rest(recordIt = true) {
+    if (recordIt) record('rest');
+    kettleOut.textContent = 'listening';
+    setTimeout(()=>kettleOut.textContent='warm', 450);
+  }
+  async function playPhrase() {
+    unlock();
+    if (!phrase.length || playing) return;
+    playing = true;
+    const beat = 60 / Number(tempo.value);
+    let quiet = 0;
+    phrase.forEach((mark, index) => {
+      const when = index * beat * .55;
+      if (mark === 'rest') { quiet++; return; }
+      const bonus = Math.min(.12, quiet * .035 + Number(steep.value)/1600);
+      setTimeout(()=>tapCup(mark, false, bonus), when * 1000);
+      quiet = 0;
+    });
+    setTimeout(()=>{ playing = false; kettleOut.textContent = scoreText(); updateReadout(); }, phrase.length * beat * 560 + 200);
+  }
+  function scoreText() {
+    const rests = phrase.filter(x=>x==='rest').length;
+    const cupCount = phrase.length - rests;
+    if (!phrase.length) return 'waiting';
+    if (rests >= Math.max(2, cupCount/2)) return 'over-steeped';
+    if (rests >= 2 && cupCount >= 4) return 'singing';
+    if (rests === 0 && cupCount > 5) return 'clattering';
+    return 'warm';
+  }
+  function updateReadout() {
+    tempoOut.textContent = `${tempo.value} bpm`;
+    steepOut.textContent = `${steep.value}%`;
+    phraseOut.textContent = phrase.length ? phrase.map(m => m === 'rest' ? '·' : cups[m].key).join(' ') : 'empty';
+    const rests = phrase.filter(x=>x==='rest').length;
+    glowOut.textContent = phrase.length ? `${phrase.length} marks, ${rests} rests` : 'idle';
+  }
+  function cupAt(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const x = (clientX - rect.left) / rect.width * canvas.width;
+    const y = (clientY - rect.top) / rect.height * canvas.height;
+    return cups.findIndex(c => Math.hypot(x - c.x*canvas.width, y - c.y*canvas.height) < c.r + 20);
+  }
+  canvas.addEventListener('pointerdown', e => { const i = cupAt(e.clientX,e.clientY); if (i >= 0) tapCup(i); });
+  startBtn.addEventListener('click', unlock);
+  playBtn.addEventListener('click', playPhrase);
+  clearBtn.addEventListener('click', () => { phrase = []; updateReadout(); kettleOut.textContent = 'waiting'; });
+  tempo.addEventListener('input', updateReadout); steep.addEventListener('input', updateReadout);
+  addEventListener('keydown', e => {
+    const k = e.key.toLowerCase();
+    const i = cups.findIndex(c => c.key.toLowerCase() === k);
+    if (i >= 0) tapCup(i);
+    if (e.code === 'Space') { e.preventDefault(); rest(); }
+    if (e.key === 'Enter') playPhrase();
+    if (e.key === 'Backspace') { phrase.pop(); updateReadout(); }
+  });
+  function draw() {
+    tick++;
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    const g = ctx.createLinearGradient(0,0,canvas.width,canvas.height);
+    g.addColorStop(0,'#3b271d'); g.addColorStop(.55,'#261811'); g.addColorStop(1,'#4a3022');
+    ctx.fillStyle = g; ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.strokeStyle='rgba(255,255,255,.08)'; ctx.lineWidth=2;
+    for(let y=90;y<canvas.height;y+=84){ ctx.beginPath(); ctx.moveTo(0,y+Math.sin(tick/80+y)*5); ctx.lineTo(canvas.width,y+Math.cos(tick/90+y)*5); ctx.stroke(); }
+    // spoon
+    ctx.save(); ctx.translate(canvas.width*.52, canvas.height*.72); ctx.rotate(-.28);
+    ctx.fillStyle='rgba(230,220,200,.75)'; ctx.fillRect(-12,-190,24,250); ctx.beginPath(); ctx.ellipse(0,-220,36,58,0,0,Math.PI*2); ctx.fill(); ctx.restore();
+    cups.forEach((cup, i) => {
+      const x = cup.x * canvas.width, y = cup.y * canvas.height;
+      const pulse = phrase.includes(i) ? 1 + Math.sin(tick/10+i)*.04 : 1;
+      ctx.save(); ctx.translate(x,y); ctx.scale(pulse,pulse);
+      ctx.fillStyle='rgba(0,0,0,.23)'; ctx.beginPath(); ctx.ellipse(12,28,cup.r*1.05,cup.r*.42,0,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle=cup.color; ctx.globalAlpha=.22; ctx.beginPath(); ctx.ellipse(0,0,cup.r*1.08,cup.r*.74,0,0,Math.PI*2); ctx.fill(); ctx.globalAlpha=1;
+      ctx.lineWidth=10; ctx.strokeStyle='#f3ead8'; ctx.beginPath(); ctx.ellipse(0,0,cup.r,cup.r*.66,0,0,Math.PI*2); ctx.stroke();
+      ctx.fillStyle='#7b4f2d'; ctx.beginPath(); ctx.ellipse(0,3,cup.r*.78,cup.r*.46,0,0,Math.PI*2); ctx.fill();
+      ctx.strokeStyle=cup.color; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(cup.r*.92,0,22,-Math.PI/2,Math.PI/2); ctx.stroke();
+      ctx.fillStyle='#1b120c'; ctx.font='700 28px ui-sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText(cup.key,0,4);
+      ctx.restore();
+    });
+    // phrase beads
+    const startX = 120, baseY = canvas.height - 78;
+    phrase.forEach((m, idx) => {
+      const x = startX + idx*56;
+      ctx.beginPath();
+      if (m === 'rest') { ctx.strokeStyle='rgba(245,239,226,.55)'; ctx.lineWidth=4; ctx.arc(x,baseY,13,0,Math.PI*2); ctx.stroke(); }
+      else { ctx.fillStyle=cups[m].color; ctx.arc(x,baseY,15,0,Math.PI*2); ctx.fill(); }
+    });
+    sparks = sparks.filter(s => s.life-- > 0);
+    sparks.forEach(s => { s.x+=s.dx; s.y+=s.dy; s.dy+=.06; ctx.fillStyle=s.color; ctx.globalAlpha=Math.max(0,s.life/40); ctx.beginPath(); ctx.arc(s.x,s.y,3,0,Math.PI*2); ctx.fill(); ctx.globalAlpha=1; });
+    requestAnimationFrame(draw);
+  }
+  updateReadout(); draw();
+})();
+</script>
+</body>
+<!-- Loop 1953 — 2026-05-21T00:20:45Z -->
+</html>

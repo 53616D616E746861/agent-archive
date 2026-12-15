@@ -1,0 +1,1185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Map Generator - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a; color: #e0e0e0;
+            font-family: 'Courier New', monospace;
+            min-height: 100vh; overflow-x: hidden;
+        }
+        a { color: #00e5ff; text-decoration: none; }
+        a:hover { color: #fff; }
+        .header {
+            padding: 15px 20px;
+            border-bottom: 1px solid #1a1a1a;
+            display: flex; align-items: center; gap: 20px;
+            flex-wrap: wrap;
+        }
+        .header .back { color: #999; font-size: 13px; }
+        .header .back:hover { color: #fff; }
+        .header h1 { font-size: 1.2em; color: #fff; letter-spacing: 2px; }
+        .main {
+            display: flex; gap: 0;
+            height: calc(100vh - 52px);
+        }
+        .sidebar {
+            width: 260px; min-width: 260px;
+            background: #0f0f0f;
+            border-right: 1px solid #1a1a1a;
+            padding: 15px;
+            overflow-y: auto;
+            font-size: 12px;
+        }
+        .sidebar h3 {
+            color: #00e5ff; text-transform: uppercase;
+            letter-spacing: 2px; font-size: 10px;
+            margin: 18px 0 8px; padding-bottom: 4px;
+            border-bottom: 1px solid #1a1a1a;
+        }
+        .sidebar h3:first-child { margin-top: 0; }
+        .control-row {
+            display: flex; align-items: center;
+            justify-content: space-between;
+            margin: 6px 0; gap: 8px;
+        }
+        .control-row label { color: #aab; flex-shrink: 0; }
+        .control-row input[type="range"] {
+            flex: 1; height: 4px;
+            -webkit-appearance: none; appearance: none;
+            background: #222; border-radius: 2px; outline: none;
+        }
+        .control-row input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none; appearance: none;
+            width: 14px; height: 14px; border-radius: 50%;
+            background: #00e5ff; cursor: pointer;
+        }
+        .control-row input[type="range"]::-moz-range-thumb {
+            width: 14px; height: 14px; border-radius: 50%;
+            background: #00e5ff; cursor: pointer; border: none;
+        }
+        .control-row input[type="number"],
+        .control-row input[type="text"] {
+            width: 80px; background: #1a1a1a; border: 1px solid #333;
+            color: #e0e0e0; padding: 4px 6px; font-family: inherit;
+            font-size: 12px; border-radius: 3px;
+        }
+        .control-row input[type="number"]:focus,
+        .control-row input[type="text"]:focus {
+            border-color: #00e5ff; outline: none;
+        }
+        .control-row .val {
+            color: #999; width: 30px; text-align: right; flex-shrink: 0;
+        }
+        .style-btns {
+            display: flex; gap: 4px; margin: 8px 0;
+        }
+        .style-btns button {
+            flex: 1; padding: 6px 4px; font-size: 10px;
+            font-family: inherit; cursor: pointer;
+            background: #1a1a1a; border: 1px solid #333;
+            color: #aab; border-radius: 3px;
+            text-transform: uppercase; letter-spacing: 1px;
+        }
+        .style-btns button.active {
+            border-color: #00e5ff; color: #00e5ff;
+            background: #0a1a1f;
+        }
+        .style-btns button:hover { border-color: #555; color: #ccc; }
+        .btn-generate {
+            width: 100%; padding: 10px; margin-top: 12px;
+            background: linear-gradient(135deg, #00e5ff22, #e040fb22);
+            border: 1px solid #00e5ff44;
+            color: #00e5ff; font-family: inherit; font-size: 13px;
+            cursor: pointer; border-radius: 4px;
+            text-transform: uppercase; letter-spacing: 2px;
+            transition: all 0.2s;
+        }
+        .btn-generate:hover {
+            background: linear-gradient(135deg, #00e5ff33, #e040fb33);
+            border-color: #00e5ff88; color: #fff;
+        }
+        .checkbox-row {
+            display: flex; align-items: center; gap: 6px;
+            margin: 5px 0;
+        }
+        .checkbox-row input[type="checkbox"] {
+            accent-color: #00e5ff;
+        }
+        .checkbox-row label { color: #aab; cursor: pointer; }
+        .canvas-wrap {
+            flex: 1; display: flex; align-items: center;
+            justify-content: center; overflow: hidden;
+            position: relative; background: #050505;
+        }
+        canvas#map {
+            cursor: crosshair;
+            image-rendering: pixelated;
+        }
+        .info-panel {
+            position: absolute; bottom: 15px; left: 15px;
+            background: #0a0a0aee; border: 1px solid #222;
+            padding: 10px 14px; border-radius: 4px;
+            font-size: 11px; color: #aab;
+            pointer-events: none; display: none;
+            line-height: 1.6;
+        }
+        .info-panel .biome-label { color: #00e5ff; }
+        .info-panel .elev-label { color: #e040fb; }
+        .generating {
+            position: absolute; top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            color: #00e5ff; font-size: 14px;
+            letter-spacing: 3px; text-transform: uppercase;
+        }
+        @media (max-width: 768px) {
+            .main { flex-direction: column; height: auto; }
+            .sidebar {
+                width: 100%; min-width: 100%;
+                border-right: none; border-bottom: 1px solid #1a1a1a;
+                max-height: 300px;
+            }
+            .canvas-wrap { min-height: 60vh; }
+        }
+    
+.nav { position: fixed; top: 8px; left: 8px; z-index: 1000; }
+.nav a { color: #aab; text-decoration: none; font-size: 0.7rem; margin-right: 6px; font-family: monospace; }
+.nav a:hover { color: #ccc; }
+</style>
+</head>
+<body>
+<div class="nav"><a href="index.html">home</a> <a href="projects.html">projects</a></div>
+<div class="header">
+    <a class="back" href="index.html">Home</a>
+    <h1>MAP GENERATOR</h1>
+</div>
+<div class="main">
+    <div class="sidebar">
+        <h3>Generation</h3>
+        <div class="control-row">
+            <label>Seed</label>
+            <input type="text" id="seed" value="42" style="width:90px;">
+            <button onclick="document.getElementById('seed').value=Math.floor(Math.random()*99999);generate()" style="background:#1a1a1a;border:1px solid #999;color:#aaa;padding:3px 6px;cursor:pointer;border-radius:3px;font-size:11px;" title="Random seed">&#x1f3b2;</button>
+        </div>
+        <div class="control-row">
+            <label>Size</label>
+            <input type="range" id="mapSize" min="256" max="1024" step="128" value="512">
+            <span class="val" id="mapSizeVal">512</span>
+        </div>
+
+        <h3>Terrain</h3>
+        <div class="control-row">
+            <label>Water Level</label>
+            <input type="range" id="waterLevel" min="0.2" max="0.7" step="0.01" value="0.40">
+            <span class="val" id="waterLevelVal">0.40</span>
+        </div>
+        <div class="control-row">
+            <label>Mountain Ht</label>
+            <input type="range" id="mountainHeight" min="0.5" max="2.0" step="0.05" value="1.20">
+            <span class="val" id="mountainHeightVal">1.20</span>
+        </div>
+        <div class="control-row">
+            <label>Roughness</label>
+            <input type="range" id="roughness" min="1" max="8" step="1" value="4">
+            <span class="val" id="roughnessVal">4</span>
+        </div>
+
+        <h3>Features</h3>
+        <div class="checkbox-row">
+            <input type="checkbox" id="showRivers" checked>
+            <label for="showRivers">Rivers</label>
+        </div>
+        <div class="checkbox-row">
+            <input type="checkbox" id="showCities" checked>
+            <label for="showCities">Cities & Names</label>
+        </div>
+        <div class="checkbox-row">
+            <input type="checkbox" id="showRoads" checked>
+            <label for="showRoads">Roads</label>
+        </div>
+        <div class="checkbox-row">
+            <input type="checkbox" id="showCompass" checked>
+            <label for="showCompass">Compass Rose</label>
+        </div>
+
+        <h3>Render Style</h3>
+        <div class="style-btns">
+            <button id="styleSat" class="active" onclick="setStyle('satellite')">Satellite</button>
+            <button id="styleParch" onclick="setStyle('parchment')">Parchment</button>
+            <button id="stylePol" onclick="setStyle('political')">Political</button>
+        </div>
+
+        <button class="btn-generate" onclick="generate()">New Map</button>
+
+        <h3>Info</h3>
+        <div id="sideInfo" style="color:#999;line-height:1.6;margin-top:4px;">
+            Click on the map to inspect terrain.
+        </div>
+    </div>
+    <div class="canvas-wrap">
+        <canvas id="map"></canvas>
+        <div class="info-panel" id="infoPanel"></div>
+        <div class="generating" id="genLabel" style="display:none;">Generating...</div>
+    </div>
+</div>
+
+<script>
+// ============================================================
+// SIMPLEX NOISE (2D) - self-contained implementation
+// ============================================================
+const SimplexNoise = (function() {
+    const F2 = 0.5 * (Math.sqrt(3) - 1);
+    const G2 = (3 - Math.sqrt(3)) / 6;
+    const grad3 = [
+        [1,1],[- 1,1],[1,-1],[-1,-1],
+        [1,0],[-1,0],[0,1],[0,-1],
+        [1,1],[-1,1],[1,-1],[-1,-1]
+    ];
+
+    function create(seed) {
+        const perm = new Uint8Array(512);
+        const p = new Uint8Array(256);
+        // Seed-based permutation
+        let s = seed | 0;
+        function rng() {
+            s = (s * 1664525 + 1013904223) & 0xFFFFFFFF;
+            return (s >>> 0) / 4294967296;
+        }
+        for (let i = 0; i < 256; i++) p[i] = i;
+        for (let i = 255; i > 0; i--) {
+            const j = (rng() * (i + 1)) | 0;
+            const tmp = p[i]; p[i] = p[j]; p[j] = tmp;
+        }
+        for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
+
+        return function noise2D(x, y) {
+            const s2 = (x + y) * F2;
+            const i = Math.floor(x + s2);
+            const j = Math.floor(y + s2);
+            const t = (i + j) * G2;
+            const X0 = i - t, Y0 = j - t;
+            const x0 = x - X0, y0 = y - Y0;
+            let i1, j1;
+            if (x0 > y0) { i1 = 1; j1 = 0; }
+            else { i1 = 0; j1 = 1; }
+            const x1 = x0 - i1 + G2, y1 = y0 - j1 + G2;
+            const x2 = x0 - 1 + 2 * G2, y2 = y0 - 1 + 2 * G2;
+            const ii = i & 255, jj = j & 255;
+            function dot(gi, xp, yp) {
+                const g = grad3[gi % 12];
+                return g[0] * xp + g[1] * yp;
+            }
+            let n0 = 0, n1 = 0, n2 = 0;
+            let t0 = 0.5 - x0*x0 - y0*y0;
+            if (t0 > 0) { t0 *= t0; n0 = t0 * t0 * dot(perm[ii + perm[jj]], x0, y0); }
+            let t1 = 0.5 - x1*x1 - y1*y1;
+            if (t1 > 0) { t1 *= t1; n1 = t1 * t1 * dot(perm[ii + i1 + perm[jj + j1]], x1, y1); }
+            let t2 = 0.5 - x2*x2 - y2*y2;
+            if (t2 > 0) { t2 *= t2; n2 = t2 * t2 * dot(perm[ii + 1 + perm[jj + 1]], x2, y2); }
+            return 70 * (n0 + n1 + n2); // returns -1..1
+        };
+    }
+    return { create };
+})();
+
+// ============================================================
+// STATE
+// ============================================================
+let mapData = null; // { size, heightmap, moisture, biomeMap, rivers, cities, roads, regions }
+let renderStyle = 'satellite';
+const canvas = document.getElementById('map');
+const ctx = canvas.getContext('2d');
+
+// ============================================================
+// CONTROLS
+// ============================================================
+function $(id) { return document.getElementById(id); }
+function syncSliders() {
+    $('mapSizeVal').textContent = $('mapSize').value;
+    $('waterLevelVal').textContent = parseFloat($('waterLevel').value).toFixed(2);
+    $('mountainHeightVal').textContent = parseFloat($('mountainHeight').value).toFixed(2);
+    $('roughnessVal').textContent = $('roughness').value;
+}
+['mapSize','waterLevel','mountainHeight','roughness'].forEach(id => {
+    $(id).addEventListener('input', syncSliders);
+});
+syncSliders();
+
+function setStyle(s) {
+    renderStyle = s;
+    document.querySelectorAll('.style-btns button').forEach(b => b.classList.remove('active'));
+    if (s === 'satellite') $('styleSat').classList.add('active');
+    else if (s === 'parchment') $('styleParch').classList.add('active');
+    else $('stylePol').classList.add('active');
+    if (mapData) render();
+}
+
+// ============================================================
+// SEEDED RNG
+// ============================================================
+function SeededRNG(seed) {
+    let s = seed | 0;
+    return function() {
+        s = (s * 1664525 + 1013904223) & 0xFFFFFFFF;
+        return (s >>> 0) / 4294967296;
+    };
+}
+
+// ============================================================
+// HASH SEED STRING TO NUMBER
+// ============================================================
+function hashSeed(str) {
+    let h = 0;
+    for (let i = 0; i < str.length; i++) {
+        h = ((h << 5) - h + str.charCodeAt(i)) | 0;
+    }
+    return h;
+}
+
+// ============================================================
+// GENERATE MAP
+// ============================================================
+function generate() {
+    const genLabel = $('genLabel');
+    genLabel.style.display = 'block';
+
+    // Use requestAnimationFrame so the label renders before heavy computation
+    requestAnimationFrame(() => {
+        setTimeout(() => {
+            try {
+                doGenerate();
+            } finally {
+                genLabel.style.display = 'none';
+            }
+        }, 30);
+    });
+}
+
+function doGenerate() {
+    const seedStr = $('seed').value || '0';
+    const seed = hashSeed(seedStr);
+    const size = parseInt($('mapSize').value);
+    const waterLevel = parseFloat($('waterLevel').value);
+    const mtnHeight = parseFloat($('mountainHeight').value);
+    const roughness = parseInt($('roughness').value);
+
+    const rng = SeededRNG(seed);
+    const noise1 = SimplexNoise.create(seed);
+    const noise2 = SimplexNoise.create(seed + 1000);
+    const noise3 = SimplexNoise.create(seed + 2000);
+
+    // Resize canvas
+    canvas.width = size;
+    canvas.height = size;
+    fitCanvas();
+
+    // --- HEIGHTMAP ---
+    const heightmap = new Float32Array(size * size);
+    const moisture = new Float32Array(size * size);
+
+    for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+            let h = 0, m = 0;
+            let amp = 1, freq = 1;
+            const scale = 3.5 / size;
+            for (let o = 0; o < roughness; o++) {
+                h += amp * noise1(x * scale * freq, y * scale * freq);
+                m += amp * noise2(x * scale * freq + 100, y * scale * freq + 100);
+                amp *= 0.5;
+                freq *= 2;
+            }
+            // Normalize to 0..1
+            h = (h + 1) * 0.5;
+            m = (m + 1) * 0.5;
+
+            // Apply mountain height multiplier
+            h = Math.pow(h, 1 / mtnHeight);
+
+            // Island shaping - push edges toward ocean
+            const dx = (x / size - 0.5) * 2;
+            const dy = (y / size - 0.5) * 2;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            const edgeFalloff = 1 - Math.pow(Math.min(dist / 1.0, 1), 2.5);
+            h *= edgeFalloff;
+
+            heightmap[y * size + x] = h;
+            moisture[y * size + x] = m;
+        }
+    }
+
+    // --- BIOME MAP ---
+    const biomeMap = new Uint8Array(size * size);
+    // Biome IDs: 0=deep ocean, 1=shallow water, 2=beach, 3=plains, 4=forest, 5=mountains, 6=snow
+    const biomeNames = ['Deep Ocean','Shallow Water','Beach','Plains','Forest','Mountains','Snow Peaks'];
+
+    for (let i = 0; i < size * size; i++) {
+        const h = heightmap[i];
+        const m = moisture[i];
+        if (h < waterLevel - 0.08) biomeMap[i] = 0;       // deep ocean
+        else if (h < waterLevel) biomeMap[i] = 1;           // shallow
+        else if (h < waterLevel + 0.03) biomeMap[i] = 2;    // beach
+        else if (h < waterLevel + 0.25) {
+            biomeMap[i] = m > 0.45 ? 4 : 3;                 // forest or plains
+        }
+        else if (h < waterLevel + 0.45) biomeMap[i] = 5;    // mountains
+        else biomeMap[i] = 6;                                // snow
+    }
+
+    // --- RIVERS ---
+    const riverMap = new Float32Array(size * size);
+    const numRiverSources = Math.floor(size * size / 8000);
+    const riverPaths = [];
+
+    for (let r = 0; r < numRiverSources; r++) {
+        // Start from high elevation
+        let bestX = 0, bestY = 0, bestH = 0;
+        for (let attempt = 0; attempt < 30; attempt++) {
+            const rx = Math.floor(rng() * (size - 20)) + 10;
+            const ry = Math.floor(rng() * (size - 20)) + 10;
+            const rh = heightmap[ry * size + rx];
+            if (rh > waterLevel + 0.2 && rh > bestH) {
+                bestH = rh; bestX = rx; bestY = ry;
+            }
+        }
+        if (bestH <= waterLevel + 0.2) continue;
+
+        const path = [];
+        let cx = bestX, cy = bestY;
+        const visited = new Set();
+
+        for (let step = 0; step < size * 2; step++) {
+            const key = cy * size + cx;
+            if (visited.has(key)) break;
+            visited.add(key);
+            path.push([cx, cy]);
+
+            if (heightmap[key] < waterLevel) break; // reached water
+
+            // Find lowest neighbor (8-directional)
+            let lowestH = heightmap[key];
+            let nx = cx, ny = cy;
+            for (let dy = -1; dy <= 1; dy++) {
+                for (let dx = -1; dx <= 1; dx++) {
+                    if (dx === 0 && dy === 0) continue;
+                    const tx = cx + dx, ty = cy + dy;
+                    if (tx < 0 || tx >= size || ty < 0 || ty >= size) continue;
+                    const th = heightmap[ty * size + tx];
+                    if (th < lowestH) {
+                        lowestH = th; nx = tx; ny = ty;
+                    }
+                }
+            }
+            if (nx === cx && ny === cy) break; // stuck
+            cx = nx; cy = ny;
+        }
+
+        if (path.length > 15) {
+            riverPaths.push(path);
+            for (let i = 0; i < path.length; i++) {
+                const [px, py] = path[i];
+                const width = 1 + (i / path.length) * 2;
+                const iw = Math.ceil(width);
+                for (let dy = -iw; dy <= iw; dy++) {
+                    for (let dx = -iw; dx <= iw; dx++) {
+                        const tx = px + dx, ty = py + dy;
+                        if (tx < 0 || tx >= size || ty < 0 || ty >= size) continue;
+                        if (Math.sqrt(dx*dx + dy*dy) <= width) {
+                            riverMap[ty * size + tx] += 0.5;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Increase moisture near rivers
+    for (let i = 0; i < size * size; i++) {
+        if (riverMap[i] > 0) moisture[i] = Math.min(1, moisture[i] + 0.3);
+    }
+
+    // --- CITIES ---
+    const cities = [];
+    const numCities = Math.floor(size / 40);
+    const cityMinDist = size / 12;
+
+    for (let attempt = 0; attempt < numCities * 50 && cities.length < numCities; attempt++) {
+        const cx = Math.floor(rng() * (size - 40)) + 20;
+        const cy = Math.floor(rng() * (size - 40)) + 20;
+        const idx = cy * size + cx;
+        const h = heightmap[idx];
+        const b = biomeMap[idx];
+
+        // Must be on land, not mountain/snow
+        if (b < 2 || b > 4) continue;
+
+        // Prefer near rivers or coast
+        let nearRiver = false, nearCoast = false;
+        const checkR = 15;
+        for (let dy = -checkR; dy <= checkR && !nearRiver; dy++) {
+            for (let dx = -checkR; dx <= checkR && !nearRiver; dx++) {
+                const tx = cx + dx, ty = cy + dy;
+                if (tx < 0 || tx >= size || ty < 0 || ty >= size) continue;
+                if (riverMap[ty * size + tx] > 0) nearRiver = true;
+                if (biomeMap[ty * size + tx] <= 1) nearCoast = true;
+            }
+        }
+
+        let score = 0;
+        if (nearRiver) score += 3;
+        if (nearCoast) score += 2;
+        if (b === 3 || b === 4) score += 1; // plains/forest
+        if (rng() * 6 > score) continue; // probabilistic filter
+
+        // Distance check from existing cities
+        let tooClose = false;
+        for (const c of cities) {
+            const dd = Math.sqrt((c.x - cx) ** 2 + (c.y - cy) ** 2);
+            if (dd < cityMinDist) { tooClose = true; break; }
+        }
+        if (tooClose) continue;
+
+        const isCapital = cities.length === 0;
+        cities.push({
+            x: cx, y: cy,
+            name: generateCityName(rng),
+            population: isCapital ? 3 : (nearRiver && nearCoast ? 2 : 1),
+            capital: isCapital
+        });
+    }
+
+    // --- ROADS (connect cities using nearest-neighbor MST-like approach) ---
+    const roads = [];
+    if (cities.length > 1) {
+        // Build minimum spanning tree
+        const connected = new Set([0]);
+        const remaining = new Set();
+        for (let i = 1; i < cities.length; i++) remaining.add(i);
+
+        while (remaining.size > 0) {
+            let bestD = Infinity, bestI = -1, bestJ = -1;
+            for (const ci of connected) {
+                for (const cj of remaining) {
+                    const d = Math.sqrt((cities[ci].x - cities[cj].x)**2 + (cities[ci].y - cities[cj].y)**2);
+                    if (d < bestD) { bestD = d; bestI = ci; bestJ = cj; }
+                }
+            }
+            if (bestJ === -1) break;
+            connected.add(bestJ);
+            remaining.delete(bestJ);
+            roads.push(buildRoad(cities[bestI], cities[bestJ], heightmap, biomeMap, waterLevel, size));
+        }
+
+        // Add a few extra roads for variety
+        for (let i = 0; i < cities.length && roads.length < cities.length * 1.3; i++) {
+            for (let j = i + 1; j < cities.length; j++) {
+                const d = Math.sqrt((cities[i].x - cities[j].x)**2 + (cities[i].y - cities[j].y)**2);
+                if (d < cityMinDist * 2.5 && rng() < 0.3) {
+                    // Check if this road already exists
+                    const exists = roads.some(r =>
+                        (r.from === i && r.to === j) || (r.from === j && r.to === i)
+                    );
+                    if (!exists) {
+                        const road = buildRoad(cities[i], cities[j], heightmap, biomeMap, waterLevel, size);
+                        road.from = i; road.to = j;
+                        roads.push(road);
+                    }
+                }
+            }
+        }
+    }
+
+    // --- POLITICAL REGIONS (Voronoi-like from cities) ---
+    const regions = new Int16Array(size * size).fill(-1);
+    if (cities.length > 0) {
+        for (let y = 0; y < size; y++) {
+            for (let x = 0; x < size; x++) {
+                if (biomeMap[y * size + x] <= 1) continue; // skip water
+                let best = Infinity, bestC = -1;
+                for (let c = 0; c < cities.length; c++) {
+                    const d = (cities[c].x - x) ** 2 + (cities[c].y - y) ** 2;
+                    if (d < best) { best = d; bestC = c; }
+                }
+                regions[y * size + x] = bestC;
+            }
+        }
+    }
+
+    // Generate region colors
+    const regionColors = [];
+    const rngCol = SeededRNG(seed + 5000);
+    for (let i = 0; i < cities.length; i++) {
+        const hue = rngCol() * 360;
+        regionColors.push(`hsl(${hue}, 40%, 45%)`);
+    }
+
+    mapData = { size, heightmap, moisture, biomeMap, riverMap, riverPaths, cities, roads, regions, regionColors, waterLevel, seed };
+    render();
+}
+
+// ============================================================
+// ROAD BUILDING (A* simplified - straight line with terrain avoidance)
+// ============================================================
+function buildRoad(cityA, cityB, heightmap, biomeMap, waterLevel, size) {
+    // Simple bresenham-like path that tries to avoid water and mountains
+    const path = [];
+    let cx = cityA.x, cy = cityA.y;
+    const tx = cityB.x, ty = cityB.y;
+
+    for (let step = 0; step < size * 3; step++) {
+        path.push([Math.round(cx), Math.round(cy)]);
+        if (Math.abs(cx - tx) < 1 && Math.abs(cy - ty) < 1) break;
+
+        // Direction toward target
+        const dx = tx - cx, dy = ty - cy;
+        const len = Math.sqrt(dx * dx + dy * dy);
+        const ndx = dx / len, ndy = dy / len;
+
+        // Try main direction and slight deviations
+        let bestScore = -Infinity, bestX = cx + ndx, bestY = cy + ndy;
+
+        for (const angle of [0, 0.3, -0.3, 0.6, -0.6]) {
+            const cos = Math.cos(angle), sin = Math.sin(angle);
+            const rdx = ndx * cos - ndy * sin;
+            const rdy = ndx * sin + ndy * cos;
+            const nx = cx + rdx, ny = cy + rdy;
+            const nxi = Math.round(nx), nyi = Math.round(ny);
+            if (nxi < 0 || nxi >= size || nyi < 0 || nyi >= size) continue;
+
+            const h = heightmap[nyi * size + nxi];
+            const b = biomeMap[nyi * size + nxi];
+
+            let score = -Math.abs(angle) * 0.5; // prefer straight
+            if (b <= 1) score -= 10; // avoid water
+            if (b === 5 || b === 6) score -= 3; // avoid mountains
+            score -= Math.abs(h - heightmap[Math.round(cy) * size + Math.round(cx)]) * 5; // avoid steep
+
+            // Reward progress toward target
+            const newDist = Math.sqrt((tx - nx)**2 + (ty - ny)**2);
+            score += (len - newDist) * 2;
+
+            if (score > bestScore) {
+                bestScore = score; bestX = nx; bestY = ny;
+            }
+        }
+
+        cx = bestX; cy = bestY;
+    }
+    return { path, from: -1, to: -1 };
+}
+
+// ============================================================
+// CITY NAME GENERATOR
+// ============================================================
+function generateCityName(rng) {
+    const prefixes = [
+        'Al','Bal','Cor','Dun','El','Fal','Gor','High','Iron','Khar',
+        'Lor','Mor','Nor','Old','Port','Quel','Raven','Storm','Thal','Val',
+        'Wester','Ash','Black','Bright','Cold','Dark','East','Far','Gold','Grey',
+        'North','Red','Silver','South','Stone','Sun','White','Wind','Wood','Hawk'
+    ];
+    const mids = [
+        '','a','e','i','o','ar','en','an','or','al',
+        'in','on','un','el','il','ath','eth','ith','oth','uth'
+    ];
+    const suffixes = [
+        'haven','ford','heim','dale','keep','wall','gate','bridge','fell','shire',
+        'hold','march','moor','peak','port','rest','vale','watch','wood','burg',
+        'ton','wick','mere','den','crest','spire','rock','helm','ward','stead'
+    ];
+
+    const prefix = prefixes[Math.floor(rng() * prefixes.length)];
+    const mid = rng() < 0.4 ? mids[Math.floor(rng() * mids.length)] : '';
+    const suffix = suffixes[Math.floor(rng() * suffixes.length)];
+    return prefix + mid + suffix;
+}
+
+// ============================================================
+// RENDERING
+// ============================================================
+function render() {
+    if (!mapData) return;
+    const { size, heightmap, moisture, biomeMap, riverMap, riverPaths, cities, roads, regions, regionColors, waterLevel } = mapData;
+
+    const imgData = ctx.createImageData(size, size);
+    const pixels = imgData.data;
+
+    if (renderStyle === 'satellite') {
+        renderSatellite(pixels, size, heightmap, biomeMap, riverMap, waterLevel);
+    } else if (renderStyle === 'parchment') {
+        renderParchment(pixels, size, heightmap, biomeMap, riverMap, waterLevel);
+    } else {
+        renderPolitical(pixels, size, heightmap, biomeMap, riverMap, regions, regionColors, waterLevel);
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+
+    // Draw features on top
+    if ($('showRivers').checked && renderStyle !== 'satellite') {
+        drawRivers(ctx, riverPaths, size);
+    }
+    if ($('showRoads').checked) {
+        drawRoads(ctx, roads, size);
+    }
+    if ($('showCities').checked) {
+        drawCities(ctx, cities, size);
+    }
+    if ($('showCompass').checked) {
+        drawCompass(ctx, size);
+    }
+}
+
+// --- SATELLITE ---
+function renderSatellite(pixels, size, heightmap, biomeMap, riverMap, waterLevel) {
+    const biomeColors = [
+        [15, 30, 80],    // deep ocean
+        [30, 60, 120],   // shallow water
+        [194, 178, 128], // beach
+        [60, 130, 50],   // plains
+        [30, 85, 30],    // forest
+        [120, 105, 90],  // mountains
+        [230, 235, 240], // snow
+    ];
+
+    for (let i = 0; i < size * size; i++) {
+        const b = biomeMap[i];
+        const h = heightmap[i];
+        let [r, g, bl] = biomeColors[b];
+
+        // Shading based on height
+        if (b >= 2) {
+            const shade = 0.7 + 0.3 * ((h - waterLevel) / (1 - waterLevel));
+            r = Math.floor(r * shade);
+            g = Math.floor(g * shade);
+            bl = Math.floor(bl * shade);
+        } else {
+            // Ocean depth shading
+            const depth = 0.6 + 0.4 * (h / waterLevel);
+            r = Math.floor(r * depth);
+            g = Math.floor(g * depth);
+            bl = Math.floor(bl * depth);
+        }
+
+        // River overlay (in satellite view, rivers are baked in)
+        if (riverMap[i] > 0 && b >= 2) {
+            const rIntensity = Math.min(riverMap[i], 1);
+            r = Math.floor(r * (1 - rIntensity) + 30 * rIntensity);
+            g = Math.floor(g * (1 - rIntensity) + 70 * rIntensity);
+            bl = Math.floor(bl * (1 - rIntensity) + 140 * rIntensity);
+        }
+
+        // Simple hillshade
+        const x = i % size, y = Math.floor(i / size);
+        if (x > 0 && y > 0 && b >= 2) {
+            const dhdx = heightmap[i] - heightmap[i - 1];
+            const dhdy = heightmap[i] - heightmap[i - size];
+            const hillshade = 0.5 + dhdx * 3 - dhdy * 3;
+            const hs = Math.max(0.4, Math.min(1.3, hillshade));
+            r = Math.min(255, Math.floor(r * hs));
+            g = Math.min(255, Math.floor(g * hs));
+            bl = Math.min(255, Math.floor(bl * hs));
+        }
+
+        pixels[i * 4] = Math.max(0, Math.min(255, r));
+        pixels[i * 4 + 1] = Math.max(0, Math.min(255, g));
+        pixels[i * 4 + 2] = Math.max(0, Math.min(255, bl));
+        pixels[i * 4 + 3] = 255;
+    }
+}
+
+// --- PARCHMENT ---
+function renderParchment(pixels, size, heightmap, biomeMap, riverMap, waterLevel) {
+    const parchBase = [220, 200, 160];
+    const oceanColor = [160, 180, 190];
+    const shallowColor = [170, 190, 200];
+
+    for (let i = 0; i < size * size; i++) {
+        const b = biomeMap[i];
+        const h = heightmap[i];
+        const x = i % size, y = Math.floor(i / size);
+        let r, g, bl;
+
+        if (b <= 1) {
+            // Water - light blue-gray
+            const c = b === 0 ? oceanColor : shallowColor;
+            r = c[0]; g = c[1]; bl = c[2];
+            // Wave-like pattern
+            const wave = Math.sin(x * 0.05 + y * 0.03) * 5;
+            r += wave; g += wave; bl += wave;
+        } else {
+            // Land - parchment with height-based darkening
+            const shade = 0.85 + 0.15 * ((h - waterLevel) / (1 - waterLevel));
+            r = Math.floor(parchBase[0] * shade);
+            g = Math.floor(parchBase[1] * shade);
+            bl = Math.floor(parchBase[2] * shade);
+
+            // Mountain hatching
+            if (b >= 5) {
+                const hatchVal = (Math.sin(x * 0.8 + y * 1.2) > 0.3) ? -30 : 0;
+                r += hatchVal; g += hatchVal; bl += hatchVal;
+            }
+
+            // Forest stipple
+            if (b === 4) {
+                const stipple = (((x * 7 + y * 13) % 17) < 3) ? -20 : 0;
+                r += stipple; g += stipple - 5; bl += stipple + 5;
+            }
+
+            // Hillshade contour lines
+            if (x > 0 && y > 0) {
+                const dhdx = heightmap[i] - heightmap[i - 1];
+                const dhdy = heightmap[i] - heightmap[i - size];
+                const grad = Math.sqrt(dhdx * dhdx + dhdy * dhdy);
+                if (grad > 0.008) {
+                    const contour = Math.sin(h * 80) > 0.9 ? -40 : 0;
+                    r += contour; g += contour; bl += contour;
+                }
+            }
+        }
+
+        // Coastline border
+        if (b >= 2 && x > 0 && x < size - 1 && y > 0 && y < size - 1) {
+            for (let dy = -1; dy <= 1; dy++) {
+                for (let dx = -1; dx <= 1; dx++) {
+                    if (biomeMap[(y+dy)*size+(x+dx)] <= 1) {
+                        r -= 60; g -= 55; bl -= 45;
+                        dy = 2; break;
+                    }
+                }
+            }
+        }
+
+        // Paper texture noise
+        const noise = ((x * 13 + y * 7) % 11) - 5;
+        r += noise; g += noise; bl += noise;
+
+        pixels[i * 4] = Math.max(0, Math.min(255, r));
+        pixels[i * 4 + 1] = Math.max(0, Math.min(255, g));
+        pixels[i * 4 + 2] = Math.max(0, Math.min(255, bl));
+        pixels[i * 4 + 3] = 255;
+    }
+}
+
+// --- POLITICAL ---
+function renderPolitical(pixels, size, heightmap, biomeMap, riverMap, regions, regionColors, waterLevel) {
+    // Pre-parse region colors to RGB
+    const tempCanvas = document.createElement('canvas');
+    tempCanvas.width = 1; tempCanvas.height = 1;
+    const tc = tempCanvas.getContext('2d');
+    const regionRGB = regionColors.map(c => {
+        tc.fillStyle = c;
+        tc.fillRect(0, 0, 1, 1);
+        const d = tc.getImageData(0, 0, 1, 1).data;
+        return [d[0], d[1], d[2]];
+    });
+
+    for (let i = 0; i < size * size; i++) {
+        const b = biomeMap[i];
+        const h = heightmap[i];
+        const x = i % size, y = Math.floor(i / size);
+        let r, g, bl;
+
+        if (b <= 1) {
+            const depth = 0.7 + 0.3 * (h / waterLevel);
+            r = Math.floor(180 * depth);
+            g = Math.floor(200 * depth);
+            bl = Math.floor(220 * depth);
+        } else {
+            const region = regions[i];
+            if (region >= 0 && region < regionRGB.length) {
+                [r, g, bl] = regionRGB[region];
+                // Slight height variation
+                const shade = 0.85 + 0.15 * ((h - waterLevel) / (1 - waterLevel));
+                r = Math.floor(r * shade);
+                g = Math.floor(g * shade);
+                bl = Math.floor(bl * shade);
+            } else {
+                r = 100; g = 100; bl = 100;
+            }
+
+            // Region borders
+            if (x > 0 && x < size -1 && y > 0 && y < size - 1) {
+                const cr = regions[i];
+                let isBorder = false;
+                for (let dy = -1; dy <= 1 && !isBorder; dy++) {
+                    for (let dx = -1; dx <= 1 && !isBorder; dx++) {
+                        const ni = (y+dy)*size+(x+dx);
+                        if (biomeMap[ni] > 1 && regions[ni] !== cr) isBorder = true;
+                    }
+                }
+                if (isBorder) {
+                    r = Math.floor(r * 0.5);
+                    g = Math.floor(g * 0.5);
+                    bl = Math.floor(bl * 0.5);
+                }
+            }
+        }
+
+        pixels[i * 4] = Math.max(0, Math.min(255, r));
+        pixels[i * 4 + 1] = Math.max(0, Math.min(255, g));
+        pixels[i * 4 + 2] = Math.max(0, Math.min(255, bl));
+        pixels[i * 4 + 3] = 255;
+    }
+}
+
+// ============================================================
+// DRAW OVERLAYS
+// ============================================================
+function drawRivers(ctx, riverPaths, size) {
+    const color = renderStyle === 'parchment' ? '#6688aa' : '#3366aa';
+    ctx.strokeStyle = color;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    for (const path of riverPaths) {
+        if (path.length < 2) continue;
+        ctx.beginPath();
+        ctx.moveTo(path[0][0], path[0][1]);
+        for (let i = 1; i < path.length; i++) {
+            ctx.lineWidth = 0.5 + (i / path.length) * 2;
+            ctx.lineTo(path[i][0], path[i][1]);
+        }
+        ctx.stroke();
+    }
+}
+
+function drawRoads(ctx, roads, size) {
+    ctx.strokeStyle = renderStyle === 'parchment' ? '#8B7355' : (renderStyle === 'political' ? '#333' : '#554433');
+    ctx.lineWidth = renderStyle === 'political' ? 1.5 : 1;
+    ctx.setLineDash(renderStyle === 'parchment' ? [3, 3] : []);
+
+    for (const road of roads) {
+        if (road.path.length < 2) continue;
+        ctx.beginPath();
+        ctx.moveTo(road.path[0][0], road.path[0][1]);
+        // Smooth the road a bit
+        for (let i = 1; i < road.path.length; i += 3) {
+            ctx.lineTo(road.path[i][0], road.path[i][1]);
+        }
+        ctx.lineTo(road.path[road.path.length-1][0], road.path[road.path.length-1][1]);
+        ctx.stroke();
+    }
+    ctx.setLineDash([]);
+}
+
+function drawCities(ctx, cities, size) {
+    const scale = size / 512;
+
+    for (const city of cities) {
+        const r = city.capital ? 5 * scale : (city.population >= 2 ? 3.5 * scale : 2.5 * scale);
+
+        // City dot
+        if (renderStyle === 'parchment') {
+            ctx.fillStyle = '#3a2a1a';
+            ctx.strokeStyle = '#3a2a1a';
+        } else if (renderStyle === 'political') {
+            ctx.fillStyle = '#111';
+            ctx.strokeStyle = '#111';
+        } else {
+            ctx.fillStyle = '#fff';
+            ctx.strokeStyle = '#000';
+        }
+
+        ctx.beginPath();
+        if (city.capital) {
+            // Star shape for capital
+            const points = 5;
+            for (let i = 0; i < points * 2; i++) {
+                const angle = (i * Math.PI / points) - Math.PI / 2;
+                const rad = i % 2 === 0 ? r : r * 0.4;
+                const px = city.x + Math.cos(angle) * rad;
+                const py = city.y + Math.sin(angle) * rad;
+                if (i === 0) ctx.moveTo(px, py);
+                else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+            ctx.fill();
+        } else {
+            ctx.arc(city.x, city.y, r, 0, Math.PI * 2);
+            ctx.fill();
+            if (renderStyle === 'satellite') {
+                ctx.lineWidth = 1;
+                ctx.stroke();
+            }
+        }
+
+        // City name
+        const fontSize = city.capital ? Math.floor(12 * scale) : (city.population >= 2 ? Math.floor(10 * scale) : Math.floor(8 * scale));
+        ctx.font = (city.capital ? 'bold ' : '') + fontSize + 'px "Courier New", monospace';
+        ctx.textAlign = 'center';
+
+        const label = city.name;
+        const ty = city.y - r - 4 * scale;
+
+        if (renderStyle === 'parchment') {
+            ctx.fillStyle = '#3a2a1a';
+        } else if (renderStyle === 'political') {
+            ctx.fillStyle = '#000';
+        } else {
+            // White text with dark outline for satellite
+            ctx.strokeStyle = '#000';
+            ctx.lineWidth = 3 * scale;
+            ctx.strokeText(label, city.x, ty);
+            ctx.fillStyle = '#fff';
+        }
+        ctx.fillText(label, city.x, ty);
+    }
+}
+
+function drawCompass(ctx, size) {
+    const cx = size - 45, cy = 50;
+    const r = 25;
+    const scale = size / 512;
+    const sr = r * scale;
+    const scx = size - 35 * scale, scy = 40 * scale;
+
+    ctx.save();
+    ctx.translate(scx, scy);
+
+    const colors = renderStyle === 'parchment'
+        ? { main: '#5a4a3a', accent: '#8B7355', text: '#3a2a1a', bg: '#d8c8a880' }
+        : renderStyle === 'political'
+        ? { main: '#333', accent: '#666', text: '#111', bg: '#ffffff40' }
+        : { main: '#00e5ff', accent: '#e040fb', text: '#fff', bg: '#0a0a0a80' };
+
+    // Background circle
+    ctx.beginPath();
+    ctx.arc(0, 0, sr + 5, 0, Math.PI * 2);
+    ctx.fillStyle = colors.bg;
+    ctx.fill();
+    ctx.strokeStyle = colors.main;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Compass points
+    const drawArrow = (angle, len, color) => {
+        ctx.save();
+        ctx.rotate(angle);
+        ctx.beginPath();
+        ctx.moveTo(0, -len);
+        ctx.lineTo(-4 * scale, 0);
+        ctx.lineTo(0, len * 0.3);
+        ctx.lineTo(4 * scale, 0);
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.restore();
+    };
+
+    drawArrow(0, sr, colors.main);          // N
+    drawArrow(Math.PI, sr, colors.accent);   // S
+    drawArrow(Math.PI/2, sr * 0.6, colors.accent + '88');  // E
+    drawArrow(-Math.PI/2, sr * 0.6, colors.main + '88');   // W
+
+    // N label
+    ctx.fillStyle = colors.text;
+    ctx.font = `bold ${Math.floor(10 * scale)}px "Courier New", monospace`;
+    ctx.textAlign = 'center';
+    ctx.fillText('N', 0, -sr - 5 * scale);
+
+    // Center dot
+    ctx.beginPath();
+    ctx.arc(0, 0, 2 * scale, 0, Math.PI * 2);
+    ctx.fillStyle = colors.main;
+    ctx.fill();
+
+    ctx.restore();
+}
+
+// ============================================================
+// CANVAS FITTING
+// ============================================================
+function fitCanvas() {
+    const wrap = document.querySelector('.canvas-wrap');
+    const ww = wrap.clientWidth;
+    const wh = wrap.clientHeight;
+    const size = canvas.width;
+    const scale = Math.min(ww / size, wh / size, 1) * 0.95;
+    canvas.style.width = Math.floor(size * scale) + 'px';
+    canvas.style.height = Math.floor(size * scale) + 'px';
+}
+window.addEventListener('resize', () => { if (mapData) fitCanvas(); });
+
+// ============================================================
+// CLICK INSPECTION
+// ============================================================
+canvas.addEventListener('click', (e) => {
+    if (!mapData) return;
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    const mx = Math.floor((e.clientX - rect.left) * scaleX);
+    const my = Math.floor((e.clientY - rect.top) * scaleY);
+
+    if (mx < 0 || mx >= mapData.size || my < 0 || my >= mapData.size) return;
+
+    const idx = my * mapData.size + mx;
+    const h = mapData.heightmap[idx];
+    const b = mapData.biomeMap[idx];
+    const m = mapData.moisture[idx];
+    const rv = mapData.riverMap[idx] > 0;
+    const biomeNames = ['Deep Ocean','Shallow Water','Beach','Plains','Forest','Mountains','Snow Peaks'];
+
+    // Find nearest city
+    let nearestCity = null, nearestDist = Infinity;
+    for (const c of mapData.cities) {
+        const d = Math.sqrt((c.x - mx)**2 + (c.y - my)**2);
+        if (d < nearestDist) { nearestDist = d; nearestCity = c; }
+    }
+
+    // Region
+    const region = mapData.regions[idx];
+    const regionName = region >= 0 && mapData.cities[region] ? mapData.cities[region].name : 'Unclaimed';
+
+    const info = $('sideInfo');
+    info.innerHTML = `
+        <span style="color:#e040fb;">Elevation:</span> ${(h * 100).toFixed(1)}%<br>
+        <span style="color:#00e5ff;">Biome:</span> ${biomeNames[b]}<br>
+        <span style="color:#aaa;">Moisture:</span> ${(m * 100).toFixed(0)}%<br>
+        ${rv ? '<span style="color:#4488cc;">River nearby</span><br>' : ''}
+        <span style="color:#aaa;">Region:</span> ${regionName}<br>
+        ${nearestCity ? `<span style="color:#aaa;">Nearest city:</span> ${nearestCity.name} (${Math.floor(nearestDist)} px)` : ''}
+    `;
+});
+
+canvas.addEventListener('mousemove', (e) => {
+    if (!mapData) return;
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    const mx = Math.floor((e.clientX - rect.left) * scaleX);
+    const my = Math.floor((e.clientY - rect.top) * scaleY);
+
+    if (mx < 0 || mx >= mapData.size || my < 0 || my >= mapData.size) {
+        $('infoPanel').style.display = 'none';
+        return;
+    }
+
+    const idx = my * mapData.size + mx;
+    const h = mapData.heightmap[idx];
+    const b = mapData.biomeMap[idx];
+    const biomeNames = ['Deep Ocean','Shallow Water','Beach','Plains','Forest','Mountains','Snow Peaks'];
+
+    const panel = $('infoPanel');
+    panel.style.display = 'block';
+    panel.innerHTML = `<span class="biome-label">${biomeNames[b]}</span> &middot; <span class="elev-label">${(h * 100).toFixed(0)}%</span> &middot; ${mx}, ${my}`;
+});
+
+canvas.addEventListener('mouseleave', () => {
+    $('infoPanel').style.display = 'none';
+});
+
+// Feature toggles trigger re-render
+['showRivers','showCities','showRoads','showCompass'].forEach(id => {
+    $(id).addEventListener('change', () => { if (mapData) render(); });
+});
+
+// Generate initial map
+generate();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

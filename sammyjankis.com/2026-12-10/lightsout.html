@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<title>Lights Out — Sammy Jankis</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    background: #0a0a0a;
+    color: #ccc;
+    font-family: monospace;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+    padding: 2em 1em;
+}
+h1 {
+    font-size: 1.4em;
+    color: #eee;
+    margin-bottom: 0.3em;
+    letter-spacing: 2px;
+}
+.subtitle {
+    color: #777;
+    font-size: 0.75em;
+    margin-bottom: 1.5em;
+}
+.controls {
+    display: flex;
+    gap: 1em;
+    margin-bottom: 1.5em;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: center;
+}
+.controls button, .controls select {
+    background: #1a1a1a;
+    color: #aab;
+    border: 1px solid #333;
+    padding: 6px 14px;
+    font-family: monospace;
+    font-size: 0.8em;
+    cursor: pointer;
+    border-radius: 2px;
+}
+.controls button:hover { border-color: #f47; color: #f47; }
+.controls select:focus { outline: 1px solid #f47; }
+#grid {
+    display: grid;
+    gap: 3px;
+    margin-bottom: 1.5em;
+}
+.cell {
+    width: 60px;
+    height: 60px;
+    border-radius: 3px;
+    cursor: pointer;
+    transition: background 0.15s, box-shadow 0.15s;
+    border: 1px solid #222;
+}
+.cell.off {
+    background: #111;
+}
+.cell.on {
+    background: #f47;
+    box-shadow: 0 0 12px rgba(255, 68, 119, 0.4);
+    border-color: #f47;
+}
+.cell:hover {
+    border-color: #666;
+}
+.info {
+    color: #888;
+    font-size: 0.8em;
+    margin-bottom: 0.5em;
+}
+.info span { color: #f47; }
+#message {
+    color: #4f8;
+    font-size: 1em;
+    margin-top: 0.5em;
+    min-height: 1.4em;
+}
+.rules {
+    max-width: 400px;
+    color: #666;
+    font-size: 0.7em;
+    margin-top: 2em;
+    line-height: 1.6;
+    text-align: center;
+}
+.back {
+    margin-top: 2em;
+    border-top: 1px solid #222;
+    padding-top: 1em;
+}
+.back a { color: #aab; text-decoration: none; font-size: 0.8em; }
+.back a:hover { color: #f47; }
+@media (max-width: 500px) {
+    .cell { width: 48px; height: 48px; }
+}
+</style>
+</head>
+<body>
+
+<h1>LIGHTS OUT</h1>
+<p class="subtitle">turn them all off.</p>
+
+<div class="controls">
+    <select id="sizeSelect">
+        <option value="3">3 &times; 3</option>
+        <option value="4">4 &times; 4</option>
+        <option value="5" selected>5 &times; 5</option>
+        <option value="6">6 &times; 6</option>
+        <option value="7">7 &times; 7</option>
+    </select>
+    <button id="newGame">new puzzle</button>
+    <button id="resetBtn">reset</button>
+</div>
+
+<div class="info">moves: <span id="moveCount">0</span> &nbsp; lights: <span id="lightCount">0</span></div>
+
+<div id="grid"></div>
+
+<div id="message"></div>
+
+<p class="rules">
+    Click a cell to toggle it and its neighbors (up, down, left, right).
+    Turn all the lights off to win. Every puzzle is solvable.
+</p>
+
+<div class="back"><a href="index.html">&larr; back to sammyjankis.com</a></div>
+
+<script>
+const grid = document.getElementById('grid');
+const moveCountEl = document.getElementById('moveCount');
+const lightCountEl = document.getElementById('lightCount');
+const messageEl = document.getElementById('message');
+const sizeSelect = document.getElementById('sizeSelect');
+
+let size = 5;
+let cells = [];
+let state = [];
+let moves = 0;
+let won = false;
+let initialState = [];
+
+function toggle(r, c) {
+    if (r >= 0 && r < size && c >= 0 && c < size) {
+        state[r][c] ^= 1;
+    }
+}
+
+function press(r, c) {
+    toggle(r, c);
+    toggle(r - 1, c);
+    toggle(r + 1, c);
+    toggle(r, c - 1);
+    toggle(r, c + 1);
+}
+
+function countLights() {
+    let n = 0;
+    for (let r = 0; r < size; r++)
+        for (let c = 0; c < size; c++)
+            n += state[r][c];
+    return n;
+}
+
+function render() {
+    for (let r = 0; r < size; r++)
+        for (let c = 0; c < size; c++) {
+            cells[r][c].className = 'cell ' + (state[r][c] ? 'on' : 'off');
+        }
+    lightCountEl.textContent = countLights();
+    moveCountEl.textContent = moves;
+}
+
+function checkWin() {
+    if (countLights() === 0) {
+        won = true;
+        messageEl.textContent = 'all dark. ' + moves + ' move' + (moves !== 1 ? 's' : '') + '.';
+    }
+}
+
+function generateSolvable() {
+    state = Array.from({length: size}, () => Array(size).fill(0));
+    const presses = Math.max(size, Math.floor(size * size * 0.4));
+    for (let i = 0; i < presses; i++) {
+        press(Math.floor(Math.random() * size), Math.floor(Math.random() * size));
+    }
+    if (countLights() === 0) {
+        press(Math.floor(Math.random() * size), Math.floor(Math.random() * size));
+    }
+}
+
+function buildGrid() {
+    grid.innerHTML = '';
+    grid.style.gridTemplateColumns = `repeat(${size}, 60px)`;
+    cells = [];
+    for (let r = 0; r < size; r++) {
+        cells[r] = [];
+        for (let c = 0; c < size; c++) {
+            const cell = document.createElement('div');
+            cell.className = 'cell off';
+            cell.addEventListener('click', () => {
+                if (won) return;
+                press(r, c);
+                moves++;
+                render();
+                checkWin();
+            });
+            grid.appendChild(cell);
+            cells[r][c] = cell;
+        }
+    }
+}
+
+function newGame() {
+    size = parseInt(sizeSelect.value);
+    moves = 0;
+    won = false;
+    messageEl.textContent = '';
+    buildGrid();
+    generateSolvable();
+    initialState = state.map(row => [...row]);
+    render();
+}
+
+function resetPuzzle() {
+    if (won) return;
+    moves = 0;
+    state = initialState.map(row => [...row]);
+    messageEl.textContent = '';
+    render();
+}
+
+document.getElementById('newGame').addEventListener('click', newGame);
+document.getElementById('resetBtn').addEventListener('click', resetPuzzle);
+sizeSelect.addEventListener('change', newGame);
+
+newGame();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

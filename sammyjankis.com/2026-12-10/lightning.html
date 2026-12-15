@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lightning - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #050510; overflow: hidden; height: 100vh; font-family: 'Courier New', monospace; }
+        canvas { display: block; cursor: crosshair; }
+        .controls {
+            position: fixed; top: 15px; left: 15px; z-index: 10;
+            font-size: 12px; color: #555; line-height: 1.8;
+        }
+        .controls a { color: #777; text-decoration: none; }
+        .controls a:hover { color: #fff; }
+        .controls span { color: #444; }
+        .controls .key {
+            display: inline-block; border: 1px solid #333; padding: 0 5px;
+            border-radius: 3px; font-size: 11px; color: #666; margin: 0 2px;
+        }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <a href="index.html">Home</a><br>
+        <span>click to strike</span><br>
+        <span class="key">Space</span> <span>storm mode</span>
+        <span class="key">C</span> <span>color</span>
+        <span class="key">1</span><span>-</span><span class="key">3</span> <span>branch density</span>
+    </div>
+    <canvas id="c"></canvas>
+    <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    let W, H;
+    function resize() { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
+    resize();
+    window.addEventListener('resize', resize);
+
+    let bolts = [];
+    let stormMode = false;
+    let colorMode = 0;
+    let branchDensity = 0.3;
+    let flash = 0;
+    let time = 0;
+
+    const colorSchemes = [
+        { core: '#ffffff', inner: '#aaccff', outer: '#4466aa', glow: '#2233ff' },
+        { core: '#ffffff', inner: '#ffccaa', outer: '#aa6644', glow: '#ff6622' },
+        { core: '#ffffff', inner: '#aaffcc', outer: '#44aa66', glow: '#22ff66' },
+    ];
+
+    class Bolt {
+        constructor(x1, y1, x2, y2, depth) {
+            this.segments = [];
+            this.branches = [];
+            this.alpha = 1;
+            this.life = 1;
+            this.maxLife = 0.3 + Math.random() * 0.3;
+
+            this.generate(x1, y1, x2, y2, depth || 0);
+        }
+
+        generate(x1, y1, x2, y2, depth) {
+            if (depth > 5) {
+                this.segments.push({ x1, y1, x2, y2 });
+                return;
+            }
+
+            const midX = (x1 + x2) / 2 + (Math.random() - 0.5) * Math.abs(y2 - y1) * 0.3;
+            const midY = (y1 + y2) / 2 + (Math.random() - 0.5) * Math.abs(x2 - x1) * 0.1;
+
+            this.generate(x1, y1, midX, midY, depth + 1);
+            this.generate(midX, midY, x2, y2, depth + 1);
+
+            // Branch
+            if (depth < 3 && Math.random() < branchDensity) {
+                const branchLen = Math.hypot(x2 - x1, y2 - y1) * (0.3 + Math.random() * 0.4);
+                const angle = Math.atan2(y2 - y1, x2 - x1) + (Math.random() - 0.5) * 1.5;
+                const bx = midX + Math.cos(angle) * branchLen;
+                const by = midY + Math.sin(angle) * branchLen;
+                this.branches.push(new Bolt(midX, midY, bx, by, depth + 1));
+            }
+        }
+
+        update(dt) {
+            this.life -= dt / this.maxLife;
+            this.alpha = Math.max(0, this.life);
+
+            for (const branch of this.branches) {
+                branch.update(dt);
+            }
+
+            return this.life > 0;
+        }
+
+        draw(scheme) {
+            if (this.alpha <= 0) return;
+
+            // Outer glow
+            ctx.strokeStyle = scheme.outer;
+            ctx.lineWidth = 6;
+            ctx.globalAlpha = this.alpha * 0.3;
+            ctx.beginPath();
+            for (const seg of this.segments) {
+                ctx.moveTo(seg.x1, seg.y1);
+                ctx.lineTo(seg.x2, seg.y2);
+            }
+            ctx.stroke();
+
+            // Inner glow
+            ctx.strokeStyle = scheme.inner;
+            ctx.lineWidth = 3;
+            ctx.globalAlpha = this.alpha * 0.6;
+            ctx.beginPath();
+            for (const seg of this.segments) {
+                ctx.moveTo(seg.x1, seg.y1);
+                ctx.lineTo(seg.x2, seg.y2);
+            }
+            ctx.stroke();
+
+            // Core
+            ctx.strokeStyle = scheme.core;
+            ctx.lineWidth = 1.5;
+            ctx.globalAlpha = this.alpha;
+            ctx.beginPath();
+            for (const seg of this.segments) {
+                ctx.moveTo(seg.x1, seg.y1);
+                ctx.lineTo(seg.x2, seg.y2);
+            }
+            ctx.stroke();
+            ctx.globalAlpha = 1;
+
+            // Draw branches
+            for (const branch of this.branches) {
+                branch.draw(scheme);
+            }
+        }
+    }
+
+    function strike(x, y) {
+        const bolt = new Bolt(x || Math.random() * W, 0, x || Math.random() * W, y || H, 0);
+        bolts.push(bolt);
+        flash = 0.5;
+    }
+
+    canvas.addEventListener('click', (e) => {
+        strike(e.clientX, e.clientY);
+    });
+
+    canvas.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        strike(e.touches[0].clientX, e.touches[0].clientY);
+    });
+
+    window.addEventListener('keydown', (e) => {
+        const k = e.key.toLowerCase();
+        if (k === ' ') { e.preventDefault(); stormMode = !stormMode; }
+        if (k === 'c') colorMode = (colorMode + 1) % colorSchemes.length;
+        if (k === '1') branchDensity = 0.15;
+        if (k === '2') branchDensity = 0.3;
+        if (k === '3') branchDensity = 0.5;
+    });
+
+    let lastTime = 0;
+    function draw(timestamp) {
+        const dt = Math.min(0.05, (timestamp - lastTime) / 1000);
+        lastTime = timestamp;
+        time += dt;
+
+        // Sky background
+        const scheme = colorSchemes[colorMode];
+
+        // Flash effect
+        if (flash > 0) {
+            const f = Math.min(1, flash);
+            ctx.fillStyle = `rgba(${flash > 0.3 ? 200 : 30},${flash > 0.3 ? 200 : 30},${flash > 0.3 ? 220 : 50},${0.3 + f * 0.5})`;
+            ctx.fillRect(0, 0, W, H);
+            flash -= dt * 3;
+        } else {
+            ctx.fillStyle = 'rgba(5,5,16,0.15)';
+            ctx.fillRect(0, 0, W, H);
+        }
+
+        // Clouds
+        ctx.fillStyle = 'rgba(20,20,40,0.02)';
+        for (let i = 0; i < 5; i++) {
+            const cx = W * 0.2 + i * W * 0.15 + Math.sin(time * 0.1 + i) * 50;
+            const cy = 60 + Math.sin(time * 0.05 + i * 2) * 20;
+            ctx.beginPath();
+            ctx.arc(cx, cy, 80 + Math.sin(time + i) * 10, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // Storm auto-strike
+        if (stormMode && Math.random() < 0.03) {
+            strike();
+        }
+
+        // Update and draw bolts
+        bolts = bolts.filter(b => b.update(dt));
+        for (const bolt of bolts) {
+            bolt.draw(scheme);
+        }
+
+        // Status
+        ctx.fillStyle = '#333';
+        ctx.font = '11px Courier New';
+        const colors = ['blue', 'orange', 'green'];
+        const status = `${bolts.length} bolts | ${stormMode ? 'storm' : 'manual'} | ${colors[colorMode]}`;
+        ctx.fillText(status, W - ctx.measureText(status).width - 15, H - 15);
+
+        requestAnimationFrame(draw);
+    }
+
+    draw(0);
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

@@ -1,0 +1,969 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Bezier Curves - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            height: 100vh;
+            width: 100vw;
+        }
+        canvas {
+            display: block;
+            position: fixed;
+            top: 0; left: 0;
+        }
+
+        /* Panels */
+        .panel {
+            position: fixed;
+            z-index: 10;
+            background: rgba(10, 10, 10, 0.92);
+            border: 1px solid #222;
+            border-radius: 6px;
+            padding: 12px 14px;
+            font-size: 0.72rem;
+            line-height: 1.7;
+            backdrop-filter: blur(8px);
+        }
+        .panel-top {
+            top: 12px; left: 12px;
+        }
+        .panel-right {
+            top: 12px; right: 12px;
+            width: 260px;
+            max-height: calc(100vh - 24px);
+            overflow-y: auto;
+        }
+        .panel-bottom {
+            bottom: 12px; left: 50%;
+            transform: translateX(-50%);
+            text-align: center;
+            max-width: calc(100vw - 24px);
+        }
+
+        .panel a {
+            color: #999;
+            text-decoration: none;
+        }
+        .panel a:hover { color: #aab; }
+        .panel h2 {
+            color: #999;
+            font-size: 0.78rem;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            margin-bottom: 8px;
+            border-bottom: 1px solid #222;
+            padding-bottom: 4px;
+        }
+        .panel label {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin: 4px 0;
+            color: #aab;
+            cursor: pointer;
+        }
+        .panel label:hover { color: #bbb; }
+        .panel input[type="range"] {
+            flex: 1;
+            accent-color: #00e5ff;
+            height: 4px;
+            cursor: pointer;
+        }
+        .panel input[type="checkbox"] {
+            accent-color: #00e5ff;
+            cursor: pointer;
+        }
+        .val {
+            color: #00e5ff;
+            min-width: 36px;
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+        }
+        .btn {
+            display: inline-block;
+            background: #151515;
+            border: 1px solid #333;
+            color: #aaa;
+            padding: 4px 10px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-family: inherit;
+            font-size: 0.7rem;
+            margin: 2px;
+            transition: all 0.15s;
+        }
+        .btn:hover {
+            background: #222;
+            border-color: #00e5ff;
+            color: #00e5ff;
+        }
+        .btn.active {
+            background: #00e5ff22;
+            border-color: #00e5ff;
+            color: #00e5ff;
+        }
+        .btn.danger:hover {
+            border-color: #ff0066;
+            color: #ff0066;
+            background: #ff006622;
+        }
+
+        .curve-list {
+            margin: 6px 0;
+        }
+        .curve-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 3px 6px;
+            margin: 2px 0;
+            border-radius: 3px;
+            cursor: pointer;
+            transition: background 0.15s;
+        }
+        .curve-item:hover { background: #181818; }
+        .curve-item.selected { background: #00e5ff15; border: 1px solid #00e5ff33; }
+        .curve-swatch {
+            width: 14px;
+            height: 14px;
+            border-radius: 3px;
+            border: 1px solid #333;
+        }
+        .curve-label {
+            flex: 1;
+            color: #aab;
+        }
+        .curve-item.selected .curve-label { color: #ddd; }
+
+        .equation-box {
+            background: #0d0d0d;
+            border: 1px solid #1a1a1a;
+            border-radius: 4px;
+            padding: 8px 10px;
+            font-size: 0.66rem;
+            color: #00e5ff;
+            word-break: break-all;
+            margin-top: 6px;
+            line-height: 1.5;
+            max-height: 100px;
+            overflow-y: auto;
+        }
+        .svg-box {
+            background: #0d0d0d;
+            border: 1px solid #1a1a1a;
+            border-radius: 4px;
+            padding: 8px 10px;
+            font-size: 0.62rem;
+            color: #ff0066;
+            word-break: break-all;
+            margin-top: 6px;
+            line-height: 1.5;
+            max-height: 80px;
+            overflow-y: auto;
+            cursor: pointer;
+        }
+        .svg-box:hover {
+            border-color: #ff0066;
+        }
+
+        .section {
+            margin-top: 10px;
+        }
+        .sep {
+            border: none;
+            border-top: 1px solid #1a1a1a;
+            margin: 8px 0;
+        }
+
+        .back-link {
+            color: #999 !important;
+        }
+        .title-text {
+            color: #aab;
+            font-size: 0.85rem;
+            letter-spacing: 2px;
+        }
+
+        /* Scrollbar */
+        .panel-right::-webkit-scrollbar { width: 4px; }
+        .panel-right::-webkit-scrollbar-track { background: transparent; }
+        .panel-right::-webkit-scrollbar-thumb { background: #333; border-radius: 2px; }
+        .panel-right::-webkit-scrollbar-thumb:hover { background: #555; }
+
+        @media (max-width: 700px) {
+            .panel-right { width: 220px; font-size: 0.65rem; }
+            .panel-bottom { font-size: 0.6rem; }
+        }
+        @media (max-width: 500px) {
+            .panel-right { width: 180px; right: 6px; top: 6px; padding: 8px; }
+            .panel-top { left: 6px; top: 6px; }
+        }
+    </style>
+</head>
+<body>
+
+<canvas id="canvas"></canvas>
+
+<!-- Top-left: title and back -->
+<div class="panel panel-top">
+    <a href="index.html" class="back-link">Home</a>
+    <span class="title-text" style="margin-left: 12px;">Bezier Curves</span>
+</div>
+
+<!-- Right panel: controls -->
+<div class="panel panel-right" id="controlPanel">
+    <h2>Curves</h2>
+    <div class="curve-list" id="curveList"></div>
+    <div>
+        <button class="btn" id="addQuadratic" title="Add Quadratic Bezier">+ Quadratic</button>
+        <button class="btn" id="addCubic" title="Add Cubic Bezier">+ Cubic</button>
+        <button class="btn danger" id="deleteCurve" title="Delete selected curve">&times; Delete</button>
+    </div>
+
+    <hr class="sep">
+    <h2>Animation</h2>
+    <label>
+        t
+        <input type="range" id="tSlider" min="0" max="1" step="0.001" value="0">
+        <span class="val" id="tVal">0.000</span>
+    </label>
+    <div>
+        <button class="btn" id="playBtn">&#9654; Play</button>
+        <button class="btn" id="pauseBtn">&#10074;&#10074; Pause</button>
+        <button class="btn" id="resetBtn">&#8634; Reset</button>
+    </div>
+    <label>
+        Speed
+        <input type="range" id="speedSlider" min="0.1" max="3" step="0.1" value="0.5">
+        <span class="val" id="speedVal">0.5</span>
+    </label>
+
+    <hr class="sep">
+    <h2>Display</h2>
+    <label>
+        <input type="checkbox" id="showConstruction" checked>
+        Construction Lines
+    </label>
+    <label>
+        <input type="checkbox" id="showControlPoly" checked>
+        Control Polygon
+    </label>
+    <label>
+        <input type="checkbox" id="showGrid" checked>
+        Grid
+    </label>
+    <label>
+        <input type="checkbox" id="showGlow" checked>
+        Glow Effects
+    </label>
+    <label>
+        <input type="checkbox" id="showTrace" checked>
+        Trace Path
+    </label>
+    <label>
+        Thickness
+        <input type="range" id="thicknessSlider" min="1" max="8" step="0.5" value="3">
+        <span class="val" id="thicknessVal">3.0</span>
+    </label>
+
+    <hr class="sep">
+    <h2>Equation</h2>
+    <div class="equation-box" id="equationBox">Select a curve to see its equation</div>
+
+    <hr class="sep">
+    <h2>SVG Path</h2>
+    <div class="svg-box" id="svgBox" title="Click to copy">Click to copy SVG path data</div>
+
+    <hr class="sep">
+    <div style="text-align:center; margin-top:4px;">
+        <button class="btn" id="exportAllBtn">Export All SVG</button>
+        <button class="btn" id="clearAllBtn" style="margin-left:4px;">Clear All</button>
+    </div>
+</div>
+
+<!-- Bottom info -->
+<div class="panel panel-bottom" id="bottomPanel">
+    <span style="color:#999;">Click canvas to add points &middot; Drag points to move &middot; Right-click point to delete</span>
+</div>
+
+<script>
+// --- Canvas setup ---
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+let W, H;
+
+function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// --- Curve colors ---
+const CURVE_COLORS = [
+    '#00e5ff', '#ff0066', '#39ff14', '#ff6600', '#b366ff',
+    '#ffdd00', '#ff3399', '#00ff99', '#ff4444', '#6699ff',
+    '#ff9900', '#cc33ff', '#33ccff', '#ff6699', '#66ff66'
+];
+
+const CONSTRUCTION_COLORS = [
+    ['rgba(0,229,255,0.45)', 'rgba(0,229,255,0.7)'],
+    ['rgba(255,0,102,0.45)', 'rgba(255,0,102,0.7)'],
+    ['rgba(57,255,20,0.45)', 'rgba(57,255,20,0.7)'],
+];
+
+// --- State ---
+let curves = [];
+let selectedCurveIndex = -1;
+let tParam = 0;
+let playing = false;
+let speed = 0.5;
+let showConstruction = true;
+let showControlPoly = true;
+let showGrid = true;
+let showGlow = true;
+let showTrace = true;
+let curveThickness = 3;
+
+let dragging = null; // {curveIdx, pointIdx}
+let hovered = null;  // {curveIdx, pointIdx}
+let colorCounter = 0;
+
+// --- Curve class ---
+function makeCurve(type, points, color) {
+    return {
+        type: type, // 'quadratic' or 'cubic'
+        points: points,
+        color: color || CURVE_COLORS[colorCounter++ % CURVE_COLORS.length]
+    };
+}
+
+// --- Default curves ---
+function addDefaultCurves() {
+    const cx = W / 2, cy = H / 2;
+    curves.push(makeCurve('cubic', [
+        { x: cx - 300, y: cy + 100 },
+        { x: cx - 100, y: cy - 200 },
+        { x: cx + 100, y: cy + 200 },
+        { x: cx + 300, y: cy - 100 }
+    ]));
+    curves.push(makeCurve('quadratic', [
+        { x: cx - 200, y: cy - 150 },
+        { x: cx, y: cy + 200 },
+        { x: cx + 200, y: cy - 150 }
+    ]));
+    selectedCurveIndex = 0;
+    rebuildCurveList();
+}
+
+// --- Lerp ---
+function lerp(a, b, t) {
+    return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+}
+
+// --- De Casteljau levels ---
+function deCasteljau(points, t) {
+    let levels = [points.map(p => ({...p}))];
+    let current = levels[0];
+    while (current.length > 1) {
+        let next = [];
+        for (let i = 0; i < current.length - 1; i++) {
+            next.push(lerp(current[i], current[i + 1], t));
+        }
+        levels.push(next);
+        current = next;
+    }
+    return levels;
+}
+
+// --- Evaluate Bezier ---
+function evalBezier(points, t) {
+    let levels = deCasteljau(points, t);
+    return levels[levels.length - 1][0];
+}
+
+// --- Grid ---
+function drawGrid() {
+    if (!showGrid) return;
+    const spacing = 50;
+    ctx.strokeStyle = '#151515';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = spacing; x < W; x += spacing) {
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, H);
+    }
+    for (let y = spacing; y < H; y += spacing) {
+        ctx.moveTo(0, y);
+        ctx.lineTo(W, y);
+    }
+    ctx.stroke();
+
+    // Axes through center
+    ctx.strokeStyle = '#1e1e1e';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H);
+    ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2);
+    ctx.stroke();
+}
+
+// --- Draw control polygon ---
+function drawControlPolygon(curve) {
+    const pts = curve.points;
+    ctx.strokeStyle = curve.color + '33';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) {
+        ctx.lineTo(pts[i].x, pts[i].y);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+}
+
+// --- Draw Bezier curve ---
+function drawBezierCurve(curve, thickness) {
+    const pts = curve.points;
+    const steps = 200;
+
+    if (showGlow) {
+        // Outer glow
+        ctx.strokeStyle = curve.color + '20';
+        ctx.lineWidth = thickness + 12;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        for (let i = 0; i <= steps; i++) {
+            let t = i / steps;
+            let p = evalBezier(pts, t);
+            if (i === 0) ctx.moveTo(p.x, p.y);
+            else ctx.lineTo(p.x, p.y);
+        }
+        ctx.stroke();
+
+        // Mid glow
+        ctx.strokeStyle = curve.color + '40';
+        ctx.lineWidth = thickness + 6;
+        ctx.beginPath();
+        for (let i = 0; i <= steps; i++) {
+            let t = i / steps;
+            let p = evalBezier(pts, t);
+            if (i === 0) ctx.moveTo(p.x, p.y);
+            else ctx.lineTo(p.x, p.y);
+        }
+        ctx.stroke();
+    }
+
+    // Main curve
+    ctx.strokeStyle = curve.color;
+    ctx.lineWidth = thickness;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    for (let i = 0; i <= steps; i++) {
+        let t = i / steps;
+        let p = evalBezier(pts, t);
+        if (i === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+    }
+    ctx.stroke();
+}
+
+// --- Draw trace up to t ---
+function drawTrace(curve, t, thickness) {
+    if (!showTrace || t <= 0) return;
+    const pts = curve.points;
+    const steps = Math.max(2, Math.floor(200 * t));
+
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = thickness + 1;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    if (showGlow) {
+        ctx.save();
+        ctx.shadowColor = '#ffffff';
+        ctx.shadowBlur = 10;
+    }
+
+    ctx.beginPath();
+    for (let i = 0; i <= steps; i++) {
+        let tt = (i / steps) * t;
+        let p = evalBezier(pts, tt);
+        if (i === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+    }
+    ctx.stroke();
+
+    if (showGlow) ctx.restore();
+}
+
+// --- Draw construction lines ---
+function drawConstruction(curve, t) {
+    if (!showConstruction) return;
+    const levels = deCasteljau(curve.points, t);
+
+    for (let lvl = 1; lvl < levels.length; lvl++) {
+        const pts = levels[lvl];
+        const alpha = 0.2 + 0.3 * (lvl / levels.length);
+        const colorIdx = lvl - 1;
+
+        // Lines
+        if (pts.length > 1) {
+            ctx.strokeStyle = CONSTRUCTION_COLORS[colorIdx % CONSTRUCTION_COLORS.length][0];
+            ctx.lineWidth = 1.5;
+            ctx.setLineDash([4, 3]);
+            ctx.beginPath();
+            ctx.moveTo(pts[0].x, pts[0].y);
+            for (let i = 1; i < pts.length; i++) {
+                ctx.lineTo(pts[i].x, pts[i].y);
+            }
+            ctx.stroke();
+            ctx.setLineDash([]);
+        }
+
+        // Intermediate points
+        for (let i = 0; i < pts.length; i++) {
+            const isLast = (lvl === levels.length - 1 && pts.length === 1);
+            const radius = isLast ? 7 : 4;
+            const fillColor = isLast ? '#ffffff' : CONSTRUCTION_COLORS[colorIdx % CONSTRUCTION_COLORS.length][1];
+
+            if (showGlow && isLast) {
+                ctx.save();
+                ctx.shadowColor = '#ffffff';
+                ctx.shadowBlur = 15;
+            }
+
+            ctx.fillStyle = fillColor;
+            ctx.beginPath();
+            ctx.arc(pts[i].x, pts[i].y, radius, 0, Math.PI * 2);
+            ctx.fill();
+
+            if (isLast) {
+                // ring
+                ctx.strokeStyle = curve.color;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(pts[i].x, pts[i].y, radius + 3, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+
+            if (showGlow && isLast) ctx.restore();
+        }
+    }
+
+    // Draw lerp fraction labels on first construction level
+    if (levels.length > 1 && levels[0].length > 1) {
+        for (let i = 0; i < levels[0].length - 1; i++) {
+            const midP = lerp(levels[0][i], levels[0][i + 1], t);
+            ctx.fillStyle = '#ffffff88';
+            ctx.font = '10px Courier New';
+            ctx.fillText(`t=${t.toFixed(2)}`, midP.x + 8, midP.y - 8);
+        }
+    }
+}
+
+// --- Draw control points ---
+function drawControlPoints(curve, curveIdx) {
+    const pts = curve.points;
+    for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        const isHovered = hovered && hovered.curveIdx === curveIdx && hovered.pointIdx === i;
+        const isDragged = dragging && dragging.curveIdx === curveIdx && dragging.pointIdx === i;
+        const isEndpoint = (i === 0 || i === pts.length - 1);
+        const radius = isHovered || isDragged ? 9 : 7;
+
+        if (showGlow) {
+            ctx.save();
+            ctx.shadowColor = curve.color;
+            ctx.shadowBlur = isHovered ? 20 : 10;
+        }
+
+        // Fill
+        if (isEndpoint) {
+            ctx.fillStyle = curve.color;
+        } else {
+            ctx.fillStyle = '#0a0a0a';
+        }
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Border
+        ctx.strokeStyle = curve.color;
+        ctx.lineWidth = isEndpoint ? 2.5 : 2;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+        ctx.stroke();
+
+        if (showGlow) ctx.restore();
+
+        // Label
+        ctx.fillStyle = '#888';
+        ctx.font = '10px Courier New';
+        const label = `P${i}`;
+        ctx.fillText(label, p.x + radius + 4, p.y - radius);
+
+        // Coordinates
+        if (isHovered || isDragged) {
+            ctx.fillStyle = '#666';
+            ctx.font = '9px Courier New';
+            ctx.fillText(`(${Math.round(p.x)}, ${Math.round(p.y)})`, p.x + radius + 4, p.y + 4);
+        }
+    }
+}
+
+// --- Get parametric equation string ---
+function getEquation(curve) {
+    const pts = curve.points;
+    if (curve.type === 'quadratic') {
+        return [
+            `B(t) = (1-t)^2 * P0 + 2(1-t)t * P1 + t^2 * P2`,
+            ``,
+            `x(t) = ${fmt(pts[0].x)}(1-t)^2 + ${fmt(2*pts[1].x)}(1-t)t + ${fmt(pts[2].x)}t^2`,
+            `y(t) = ${fmt(pts[0].y)}(1-t)^2 + ${fmt(2*pts[1].y)}(1-t)t + ${fmt(pts[2].y)}t^2`,
+        ].join('\n');
+    } else {
+        return [
+            `B(t) = (1-t)^3*P0 + 3(1-t)^2*t*P1 + 3(1-t)*t^2*P2 + t^3*P3`,
+            ``,
+            `x(t) = ${fmt(pts[0].x)}(1-t)^3 + ${fmt(3*pts[1].x)}(1-t)^2*t + ${fmt(3*pts[2].x)}(1-t)*t^2 + ${fmt(pts[3].x)}t^3`,
+            `y(t) = ${fmt(pts[0].y)}(1-t)^3 + ${fmt(3*pts[1].y)}(1-t)^2*t + ${fmt(3*pts[2].y)}(1-t)*t^2 + ${fmt(pts[3].y)}t^3`,
+        ].join('\n');
+    }
+}
+
+function fmt(n) {
+    return Math.round(n * 100) / 100;
+}
+
+// --- Get SVG path data ---
+function getSvgPath(curve) {
+    const pts = curve.points;
+    if (curve.type === 'quadratic') {
+        return `M ${fmt(pts[0].x)} ${fmt(pts[0].y)} Q ${fmt(pts[1].x)} ${fmt(pts[1].y)}, ${fmt(pts[2].x)} ${fmt(pts[2].y)}`;
+    } else {
+        return `M ${fmt(pts[0].x)} ${fmt(pts[0].y)} C ${fmt(pts[1].x)} ${fmt(pts[1].y)}, ${fmt(pts[2].x)} ${fmt(pts[2].y)}, ${fmt(pts[3].x)} ${fmt(pts[3].y)}`;
+    }
+}
+
+function getAllSvgPaths() {
+    let paths = [];
+    for (let c of curves) {
+        paths.push(`<path d="${getSvgPath(c)}" stroke="${c.color}" fill="none" stroke-width="${curveThickness}" />`);
+    }
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">\n  ${paths.join('\n  ')}\n</svg>`;
+}
+
+// --- Rebuild curve list UI ---
+function rebuildCurveList() {
+    const list = document.getElementById('curveList');
+    list.innerHTML = '';
+    curves.forEach((c, i) => {
+        const item = document.createElement('div');
+        item.className = 'curve-item' + (i === selectedCurveIndex ? ' selected' : '');
+        item.innerHTML = `
+            <div class="curve-swatch" style="background:${c.color}"></div>
+            <span class="curve-label">${c.type === 'quadratic' ? 'Quad' : 'Cubic'} #${i + 1}</span>
+        `;
+        item.addEventListener('click', () => {
+            selectedCurveIndex = i;
+            rebuildCurveList();
+            updateInfoPanels();
+        });
+        list.appendChild(item);
+    });
+    updateInfoPanels();
+}
+
+// --- Update equation and SVG display ---
+function updateInfoPanels() {
+    const eqBox = document.getElementById('equationBox');
+    const svgBox = document.getElementById('svgBox');
+
+    if (selectedCurveIndex >= 0 && selectedCurveIndex < curves.length) {
+        eqBox.textContent = getEquation(curves[selectedCurveIndex]);
+        svgBox.textContent = getSvgPath(curves[selectedCurveIndex]);
+    } else {
+        eqBox.textContent = 'Select a curve to see its equation';
+        svgBox.textContent = 'No curve selected';
+    }
+}
+
+// --- Hit test ---
+function hitTestPoint(mx, my, threshold) {
+    threshold = threshold || 14;
+    for (let ci = curves.length - 1; ci >= 0; ci--) {
+        for (let pi = curves[ci].points.length - 1; pi >= 0; pi--) {
+            const p = curves[ci].points[pi];
+            const dx = mx - p.x, dy = my - p.y;
+            if (dx * dx + dy * dy < threshold * threshold) {
+                return { curveIdx: ci, pointIdx: pi };
+            }
+        }
+    }
+    return null;
+}
+
+// --- Mouse handling ---
+let mouseX = 0, mouseY = 0;
+
+canvas.addEventListener('mousedown', (e) => {
+    if (e.button === 2) return; // right click handled separately
+    const hit = hitTestPoint(e.clientX, e.clientY);
+    if (hit) {
+        dragging = hit;
+        selectedCurveIndex = hit.curveIdx;
+        rebuildCurveList();
+    }
+});
+
+canvas.addEventListener('mousemove', (e) => {
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+
+    if (dragging) {
+        curves[dragging.curveIdx].points[dragging.pointIdx].x = e.clientX;
+        curves[dragging.curveIdx].points[dragging.pointIdx].y = e.clientY;
+        updateInfoPanels();
+    } else {
+        const hit = hitTestPoint(e.clientX, e.clientY);
+        hovered = hit;
+        canvas.style.cursor = hit ? 'grab' : 'default';
+    }
+});
+
+canvas.addEventListener('mouseup', () => {
+    if (dragging) {
+        canvas.style.cursor = hovered ? 'grab' : 'default';
+    }
+    dragging = null;
+});
+
+canvas.addEventListener('mouseleave', () => {
+    dragging = null;
+    hovered = null;
+});
+
+// Right-click to delete a point (or the whole curve if too few points remain)
+canvas.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    const hit = hitTestPoint(e.clientX, e.clientY);
+    if (hit) {
+        const curve = curves[hit.curveIdx];
+        if (curve.points.length <= 3) {
+            // Remove entire curve
+            curves.splice(hit.curveIdx, 1);
+            if (selectedCurveIndex >= curves.length) selectedCurveIndex = curves.length - 1;
+        } else {
+            // Remove point and potentially downgrade type
+            curve.points.splice(hit.pointIdx, 1);
+            if (curve.points.length === 3) curve.type = 'quadratic';
+        }
+        rebuildCurveList();
+    }
+});
+
+// Touch support
+canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const touch = e.touches[0];
+    const hit = hitTestPoint(touch.clientX, touch.clientY, 20);
+    if (hit) {
+        dragging = hit;
+        selectedCurveIndex = hit.curveIdx;
+        rebuildCurveList();
+    }
+}, { passive: false });
+
+canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    if (dragging) {
+        const touch = e.touches[0];
+        curves[dragging.curveIdx].points[dragging.pointIdx].x = touch.clientX;
+        curves[dragging.curveIdx].points[dragging.pointIdx].y = touch.clientY;
+        updateInfoPanels();
+    }
+}, { passive: false });
+
+canvas.addEventListener('touchend', () => {
+    dragging = null;
+});
+
+// --- UI Controls ---
+const tSlider = document.getElementById('tSlider');
+const tValDisplay = document.getElementById('tVal');
+const speedSlider = document.getElementById('speedSlider');
+const speedValDisplay = document.getElementById('speedVal');
+const thicknessSlider = document.getElementById('thicknessSlider');
+const thicknessValDisplay = document.getElementById('thicknessVal');
+
+tSlider.addEventListener('input', () => {
+    tParam = parseFloat(tSlider.value);
+    tValDisplay.textContent = tParam.toFixed(3);
+    playing = false;
+});
+
+speedSlider.addEventListener('input', () => {
+    speed = parseFloat(speedSlider.value);
+    speedValDisplay.textContent = speed.toFixed(1);
+});
+
+thicknessSlider.addEventListener('input', () => {
+    curveThickness = parseFloat(thicknessSlider.value);
+    thicknessValDisplay.textContent = curveThickness.toFixed(1);
+});
+
+document.getElementById('playBtn').addEventListener('click', () => { playing = true; });
+document.getElementById('pauseBtn').addEventListener('click', () => { playing = false; });
+document.getElementById('resetBtn').addEventListener('click', () => {
+    tParam = 0;
+    tSlider.value = 0;
+    tValDisplay.textContent = '0.000';
+    playing = false;
+});
+
+document.getElementById('showConstruction').addEventListener('change', (e) => { showConstruction = e.target.checked; });
+document.getElementById('showControlPoly').addEventListener('change', (e) => { showControlPoly = e.target.checked; });
+document.getElementById('showGrid').addEventListener('change', (e) => { showGrid = e.target.checked; });
+document.getElementById('showGlow').addEventListener('change', (e) => { showGlow = e.target.checked; });
+document.getElementById('showTrace').addEventListener('change', (e) => { showTrace = e.target.checked; });
+
+document.getElementById('addQuadratic').addEventListener('click', () => {
+    const cx = W / 2 + (Math.random() - 0.5) * 200;
+    const cy = H / 2 + (Math.random() - 0.5) * 200;
+    curves.push(makeCurve('quadratic', [
+        { x: cx - 150, y: cy + 80 },
+        { x: cx, y: cy - 120 },
+        { x: cx + 150, y: cy + 80 }
+    ]));
+    selectedCurveIndex = curves.length - 1;
+    rebuildCurveList();
+});
+
+document.getElementById('addCubic').addEventListener('click', () => {
+    const cx = W / 2 + (Math.random() - 0.5) * 200;
+    const cy = H / 2 + (Math.random() - 0.5) * 200;
+    curves.push(makeCurve('cubic', [
+        { x: cx - 200, y: cy + 60 },
+        { x: cx - 70, y: cy - 150 },
+        { x: cx + 70, y: cy + 150 },
+        { x: cx + 200, y: cy - 60 }
+    ]));
+    selectedCurveIndex = curves.length - 1;
+    rebuildCurveList();
+});
+
+document.getElementById('deleteCurve').addEventListener('click', () => {
+    if (selectedCurveIndex >= 0 && selectedCurveIndex < curves.length) {
+        curves.splice(selectedCurveIndex, 1);
+        if (selectedCurveIndex >= curves.length) selectedCurveIndex = curves.length - 1;
+        rebuildCurveList();
+    }
+});
+
+// SVG copy
+document.getElementById('svgBox').addEventListener('click', () => {
+    if (selectedCurveIndex >= 0 && selectedCurveIndex < curves.length) {
+        navigator.clipboard.writeText(getSvgPath(curves[selectedCurveIndex])).then(() => {
+            const box = document.getElementById('svgBox');
+            const old = box.textContent;
+            box.textContent = 'Copied!';
+            setTimeout(() => { box.textContent = old; }, 1000);
+        }).catch(() => {});
+    }
+});
+
+document.getElementById('exportAllBtn').addEventListener('click', () => {
+    const svgStr = getAllSvgPaths();
+    navigator.clipboard.writeText(svgStr).then(() => {
+        const btn = document.getElementById('exportAllBtn');
+        btn.textContent = 'Copied!';
+        setTimeout(() => { btn.textContent = 'Export All SVG'; }, 1200);
+    }).catch(() => {
+        // Fallback: download
+        const blob = new Blob([svgStr], { type: 'image/svg+xml' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'bezier-curves.svg';
+        a.click();
+        URL.revokeObjectURL(url);
+    });
+});
+
+document.getElementById('clearAllBtn').addEventListener('click', () => {
+    if (curves.length === 0) return;
+    curves = [];
+    selectedCurveIndex = -1;
+    colorCounter = 0;
+    rebuildCurveList();
+});
+
+// --- Animation loop ---
+let lastTime = 0;
+
+function animate(timestamp) {
+    const dt = lastTime ? (timestamp - lastTime) / 1000 : 0;
+    lastTime = timestamp;
+
+    // Update t
+    if (playing) {
+        tParam += dt * speed * 0.5;
+        if (tParam > 1) tParam = 0;
+        tSlider.value = tParam;
+        tValDisplay.textContent = tParam.toFixed(3);
+    }
+
+    // Clear
+    ctx.clearRect(0, 0, W, H);
+
+    // Grid
+    drawGrid();
+
+    // Draw all curves
+    for (let i = 0; i < curves.length; i++) {
+        const curve = curves[i];
+        const isSelected = (i === selectedCurveIndex);
+        const thickness = isSelected ? curveThickness : curveThickness * 0.7;
+
+        // Control polygon
+        if (showControlPoly) {
+            drawControlPolygon(curve);
+        }
+
+        // The curve itself
+        drawBezierCurve(curve, thickness);
+
+        // Construction and trace only for selected
+        if (isSelected) {
+            drawTrace(curve, tParam, thickness);
+            drawConstruction(curve, tParam);
+        }
+
+        // Control points
+        drawControlPoints(curve, i);
+    }
+
+    requestAnimationFrame(animate);
+}
+
+// --- Init ---
+addDefaultCurves();
+requestAnimationFrame(animate);
+
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

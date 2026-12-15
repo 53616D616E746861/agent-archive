@@ -1,0 +1,914 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Pendulum Wave - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            overflow: hidden;
+            height: 100vh;
+            font-family: 'Courier New', monospace;
+            color: #aab;
+            user-select: none;
+        }
+        canvas { display: block; cursor: pointer; }
+
+        .controls {
+            position: fixed;
+            top: 15px;
+            left: 15px;
+            z-index: 10;
+            background: rgba(10, 10, 10, 0.88);
+            border: 1px solid #1a1a1a;
+            border-radius: 6px;
+            padding: 12px 16px;
+            font-size: 11px;
+            color: #999;
+            line-height: 1.6;
+            max-width: 260px;
+            backdrop-filter: blur(6px);
+        }
+        .controls a {
+            color: #999;
+            text-decoration: none;
+            font-size: 12px;
+        }
+        .controls a:hover { color: #ccc; }
+
+        .controls h2 {
+            font-size: 13px;
+            color: #aab;
+            font-weight: normal;
+            margin: 6px 0 8px 0;
+            letter-spacing: 1px;
+        }
+
+        .section {
+            margin-bottom: 8px;
+            padding-bottom: 6px;
+            border-bottom: 1px solid #1a1a1a;
+        }
+        .section:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
+
+        .section-title {
+            color: #999;
+            font-size: 9px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            margin-bottom: 5px;
+        }
+
+        .row {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin-bottom: 3px;
+        }
+        .row label {
+            min-width: 65px;
+            color: #999;
+            font-size: 10px;
+        }
+        .row .val {
+            color: #999;
+            font-size: 10px;
+            min-width: 28px;
+            text-align: right;
+        }
+
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            flex: 1;
+            height: 3px;
+            background: #222;
+            border-radius: 2px;
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #555;
+            cursor: pointer;
+        }
+        input[type="range"]::-moz-range-thumb {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #555;
+            cursor: pointer;
+            border: none;
+        }
+        input[type="range"]:hover::-webkit-slider-thumb { background: #888; }
+        input[type="range"]:hover::-moz-range-thumb { background: #888; }
+
+        .btn-row {
+            display: flex;
+            gap: 4px;
+            flex-wrap: wrap;
+            margin-bottom: 4px;
+        }
+        .btn {
+            background: #111;
+            border: 1px solid #222;
+            color: #999;
+            padding: 3px 8px;
+            font-family: 'Courier New', monospace;
+            font-size: 10px;
+            cursor: pointer;
+            border-radius: 3px;
+        }
+        .btn:hover { color: #aaa; border-color: #444; }
+        .btn.active { color: #7ab; border-color: #345; }
+
+        .phase-display {
+            position: fixed;
+            bottom: 15px;
+            left: 15px;
+            z-index: 10;
+            background: rgba(10, 10, 10, 0.88);
+            border: 1px solid #1a1a1a;
+            border-radius: 6px;
+            padding: 10px 14px;
+            font-size: 10px;
+            color: #999;
+            line-height: 1.5;
+            backdrop-filter: blur(6px);
+        }
+        .phase-display .label { color: #999; }
+        .phase-display .value { color: #7ab; }
+        .phase-display .pattern { color: #6a8; font-size: 11px; }
+
+        .status {
+            position: fixed;
+            bottom: 15px;
+            right: 15px;
+            z-index: 10;
+            font-size: 10px;
+            color: #999;
+        }
+
+        .grab-hint {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #999;
+            font-size: 14px;
+            pointer-events: none;
+            transition: opacity 0.5s;
+        }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <a href="index.html">Home</a>
+        <h2>PENDULUM WAVE</h2>
+
+        <div class="section">
+            <div class="section-title">view</div>
+            <div class="btn-row">
+                <button class="btn active" id="btnSide" onclick="setView('side')">Side</button>
+                <button class="btn" id="btnTop" onclick="setView('top')">Top</button>
+                <button class="btn" id="btnPerspective" onclick="setView('3d')">3D</button>
+            </div>
+            <div class="btn-row">
+                <button class="btn" id="btnTrails" onclick="toggleTrails()">Trails</button>
+                <button class="btn active" id="btnStrings" onclick="toggleStrings()">Strings</button>
+                <button class="btn" id="btnGlow" onclick="toggleGlow()">Glow</button>
+            </div>
+        </div>
+
+        <div class="section">
+            <div class="section-title">parameters</div>
+            <div class="row">
+                <label>Pendulums</label>
+                <input type="range" id="sliderCount" min="10" max="40" value="24" oninput="updateParam()">
+                <span class="val" id="valCount">24</span>
+            </div>
+            <div class="row">
+                <label>Gravity</label>
+                <input type="range" id="sliderGravity" min="20" max="200" value="100" oninput="updateParam()">
+                <span class="val" id="valGravity">1.0</span>
+            </div>
+            <div class="row">
+                <label>Cycle (s)</label>
+                <input type="range" id="sliderCycle" min="20" max="120" value="60" oninput="updateParam()">
+                <span class="val" id="valCycle">60</span>
+            </div>
+            <div class="row">
+                <label>Bob Size</label>
+                <input type="range" id="sliderBob" min="3" max="20" value="8" oninput="updateParam()">
+                <span class="val" id="valBob">8</span>
+            </div>
+            <div class="row">
+                <label>Amplitude</label>
+                <input type="range" id="sliderAmp" min="10" max="60" value="35" oninput="updateParam()">
+                <span class="val" id="valAmp">35</span>
+            </div>
+            <div class="row">
+                <label>Speed</label>
+                <input type="range" id="sliderSpeed" min="10" max="300" value="100" oninput="updateParam()">
+                <span class="val" id="valSpeed">1.0x</span>
+            </div>
+        </div>
+
+        <div class="section">
+            <div class="section-title">color</div>
+            <div class="btn-row">
+                <button class="btn active" id="btnColorRainbow" onclick="setColor('rainbow')">Rainbow</button>
+                <button class="btn" id="btnColorPhase" onclick="setColor('phase')">Phase</button>
+                <button class="btn" id="btnColorAmber" onclick="setColor('amber')">Amber</button>
+                <button class="btn" id="btnColorCyan" onclick="setColor('cyan')">Cyan</button>
+            </div>
+        </div>
+
+        <div class="section">
+            <div class="btn-row">
+                <button class="btn" onclick="resetSim()" style="color:#a77;">Reset</button>
+                <button class="btn" id="btnPause" onclick="togglePause()">Pause</button>
+                <button class="btn" id="btnAutoRestart" onclick="toggleAutoRestart()">Auto-Restart</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="phase-display" id="phaseDisplay">
+        <div><span class="label">time:</span> <span class="value" id="phaseTime">0.0s</span></div>
+        <div><span class="label">cycle:</span> <span class="value" id="phaseCycle">0.0%</span></div>
+        <div><span class="label">pattern:</span> <span class="pattern" id="phasePattern">aligned</span></div>
+        <div><span class="label">spread:</span> <span class="value" id="phaseSpread">0.00</span></div>
+        <div style="margin-top:4px;color:#999;font-size:9px;">
+            f<sub>n</sub> = (N + n) / T &nbsp;|&nbsp; N = base oscillations
+        </div>
+    </div>
+
+    <div class="status" id="statusText"></div>
+
+    <div class="grab-hint" id="grabHint">click to release pendulums</div>
+
+    <canvas id="c"></canvas>
+
+    <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    let W, H;
+
+    function resize() {
+        W = canvas.width = window.innerWidth;
+        H = canvas.height = window.innerHeight;
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    // --- State ---
+    let pendulumCount = 24;
+    let gravity = 1.0;
+    let cycleTime = 60;
+    let bobSize = 8;
+    let amplitudeDeg = 35;
+    let speedMult = 1.0;
+
+    let viewMode = 'side';     // 'side', 'top', '3d'
+    let colorMode = 'rainbow'; // 'rainbow', 'phase', 'amber', 'cyan'
+    let showTrails = false;
+    let showStrings = true;
+    let showGlow = false;
+    let paused = false;
+    let autoRestart = false;
+
+    let time = 0;
+    let released = false;
+    let lastTimestamp = null;
+
+    // Trail history: array of arrays of positions per pendulum
+    let trailHistory = [];
+    const TRAIL_LENGTH = 80;
+
+    // --- Physics ---
+    // The key insight: pendulum n completes (N + n) oscillations in cycleTime seconds
+    // where N is the base number of oscillations.
+    // frequency_n = (N + n) / cycleTime
+    // After cycleTime seconds, pendulum 0 has done N oscillations, pendulum (count-1) has done N+count-1
+    // They all realign at t = cycleTime.
+    const BASE_OSCILLATIONS = 30; // Number of complete oscillations for the shortest pendulum in one cycle
+
+    function getFrequency(i) {
+        // Pendulum i has frequency (BASE_OSCILLATIONS + i) / cycleTime oscillations per second
+        return (BASE_OSCILLATIONS + i) / cycleTime;
+    }
+
+    function getPendulumPhase(i, t) {
+        const freq = getFrequency(i);
+        return 2 * Math.PI * freq * t;
+    }
+
+    function getAmplitudeRad() {
+        return amplitudeDeg * Math.PI / 180;
+    }
+
+    // --- Colors ---
+    function getColor(i, n, phase) {
+        switch (colorMode) {
+            case 'rainbow': {
+                const hue = (i / n * 300 + 200) % 360;
+                return `hsl(${hue}, 65%, 55%)`;
+            }
+            case 'phase': {
+                const h = ((Math.sin(phase) + 1) / 2 * 300 + 160) % 360;
+                return `hsl(${h}, 60%, 50%)`;
+            }
+            case 'amber': {
+                const l = 35 + (i / n) * 30;
+                return `hsl(30, 80%, ${l}%)`;
+            }
+            case 'cyan': {
+                const l = 30 + (i / n) * 35;
+                return `hsl(190, 60%, ${l}%)`;
+            }
+        }
+    }
+
+    function getColorAlpha(i, n, phase, alpha) {
+        switch (colorMode) {
+            case 'rainbow': {
+                const hue = (i / n * 300 + 200) % 360;
+                return `hsla(${hue}, 65%, 55%, ${alpha})`;
+            }
+            case 'phase': {
+                const h = ((Math.sin(phase) + 1) / 2 * 300 + 160) % 360;
+                return `hsla(${h}, 60%, 50%, ${alpha})`;
+            }
+            case 'amber': {
+                const l = 35 + (i / n) * 30;
+                return `hsla(30, 80%, ${l}%, ${alpha})`;
+            }
+            case 'cyan': {
+                const l = 30 + (i / n) * 35;
+                return `hsla(190, 60%, ${l}%, ${alpha})`;
+            }
+        }
+    }
+
+    // --- Pattern Detection ---
+    function detectPattern(t) {
+        if (!released) return 'waiting';
+        const cycleProgress = (t % cycleTime) / cycleTime;
+
+        // Calculate phase spread
+        const phases = [];
+        for (let i = 0; i < pendulumCount; i++) {
+            const phase = getPendulumPhase(i, t);
+            // Normalize to [0, 2pi)
+            phases.push(((phase % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI));
+        }
+
+        // Calculate how "spread out" the phases are
+        // Use the circular variance
+        let sinSum = 0, cosSum = 0;
+        for (const p of phases) {
+            sinSum += Math.sin(p);
+            cosSum += Math.cos(p);
+        }
+        const R = Math.sqrt(sinSum * sinSum + cosSum * cosSum) / phases.length;
+        // R close to 1 = all aligned, R close to 0 = evenly spread
+
+        if (R > 0.95) return 'aligned';
+        if (R > 0.7) return 'converging';
+
+        // Check for traveling wave: phases should be evenly spaced in order
+        let isWave = true;
+        const diffs = [];
+        for (let i = 1; i < phases.length; i++) {
+            let d = phases[i] - phases[i - 1];
+            if (d < -Math.PI) d += 2 * Math.PI;
+            if (d > Math.PI) d -= 2 * Math.PI;
+            diffs.push(d);
+        }
+        const avgDiff = diffs.reduce((a, b) => a + b, 0) / diffs.length;
+        const diffVariance = diffs.reduce((a, b) => a + (b - avgDiff) ** 2, 0) / diffs.length;
+
+        if (diffVariance < 0.1 && Math.abs(avgDiff) > 0.05) return 'traveling wave';
+
+        // Check for standing wave: alternating pattern
+        let standingScore = 0;
+        for (let i = 0; i < phases.length - 2; i++) {
+            const d1 = Math.abs(Math.sin(phases[i]) - Math.sin(phases[i + 1]));
+            const d2 = Math.abs(Math.sin(phases[i]) - Math.sin(phases[i + 2]));
+            if (d2 < d1) standingScore++;
+        }
+        if (standingScore > phases.length * 0.6) return 'standing wave';
+
+        return 'complex motion';
+    }
+
+    function getPhaseSpread(t) {
+        if (!released) return 0;
+        const phases = [];
+        for (let i = 0; i < pendulumCount; i++) {
+            const phase = getPendulumPhase(i, t);
+            phases.push(((phase % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI));
+        }
+        let sinSum = 0, cosSum = 0;
+        for (const p of phases) {
+            sinSum += Math.sin(p);
+            cosSum += Math.cos(p);
+        }
+        return Math.sqrt(sinSum * sinSum + cosSum * cosSum) / phases.length;
+    }
+
+    // --- View rendering ---
+    function drawSideView() {
+        const pivotY = H * 0.12;
+        const beamLeft = W * 0.08;
+        const beamRight = W * 0.92;
+        const maxPendLen = H * 0.7;
+
+        // Support beam
+        ctx.strokeStyle = '#1a1a1a';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(beamLeft, pivotY);
+        ctx.lineTo(beamRight, pivotY);
+        ctx.stroke();
+
+        // Beam bracket marks
+        ctx.strokeStyle = '#151515';
+        ctx.lineWidth = 2;
+        for (let i = 0; i < pendulumCount; i++) {
+            const t = i / (pendulumCount - 1);
+            const x = beamLeft + t * (beamRight - beamLeft);
+            ctx.beginPath();
+            ctx.moveTo(x, pivotY - 4);
+            ctx.lineTo(x, pivotY + 4);
+            ctx.stroke();
+        }
+
+        const amp = getAmplitudeRad();
+
+        for (let i = 0; i < pendulumCount; i++) {
+            const t = i / (pendulumCount - 1);
+            const pivotX = beamLeft + t * (beamRight - beamLeft);
+
+            const phase = released ? getPendulumPhase(i, time) : 0;
+            const angle = released ? Math.sin(phase) * amp : amp; // Start at max displacement
+
+            // Length calibration: longer pendulums swing slower
+            // For visual effect, we make lengths proportional to 1/freq^2
+            // But we keep them in a reasonable visual range
+            const freq = getFrequency(i);
+            const baseFreq = getFrequency(0);
+            const lengthRatio = (baseFreq / freq) ** 2;
+            const len = maxPendLen * (0.5 + 0.5 * lengthRatio);
+
+            const bobX = pivotX + Math.sin(angle) * len;
+            const bobY = pivotY + Math.cos(angle) * len;
+
+            const color = getColor(i, pendulumCount, phase);
+            const colorAlpha = (a) => getColorAlpha(i, pendulumCount, phase, a);
+
+            // Trail
+            if (showTrails && released) {
+                if (!trailHistory[i]) trailHistory[i] = [];
+                trailHistory[i].push({ x: bobX, y: bobY });
+                if (trailHistory[i].length > TRAIL_LENGTH) trailHistory[i].shift();
+
+                ctx.lineWidth = 1.5;
+                for (let j = 1; j < trailHistory[i].length; j++) {
+                    const alpha = j / trailHistory[i].length * 0.4;
+                    ctx.strokeStyle = colorAlpha(alpha);
+                    ctx.beginPath();
+                    ctx.moveTo(trailHistory[i][j - 1].x, trailHistory[i][j - 1].y);
+                    ctx.lineTo(trailHistory[i][j].x, trailHistory[i][j].y);
+                    ctx.stroke();
+                }
+            }
+
+            // String
+            if (showStrings) {
+                ctx.strokeStyle = 'rgba(60, 60, 60, 0.35)';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(pivotX, pivotY);
+                ctx.lineTo(bobX, bobY);
+                ctx.stroke();
+            }
+
+            // Glow
+            if (showGlow) {
+                const grad = ctx.createRadialGradient(bobX, bobY, 0, bobX, bobY, bobSize * 4);
+                grad.addColorStop(0, colorAlpha(0.2));
+                grad.addColorStop(1, colorAlpha(0));
+                ctx.fillStyle = grad;
+                ctx.beginPath();
+                ctx.arc(bobX, bobY, bobSize * 4, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Bob
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.arc(bobX, bobY, bobSize, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Bob highlight
+            ctx.fillStyle = 'rgba(255,255,255,0.08)';
+            ctx.beginPath();
+            ctx.arc(bobX - bobSize * 0.25, bobY - bobSize * 0.3, bobSize * 0.4, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+
+    function drawTopView() {
+        const centerY = H * 0.5;
+        const leftX = W * 0.08;
+        const rightX = W * 0.92;
+        const swingRange = H * 0.35;
+
+        const amp = getAmplitudeRad();
+
+        // Reference lines
+        ctx.strokeStyle = '#111';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 8]);
+        ctx.beginPath();
+        ctx.moveTo(leftX, centerY);
+        ctx.lineTo(rightX, centerY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // "Rest" label
+        ctx.fillStyle = '#222';
+        ctx.font = '9px Courier New';
+        ctx.fillText('rest position', rightX + 10, centerY + 3);
+
+        for (let i = 0; i < pendulumCount; i++) {
+            const t = i / (pendulumCount - 1);
+            const x = leftX + t * (rightX - leftX);
+
+            const phase = released ? getPendulumPhase(i, time) : 0;
+            const displacement = released ? Math.sin(phase) * amp : amp;
+
+            // In top view, displacement maps to Y
+            const bobY = centerY + displacement * swingRange;
+
+            const color = getColor(i, pendulumCount, phase);
+            const colorAlpha = (a) => getColorAlpha(i, pendulumCount, phase, a);
+
+            // Trail
+            if (showTrails && released) {
+                if (!trailHistory[i]) trailHistory[i] = [];
+                trailHistory[i].push({ x: x, y: bobY });
+                if (trailHistory[i].length > TRAIL_LENGTH) trailHistory[i].shift();
+
+                ctx.lineWidth = 1.5;
+                for (let j = 1; j < trailHistory[i].length; j++) {
+                    const alpha = j / trailHistory[i].length * 0.4;
+                    ctx.strokeStyle = colorAlpha(alpha);
+                    ctx.beginPath();
+                    ctx.moveTo(trailHistory[i][j - 1].x, trailHistory[i][j - 1].y);
+                    ctx.lineTo(trailHistory[i][j].x, trailHistory[i][j].y);
+                    ctx.stroke();
+                }
+            }
+
+            // Vertical guide line
+            if (showStrings) {
+                ctx.strokeStyle = 'rgba(40, 40, 40, 0.3)';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(x, centerY);
+                ctx.lineTo(x, bobY);
+                ctx.stroke();
+            }
+
+            // Glow
+            if (showGlow) {
+                const grad = ctx.createRadialGradient(x, bobY, 0, x, bobY, bobSize * 4);
+                grad.addColorStop(0, colorAlpha(0.2));
+                grad.addColorStop(1, colorAlpha(0));
+                ctx.fillStyle = grad;
+                ctx.beginPath();
+                ctx.arc(x, bobY, bobSize * 4, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Bob
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.arc(x, bobY, bobSize, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+
+    function draw3DView() {
+        const pivotY = H * 0.10;
+        const beamLeft = W * 0.15;
+        const beamRight = W * 0.75;
+        const maxPendLen = H * 0.65;
+
+        // 3D perspective parameters
+        const vanishX = W * 0.5;
+        const vanishY = H * 0.05;
+        const depthScale = 0.4; // how much depth compresses
+
+        const amp = getAmplitudeRad();
+
+        // Support beam (with depth perspective)
+        ctx.strokeStyle = '#1a1a1a';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(beamLeft, pivotY);
+        ctx.lineTo(beamRight, pivotY);
+        ctx.stroke();
+
+        // Draw back-to-front for proper depth ordering
+        // Pendulums in the "back" (higher index) are drawn first
+        const indices = [];
+        for (let i = 0; i < pendulumCount; i++) indices.push(i);
+
+        // Sort by depth (front ones drawn last)
+        // In 3D view, arrange pendulums in a slight arc depth-wise
+        indices.sort((a, b) => {
+            const ta = a / (pendulumCount - 1);
+            const tb = b / (pendulumCount - 1);
+            const depthA = Math.sin(ta * Math.PI); // middle is furthest back
+            const depthB = Math.sin(tb * Math.PI);
+            return depthB - depthA; // draw furthest back first
+        });
+
+        for (const i of indices) {
+            const t = i / (pendulumCount - 1);
+            const baseX = beamLeft + t * (beamRight - beamLeft);
+
+            // Depth: sine curve, middle is furthest back
+            const depth = Math.sin(t * Math.PI);
+            const scale = 1 - depth * depthScale;
+
+            // Apply perspective: shift toward vanishing point based on depth
+            const pivotX = vanishX + (baseX - vanishX) * scale;
+            const adjustedPivotY = vanishY + (pivotY - vanishY) * scale;
+
+            const phase = released ? getPendulumPhase(i, time) : 0;
+            const angle = released ? Math.sin(phase) * amp : amp;
+
+            const freq = getFrequency(i);
+            const baseFreq = getFrequency(0);
+            const lengthRatio = (baseFreq / freq) ** 2;
+            const len = maxPendLen * (0.5 + 0.5 * lengthRatio) * scale;
+
+            const bobX = pivotX + Math.sin(angle) * len;
+            const bobY = adjustedPivotY + Math.cos(angle) * len;
+
+            const scaledBobSize = bobSize * scale;
+            const dimFactor = 0.5 + 0.5 * scale; // dim things in the back
+
+            const color = getColor(i, pendulumCount, phase);
+            const colorAlpha = (a) => getColorAlpha(i, pendulumCount, phase, a * dimFactor);
+
+            // Trail
+            if (showTrails && released) {
+                if (!trailHistory[i]) trailHistory[i] = [];
+                trailHistory[i].push({ x: bobX, y: bobY });
+                if (trailHistory[i].length > TRAIL_LENGTH) trailHistory[i].shift();
+
+                ctx.lineWidth = 1.5 * scale;
+                for (let j = 1; j < trailHistory[i].length; j++) {
+                    const alpha = j / trailHistory[i].length * 0.3 * dimFactor;
+                    ctx.strokeStyle = colorAlpha(alpha / dimFactor);
+                    ctx.beginPath();
+                    ctx.moveTo(trailHistory[i][j - 1].x, trailHistory[i][j - 1].y);
+                    ctx.lineTo(trailHistory[i][j].x, trailHistory[i][j].y);
+                    ctx.stroke();
+                }
+            }
+
+            // String
+            if (showStrings) {
+                ctx.strokeStyle = `rgba(60, 60, 60, ${0.25 * dimFactor})`;
+                ctx.lineWidth = 1 * scale;
+                ctx.beginPath();
+                ctx.moveTo(pivotX, adjustedPivotY);
+                ctx.lineTo(bobX, bobY);
+                ctx.stroke();
+            }
+
+            // Glow
+            if (showGlow) {
+                const grad = ctx.createRadialGradient(bobX, bobY, 0, bobX, bobY, scaledBobSize * 4);
+                grad.addColorStop(0, colorAlpha(0.15));
+                grad.addColorStop(1, colorAlpha(0));
+                ctx.fillStyle = grad;
+                ctx.beginPath();
+                ctx.arc(bobX, bobY, scaledBobSize * 4, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Bob - adjust brightness for depth
+            ctx.globalAlpha = dimFactor;
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.arc(bobX, bobY, scaledBobSize, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.globalAlpha = 1;
+
+            // Bob highlight
+            ctx.fillStyle = `rgba(255,255,255,${0.06 * dimFactor})`;
+            ctx.beginPath();
+            ctx.arc(bobX - scaledBobSize * 0.25, bobY - scaledBobSize * 0.3, scaledBobSize * 0.4, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+
+    // --- Main Draw Loop ---
+    function draw(timestamp) {
+        if (lastTimestamp === null) lastTimestamp = timestamp;
+        const dt = Math.min((timestamp - lastTimestamp) / 1000, 0.05); // Cap dt
+        lastTimestamp = timestamp;
+
+        if (!paused && released) {
+            time += dt * speedMult * gravity;
+        }
+
+        // Auto-restart
+        if (autoRestart && released && time >= cycleTime) {
+            time = 0;
+            trailHistory = [];
+        }
+
+        // Clear
+        if (showTrails) {
+            ctx.fillStyle = 'rgba(10, 10, 10, 0.06)';
+        } else {
+            ctx.fillStyle = '#0a0a0a';
+        }
+        ctx.fillRect(0, 0, W, H);
+
+        // Draw view
+        switch (viewMode) {
+            case 'side': drawSideView(); break;
+            case 'top': drawTopView(); break;
+            case '3d': draw3DView(); break;
+        }
+
+        // Update phase display
+        updatePhaseDisplay();
+
+        // Status text
+        const statusEl = document.getElementById('statusText');
+        const statusParts = [
+            `${pendulumCount} pendulums`,
+            released ? `t=${time.toFixed(1)}s` : 'waiting',
+            paused ? 'PAUSED' : '',
+            showTrails ? 'trails' : ''
+        ].filter(Boolean);
+        statusEl.textContent = statusParts.join(' | ');
+
+        requestAnimationFrame(draw);
+    }
+
+    function updatePhaseDisplay() {
+        document.getElementById('phaseTime').textContent = time.toFixed(1) + 's';
+
+        const cyclePercent = released ? ((time % cycleTime) / cycleTime * 100).toFixed(1) : '0.0';
+        document.getElementById('phaseCycle').textContent = cyclePercent + '%';
+
+        const pattern = detectPattern(time);
+        const patternEl = document.getElementById('phasePattern');
+        patternEl.textContent = pattern;
+
+        // Color the pattern name
+        switch (pattern) {
+            case 'aligned': patternEl.style.color = '#8c8'; break;
+            case 'traveling wave': patternEl.style.color = '#78b'; break;
+            case 'standing wave': patternEl.style.color = '#b87'; break;
+            case 'converging': patternEl.style.color = '#8a8'; break;
+            case 'complex motion': patternEl.style.color = '#666'; break;
+            default: patternEl.style.color = '#444'; break;
+        }
+
+        const spread = getPhaseSpread(time);
+        document.getElementById('phaseSpread').textContent = spread.toFixed(3);
+    }
+
+    // --- Controls ---
+    function setView(mode) {
+        viewMode = mode;
+        trailHistory = [];
+        document.querySelectorAll('#btnSide,#btnTop,#btnPerspective').forEach(b => b.classList.remove('active'));
+        const btnMap = { 'side': 'btnSide', 'top': 'btnTop', '3d': 'btnPerspective' };
+        document.getElementById(btnMap[mode]).classList.add('active');
+    }
+
+    function setColor(mode) {
+        colorMode = mode;
+        document.querySelectorAll('#btnColorRainbow,#btnColorPhase,#btnColorAmber,#btnColorCyan')
+            .forEach(b => b.classList.remove('active'));
+        const id = 'btnColor' + mode.charAt(0).toUpperCase() + mode.slice(1);
+        document.getElementById(id).classList.add('active');
+    }
+
+    function toggleTrails() {
+        showTrails = !showTrails;
+        if (!showTrails) trailHistory = [];
+        document.getElementById('btnTrails').classList.toggle('active', showTrails);
+    }
+
+    function toggleStrings() {
+        showStrings = !showStrings;
+        document.getElementById('btnStrings').classList.toggle('active', showStrings);
+    }
+
+    function toggleGlow() {
+        showGlow = !showGlow;
+        document.getElementById('btnGlow').classList.toggle('active', showGlow);
+    }
+
+    function togglePause() {
+        paused = !paused;
+        document.getElementById('btnPause').classList.toggle('active', paused);
+        document.getElementById('btnPause').textContent = paused ? 'Play' : 'Pause';
+    }
+
+    function toggleAutoRestart() {
+        autoRestart = !autoRestart;
+        document.getElementById('btnAutoRestart').classList.toggle('active', autoRestart);
+    }
+
+    function updateParam() {
+        pendulumCount = parseInt(document.getElementById('sliderCount').value);
+        gravity = parseInt(document.getElementById('sliderGravity').value) / 100;
+        cycleTime = parseInt(document.getElementById('sliderCycle').value);
+        bobSize = parseInt(document.getElementById('sliderBob').value);
+        amplitudeDeg = parseInt(document.getElementById('sliderAmp').value);
+        speedMult = parseInt(document.getElementById('sliderSpeed').value) / 100;
+
+        document.getElementById('valCount').textContent = pendulumCount;
+        document.getElementById('valGravity').textContent = gravity.toFixed(1);
+        document.getElementById('valCycle').textContent = cycleTime;
+        document.getElementById('valBob').textContent = bobSize;
+        document.getElementById('valAmp').textContent = amplitudeDeg;
+        document.getElementById('valSpeed').textContent = speedMult.toFixed(1) + 'x';
+
+        // Reset trails when count changes
+        trailHistory = [];
+    }
+
+    function resetSim() {
+        time = 0;
+        released = false;
+        trailHistory = [];
+        lastTimestamp = null;
+        document.getElementById('grabHint').style.opacity = '1';
+    }
+
+    // --- Click to release ---
+    canvas.addEventListener('click', (e) => {
+        // Don't trigger if clicking on controls
+        if (e.clientX < 280 && e.clientY < 400) return;
+
+        if (!released) {
+            released = true;
+            time = 0;
+            lastTimestamp = null;
+            trailHistory = [];
+            document.getElementById('grabHint').style.opacity = '0';
+        } else {
+            // Click again to re-grab and release
+            resetSim();
+        }
+    });
+
+    // --- Keyboard shortcuts ---
+    window.addEventListener('keydown', (e) => {
+        const k = e.key.toLowerCase();
+        if (k === 'r') resetSim();
+        if (k === 't') toggleTrails();
+        if (k === 'g') toggleGlow();
+        if (k === ' ') { e.preventDefault(); togglePause(); }
+        if (k === 's') toggleStrings();
+        if (k === '1') setView('side');
+        if (k === '2') setView('top');
+        if (k === '3') setView('3d');
+        if (k === 'enter' || k === 'return') {
+            if (!released) {
+                released = true;
+                time = 0;
+                lastTimestamp = null;
+                trailHistory = [];
+                document.getElementById('grabHint').style.opacity = '0';
+            }
+        }
+    });
+
+    // Start
+    requestAnimationFrame(draw);
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

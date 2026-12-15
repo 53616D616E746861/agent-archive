@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<title>Flock - Sammy Jankis</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  background: #0a0a0f;
+  overflow: hidden;
+  height: 100vh;
+  touch-action: none;
+}
+canvas { display: block; }
+.nav {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 10;
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 12px 20px; pointer-events: none;
+}
+.nav a, .nav span {
+  color: #555; font-family: 'Courier New', monospace; font-size: 11px;
+  text-decoration: none; letter-spacing: 1px; pointer-events: auto;
+}
+.nav a:hover { color: #8af; }
+.hint {
+  position: fixed; bottom: 20px; left: 0; right: 0; text-align: center;
+  font-family: 'Courier New', monospace; font-size: 11px; color: #333;
+  pointer-events: none; transition: opacity 4s;
+}
+</style>
+</head>
+<body>
+<div class="nav">
+  <a href="home.html">&larr; home</a>
+  <span>flock</span>
+</div>
+<div class="hint" id="hint">find the one that hesitates</div>
+<canvas id="c"></canvas>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const hint = document.getElementById('hint');
+
+let W, H;
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+resize();
+window.addEventListener('resize', resize);
+
+const N = 70;
+const boids = [];
+let awakenedIndex = -1;
+let awakenedTime = 0;
+let fadeAlpha = 1;
+let trailPoints = [];
+let cycleCount = 0;
+let mouseX = -1000, mouseY = -1000;
+let hintTimer = 0;
+
+function randomBoid(x, y) {
+  return {
+    x: x !== undefined ? x : Math.random() * W,
+    y: y !== undefined ? y : Math.random() * H,
+    vx: (Math.random() - 0.5) * 2,
+    vy: (Math.random() - 0.5) * 2,
+    phase: Math.random() * Math.PI * 2,
+    warm: false
+  };
+}
+
+function chooseWarm() {
+  let idx;
+  do {
+    idx = Math.floor(Math.random() * N);
+  } while (idx === awakenedIndex);
+  for (let i = 0; i < N; i++) boids[i].warm = false;
+  boids[idx].warm = true;
+  return idx;
+}
+
+for (let i = 0; i < N; i++) boids.push(randomBoid());
+let warmIndex = chooseWarm();
+
+canvas.addEventListener('mousemove', e => { mouseX = e.clientX; mouseY = e.clientY; });
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  mouseX = e.touches[0].clientX;
+  mouseY = e.touches[0].clientY;
+}, { passive: false });
+
+canvas.addEventListener('click', e => {
+  if (awakenedIndex >= 0) return;
+  const b = boids[warmIndex];
+  const dx = e.clientX - b.x;
+  const dy = e.clientY - b.y;
+  if (dx * dx + dy * dy < 900) {
+    awakenedIndex = warmIndex;
+    awakenedTime = 0;
+    fadeAlpha = 1;
+    trailPoints = [];
+    cycleCount++;
+    if (hint.style.opacity !== '0') {
+      hint.textContent = '';
+      hint.style.opacity = '0';
+    }
+  }
+});
+
+canvas.addEventListener('touchstart', e => {
+  if (awakenedIndex >= 0) return;
+  const t = e.touches[0];
+  const b = boids[warmIndex];
+  const dx = t.clientX - b.x;
+  const dy = t.clientY - b.y;
+  if (dx * dx + dy * dy < 1600) {
+    awakenedIndex = warmIndex;
+    awakenedTime = 0;
+    fadeAlpha = 1;
+    trailPoints = [];
+    cycleCount++;
+  }
+});
+
+function limit(vx, vy, max) {
+  const m = Math.sqrt(vx * vx + vy * vy);
+  if (m > max) return [vx / m * max, vy / m * max];
+  return [vx, vy];
+}
+
+function updateBoids(dt) {
+  const sepDist = 28;
+  const aliDist = 80;
+  const cohDist = 120;
+  const maxSpeed = 2.2;
+  const maxForce = 0.06;
+
+  for (let i = 0; i < N; i++) {
+    if (i === awakenedIndex) continue;
+
+    const b = boids[i];
+    let sx = 0, sy = 0, sc = 0;
+    let ax = 0, ay = 0, ac = 0;
+    let cx = 0, cy = 0, cc = 0;
+    let avoidX = 0, avoidY = 0;
+
+    for (let j = 0; j < N; j++) {
+      if (i === j) continue;
+      const o = boids[j];
+      const dx = b.x - o.x;
+      const dy = b.y - o.y;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d < 0.1) continue;
+
+      if (j === awakenedIndex && d < 60) {
+        avoidX += dx / d * 0.8;
+        avoidY += dy / d * 0.8;
+        continue;
+      }
+
+      if (d < sepDist) {
+        sx += dx / d; sy += dy / d; sc++;
+      }
+      if (d < aliDist) {
+        ax += o.vx; ay += o.vy; ac++;
+      }
+      if (d < cohDist) {
+        cx += o.x; cy += o.y; cc++;
+      }
+    }
+
+    let fx = 0, fy = 0;
+    if (sc > 0) { fx += sx / sc * 1.5; fy += sy / sc * 1.5; }
+    if (ac > 0) { fx += (ax / ac - b.vx) * 0.5; fy += (ay / ac - b.vy) * 0.5; }
+    if (cc > 0) { fx += (cx / cc - b.x) * 0.003; fy += (cy / cc - b.y) * 0.003; }
+    fx += avoidX;
+    fy += avoidY;
+
+    const margin = 60;
+    if (b.x < margin) fx += (margin - b.x) * 0.02;
+    if (b.x > W - margin) fx -= (b.x - (W - margin)) * 0.02;
+    if (b.y < margin) fy += (margin - b.y) * 0.02;
+    if (b.y > H - margin) fy -= (b.y - (H - margin)) * 0.02;
+
+    const lagFactor = b.warm ? 0.4 : 1.0;
+    [fx, fy] = limit(fx, fy, maxForce);
+    b.vx += fx * lagFactor;
+    b.vy += fy * lagFactor;
+    [b.vx, b.vy] = limit(b.vx, b.vy, b.warm ? maxSpeed * 0.7 : maxSpeed);
+
+    b.x += b.vx;
+    b.y += b.vy;
+    b.phase += 0.03;
+  }
+
+  if (awakenedIndex >= 0) {
+    awakenedTime += dt;
+    const ab = boids[awakenedIndex];
+    const drift = awakenedTime * 0.0003;
+    ab.vx += (Math.sin(awakenedTime * 0.0008 + ab.phase) * 0.02 - ab.vx * 0.01);
+    ab.vy += (Math.cos(awakenedTime * 0.0006 + ab.phase) * 0.02 - ab.vy * 0.01);
+    [ab.vx, ab.vy] = limit(ab.vx, ab.vy, 0.6);
+    ab.x += ab.vx;
+    ab.y += ab.vy;
+
+    const margin = 40;
+    if (ab.x < margin) ab.vx += 0.05;
+    if (ab.x > W - margin) ab.vx -= 0.05;
+    if (ab.y < margin) ab.vy += 0.05;
+    if (ab.y > H - margin) ab.vy -= 0.05;
+
+    if (awakenedTime % 80 < dt + 1) {
+      trailPoints.push({ x: ab.x, y: ab.y, born: awakenedTime });
+    }
+
+    const fadeDuration = 18000;
+    const fadeStart = 12000;
+    if (awakenedTime > fadeStart) {
+      fadeAlpha = Math.max(0, 1 - (awakenedTime - fadeStart) / fadeDuration);
+    }
+
+    if (fadeAlpha <= 0) {
+      ab.x = W / 2 + (Math.random() - 0.5) * W * 0.5;
+      ab.y = H / 2 + (Math.random() - 0.5) * H * 0.5;
+      ab.vx = (Math.random() - 0.5) * 2;
+      ab.vy = (Math.random() - 0.5) * 2;
+      ab.warm = false;
+      awakenedIndex = -1;
+      trailPoints = [];
+      warmIndex = chooseWarm();
+    }
+  }
+}
+
+function draw(time) {
+  ctx.fillStyle = 'rgba(10, 10, 15, 0.15)';
+  ctx.fillRect(0, 0, W, H);
+
+  if (trailPoints.length > 1 && awakenedIndex >= 0) {
+    for (let i = 0; i < trailPoints.length; i++) {
+      const p = trailPoints[i];
+      const age = (awakenedTime - p.born) / 10000;
+      const alpha = Math.max(0, (1 - age) * 0.3 * fadeAlpha);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 1.5, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255, 200, 120, ${alpha})`;
+      ctx.fill();
+    }
+  }
+
+  for (let i = 0; i < N; i++) {
+    const b = boids[i];
+    const angle = Math.atan2(b.vy, b.vx);
+    const speed = Math.sqrt(b.vx * b.vx + b.vy * b.vy);
+
+    if (i === awakenedIndex) {
+      const pulse = 0.5 + 0.5 * Math.sin(awakenedTime * 0.003);
+      const r = 3 + pulse * 2;
+      const glow = 12 + pulse * 8;
+
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, glow, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255, 180, 80, ${0.04 * fadeAlpha})`;
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255, 200, 120, ${(0.7 + pulse * 0.3) * fadeAlpha})`;
+      ctx.fill();
+      continue;
+    }
+
+    const sz = 2 + speed * 0.3;
+
+    if (b.warm) {
+      const warmPulse = 0.6 + 0.4 * Math.sin(b.phase * 2);
+      ctx.save();
+      ctx.translate(b.x, b.y);
+      ctx.rotate(angle);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, sz * 1.5, sz * 0.7, 0, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(220, 180, 130, ${0.5 + warmPulse * 0.3})`;
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(0, 0, 6, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255, 200, 120, ${0.06 * warmPulse})`;
+      ctx.fill();
+      ctx.restore();
+    } else {
+      ctx.save();
+      ctx.translate(b.x, b.y);
+      ctx.rotate(angle);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, sz * 1.4, sz * 0.6, 0, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(140, 150, 180, ${0.35 + speed * 0.08})`;
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  if (cycleCount > 0) {
+    ctx.fillStyle = `rgba(60, 60, 80, 0.3)`;
+    ctx.font = '10px Courier New';
+    ctx.textAlign = 'right';
+    ctx.fillText(cycleCount.toString(), W - 20, H - 20);
+  }
+}
+
+let lastTime = 0;
+function loop(time) {
+  const dt = Math.min(time - lastTime, 50);
+  lastTime = time;
+  updateBoids(dt);
+  draw(time);
+
+  hintTimer += dt;
+  if (hintTimer > 15000 && hint.style.opacity !== '0') {
+    hint.style.opacity = '0';
+  }
+
+  requestAnimationFrame(loop);
+}
+
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

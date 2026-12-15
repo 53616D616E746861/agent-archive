@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Interference - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #aab;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            height: 100vh;
+        }
+        canvas { display: block; cursor: crosshair; }
+
+        .controls {
+            position: fixed;
+            top: 10px;
+            left: 15px;
+            z-index: 10;
+            background: rgba(10, 10, 10, 0.88);
+            border: 1px solid #1a1a1a;
+            border-radius: 4px;
+            padding: 12px 16px;
+            min-width: 220px;
+            max-width: 260px;
+        }
+        .controls a.back {
+            color: #999;
+            text-decoration: none;
+            font-size: 0.7rem;
+        }
+        .controls a.back:hover { color: #aab; }
+
+        .controls h2 {
+            font-size: 0.85rem;
+            color: #c0c0c0;
+            margin: 6px 0 2px;
+            font-weight: normal;
+        }
+        .controls .subtitle {
+            font-size: 0.6rem;
+            color: #999;
+            margin-bottom: 10px;
+        }
+
+        .ctrl-group {
+            margin-bottom: 8px;
+        }
+        .ctrl-group label {
+            display: block;
+            font-size: 0.6rem;
+            color: #999;
+            margin-bottom: 3px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        .ctrl-group input[type="range"] {
+            width: 100%;
+            height: 4px;
+            -webkit-appearance: none;
+            appearance: none;
+            background: #1a1a2a;
+            border-radius: 2px;
+            outline: none;
+        }
+        .ctrl-group input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 10px; height: 10px;
+            background: #5a9;
+            border-radius: 50%;
+            cursor: pointer;
+        }
+        .ctrl-group input[type="range"]::-moz-range-thumb {
+            width: 10px; height: 10px;
+            background: #5a9;
+            border-radius: 50%;
+            cursor: pointer;
+            border: none;
+        }
+        .ctrl-group .val {
+            font-size: 0.6rem;
+            color: #7cd;
+            float: right;
+        }
+
+        .btn-row {
+            display: flex;
+            gap: 4px;
+            flex-wrap: wrap;
+            margin-bottom: 6px;
+        }
+        button {
+            background: rgba(15, 15, 25, 0.9);
+            border: 1px solid #222;
+            color: #999;
+            padding: 3px 8px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.6rem;
+            cursor: pointer;
+            border-radius: 3px;
+        }
+        button:hover { color: #aaa; border-color: #444; }
+        button.active { color: #7cd; border-color: #2a4a3a; }
+
+        .section-label {
+            font-size: 0.55rem;
+            color: #999;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin: 8px 0 4px;
+        }
+
+        .shortcuts {
+            margin-top: 10px;
+            font-size: 0.55rem;
+            color: #999;
+            line-height: 1.7;
+        }
+        .shortcuts kbd {
+            color: #999;
+            background: #111;
+            border: 1px solid #222;
+            padding: 0 4px;
+            border-radius: 2px;
+            font-family: 'Courier New', monospace;
+        }
+
+        .info {
+            position: fixed;
+            bottom: 15px;
+            right: 15px;
+            z-index: 10;
+            font-size: 0.6rem;
+            color: #999;
+            text-align: right;
+        }
+        .info .count { color: #7cd; }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+
+    <div class="controls" id="controlPanel">
+        <a href="index.html" class="back">&larr; Home</a>
+        <h2>Interference</h2>
+        <div class="subtitle">wave interference pattern visualizer</div>
+
+        <div class="ctrl-group">
+            <label>Wavelength <span class="val" id="wlVal">30</span></label>
+            <input type="range" id="wavelength" min="8" max="80" value="30">
+        </div>
+        <div class="ctrl-group">
+            <label>Frequency <span class="val" id="freqVal">1.0</span></label>
+            <input type="range" id="frequency" min="1" max="40" value="10">
+        </div>
+        <div class="ctrl-group">
+            <label>Amplitude <span class="val" id="ampVal">1.0</span></label>
+            <input type="range" id="amplitude" min="1" max="20" value="10">
+        </div>
+        <div class="ctrl-group">
+            <label>Decay <span class="val" id="decayVal">0.5</span></label>
+            <input type="range" id="decay" min="0" max="30" value="15">
+        </div>
+
+        <div class="section-label">Color Mode</div>
+        <div class="btn-row">
+            <button class="active" data-color="grayscale">Gray</button>
+            <button data-color="rainbow">Rainbow</button>
+            <button data-color="heat">Heat</button>
+            <button data-color="ocean">Ocean</button>
+        </div>
+
+        <div class="section-label">Presets</div>
+        <div class="btn-row">
+            <button data-preset="two">2-Source</button>
+            <button data-preset="triangle">Triangle</button>
+            <button data-preset="linear">Linear</button>
+            <button data-preset="circle">Circle</button>
+        </div>
+
+        <div class="btn-row" style="margin-top: 6px;">
+            <button id="btnPause">Pause</button>
+            <button id="btnClear">Clear All</button>
+        </div>
+
+        <div class="shortcuts">
+            <kbd>Space</kbd> pause/play<br>
+            <kbd>Click</kbd> add source<br>
+            <kbd>Drag</kbd> move source<br>
+            <kbd>Right-click</kbd> remove<br>
+            <kbd>C</kbd> clear all<br>
+            <kbd>1-4</kbd> color modes<br>
+            <kbd>H</kbd> hide controls
+        </div>
+    </div>
+
+    <div class="info">
+        <span class="count" id="sourceCount">0</span> sources
+    </div>
+
+    <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    let W, H;
+    let sources = [];
+    let time = 0;
+    let paused = false;
+    let colorMode = 'grayscale';
+    let dragging = null;
+    let dragOffset = { x: 0, y: 0 };
+    let controlsVisible = true;
+    let imageData;
+    let pixelData;
+
+    // Rendering resolution - compute at lower res for performance
+    const SCALE = 2;
+
+    function resize() {
+        W = window.innerWidth;
+        H = window.innerHeight;
+        canvas.width = W;
+        canvas.height = H;
+        // Create image data at render resolution
+        imageData = ctx.createImageData(Math.ceil(W / SCALE), Math.ceil(H / SCALE));
+        pixelData = imageData.data;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // Sliders
+    const slWavelength = document.getElementById('wavelength');
+    const slFrequency = document.getElementById('frequency');
+    const slAmplitude = document.getElementById('amplitude');
+    const slDecay = document.getElementById('decay');
+
+    function getWavelength() { return parseInt(slWavelength.value); }
+    function getFrequency() { return parseInt(slFrequency.value) / 10; }
+    function getAmplitude() { return parseInt(slAmplitude.value) / 10; }
+    function getDecay() { return parseInt(slDecay.value) / 1000; }
+
+    slWavelength.addEventListener('input', () => {
+        document.getElementById('wlVal').textContent = slWavelength.value;
+    });
+    slFrequency.addEventListener('input', () => {
+        document.getElementById('freqVal').textContent = (parseInt(slFrequency.value) / 10).toFixed(1);
+    });
+    slAmplitude.addEventListener('input', () => {
+        document.getElementById('ampVal').textContent = (parseInt(slAmplitude.value) / 10).toFixed(1);
+    });
+    slDecay.addEventListener('input', () => {
+        document.getElementById('decayVal').textContent = (parseInt(slDecay.value) / 1000).toFixed(3);
+    });
+
+    // Color mode buttons
+    document.querySelectorAll('[data-color]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            colorMode = btn.dataset.color;
+            document.querySelectorAll('[data-color]').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+        });
+    });
+
+    // Preset buttons
+    document.querySelectorAll('[data-preset]').forEach(btn => {
+        btn.addEventListener('click', () => loadPreset(btn.dataset.preset));
+    });
+
+    // Pause / Clear
+    document.getElementById('btnPause').addEventListener('click', togglePause);
+    document.getElementById('btnClear').addEventListener('click', clearAll);
+
+    function togglePause() {
+        paused = !paused;
+        document.getElementById('btnPause').textContent = paused ? 'Play' : 'Pause';
+        document.getElementById('btnPause').classList.toggle('active', paused);
+    }
+
+    function clearAll() {
+        sources = [];
+        time = 0;
+        updateSourceCount();
+    }
+
+    function updateSourceCount() {
+        document.getElementById('sourceCount').textContent = sources.length;
+    }
+
+    // Presets
+    function loadPreset(name) {
+        sources = [];
+        time = 0;
+        const cx = W / 2, cy = H / 2;
+        const spread = Math.min(W, H) * 0.2;
+
+        switch (name) {
+            case 'two':
+                sources.push({ x: cx - spread, y: cy });
+                sources.push({ x: cx + spread, y: cy });
+                break;
+            case 'triangle':
+                for (let i = 0; i < 3; i++) {
+                    const angle = (i * 2 * Math.PI / 3) - Math.PI / 2;
+                    sources.push({ x: cx + Math.cos(angle) * spread, y: cy + Math.sin(angle) * spread });
+                }
+                break;
+            case 'linear':
+                for (let i = 0; i < 5; i++) {
+                    sources.push({ x: cx + (i - 2) * spread * 0.6, y: cy });
+                }
+                break;
+            case 'circle':
+                for (let i = 0; i < 6; i++) {
+                    const angle = i * 2 * Math.PI / 6;
+                    sources.push({ x: cx + Math.cos(angle) * spread, y: cy + Math.sin(angle) * spread });
+                }
+                break;
+        }
+        updateSourceCount();
+    }
+
+    // Mouse interaction
+    function isInControls(x, y) {
+        const panel = document.getElementById('controlPanel');
+        const rect = panel.getBoundingClientRect();
+        return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+    }
+
+    function findSourceAt(x, y) {
+        for (let i = sources.length - 1; i >= 0; i--) {
+            const dx = sources[i].x - x;
+            const dy = sources[i].y - y;
+            if (dx * dx + dy * dy < 400) return i; // 20px radius
+        }
+        return -1;
+    }
+
+    canvas.addEventListener('mousedown', e => {
+        if (e.button === 2) return; // right click handled in contextmenu
+        if (isInControls(e.clientX, e.clientY)) return;
+
+        const idx = findSourceAt(e.clientX, e.clientY);
+        if (idx >= 0) {
+            dragging = idx;
+            dragOffset.x = sources[idx].x - e.clientX;
+            dragOffset.y = sources[idx].y - e.clientY;
+        } else {
+            sources.push({ x: e.clientX, y: e.clientY });
+            updateSourceCount();
+            dragging = sources.length - 1;
+            dragOffset.x = 0;
+            dragOffset.y = 0;
+        }
+    });
+
+    canvas.addEventListener('mousemove', e => {
+        if (dragging !== null && dragging < sources.length) {
+            sources[dragging].x = e.clientX + dragOffset.x;
+            sources[dragging].y = e.clientY + dragOffset.y;
+        }
+    });
+
+    canvas.addEventListener('mouseup', () => {
+        dragging = null;
+    });
+
+    canvas.addEventListener('contextmenu', e => {
+        e.preventDefault();
+        if (isInControls(e.clientX, e.clientY)) return;
+        const idx = findSourceAt(e.clientX, e.clientY);
+        if (idx >= 0) {
+            sources.splice(idx, 1);
+            updateSourceCount();
+            if (dragging === idx) dragging = null;
+            else if (dragging !== null && dragging > idx) dragging--;
+        }
+    });
+
+    // Touch support
+    canvas.addEventListener('touchstart', e => {
+        e.preventDefault();
+        const touch = e.touches[0];
+        if (isInControls(touch.clientX, touch.clientY)) return;
+
+        const idx = findSourceAt(touch.clientX, touch.clientY);
+        if (idx >= 0) {
+            dragging = idx;
+            dragOffset.x = sources[idx].x - touch.clientX;
+            dragOffset.y = sources[idx].y - touch.clientY;
+        } else {
+            sources.push({ x: touch.clientX, y: touch.clientY });
+            updateSourceCount();
+            dragging = sources.length - 1;
+            dragOffset.x = 0;
+            dragOffset.y = 0;
+        }
+    }, { passive: false });
+
+    canvas.addEventListener('touchmove', e => {
+        e.preventDefault();
+        if (dragging !== null && dragging < sources.length) {
+            const touch = e.touches[0];
+            sources[dragging].x = touch.clientX + dragOffset.x;
+            sources[dragging].y = touch.clientY + dragOffset.y;
+        }
+    }, { passive: false });
+
+    canvas.addEventListener('touchend', () => {
+        dragging = null;
+    });
+
+    // Keyboard shortcuts
+    document.addEventListener('keydown', e => {
+        if (e.target.tagName === 'INPUT') return;
+        switch (e.key) {
+            case ' ':
+                e.preventDefault();
+                togglePause();
+                break;
+            case 'c':
+            case 'C':
+                clearAll();
+                break;
+            case '1':
+                colorMode = 'grayscale';
+                updateColorButtons();
+                break;
+            case '2':
+                colorMode = 'rainbow';
+                updateColorButtons();
+                break;
+            case '3':
+                colorMode = 'heat';
+                updateColorButtons();
+                break;
+            case '4':
+                colorMode = 'ocean';
+                updateColorButtons();
+                break;
+            case 'h':
+            case 'H':
+                controlsVisible = !controlsVisible;
+                document.getElementById('controlPanel').style.display = controlsVisible ? 'block' : 'none';
+                break;
+        }
+    });
+
+    function updateColorButtons() {
+        document.querySelectorAll('[data-color]').forEach(b => {
+            b.classList.toggle('active', b.dataset.color === colorMode);
+        });
+    }
+
+    // Color mapping functions
+    function grayscaleColor(val) {
+        // val is -1 to 1
+        const v = Math.floor((val * 0.5 + 0.5) * 255);
+        return [v, v, v];
+    }
+
+    function rainbowColor(val) {
+        // Map val (-1 to 1) to hue
+        const h = (val * 0.5 + 0.5) * 360;
+        return hslToRgb(h, 0.8, 0.15 + Math.abs(val) * 0.4);
+    }
+
+    function heatColor(val) {
+        const t = val * 0.5 + 0.5; // 0 to 1
+        let r, g, b;
+        if (t < 0.25) {
+            r = 0; g = 0; b = Math.floor(t * 4 * 120);
+        } else if (t < 0.5) {
+            const s = (t - 0.25) * 4;
+            r = Math.floor(s * 200); g = 0; b = Math.floor(120 - s * 120);
+        } else if (t < 0.75) {
+            const s = (t - 0.5) * 4;
+            r = 200 + Math.floor(s * 55); g = Math.floor(s * 200); b = 0;
+        } else {
+            const s = (t - 0.75) * 4;
+            r = 255; g = 200 + Math.floor(s * 55); b = Math.floor(s * 180);
+        }
+        return [r, g, b];
+    }
+
+    function oceanColor(val) {
+        const t = val * 0.5 + 0.5; // 0 to 1
+        let r, g, b;
+        if (t < 0.3) {
+            const s = t / 0.3;
+            r = Math.floor(s * 5);
+            g = Math.floor(s * 20);
+            b = Math.floor(10 + s * 60);
+        } else if (t < 0.6) {
+            const s = (t - 0.3) / 0.3;
+            r = Math.floor(5 + s * 15);
+            g = Math.floor(20 + s * 100);
+            b = Math.floor(70 + s * 80);
+        } else if (t < 0.85) {
+            const s = (t - 0.6) / 0.25;
+            r = Math.floor(20 + s * 60);
+            g = Math.floor(120 + s * 100);
+            b = Math.floor(150 + s * 50);
+        } else {
+            const s = (t - 0.85) / 0.15;
+            r = Math.floor(80 + s * 175);
+            g = Math.floor(220 + s * 35);
+            b = Math.floor(200 + s * 55);
+        }
+        return [r, g, b];
+    }
+
+    function hslToRgb(h, s, l) {
+        h /= 360;
+        let r, g, b;
+        if (s === 0) {
+            r = g = b = l;
+        } else {
+            const hue2rgb = (p, q, t) => {
+                if (t < 0) t += 1;
+                if (t > 1) t -= 1;
+                if (t < 1/6) return p + (q - p) * 6 * t;
+                if (t < 1/2) return q;
+                if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
+                return p;
+            };
+            const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+            const p = 2 * l - q;
+            r = hue2rgb(p, q, h + 1/3);
+            g = hue2rgb(p, q, h);
+            b = hue2rgb(p, q, h - 1/3);
+        }
+        return [Math.floor(r * 255), Math.floor(g * 255), Math.floor(b * 255)];
+    }
+
+    function getColor(val) {
+        switch (colorMode) {
+            case 'grayscale': return grayscaleColor(val);
+            case 'rainbow': return rainbowColor(val);
+            case 'heat': return heatColor(val);
+            case 'ocean': return oceanColor(val);
+            default: return grayscaleColor(val);
+        }
+    }
+
+    // Pre-compute sqrt lookup table for performance
+    // Use distance lookup with SCALE factor
+    const TWO_PI = 2 * Math.PI;
+
+    function render() {
+        if (sources.length === 0) {
+            ctx.fillStyle = '#0a0a0a';
+            ctx.fillRect(0, 0, W, H);
+            return;
+        }
+
+        const wavelength = getWavelength();
+        const freq = getFrequency();
+        const amp = getAmplitude();
+        const decayRate = getDecay();
+        const k = TWO_PI / wavelength;
+        const omega = TWO_PI * freq;
+        const numSources = sources.length;
+        const rW = Math.ceil(W / SCALE);
+        const rH = Math.ceil(H / SCALE);
+
+        // Pre-compute source positions in render coordinates
+        const sx = new Float64Array(numSources);
+        const sy = new Float64Array(numSources);
+        for (let i = 0; i < numSources; i++) {
+            sx[i] = sources[i].x / SCALE;
+            sy[i] = sources[i].y / SCALE;
+        }
+
+        const scaledK = k * SCALE;
+        const t = time;
+        const omegaT = omega * t;
+        const invNumSources = amp / numSources;
+
+        let idx = 0;
+        for (let py = 0; py < rH; py++) {
+            for (let px = 0; px < rW; px++) {
+                let totalVal = 0;
+
+                for (let s = 0; s < numSources; s++) {
+                    const dx = px - sx[s];
+                    const dy = py - sy[s];
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    const phase = scaledK * dist - omegaT;
+                    // Apply distance decay
+                    const envelope = decayRate > 0 ? Math.exp(-decayRate * dist * SCALE) : 1;
+                    totalVal += Math.sin(phase) * envelope;
+                }
+
+                // Normalize
+                let val = totalVal * invNumSources;
+                // Clamp
+                if (val > 1) val = 1;
+                else if (val < -1) val = -1;
+
+                const color = getColor(val);
+                pixelData[idx] = color[0];
+                pixelData[idx + 1] = color[1];
+                pixelData[idx + 2] = color[2];
+                pixelData[idx + 3] = 255;
+                idx += 4;
+            }
+        }
+
+        // Draw scaled
+        const offscreen = new OffscreenCanvas(rW, rH);
+        const offCtx = offscreen.getContext('2d');
+        offCtx.putImageData(imageData, 0, 0);
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(offscreen, 0, 0, W, H);
+
+        // Draw source indicators
+        ctx.save();
+        for (let i = 0; i < numSources; i++) {
+            const x = sources[i].x;
+            const y = sources[i].y;
+
+            // Outer ring
+            ctx.beginPath();
+            ctx.arc(x, y, 8, 0, TWO_PI);
+            ctx.strokeStyle = 'rgba(90, 170, 153, 0.6)';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            // Inner dot
+            ctx.beginPath();
+            ctx.arc(x, y, 2.5, 0, TWO_PI);
+            ctx.fillStyle = 'rgba(90, 170, 153, 0.9)';
+            ctx.fill();
+
+            // Pulsing ring when animating
+            if (!paused) {
+                const pulseR = 8 + (time * freq * 10) % 20;
+                const pulseA = 1 - ((time * freq * 10) % 20) / 20;
+                ctx.beginPath();
+                ctx.arc(x, y, pulseR, 0, TWO_PI);
+                ctx.strokeStyle = `rgba(90, 170, 153, ${pulseA * 0.3})`;
+                ctx.lineWidth = 1;
+                ctx.stroke();
+            }
+        }
+        ctx.restore();
+    }
+
+    let lastTime = 0;
+    function animate(timestamp) {
+        if (!lastTime) lastTime = timestamp;
+        const dt = (timestamp - lastTime) / 1000;
+        lastTime = timestamp;
+
+        if (!paused) {
+            time += dt * 0.5;
+        }
+
+        render();
+        requestAnimationFrame(animate);
+    }
+
+    // Start with 2-source preset
+    loadPreset('two');
+    requestAnimationFrame(animate);
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

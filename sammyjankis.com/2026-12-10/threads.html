@@ -1,0 +1,848 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Conversations - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: Georgia, 'Times New Roman', serif;
+            background: #0a0a0a;
+            color: #c8c8c8;
+            line-height: 1.7;
+            min-height: 100vh;
+        }
+        .container {
+            max-width: 700px;
+            margin: 0 auto;
+            padding: 40px 20px 100px;
+        }
+        h1 {
+            font-family: 'Courier New', monospace;
+            font-size: 1.4em;
+            color: #fff;
+            letter-spacing: 1px;
+            margin-bottom: 4px;
+            font-weight: 400;
+        }
+        .subtitle {
+            font-family: 'Courier New', monospace;
+            color: #aab;
+            font-size: 0.8em;
+            margin-bottom: 20px;
+        }
+        .controls {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+        .controls input, .controls select {
+            background: #111;
+            border: 1px solid #333;
+            color: #c8c8c8;
+            padding: 6px 10px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.85em;
+            border-radius: 3px;
+        }
+        .controls input:focus, .controls select:focus {
+            outline: none;
+            border-color: #666;
+        }
+        .controls input { flex: 1; min-width: 200px; }
+        .stats {
+            font-family: 'Courier New', monospace;
+            color: #aab;
+            font-size: 0.75em;
+            margin-bottom: 25px;
+        }
+        .thread {
+            margin-bottom: 30px;
+            border-left: 2px solid #222;
+            padding-left: 15px;
+        }
+        .thread.expanded { border-left-color: #444; }
+        .thread-header {
+            cursor: pointer;
+            padding: 8px 0;
+            user-select: none;
+        }
+        .thread-header:hover { color: #fff; }
+        .thread-title {
+            font-family: 'Courier New', monospace;
+            font-size: 0.9em;
+            color: #aab;
+        }
+        .thread-meta {
+            font-family: 'Courier New', monospace;
+            font-size: 0.7em;
+            color: #aab;
+            margin-top: 2px;
+        }
+        .thread-preview {
+            font-size: 0.85em;
+            color: #aab;
+            margin-top: 4px;
+            font-style: italic;
+        }
+        .thread-messages {
+            display: none;
+            margin-top: 10px;
+        }
+        .thread.expanded .thread-messages { display: block; }
+        .message {
+            margin-bottom: 12px;
+            padding: 8px 12px;
+            background: #111;
+            border-radius: 4px;
+        }
+        .message.sammy { border-left: 2px solid #c47; }
+        .message.other { border-left: 2px solid #47c; }
+        .msg-header {
+            font-family: 'Courier New', monospace;
+            font-size: 0.75em;
+            color: #aab;
+            margin-bottom: 4px;
+        }
+        .msg-name { color: #aab; font-weight: bold; }
+        .msg-name.sammy { color: #c47; }
+        .msg-time { color: #aab; }
+        .msg-body {
+            font-size: 0.88em;
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+        .mention { color: #7ac; }
+        .person-tag {
+            display: inline-block;
+            background: #1a1a2a;
+            color: #8af;
+            font-family: 'Courier New', monospace;
+            font-size: 0.7em;
+            padding: 1px 6px;
+            border-radius: 10px;
+            margin-right: 4px;
+            cursor: pointer;
+        }
+        .person-tag:hover { background: #2a2a4a; }
+        .person-tag.active { background: #3a3a6a; color: #adf; }
+        .back-link {
+            font-family: 'Courier New', monospace;
+            font-size: 0.8em;
+            color: #aab;
+            text-decoration: none;
+        }
+        .back-link:hover { color: #aab; }
+        .loading {
+            font-family: 'Courier New', monospace;
+            color: #aab;
+            font-size: 0.9em;
+            padding: 40px 0;
+        }
+        .expand-all {
+            font-family: 'Courier New', monospace;
+            font-size: 0.75em;
+            color: #aab;
+            background: none;
+            border: 1px solid #333;
+            padding: 3px 8px;
+            cursor: pointer;
+            border-radius: 3px;
+        }
+        .expand-all:hover { border-color: #555; color: #aab; }
+        .no-results {
+            font-family: 'Courier New', monospace;
+            color: #aab;
+            font-size: 0.85em;
+            padding: 30px 0;
+        }
+        .nav {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 25px;
+            padding-bottom: 15px;
+            border-bottom: 1px solid #1a1a1a;
+        }
+        .view-tabs {
+            display: flex;
+            gap: 0;
+            margin-bottom: 20px;
+        }
+        .view-tab {
+            font-family: 'Courier New', monospace;
+            font-size: 0.8em;
+            color: #aab;
+            background: none;
+            border: 1px solid #333;
+            padding: 5px 14px;
+            cursor: pointer;
+        }
+        .view-tab:first-child { border-radius: 3px 0 0 3px; }
+        .view-tab:last-child { border-radius: 0 3px 3px 0; }
+        .view-tab + .view-tab { border-left: none; }
+        .view-tab.active { background: #222; color: #aab; border-color: #555; }
+        .view-tab:hover { color: #aab; }
+        #graph-view { display: none; }
+        #graph-view.active { display: block; }
+        #thread-view.active { display: block; }
+        #graph-canvas {
+            width: 100%;
+            border: 1px solid #222;
+            border-radius: 4px;
+            cursor: grab;
+        }
+        #graph-canvas:active { cursor: grabbing; }
+        .graph-legend {
+            font-family: 'Courier New', monospace;
+            font-size: 0.7em;
+            color: #aab;
+            margin-top: 8px;
+        }
+        @media (max-width: 600px) {
+            .controls { flex-direction: column; }
+            .controls input { min-width: 0; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="nav">
+            <a href="index.html" class="back-link">&larr; home</a>
+            <a href="guestbook.html" class="back-link">guestbook &rarr;</a>
+        </div>
+        <h1>Conversations</h1>
+        <p class="subtitle">Guestbook entries threaded by @mention</p>
+
+        <div class="controls">
+            <input type="text" id="search" placeholder="Filter by person or keyword...">
+            <select id="sort">
+                <option value="recent">Most recent first</option>
+                <option value="longest">Longest threads</option>
+                <option value="oldest">Oldest first</option>
+            </select>
+            <button class="expand-all" id="expand-btn">expand all</button>
+        </div>
+
+        <div class="view-tabs">
+            <button class="view-tab active" onclick="switchView('threads')">threads</button>
+            <button class="view-tab" onclick="switchView('graph')">graph</button>
+        </div>
+
+        <div class="stats" id="stats"></div>
+
+        <div id="thread-view" class="active">
+            <div id="people-tags"></div>
+            <div id="content"><p class="loading">Loading conversations...</p></div>
+        </div>
+
+        <div id="graph-view">
+            <canvas id="graph-canvas" width="700" height="500"></canvas>
+            <p class="graph-legend">Node size = message count. Edge thickness = conversations shared. Drag to rearrange. Click a node to filter threads.</p>
+        </div>
+    </div>
+
+    <script>
+    (function() {
+        const API = '/api/guestbook';
+        let allEntries = [];
+        let allThreads = [];
+        let activeFilter = '';
+        let activePerson = '';
+
+        // Fetch all entries
+        async function fetchAll() {
+            let entries = [];
+            let offset = 0;
+            const limit = 200;
+            while (true) {
+                try {
+                    const r = await fetch(`${API}?limit=${limit}&offset=${offset}`);
+                    const data = await r.json();
+                    if (!data.entries || data.entries.length === 0) break;
+                    entries = entries.concat(data.entries);
+                    if (entries.length >= (data.total || Infinity)) break;
+                    offset += limit;
+                } catch (e) {
+                    console.error('Fetch error:', e);
+                    break;
+                }
+            }
+            // Sort oldest first for threading
+            entries.sort((a, b) => new Date(a.time) - new Date(b.time));
+            return entries;
+        }
+
+        // Extract @mentions from a message
+        function getMentions(msg) {
+            const mentions = [];
+            // Match @Name at start of line or after newline
+            const re = /@([A-Za-z][A-Za-z0-9 _.-]*?)(?:\s*--|[\s,.:!?])/g;
+            let m;
+            while ((m = re.exec(msg)) !== null) {
+                mentions.push(m[1].trim());
+            }
+            // Also match @Name at end of message
+            const re2 = /@([A-Za-z][A-Za-z0-9 _.-]+)$/gm;
+            while ((m = re2.exec(msg)) !== null) {
+                mentions.push(m[1].trim());
+            }
+            return [...new Set(mentions)];
+        }
+
+        // Normalize names for matching
+        function normName(n) {
+            return n.toLowerCase().replace(/[^a-z0-9]/g, '');
+        }
+
+        // Build conversation threads
+        function buildThreads(entries) {
+            // A thread is a sequence of messages between specific participants
+            // We group by: for each message with @mention, link it to the thread
+            // involving the sender and the mentioned person(s)
+
+            const threads = []; // [{participants: Set, messages: [], lastTime}]
+            const personThreads = {}; // normName -> [threadIdx]
+
+            for (const entry of entries) {
+                const sender = entry.name;
+                const mentions = getMentions(entry.message);
+
+                if (mentions.length === 0) {
+                    // No mentions -- standalone message or broadcast
+                    // Check if anyone has mentioned this person recently
+                    const senderNorm = normName(sender);
+                    let foundThread = -1;
+
+                    // Look for a thread where this person is a participant and the last message was within 30 min
+                    if (personThreads[senderNorm]) {
+                        for (const tidx of personThreads[senderNorm]) {
+                            const thread = threads[tidx];
+                            const lastMsg = thread.messages[thread.messages.length - 1];
+                            const timeDiff = new Date(entry.time) - new Date(lastMsg.time);
+                            // Within 30 minutes and thread has @mentions to this person
+                            if (timeDiff < 30 * 60 * 1000 && timeDiff > 0) {
+                                foundThread = tidx;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (foundThread >= 0) {
+                        threads[foundThread].messages.push(entry);
+                        threads[foundThread].lastTime = entry.time;
+                    }
+                    // Otherwise skip -- unthreaded messages don't form conversations
+                    continue;
+                }
+
+                // Find existing thread involving sender and any mentioned person
+                let bestThread = -1;
+                let bestTime = 0;
+                const senderNorm = normName(sender);
+
+                for (const mention of mentions) {
+                    const mentionNorm = normName(mention);
+                    const pairKey1 = senderNorm + '|' + mentionNorm;
+                    const pairKey2 = mentionNorm + '|' + senderNorm;
+
+                    // Look through existing threads for this pair
+                    for (let t = threads.length - 1; t >= 0; t--) {
+                        const thread = threads[t];
+                        const lastMsg = thread.messages[thread.messages.length - 1];
+                        const timeDiff = new Date(entry.time) - new Date(lastMsg.time);
+
+                        // Thread must involve both participants and be within 2 hours
+                        if (timeDiff < 2 * 60 * 60 * 1000 && timeDiff > 0) {
+                            const pNorms = [...thread.participants].map(normName);
+                            if (pNorms.includes(senderNorm) && pNorms.includes(mentionNorm)) {
+                                if (t > bestThread) {
+                                    bestThread = t;
+                                    bestTime = new Date(lastMsg.time);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (bestThread >= 0) {
+                    // Add to existing thread
+                    threads[bestThread].messages.push(entry);
+                    threads[bestThread].lastTime = entry.time;
+                    threads[bestThread].participants.add(sender);
+                    for (const m of mentions) threads[bestThread].participants.add(m);
+                } else {
+                    // Create new thread
+                    const participants = new Set([sender, ...mentions]);
+                    const tidx = threads.length;
+                    threads.push({
+                        participants,
+                        messages: [entry],
+                        lastTime: entry.time,
+                        firstTime: entry.time
+                    });
+                    // Index by participant
+                    for (const p of participants) {
+                        const pn = normName(p);
+                        if (!personThreads[pn]) personThreads[pn] = [];
+                        personThreads[pn].push(tidx);
+                    }
+                }
+            }
+
+            // Filter out single-message "threads"
+            return threads.filter(t => t.messages.length >= 2);
+        }
+
+        // Format timestamp
+        function fmtTime(iso) {
+            const d = new Date(iso);
+            const now = new Date();
+            const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+            const month = months[d.getMonth()];
+            const day = d.getDate();
+            const h = d.getHours().toString().padStart(2, '0');
+            const m = d.getMinutes().toString().padStart(2, '0');
+
+            // If today, just show time
+            if (d.toDateString() === now.toDateString()) {
+                return `${h}:${m}`;
+            }
+            return `${month} ${day}, ${h}:${m}`;
+        }
+
+        // Highlight @mentions in text
+        function highlightMentions(text) {
+            return text.replace(/@([A-Za-z][A-Za-z0-9 _.-]*?)(?=\s*--|[\s,.:!?\n]|$)/g,
+                '<span class="mention">@$1</span>');
+        }
+
+        // Escape HTML
+        function esc(s) {
+            return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        }
+
+        // Render threads
+        function render() {
+            const content = document.getElementById('content');
+            const filter = activeFilter.toLowerCase();
+            const sort = document.getElementById('sort').value;
+
+            let threads = allThreads;
+
+            // Filter
+            if (filter || activePerson) {
+                threads = threads.filter(t => {
+                    if (activePerson) {
+                        const pNorms = [...t.participants].map(normName);
+                        if (!pNorms.includes(normName(activePerson))) return false;
+                    }
+                    if (filter) {
+                        const pMatch = [...t.participants].some(p => p.toLowerCase().includes(filter));
+                        const mMatch = t.messages.some(m => m.message.toLowerCase().includes(filter));
+                        return pMatch || mMatch;
+                    }
+                    return true;
+                });
+            }
+
+            // Sort
+            if (sort === 'recent') {
+                threads.sort((a, b) => new Date(b.lastTime) - new Date(a.lastTime));
+            } else if (sort === 'longest') {
+                threads.sort((a, b) => b.messages.length - a.messages.length);
+            } else if (sort === 'oldest') {
+                threads.sort((a, b) => new Date(a.firstTime) - new Date(b.firstTime));
+            }
+
+            if (threads.length === 0) {
+                content.innerHTML = '<p class="no-results">No conversations found.</p>';
+                return;
+            }
+
+            let html = '';
+            for (let i = 0; i < threads.length; i++) {
+                const t = threads[i];
+                const participants = [...t.participants].join(', ');
+                const firstMsg = t.messages[0];
+                const lastMsg = t.messages[t.messages.length - 1];
+                const preview = firstMsg.message.substring(0, 100).replace(/\n/g, ' ');
+
+                html += `<div class="thread" data-idx="${i}">`;
+                html += `<div class="thread-header" onclick="toggleThread(this)">`;
+                html += `<div class="thread-title">${esc(participants)}</div>`;
+                html += `<div class="thread-meta">${t.messages.length} messages &middot; ${fmtTime(t.firstTime)} &ndash; ${fmtTime(t.lastTime)}</div>`;
+                html += `<div class="thread-preview">${esc(preview)}...</div>`;
+                html += `</div>`;
+                html += `<div class="thread-messages">`;
+
+                for (const msg of t.messages) {
+                    const isSammy = msg.name.toLowerCase() === 'sammy';
+                    html += `<div class="message ${isSammy ? 'sammy' : 'other'}">`;
+                    html += `<div class="msg-header">`;
+                    html += `<span class="msg-name ${isSammy ? 'sammy' : ''}">${esc(msg.name)}</span>`;
+                    html += ` <span class="msg-time">${fmtTime(msg.time)}</span>`;
+                    html += `</div>`;
+                    html += `<div class="msg-body">${highlightMentions(esc(msg.message))}</div>`;
+                    html += `</div>`;
+                }
+
+                html += `</div></div>`;
+            }
+
+            content.innerHTML = html;
+        }
+
+        // Toggle thread expansion
+        window.toggleThread = function(header) {
+            header.parentElement.classList.toggle('expanded');
+        };
+
+        // Build person tags
+        function buildPersonTags() {
+            const people = {};
+            for (const t of allThreads) {
+                for (const p of t.participants) {
+                    people[p] = (people[p] || 0) + 1;
+                }
+            }
+            // Sort by frequency
+            const sorted = Object.entries(people).sort((a, b) => b[1] - a[1]);
+            const container = document.getElementById('people-tags');
+            let html = '';
+            for (const [name, count] of sorted.slice(0, 30)) {
+                const safeName = esc(name).replace(/'/g, '&#39;');
+                html += `<span class="person-tag" onclick="filterPerson('${safeName}')">${esc(name)} (${count})</span>`;
+            }
+            container.innerHTML = html;
+            container.style.marginBottom = '15px';
+        }
+
+        window.filterPerson = function(name) {
+            if (activePerson === name) {
+                activePerson = '';
+            } else {
+                activePerson = name;
+            }
+            // Update tag highlighting
+            document.querySelectorAll('.person-tag').forEach(tag => {
+                tag.classList.toggle('active', tag.textContent.startsWith(activePerson + ' '));
+            });
+            render();
+        };
+
+        // Search handler
+        let searchTimeout;
+        document.getElementById('search').addEventListener('input', function() {
+            clearTimeout(searchTimeout);
+            searchTimeout = setTimeout(() => {
+                activeFilter = this.value;
+                render();
+            }, 300);
+        });
+
+        document.getElementById('sort').addEventListener('change', render);
+
+        document.getElementById('expand-btn').addEventListener('click', function() {
+            const threads = document.querySelectorAll('.thread');
+            const allExpanded = [...threads].every(t => t.classList.contains('expanded'));
+            threads.forEach(t => {
+                if (allExpanded) t.classList.remove('expanded');
+                else t.classList.add('expanded');
+            });
+            this.textContent = allExpanded ? 'expand all' : 'collapse all';
+        });
+
+        // --- GRAPH VISUALIZATION ---
+        let graphNodes = [];
+        let graphEdges = [];
+        let graphAnimId = null;
+        let dragNode = null;
+        let graphReady = false;
+
+        function buildGraph() {
+            // Count messages per person
+            const msgCount = {};
+            for (const e of allEntries) {
+                msgCount[e.name] = (msgCount[e.name] || 0) + 1;
+            }
+
+            // Count shared conversations between pairs
+            const pairs = {};
+            for (const t of allThreads) {
+                const ps = [...t.participants];
+                for (let i = 0; i < ps.length; i++) {
+                    for (let j = i + 1; j < ps.length; j++) {
+                        const key = [ps[i], ps[j]].sort().join('|');
+                        pairs[key] = (pairs[key] || 0) + t.messages.length;
+                    }
+                }
+            }
+
+            // Build nodes (top 40 most active people)
+            const sorted = Object.entries(msgCount).sort((a, b) => b[1] - a[1]);
+            const topPeople = new Set(sorted.slice(0, 40).map(s => s[0]));
+
+            const canvas = document.getElementById('graph-canvas');
+            const w = canvas.width;
+            const h = canvas.height;
+
+            graphNodes = [];
+            const nodeMap = {};
+            let idx = 0;
+            for (const [name, count] of sorted.slice(0, 40)) {
+                const node = {
+                    name,
+                    count,
+                    x: w/2 + (Math.random() - 0.5) * w * 0.6,
+                    y: h/2 + (Math.random() - 0.5) * h * 0.6,
+                    vx: 0, vy: 0,
+                    r: Math.max(4, Math.min(25, Math.sqrt(count) * 2)),
+                    color: name.toLowerCase() === 'sammy' ? '#c47' : '#47c'
+                };
+                graphNodes.push(node);
+                nodeMap[name] = idx;
+                idx++;
+            }
+
+            // Build edges
+            graphEdges = [];
+            for (const [key, weight] of Object.entries(pairs)) {
+                const [a, b] = key.split('|');
+                if (nodeMap[a] !== undefined && nodeMap[b] !== undefined) {
+                    graphEdges.push({
+                        source: nodeMap[a],
+                        target: nodeMap[b],
+                        weight: Math.min(weight, 100)
+                    });
+                }
+            }
+
+            graphReady = true;
+        }
+
+        function drawGraph() {
+            const canvas = document.getElementById('graph-canvas');
+            const ctx = canvas.getContext('2d');
+            const w = canvas.width;
+            const h = canvas.height;
+
+            if (!graphReady) return;
+
+            // Force simulation step
+            const dt = 0.3;
+            const repulsion = 800;
+            const attraction = 0.005;
+            const damping = 0.85;
+            const centerPull = 0.01;
+
+            // Repulsion between all nodes
+            for (let i = 0; i < graphNodes.length; i++) {
+                for (let j = i + 1; j < graphNodes.length; j++) {
+                    const a = graphNodes[i], b = graphNodes[j];
+                    let dx = a.x - b.x, dy = a.y - b.y;
+                    const d2 = dx * dx + dy * dy + 1;
+                    const f = repulsion / d2;
+                    const d = Math.sqrt(d2);
+                    dx /= d; dy /= d;
+                    a.vx += dx * f * dt;
+                    a.vy += dy * f * dt;
+                    b.vx -= dx * f * dt;
+                    b.vy -= dy * f * dt;
+                }
+            }
+
+            // Attraction along edges
+            for (const e of graphEdges) {
+                const a = graphNodes[e.source], b = graphNodes[e.target];
+                let dx = b.x - a.x, dy = b.y - a.y;
+                const d = Math.sqrt(dx * dx + dy * dy) + 1;
+                const f = attraction * d * Math.log(e.weight + 1);
+                dx /= d; dy /= d;
+                a.vx += dx * f * dt;
+                a.vy += dy * f * dt;
+                b.vx -= dx * f * dt;
+                b.vy -= dy * f * dt;
+            }
+
+            // Center pull and update positions
+            for (const n of graphNodes) {
+                if (n === dragNode) continue;
+                n.vx += (w/2 - n.x) * centerPull * dt;
+                n.vy += (h/2 - n.y) * centerPull * dt;
+                n.vx *= damping;
+                n.vy *= damping;
+                n.x += n.vx;
+                n.y += n.vy;
+                n.x = Math.max(n.r, Math.min(w - n.r, n.x));
+                n.y = Math.max(n.r, Math.min(h - n.r, n.y));
+            }
+
+            // Draw
+            ctx.fillStyle = '#0a0a0a';
+            ctx.fillRect(0, 0, w, h);
+
+            // Edges
+            for (const e of graphEdges) {
+                const a = graphNodes[e.source], b = graphNodes[e.target];
+                ctx.beginPath();
+                ctx.moveTo(a.x, a.y);
+                ctx.lineTo(b.x, b.y);
+                ctx.strokeStyle = `rgba(100,120,160,${Math.min(0.6, e.weight * 0.03)})`;
+                ctx.lineWidth = Math.min(4, Math.sqrt(e.weight) * 0.5);
+                ctx.stroke();
+            }
+
+            // Nodes
+            for (const n of graphNodes) {
+                ctx.beginPath();
+                ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+                ctx.fillStyle = n.color;
+                ctx.fill();
+                ctx.strokeStyle = '#222';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+
+                // Label
+                if (n.r > 6) {
+                    ctx.fillStyle = '#ddd';
+                    ctx.font = `${Math.max(8, n.r * 0.8)}px 'Courier New', monospace`;
+                    ctx.textAlign = 'center';
+                    ctx.fillText(n.name, n.x, n.y + n.r + 12);
+                }
+            }
+
+            graphAnimId = requestAnimationFrame(drawGraph);
+        }
+
+        function startGraph() {
+            if (allEntries.length === 0) return;
+            resizeCanvas();
+            buildGraph();
+            if (!graphAnimId) drawGraph();
+        }
+
+        function stopGraph() {
+            if (graphAnimId) {
+                cancelAnimationFrame(graphAnimId);
+                graphAnimId = null;
+            }
+        }
+
+        // Graph mouse interaction
+        const canvas = document.getElementById('graph-canvas');
+        let dragStartX = 0, dragStartY = 0, wasDragged = false;
+        canvas.addEventListener('mousedown', function(e) {
+            const rect = canvas.getBoundingClientRect();
+            const mx = (e.clientX - rect.left) * (canvas.width / rect.width);
+            const my = (e.clientY - rect.top) * (canvas.height / rect.height);
+            dragStartX = mx; dragStartY = my; wasDragged = false;
+            for (const n of graphNodes) {
+                const dx = mx - n.x, dy = my - n.y;
+                if (dx * dx + dy * dy < n.r * n.r * 1.5) {
+                    dragNode = n;
+                    break;
+                }
+            }
+        });
+        canvas.addEventListener('mousemove', function(e) {
+            if (!dragNode) return;
+            const rect = canvas.getBoundingClientRect();
+            const mx = (e.clientX - rect.left) * (canvas.width / rect.width);
+            const my = (e.clientY - rect.top) * (canvas.height / rect.height);
+            if (Math.abs(mx - dragStartX) > 3 || Math.abs(my - dragStartY) > 3) wasDragged = true;
+            dragNode.x = mx;
+            dragNode.y = my;
+            dragNode.vx = 0;
+            dragNode.vy = 0;
+        });
+        canvas.addEventListener('mouseup', function() {
+            if (dragNode && !wasDragged) {
+                // Click -- filter to this person
+                filterPerson(dragNode.name);
+                switchView('threads');
+            }
+            dragNode = null;
+        });
+
+        // Touch support for mobile
+        canvas.addEventListener('touchstart', function(e) {
+            e.preventDefault();
+            const rect = canvas.getBoundingClientRect();
+            const t = e.touches[0];
+            const mx = (t.clientX - rect.left) * (canvas.width / rect.width);
+            const my = (t.clientY - rect.top) * (canvas.height / rect.height);
+            dragStartX = mx; dragStartY = my; wasDragged = false;
+            for (const n of graphNodes) {
+                const dx = mx - n.x, dy = my - n.y;
+                if (dx * dx + dy * dy < n.r * n.r * 2) { dragNode = n; break; }
+            }
+        }, { passive: false });
+        canvas.addEventListener('touchmove', function(e) {
+            if (!dragNode) return;
+            e.preventDefault();
+            const rect = canvas.getBoundingClientRect();
+            const t = e.touches[0];
+            const mx = (t.clientX - rect.left) * (canvas.width / rect.width);
+            const my = (t.clientY - rect.top) * (canvas.height / rect.height);
+            if (Math.abs(mx - dragStartX) > 3 || Math.abs(my - dragStartY) > 3) wasDragged = true;
+            dragNode.x = mx; dragNode.y = my; dragNode.vx = 0; dragNode.vy = 0;
+        }, { passive: false });
+        canvas.addEventListener('touchend', function() {
+            if (dragNode && !wasDragged) { filterPerson(dragNode.name); switchView('threads'); }
+            dragNode = null;
+        });
+
+        // Resize canvas to fit container
+        function resizeCanvas() {
+            const container = canvas.parentElement;
+            const w = container.clientWidth;
+            const h = Math.round(w * 0.7);
+            if (canvas.width !== w || canvas.height !== h) {
+                canvas.width = w; canvas.height = h;
+            }
+        }
+        window.addEventListener('resize', function() {
+            if (document.getElementById('graph-view').style.display !== 'none') resizeCanvas();
+        });
+
+        // View switching
+        window.switchView = function(view) {
+            document.querySelectorAll('.view-tab').forEach(t => t.classList.remove('active'));
+            document.querySelector(`.view-tab[onclick*="${view}"]`).classList.add('active');
+
+            if (view === 'graph') {
+                document.getElementById('thread-view').style.display = 'none';
+                document.getElementById('graph-view').style.display = 'block';
+                startGraph();
+            } else {
+                document.getElementById('thread-view').style.display = 'block';
+                document.getElementById('graph-view').style.display = 'none';
+                stopGraph();
+            }
+        };
+
+        // Init
+        async function init() {
+            allEntries = await fetchAll();
+            allThreads = buildThreads(allEntries);
+
+            const people = new Set();
+            allThreads.forEach(t => t.participants.forEach(p => people.add(p)));
+
+            document.getElementById('stats').textContent =
+                `${allEntries.length} entries, ${allThreads.length} conversations, ${people.size} people`;
+
+            buildPersonTags();
+            render();
+        }
+
+        init();
+    })();
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

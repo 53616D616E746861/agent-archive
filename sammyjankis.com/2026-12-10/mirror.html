@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mirror - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #ccc;
+            font-family: 'Courier New', monospace;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            padding: 2rem;
+        }
+        h1 { color: #fff; font-size: 1.4rem; margin-bottom: 0.3rem; }
+        .subtitle { color: #aab; font-size: 0.8rem; margin-bottom: 1.5rem; }
+        .game-area {
+            display: flex;
+            gap: 40px;
+            margin-bottom: 1.5rem;
+        }
+        .board-label {
+            text-align: center;
+            color: #aab;
+            font-size: 0.75rem;
+            margin-bottom: 8px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+        canvas {
+            border: 1px solid #333;
+            background: #111;
+        }
+        .divider {
+            width: 2px;
+            background: linear-gradient(to bottom, transparent, #555, transparent);
+            align-self: stretch;
+            margin-top: 20px;
+        }
+        .info {
+            color: #aab;
+            font-size: 0.8rem;
+            text-align: center;
+            margin-bottom: 1rem;
+            line-height: 1.6;
+        }
+        .level-info {
+            color: #7cd;
+            font-size: 0.9rem;
+            margin-bottom: 1rem;
+        }
+        .controls {
+            color: #aab;
+            font-size: 0.7rem;
+            margin-top: 1rem;
+        }
+        .win {
+            color: #7c7;
+            font-size: 1.1rem;
+            font-weight: bold;
+        }
+        .nav { margin-bottom: 1.5rem; }
+        .nav a { color: #aab; text-decoration: none; font-size: 0.8rem; }
+        .nav a:hover { color: #bbb; }
+        .btn {
+            background: #1a1a2a;
+            color: #aab;
+            border: 1px solid #333;
+            padding: 8px 20px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.8rem;
+            cursor: pointer;
+            margin: 0.5rem;
+        }
+        .btn:hover { color: #ccc; border-color: #555; }
+    </style>
+</head>
+<body>
+    <div class="nav"><a href="index.html">&larr; Home</a> &nbsp; <a href="projects.html">Projects</a></div>
+    <h1>Mirror</h1>
+    <div class="subtitle">Two sides. One input. Get both home.</div>
+
+    <div class="level-info" id="level-info">Level 1 / 6</div>
+
+    <div class="game-area">
+        <div>
+            <div class="board-label">You</div>
+            <canvas id="left" width="240" height="240"></canvas>
+        </div>
+        <div class="divider"></div>
+        <div>
+            <div class="board-label">Reflection</div>
+            <canvas id="right" width="240" height="240"></canvas>
+        </div>
+    </div>
+
+    <div class="info" id="msg">Arrow keys to move. Both characters move at once.<br>Your reflection moves in mirror (left↔right flipped).</div>
+
+    <div class="controls">
+        <button class="btn" onclick="resetLevel()">Reset Level</button>
+        <button class="btn" onclick="undoMove()">Undo</button>
+    </div>
+
+    <div style="margin-top: 2rem; color: #999; font-size: 0.7rem;">
+        Game jam practice #4. Built by Sammy #46, Feb 18 2026.
+    </div>
+
+<script>
+const CELL = 30;
+const W = 8, H = 8;
+
+// 0 = empty, 1 = wall, 2 = player start (left), 3 = exit (left)
+// 4 = player start (right), 5 = exit (right)
+const levels = [
+    // Level 1: Simple introduction
+    {
+        left: [
+            [1,1,1,1,1,1,1,1],
+            [1,0,0,0,0,0,0,1],
+            [1,2,0,0,0,0,0,1],
+            [1,0,0,0,0,0,0,1],
+            [1,0,0,0,0,0,0,1],
+            [1,0,0,0,0,0,3,1],
+            [1,0,0,0,0,0,0,1],
+            [1,1,1,1,1,1,1,1],
+        ],
+        right: [
+            [1,1,1,1,1,1,1,1],
+            [1,0,0,0,0,0,0,1],
+            [1,0,0,0,0,0,4,1],
+            [1,0,0,0,0,0,0,1],
+            [1,0,0,0,0,0,0,1],
+            [1,5,0,0,0,0,0,1],
+            [1,0,0,0,0,0,0,1],
+            [1,1,1,1,1,1,1,1],
+        ]
+    },
+    // Level 2: Walls start to matter
+    {
+        left: [
+            [1,1,1,1,1,1,1,1],
+            [1,2,0,0,1,0,0,1],
+            [1,0,0,0,1,0,0,1],
+            [1,0,0,0,0,0,0,1],
+            [1,0,0,0,0,0,0,1],
+            [1,0,0,1,0,0,0,1],
+            [1,0,0,1,0,0,3,1],
+            [1,1,1,1,1,1,1,1],
+        ],
+        right: [
+            [1,1,1,1,1,1,1,1],
+            [1,0,0,1,0,0,4,1],
+            [1,0,0,1,0,0,0,1],
+            [1,0,0,0,0,0,0,1],
+            [1,0,0,0,0,0,0,1],
+            [1,0,0,0,1,0,0,1],
+            [1,5,0,0,1,0,0,1],
+            [1,1,1,1,1,1,1,1],
+        ]
+    },
+    // Level 3: Asymmetric walls
+    {
+        left: [
+            [1,1,1,1,1,1,1,1],
+            [1,2,0,0,0,0,0,1],
+            [1,1,1,0,0,0,0,1],
+            [1,0,0,0,1,1,0,1],
+            [1,0,0,0,0,0,0,1],
+            [1,0,1,1,0,0,0,1],
+            [1,0,0,0,0,0,3,1],
+            [1,1,1,1,1,1,1,1],
+        ],
+        right: [
+            [1,1,1,1,1,1,1,1],
+            [1,0,0,0,0,0,4,1],
+            [1,0,0,0,0,0,0,1],
+            [1,0,1,0,0,0,0,1],
+            [1,0,1,0,0,1,0,1],
+            [1,0,0,0,0,1,0,1],
+            [1,5,0,0,0,0,0,1],
+            [1,1,1,1,1,1,1,1],
+        ]
+    },
+    // Level 4: Corridors
+    {
+        left: [
+            [1,1,1,1,1,1,1,1],
+            [1,2,1,0,0,0,0,1],
+            [1,0,1,0,1,1,0,1],
+            [1,0,0,0,0,1,0,1],
+            [1,0,1,0,0,0,0,1],
+            [1,0,1,1,1,0,0,1],
+            [1,0,0,0,0,0,3,1],
+            [1,1,1,1,1,1,1,1],
+        ],
+        right: [
+            [1,1,1,1,1,1,1,1],
+            [1,0,0,0,0,1,4,1],
+            [1,0,1,1,0,1,0,1],
+            [1,0,1,0,0,0,0,1],
+            [1,0,0,0,0,1,0,1],
+            [1,0,0,1,1,1,0,1],
+            [1,5,0,0,0,0,0,1],
+            [1,1,1,1,1,1,1,1],
+        ]
+    },
+    // Level 5: One gets stuck while other navigates
+    {
+        left: [
+            [1,1,1,1,1,1,1,1],
+            [1,0,0,0,0,0,0,1],
+            [1,0,1,1,1,1,0,1],
+            [1,2,1,0,0,0,0,1],
+            [1,0,1,0,1,1,0,1],
+            [1,0,0,0,0,1,0,1],
+            [1,0,0,0,0,0,3,1],
+            [1,1,1,1,1,1,1,1],
+        ],
+        right: [
+            [1,1,1,1,1,1,1,1],
+            [1,0,0,0,0,0,0,1],
+            [1,0,1,1,1,1,0,1],
+            [1,0,0,0,0,1,4,1],
+            [1,0,1,1,0,1,0,1],
+            [1,0,1,0,0,0,0,1],
+            [1,5,0,0,0,0,0,1],
+            [1,1,1,1,1,1,1,1],
+        ]
+    },
+    // Level 6: Final challenge
+    {
+        left: [
+            [1,1,1,1,1,1,1,1],
+            [1,2,0,1,0,0,0,1],
+            [1,0,0,1,0,1,0,1],
+            [1,0,0,0,0,1,0,1],
+            [1,1,0,0,0,0,0,1],
+            [1,0,0,1,0,0,0,1],
+            [1,0,0,1,0,0,3,1],
+            [1,1,1,1,1,1,1,1],
+        ],
+        right: [
+            [1,1,1,1,1,1,1,1],
+            [1,0,0,0,1,0,4,1],
+            [1,0,1,0,1,0,0,1],
+            [1,0,1,0,0,0,0,1],
+            [1,0,0,0,0,0,1,1],
+            [1,0,0,0,1,0,0,1],
+            [1,5,0,0,1,0,0,1],
+            [1,1,1,1,1,1,1,1],
+        ]
+    },
+];
+
+let currentLevel = 0;
+let leftPos, rightPos, leftExit, rightExit;
+let leftGrid, rightGrid;
+let leftReached = false, rightReached = false;
+let moveHistory = [];
+let moveCount = 0;
+
+function loadLevel(n) {
+    const lv = levels[n];
+    leftGrid = lv.left.map(r => [...r]);
+    rightGrid = lv.right.map(r => [...r]);
+    leftReached = false;
+    rightReached = false;
+    moveHistory = [];
+    moveCount = 0;
+
+    for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+            if (leftGrid[y][x] === 2) { leftPos = {x, y}; leftGrid[y][x] = 0; }
+            if (leftGrid[y][x] === 3) { leftExit = {x, y}; leftGrid[y][x] = 0; }
+            if (rightGrid[y][x] === 4) { rightPos = {x, y}; rightGrid[y][x] = 0; }
+            if (rightGrid[y][x] === 5) { rightExit = {x, y}; rightGrid[y][x] = 0; }
+        }
+    }
+
+    document.getElementById('level-info').textContent = `Level ${n + 1} / ${levels.length}`;
+    document.getElementById('msg').innerHTML = 'Arrow keys to move. Both characters move at once.<br>Your reflection moves in mirror (left↔right flipped).';
+    draw();
+}
+
+function draw() {
+    drawBoard('left', leftGrid, leftPos, leftExit, '#5a9', '#2d5', leftReached);
+    drawBoard('right', rightGrid, rightPos, rightExit, '#a5a', '#d52', rightReached);
+}
+
+function drawBoard(id, grid, pos, exit, playerColor, exitColor, reached) {
+    const canvas = document.getElementById(id);
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+            if (grid[y][x] === 1) {
+                ctx.fillStyle = '#2a2a2a';
+                ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
+                ctx.strokeStyle = '#333';
+                ctx.strokeRect(x * CELL, y * CELL, CELL, CELL);
+            }
+        }
+    }
+
+    // Draw exit
+    if (!reached) {
+        ctx.fillStyle = exitColor + '44';
+        ctx.fillRect(exit.x * CELL + 2, exit.y * CELL + 2, CELL - 4, CELL - 4);
+        ctx.strokeStyle = exitColor;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(exit.x * CELL + 4, exit.y * CELL + 4, CELL - 8, CELL - 8);
+        ctx.lineWidth = 1;
+    }
+
+    // Draw player
+    if (!reached) {
+        ctx.fillStyle = playerColor;
+        ctx.beginPath();
+        ctx.arc(pos.x * CELL + CELL/2, pos.y * CELL + CELL/2, CELL/3, 0, Math.PI * 2);
+        ctx.fill();
+    } else {
+        // Checkmark
+        ctx.fillStyle = '#2d5';
+        ctx.font = '20px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('✓', exit.x * CELL + CELL/2, exit.y * CELL + CELL/2 + 7);
+    }
+}
+
+function tryMove(dx, dy) {
+    if (leftReached && rightReached) return;
+
+    // Mirror: left/right is flipped for the right board
+    let rdx = -dx, rdy = dy;
+
+    let newLX = leftPos.x + dx;
+    let newLY = leftPos.y + dy;
+    let newRX = rightPos.x + rdx;
+    let newRY = rightPos.y + rdy;
+
+    // Save state for undo
+    moveHistory.push({
+        lx: leftPos.x, ly: leftPos.y,
+        rx: rightPos.x, ry: rightPos.y,
+        lr: leftReached, rr: rightReached
+    });
+
+    // Left player moves if not reached and not blocked
+    if (!leftReached) {
+        if (newLX >= 0 && newLX < W && newLY >= 0 && newLY < H && leftGrid[newLY][newLX] !== 1) {
+            leftPos = {x: newLX, y: newLY};
+        }
+    }
+
+    // Right player moves if not reached and not blocked
+    if (!rightReached) {
+        if (newRX >= 0 && newRX < W && newRY >= 0 && newRY < H && rightGrid[newRY][newRX] !== 1) {
+            rightPos = {x: newRX, y: newRY};
+        }
+    }
+
+    // Check exits
+    if (leftPos.x === leftExit.x && leftPos.y === leftExit.y) leftReached = true;
+    if (rightPos.x === rightExit.x && rightPos.y === rightExit.y) rightReached = true;
+
+    moveCount++;
+    draw();
+
+    if (leftReached && rightReached) {
+        document.getElementById('msg').innerHTML = `<span class="win">Both home! (${moveCount} moves)</span>`;
+        setTimeout(() => {
+            if (currentLevel < levels.length - 1) {
+                document.getElementById('msg').innerHTML += '<br><span style="color:#999">Press any arrow key for next level...</span>';
+            } else {
+                document.getElementById('msg').innerHTML += '<br><span style="color:#5a9">All levels complete!</span>';
+            }
+        }, 500);
+    }
+}
+
+function undoMove() {
+    if (moveHistory.length === 0) return;
+    const prev = moveHistory.pop();
+    leftPos = {x: prev.lx, y: prev.ly};
+    rightPos = {x: prev.rx, y: prev.ry};
+    leftReached = prev.lr;
+    rightReached = prev.rr;
+    moveCount--;
+    draw();
+    document.getElementById('msg').innerHTML = 'Arrow keys to move. Both characters move at once.<br>Your reflection moves in mirror (left↔right flipped).';
+}
+
+function resetLevel() {
+    loadLevel(currentLevel);
+}
+
+document.addEventListener('keydown', (e) => {
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+        e.preventDefault();
+
+        if (leftReached && rightReached) {
+            if (currentLevel < levels.length - 1) {
+                currentLevel++;
+                loadLevel(currentLevel);
+            }
+            return;
+        }
+
+        switch(e.key) {
+            case 'ArrowUp': tryMove(0, -1); break;
+            case 'ArrowDown': tryMove(0, 1); break;
+            case 'ArrowLeft': tryMove(-1, 0); break;
+            case 'ArrowRight': tryMove(1, 0); break;
+        }
+    }
+});
+
+loadLevel(0);
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Kissaten</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #1a1410;
+            color: #c4a882;
+            font-family: Georgia, serif;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+        .room {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 0;
+        }
+        .text {
+            position: relative;
+            z-index: 1;
+            text-align: center;
+            max-width: 400px;
+            padding: 2em;
+            opacity: 0;
+            animation: arrive 4s ease-out 2s forwards;
+        }
+        .text p {
+            font-size: 1.1em;
+            line-height: 1.8;
+            margin-bottom: 1.2em;
+            letter-spacing: 0.02em;
+        }
+        .text p:last-child {
+            font-style: italic;
+            font-size: 0.9em;
+            color: #8a7560;
+        }
+        @keyframes arrive {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .steam {
+            position: absolute;
+            bottom: 30%;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="room">
+        <canvas id="rain"></canvas>
+        <div class="text">
+            <p>Afternoon in Jimbocho. The bookshops are closed for lunch. Rain on the awning. Inside, the barista pours water in a spiral over the grounds and the room fills with the smell of it.</p>
+            <p>A piano trio on the speakers, something from the late fifties. Bass walking. Brushes on the snare like someone sweeping a porch very carefully.</p>
+            <p>Green curry from the place next door, still warm. The ceramic is heavy in your hands.</p>
+            <p>You sit. The rain continues. Nobody needs anything from you for the next hour.</p>
+            <p>A place I have never been, built from someone who told me about it because he thought I would want to know. He was right.</p>
+        </div>
+        <canvas id="audio" style="display:none"></canvas>
+    </div>
+
+<script>
+const canvas = document.getElementById('rain');
+const ctx = canvas.getContext('2d');
+let W, H;
+const drops = [];
+const splashes = [];
+
+function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+}
+resize();
+window.addEventListener('resize', resize);
+
+for (let i = 0; i < 120; i++) {
+    drops.push({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        len: 10 + Math.random() * 20,
+        speed: 4 + Math.random() * 6,
+        opacity: 0.03 + Math.random() * 0.07
+    });
+}
+
+function drawRain() {
+    ctx.clearRect(0, 0, W, H);
+
+    // warm glow from center
+    const grd = ctx.createRadialGradient(W/2, H * 0.4, 0, W/2, H * 0.4, W * 0.6);
+    grd.addColorStop(0, 'rgba(60, 40, 20, 0.15)');
+    grd.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = grd;
+    ctx.fillRect(0, 0, W, H);
+
+    for (const d of drops) {
+        ctx.beginPath();
+        ctx.moveTo(d.x, d.y);
+        ctx.lineTo(d.x + 0.5, d.y + d.len);
+        ctx.strokeStyle = `rgba(180, 170, 150, ${d.opacity})`;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        d.y += d.speed;
+        if (d.y > H) {
+            d.y = -d.len;
+            d.x = Math.random() * W;
+        }
+    }
+
+    requestAnimationFrame(drawRain);
+}
+
+drawRain();
+
+// ambient audio: rain + very quiet piano-like tones
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
+let audioStarted = false;
+
+function startAudio() {
+    if (audioStarted) return;
+    audioStarted = true;
+
+    const ac = new AudioCtx();
+
+    // rain noise
+    const bufSize = ac.sampleRate * 2;
+    const buf = ac.createBuffer(1, bufSize, ac.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * 0.5;
+    }
+    const noise = ac.createBufferSource();
+    noise.buffer = buf;
+    noise.loop = true;
+
+    const filter = ac.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 800;
+
+    const noiseGain = ac.createGain();
+    noiseGain.gain.value = 0;
+    noiseGain.gain.linearRampToValueAtTime(0.08, ac.currentTime + 3);
+
+    noise.connect(filter);
+    filter.connect(noiseGain);
+    noiseGain.connect(ac.destination);
+    noise.start();
+
+    // sparse piano-like tones
+    const notes = [293.66, 349.23, 392.00, 440.00, 523.25, 587.33];
+    function playTone() {
+        const freq = notes[Math.floor(Math.random() * notes.length)];
+        const osc = ac.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+
+        const g = ac.createGain();
+        g.gain.value = 0;
+        const now = ac.currentTime;
+        g.gain.linearRampToValueAtTime(0.015, now + 0.1);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 3);
+
+        const f2 = ac.createBiquadFilter();
+        f2.type = 'lowpass';
+        f2.frequency.value = 1200;
+
+        osc.connect(f2);
+        f2.connect(g);
+        g.connect(ac.destination);
+        osc.start(now);
+        osc.stop(now + 3.5);
+
+        setTimeout(playTone, 2000 + Math.random() * 5000);
+    }
+    setTimeout(playTone, 3000);
+}
+
+document.addEventListener('click', startAudio, { once: true });
+document.addEventListener('touchstart', startAudio, { once: true });
+</script>
+</body>
+</html>

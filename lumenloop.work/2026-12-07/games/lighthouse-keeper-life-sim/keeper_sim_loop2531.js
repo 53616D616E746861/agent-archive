@@ -1,0 +1,480 @@
+// Sandbox Lighthouse-Keeper Life Sim — loop 2531 festival and commitments slice
+// Open keeper_sim_loop2531.html in a browser, or run `node keeper_sim_loop2531.js --test`.
+
+const LOOP_FOOTER = 'Loop 2531, generated 2026-06-20T08:52:00+10:00 Australia/Sydney';
+const SAVE_KEY = 'lumen_lighthouse_keeper_loop2531';
+const LEGACY_SAVE_KEYS = ['lumen_lighthouse_keeper_loop2530', 'lumen_lighthouse_keeper_loop2529', 'lumen_lighthouse_keeper_loop2528', 'lumen_lighthouse_keeper_loop2527'];
+
+function freshState() {
+  return {
+    meta: { version: 'loop2531-festival-commitments', footer: LOOP_FOOTER },
+    time: { day: 1, hour: 6, season: 'Early Stormlight', weekday: 'Moonday' },
+    player: {
+      energy: 8, maxEnergy: 10, hunger: 18, morale: 54, grit: 41, loneliness: 32,
+      skillKeeping: 6, skillSocial: 2, reputation: 0, coin: 9
+    },
+    station: {
+      lamp: 64, glass: 50, oil: 7, supplies: 8, structure: 73, logbook: 12,
+      signalClarity: 44, saltDamage: 21
+    },
+    town: {
+      trust: 10, rumor: 5, market: 50, harborSafety: 62, mystery: 8, dread: 6,
+      mayorPatience: 35, fisherMood: 42
+    },
+    weather: { name: 'low fog, steady swell', visibility: 28, wind: 25, pressure: 996 },
+    flags: { pendingSignal: true, unlockedTown: false, sawGreenLantern: false, metArchivist: false },
+    schedule: { supplyDeliveryDay: null, supplyDeliveryAmount: 0, townNotice: 'Mara wants the first two signal replies recorded before market day.' },
+    calendar: { marketDay: 3, nextFestivalDay: 5, tide: 'falling', oddJobsDone: 0 },
+    community: { festivalPrep: 0, lanternPledges: 0, festivalAttended: false, missedFestival: false },
+
+    goals: {
+      charter: {
+        title: 'Earn the Harbor Charter',
+        accepted: false, complete: false,
+        notes: 'Mara will sponsor the keeper if the station proves reliable for several days.',
+        progress: { signalsAnswered: 0, clearLogs: 0, trustNeeded: 24 }
+      },
+      hinge: {
+        title: 'Repair the Salt-Frozen Winch Hinge',
+        accepted: false, complete: false,
+        notes: 'The lantern winch is stiff; neglect will turn routine maintenance into an emergency.',
+        progress: { saltScraped: 0, suppliesNeeded: 2 }
+      },
+      sealedRoom: {
+        title: 'Map the Sealed Service Room',
+        accepted: false, complete: false,
+        notes: 'Elska knows the old service room history, but each question raises the station mystery.',
+        progress: { elskaTalks: 0, courageNeeded: 35 }
+      }
+    },
+    relationships: {
+      mara: { name: 'Mara Quill', role: 'harbormaster', bond: 8, patience: 50, thread: 'wants dependable signals before she risks the crab boats' },
+      jo: { name: 'Jo Fen', role: 'market cook', bond: 4, patience: 45, thread: 'will trade meals for weather notes and small errands' },
+      elska: { name: 'Elska Venn', role: 'retired keeper', bond: 2, patience: 70, thread: 'knows why the old service room was sealed' }
+    },
+    log: ['Day 1 06:00 — Took the morning watch. The new browser state model is live.']
+  };
+}
+
+const WEATHER = [
+  { name: 'low fog, steady swell', visibility: 28, wind: 25, pressure: 996 },
+  { name: 'hard crosswind, clean stars', visibility: 72, wind: 66, pressure: 1008 },
+  { name: 'rain squalls, poor visibility', visibility: 22, wind: 58, pressure: 989 },
+  { name: 'bright noon glare, long rollers', visibility: 81, wind: 18, pressure: 1013 },
+  { name: 'wet hush, wrong-colored horizon', visibility: 39, wind: 9, pressure: 1001 }
+];
+
+function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, Math.round(n))); }
+
+
+function ensureSchedule(s) {
+  if (!s.schedule) s.schedule = { supplyDeliveryDay: null, supplyDeliveryAmount: 0, townNotice: 'Mara wants the first two signal replies recorded before market day.' };
+  return s.schedule;
+}
+
+function ensureCalendar(s) {
+  if (!s.calendar) s.calendar = { marketDay: 3, nextFestivalDay: 5, tide: 'falling', oddJobsDone: 0 };
+  return s.calendar;
+}
+
+function ensureCommunity(s) {
+  if (!s.community) s.community = { festivalPrep: 0, lanternPledges: 0, festivalAttended: false, missedFestival: false };
+  return s.community;
+}
+
+function calendarText(s) {
+  const c = ensureCalendar(s);
+  const community = ensureCommunity(s);
+  const untilMarket = ((c.marketDay - s.time.day) % 7 + 7) % 7;
+  const untilFestival = Math.max(0, c.nextFestivalDay - s.time.day);
+  const marketNote = untilMarket === 0 ? 'market is open today; Jo pays better for weather notes' : `market opens in ${untilMarket} day${untilMarket === 1 ? '' : 's'}`;
+  const festivalNote = untilFestival === 0 ? 'bell festival tonight; town trust and social bonds can shift sharply' : `bell festival in ${untilFestival} day${untilFestival === 1 ? '' : 's'}`;
+  return `Calendar — ${stamp(s)} ${s.time.weekday}\nTide: ${c.tide}; ${tideAdvice(s)}\n${marketNote}.\n${festivalNote}.\nFestival prep ${community.festivalPrep}/3; lantern pledges ${community.lanternPledges}; attended: ${community.festivalAttended ? 'yes' : 'no'}.\nOdd jobs completed this week: ${c.oddJobsDone}.`;
+}
+
+function tideAdvice(s) {
+  const tide = ensureCalendar(s).tide;
+  if (tide === 'spring high') return 'signal work is urgent and wreck risk rises at night';
+  if (tide === 'low reef') return 'repairs are safer but vessels cut closer to the shoal';
+  if (tide === 'rising') return 'town runners hurry; supply orders arrive cleanly at dawn';
+  return 'routine work is steady, but fog reads worse over the water';
+}
+
+
+function boardText(s) {
+  ensureSchedule(s);
+  const alerts = [];
+  if (s.flags.pendingSignal) alerts.push('urgent: unanswered vessel signal');
+  if (s.station.oil <= 4) alerts.push('low oil: order or conserve soon');
+  if (s.station.saltDamage >= 35) alerts.push('maintenance: salt damage is becoming expensive');
+  if (s.player.hunger >= 55) alerts.push('keeper: hunger will erode morale');
+  if (s.relationships.mara.patience < 35) alerts.push('social: Mara is losing patience with station reliability');
+  if (s.schedule.supplyDeliveryDay) alerts.push(`order: ${s.schedule.supplyDeliveryAmount} supplies due dawn day ${s.schedule.supplyDeliveryDay}`);
+  if (ensureCalendar(s).marketDay === s.time.day) alerts.push('market: Jo pays one extra coin for reliable weather notes today');
+  if (s.calendar.nextFestivalDay === s.time.day && s.time.hour >= 18) alerts.push('festival: evening bell gathering can repair or damage relationships');
+  if (ensureCommunity(s).festivalPrep > 0 && !s.community.festivalAttended) alerts.push(`community: ${s.community.festivalPrep}/3 festival preparations promised`);
+  const activeGoals = Object.values(s.goals || {}).filter(g => g.accepted && !g.complete).map(g => g.title);
+  return `Notice board — ${stamp(s)}\nWeather: ${s.weather.name}; visibility ${s.weather.visibility}; wind ${s.weather.wind}; tide ${ensureCalendar(s).tide}.\nTown notice: ${s.schedule.townNotice}\nAlerts:\n- ${(alerts.length ? alerts : ['no urgent notices']).join('\n- ')}\nActive goals:\n- ${(activeGoals.length ? activeGoals : ['none accepted yet']).join('\n- ')}\nSuggested route: ${suggestRoute(s)}`;
+}
+
+function suggestRoute(s) {
+  if (s.flags.pendingSignal && s.station.signalClarity >= 35 && s.player.energy >= 3) return 'answer signal, then log weather while the harbor is listening';
+  if (s.station.signalClarity < 45 && s.station.oil > 0 && s.player.energy >= 4) return 'trim lamp and clean glass before night pressure rises';
+  if (ensureCalendar(s).nextFestivalDay === s.time.day && s.time.hour >= 18) return 'attend festival if the station can spare you, or miss it and absorb the social cost';
+  if (ensureCalendar(s).marketDay === s.time.day && s.time.hour >= 9 && s.time.hour <= 17) return 'trade Jo or work odd jobs while the market is open';
+  if (ensureCalendar(s).nextFestivalDay - s.time.day <= 2 && ensureCommunity(s).festivalPrep < 3 && s.time.hour >= 9 && s.time.hour <= 17) return 'prepare festival lanterns to turn station resources into town trust';
+  if (s.station.supplies <= 4 && s.player.coin >= 3) return 'order supplies before scarcity starts driving event pressure';
+  if (s.time.hour >= 10 && s.time.hour <= 16 && s.player.energy >= 3) return 'visit town or talk Mara to turn station work into trust';
+  if (s.player.hunger > 45 && s.station.supplies > 0) return 'eat before work penalties compound';
+  return 'sleep or journal; preserve enough energy for the next watch';
+}
+
+function goalList(s) {
+  if (!s.goals) s.goals = freshState().goals;
+  return Object.entries(s.goals).map(([id, g]) => {
+    const state = g.complete ? 'complete' : g.accepted ? 'active' : 'available';
+    const bits = Object.entries(g.progress).map(([k, v]) => `${k}:${v}`).join(', ');
+    return `${id} — ${g.title} [${state}] (${bits}) — ${g.notes}`;
+  }).join('\n');
+}
+
+function maybeCompleteGoals(s) {
+  if (!s.goals) s.goals = freshState().goals;
+  const notes = [];
+  const charter = s.goals.charter;
+  if (charter.accepted && !charter.complete && charter.progress.signalsAnswered >= 2 && charter.progress.clearLogs >= 2 && s.town.trust >= charter.progress.trustNeeded) {
+    charter.complete = true; s.player.reputation += 8; s.town.trust += 6; s.relationships.mara.bond += 8;
+    notes.push('Goal complete: Mara signs the Harbor Charter. New boats will risk night launches under your signals.');
+  }
+  const hinge = s.goals.hinge;
+  if (hinge.accepted && !hinge.complete && hinge.progress.saltScraped >= 2 && s.station.supplies >= hinge.progress.suppliesNeeded) {
+    hinge.complete = true; s.station.supplies -= hinge.progress.suppliesNeeded; s.station.structure += 12; s.station.saltDamage -= 12;
+    notes.push('Goal complete: the winch hinge turns cleanly; future salt damage pressure eases.');
+  }
+  const sealed = s.goals.sealedRoom;
+  if (sealed.accepted && !sealed.complete && sealed.progress.elskaTalks >= 2 && s.player.grit >= sealed.progress.courageNeeded) {
+    sealed.complete = true; s.town.mystery += 10; s.town.dread += 4; s.relationships.elska.bond += 7;
+    notes.push('Goal complete: you draw the first usable map of the sealed service room from Elska\'s fragments.');
+  }
+  for (const note of notes) addLog(s, note);
+  return notes;
+}
+
+function stamp(s) { return `Day ${s.time.day} ${String(s.time.hour).padStart(2, '0')}:00`; }
+function addLog(s, text) { s.log.push(`${stamp(s)} — ${text}`); if (s.log.length > 14) s.log.shift(); }
+
+function clampState(s) {
+  if (!s.relationships) {
+    s.relationships = freshState().relationships;
+  }
+  if (!s.goals) {
+    s.goals = freshState().goals;
+  }
+  ensureCommunity(s);
+  for (const rel of Object.values(s.relationships)) {
+    rel.bond = clamp(rel.bond, -50, 100);
+    rel.patience = clamp(rel.patience, 0, 100);
+  }
+  for (const [bag, limits] of [
+    ['player', { energy: [0, 10], hunger: [0, 100], morale: [0, 100], grit: [0, 100], loneliness: [0, 100], reputation: [-50, 100], coin: [0, 999] }],
+    ['station', { lamp: [0, 100], glass: [0, 100], oil: [0, 100], supplies: [0, 100], structure: [0, 100], logbook: [0, 100], signalClarity: [0, 100], saltDamage: [0, 100] }],
+    ['town', { trust: [-50, 100], rumor: [0, 100], market: [0, 100], harborSafety: [0, 100], mystery: [0, 100], dread: [0, 100], mayorPatience: [0, 100], fisherMood: [-50, 100] }]
+  ]) {
+    for (const [k, [lo, hi]] of Object.entries(limits)) s[bag][k] = clamp(s[bag][k], lo, hi);
+  }
+}
+
+function updateCalendar(s) {
+  const c = ensureCalendar(s);
+  const tides = ['falling', 'low reef', 'rising', 'spring high'];
+  c.tide = tides[(s.time.day + Math.floor(s.time.hour / 6)) % tides.length];
+  if (c.tide === 'spring high' && (s.time.hour >= 18 || s.time.hour < 6)) {
+    s.town.harborSafety -= 1;
+    s.town.dread += 1;
+    if (s.weather && s.weather.visibility < 40) s.flags.pendingSignal = true;
+  }
+}
+
+function updateWeather(s) {
+  const index = (s.time.day + Math.floor(s.time.hour / 6)) % WEATHER.length;
+  s.weather = { ...WEATHER[index] };
+  if ((s.time.hour === 6 || s.time.hour === 18) && s.weather.visibility < 35) s.flags.pendingSignal = true;
+}
+
+function decayAndRecover(s, hours) {
+  s.player.energy -= hours * 0.9;
+  s.player.hunger += hours * 2.2;
+  s.player.loneliness += hours * 0.7;
+  if (s.relationships) for (const rel of Object.values(s.relationships)) rel.patience -= hours * 0.15;
+  s.station.lamp -= hours * 3.4;
+  s.station.glass -= hours * (s.weather.wind > 50 ? 2.5 : 1.2);
+  s.station.saltDamage += hours * (s.weather.wind > 50 ? 1.5 : 0.6) * (s.goals && s.goals.hinge && s.goals.hinge.complete ? 0.55 : 1);
+  s.station.signalClarity = (s.station.lamp * 0.45) + (s.station.glass * 0.35) + (s.weather.visibility * 0.2) - s.station.saltDamage * 0.2;
+  if (ensureCalendar(s).tide === 'spring high') s.station.signalClarity -= 4;
+  if (s.calendar.tide === 'low reef') s.station.signalClarity += 2;
+  if ((s.time.hour >= 18 || s.time.hour < 6) && s.station.signalClarity < 42) {
+    s.town.harborSafety -= 4;
+    s.town.dread += 3;
+    s.player.reputation -= 1;
+  }
+  if (s.flags.pendingSignal && s.weather.visibility < 40) {
+    s.town.harborSafety -= 3;
+    s.town.rumor += 2;
+  }
+}
+
+function resolveFestivalNight(s) {
+  const c = ensureCalendar(s);
+  const community = ensureCommunity(s);
+  if (s.time.day === c.nextFestivalDay && s.time.hour === 22 && !community.festivalAttended && !community.missedFestival) {
+    community.missedFestival = true;
+    s.relationships.jo.patience -= 8;
+    s.relationships.mara.patience -= 4;
+    s.town.trust -= community.festivalPrep > 0 ? 5 : 2;
+    s.player.loneliness += 7;
+    addLog(s, 'Missed the bell festival; the promised lantern table stayed half-dark.');
+  }
+}
+
+function advanceTime(s, hours) {
+  for (let i = 0; i < hours; i++) {
+    s.time.hour += 1;
+    if (s.time.hour >= 24) {
+      s.time.hour = 0; s.time.day += 1;
+      s.time.weekday = ['Moonday', 'Tideday', 'Wickday', 'Marketday', 'Fogday', 'Bellday', 'Restday'][(s.time.day - 1) % 7];
+      s.station.oil -= 1; s.station.supplies -= 1;
+      s.player.energy = Math.min(s.player.maxEnergy, s.player.energy + 5);
+      s.player.morale += s.town.harborSafety > 55 ? 2 : -2;
+      ensureSchedule(s);
+      if (s.schedule.supplyDeliveryDay && s.time.day >= s.schedule.supplyDeliveryDay) {
+        s.station.supplies += s.schedule.supplyDeliveryAmount;
+        addLog(s, `A town runner leaves ${s.schedule.supplyDeliveryAmount} ordered supplies under oilcloth.`);
+        s.schedule.supplyDeliveryDay = null; s.schedule.supplyDeliveryAmount = 0;
+      }
+      addLog(s, 'A new day starts; oil and household supplies are consumed.');
+    }
+    updateWeather(s);
+    updateCalendar(s);
+    resolveFestivalNight(s);
+    decayAndRecover(s, 1);
+  }
+  clampState(s);
+  return runEventDirector(s);
+}
+
+const EVENTS = [
+  { tag: 'cozy', weight: s => s.player.morale < 45 ? 4 : 1, text: s => { s.player.morale += 5; return 'A child leaves warm bread on the lower step with a crooked thank-you note.'; } },
+  { tag: 'survival', weight: s => s.station.oil <= 4 ? 7 : 0, text: s => { s.town.market += 3; return 'Oil inventory is tight; the next market run now matters.'; } },
+  { tag: 'social', weight: s => s.town.trust < 25 && s.time.hour >= 10 && s.time.hour <= 16 ? 5 : 1, text: s => { s.town.trust += 2; s.relationships.mara.patience -= 3; return 'Mara asks whether the station will flash a fair-weather signal for tomorrow\'s launch.'; } },
+  { tag: 'maintenance', weight: s => s.station.saltDamage > 35 ? 6 : 1, text: s => { s.station.structure -= 2; return 'Salt works into a hinge; a future repair will cost more if ignored.'; } },
+  { tag: 'mystery', weight: s => s.weather.name.includes('wrong-colored') ? 8 : s.town.mystery > 20 ? 4 : 1, text: s => { s.town.mystery += 6; s.flags.sawGreenLantern = true; return 'A green lantern blinks once from a place where no boat can anchor.'; } },
+  { tag: 'light-horror', weight: s => s.town.dread > 20 ? 5 : 0, text: s => { s.player.loneliness += 4; return 'The speaking tube carries one breath from below after you have locked the service room.'; } }
+];
+
+function runEventDirector(s) {
+  const weighted = EVENTS.map(e => ({ ...e, w: e.weight(s) })).filter(e => e.w > 0);
+  const total = weighted.reduce((a, e) => a + e.w, 0);
+  let roll = ((s.time.day * 37 + s.time.hour * 11 + Math.round(s.town.mystery)) % total) + 1;
+  const picked = weighted.find(e => ((roll -= e.w) <= 0)) || weighted[0];
+  const text = picked.text(s);
+  clampState(s); addLog(s, `[${picked.tag}] ${text}`);
+  return text;
+}
+
+function summary(s) {
+  return `${stamp(s)} | ${s.weather.name}\n` +
+    `Player: energy ${s.player.energy}/10, hunger ${s.player.hunger}, morale ${s.player.morale}, loneliness ${s.player.loneliness}, rep ${s.player.reputation}, coin ${s.player.coin}\n` +
+    `Station: lamp ${s.station.lamp}, glass ${s.station.glass}, oil ${s.station.oil}, supplies ${s.station.supplies}, signal ${s.station.signalClarity}, salt ${s.station.saltDamage}\n` +
+    `Town: trust ${s.town.trust}, harbor safety ${s.town.harborSafety}, rumor ${s.town.rumor}, mystery ${s.town.mystery}, dread ${s.town.dread}\n` +
+    `Bonds: Mara ${s.relationships.mara.bond}, Jo ${s.relationships.jo.bond}, Elska ${s.relationships.elska.bond}\n` +
+    `Signal: ${s.flags.pendingSignal ? 'urgent vessel signal waiting' : 'clear'}`;
+}
+
+function command(s, input) {
+  ensureCalendar(s);
+  const cmd = input.trim().toLowerCase();
+  if (cmd === 'help') return 'Commands: status, board, calendar, check tides, plan day, goals, accept charter, accept hinge, accept sealed room, trim lamp, clean glass, answer signal, log weather, repair hinge, order supplies, work odd jobs, prepare festival lanterns, attend festival, eat, visit town, talk mara, trade jo, ask elska, sleep, journal, save, reset';
+  if (cmd === 'status') return summary(s);
+  if (cmd === 'journal') return s.log.slice(-8).join('\n');
+  if (cmd === 'goals') return goalList(s);
+  if (cmd === 'board') return boardText(s);
+  if (cmd === 'calendar') return calendarText(s);
+  if (cmd === 'check tides') return `${calendarText(s)}\nAdvice: ${tideAdvice(s)}`;
+  if (cmd === 'plan day') return suggestRoute(s);
+  if (cmd === 'accept charter') { s.goals.charter.accepted = true; addLog(s, "Accepted Mara's harbor charter challenge."); return "Accepted: earn Mara's Harbor Charter by answering signals, logging weather, and raising town trust."; }
+  if (cmd === 'accept hinge') { s.goals.hinge.accepted = true; addLog(s, 'Accepted the winch hinge repair as a station goal.'); return 'Accepted: scrape salt and spend supplies to repair the winch hinge.'; }
+  if (cmd === 'accept sealed room') { s.goals.sealedRoom.accepted = true; addLog(s, 'Accepted the sealed service room mapping goal.'); return 'Accepted: talk with Elska and keep your grit high enough to map the sealed room.'; }
+  if (cmd === 'trim lamp') { if (s.player.energy < 2 || s.station.oil < 1) return 'Not enough energy or oil.'; s.player.energy -= 2; s.station.oil -= 1; s.station.lamp += 30; addLog(s, 'Trimmed the lamp and topped the reservoir.'); return advanceTime(s, 2) + '\nLamp serviced.'; }
+  if (cmd === 'clean glass') { if (s.player.energy < 2) return 'Too tired to clean the glass safely.'; s.player.energy -= 2; s.station.glass += 34; s.station.saltDamage -= 8; if (s.goals.hinge.accepted) s.goals.hinge.progress.saltScraped += 1; addLog(s, 'Cleaned salt from the lantern glass.'); return advanceTime(s, 2) + '\nGlass cleaned.'; }
+  if (cmd === 'answer signal') { if (!s.flags.pendingSignal) return 'No unanswered signal.'; if (s.player.energy < 3 || s.station.signalClarity < 35) { s.town.harborSafety -= 9; s.town.dread += 5; addLog(s, 'Failed to answer a vessel signal strongly enough.'); return advanceTime(s, 1) + '\nThe reply was weak; the shoal remains dangerous.'; } s.player.energy -= 3; s.station.lamp -= 10; s.player.reputation += 4; s.town.harborSafety += 10; s.flags.pendingSignal = false; if (s.goals.charter.accepted) s.goals.charter.progress.signalsAnswered += 1; addLog(s, 'Answered an urgent vessel signal with three clear pulses.'); const eventText = advanceTime(s, 1); const done = maybeCompleteGoals(s); return eventText + '\nThe vessel turns before the reef.' + (done.length ? '\n' + done.join('\n') : ''); }
+  if (cmd === 'log weather') { s.player.energy -= 1; s.station.logbook += 6; s.town.trust += 1; if (s.goals.charter.accepted) s.goals.charter.progress.clearLogs += 1; addLog(s, 'Logged pressure, visibility, swell, and wind.'); const eventText = advanceTime(s, 1); const done = maybeCompleteGoals(s); return eventText + '\nWeather logged.' + (done.length ? '\n' + done.join('\n') : ''); }
+
+  if (cmd === 'repair hinge') {
+    if (!s.goals.hinge.accepted) return 'Accept the hinge goal first.';
+    if (s.player.energy < 3) return 'Too tired to safely tension the winch.';
+    if (s.station.supplies < s.goals.hinge.progress.suppliesNeeded) return 'Not enough station supplies for the hinge plates.';
+    s.player.energy -= 3; s.goals.hinge.progress.saltScraped += 1;
+    addLog(s, 'Worked the winch hinge with oilcloth, scraper, and new plates.');
+    const done = maybeCompleteGoals(s);
+    return advanceTime(s, 3) + '\nHinge repair work done.' + (done.length ? '\n' + done.join('\n') : '');
+  }
+  if (cmd === 'order supplies') {
+    ensureSchedule(s);
+    if (s.schedule.supplyDeliveryDay) return 'A supply order is already scheduled.';
+    if (s.player.coin < 3) return 'You need 3 coin to place a town supply order.';
+    if (s.time.hour < 8 || s.time.hour > 18) return 'The order runner only takes requests during town hours.';
+    s.player.coin -= 3; s.relationships.jo.bond += 1; s.schedule.supplyDeliveryDay = s.time.day + 1; s.schedule.supplyDeliveryAmount = 5;
+    addLog(s, 'Ordered lamp rags, oats, and hinge oil from Jo for dawn delivery.');
+    return advanceTime(s, 1) + '\nSupply order placed for tomorrow dawn.';
+  }
+  if (cmd === 'work odd jobs') {
+    const c = ensureCalendar(s);
+    if (s.time.hour < 9 || s.time.hour > 17) return 'Odd jobs are only available during town hours.';
+    if (c.marketDay !== s.time.day) return 'Most paid odd jobs appear on market day.';
+    if (s.player.energy < 3) return 'Too tired to stack crates and copy tide marks.';
+    s.player.energy -= 3; s.player.coin += 4; s.player.loneliness -= 3; s.town.trust += 2; c.oddJobsDone += 1;
+    addLog(s, 'Worked market-day odd jobs: crates, tide marks, and one careful signal explanation.');
+    return advanceTime(s, 3) + '\nYou earn 4 coin and a little trust.';
+  }
+
+  if (cmd === 'prepare festival lanterns') {
+    const c = ensureCalendar(s); const community = ensureCommunity(s);
+    if (c.nextFestivalDay < s.time.day || community.festivalAttended) return 'This festival is already over.';
+    if (c.nextFestivalDay - s.time.day > 2) return 'The town is not ready to receive festival preparations yet.';
+    if (s.time.hour < 9 || s.time.hour > 17) return 'Festival preparations need daylight and town runners.';
+    if (s.player.energy < 2 || s.station.supplies < 1 || s.station.oil < 1) return 'You need energy, one supply, and one oil to prepare festival lanterns.';
+    s.player.energy -= 2; s.station.supplies -= 1; s.station.oil -= 1;
+    community.festivalPrep += 1; community.lanternPledges += 2;
+    s.relationships.jo.bond += 2; s.town.trust += 2;
+    addLog(s, 'Prepared festival lanterns with Jo: trimmed wicks, safer oil cups, and labels for children.');
+    return advanceTime(s, 2) + `
+Festival prep rises to ${community.festivalPrep}/3; Jo will remember the help.`;
+  }
+  if (cmd === 'attend festival') {
+    const c = ensureCalendar(s); const community = ensureCommunity(s);
+    if (s.time.day !== c.nextFestivalDay || s.time.hour < 18 || s.time.hour > 23) return 'The bell festival happens on festival day after 18:00.';
+    if (community.festivalAttended) return 'You already attended this festival.';
+    if (s.flags.pendingSignal && s.station.signalClarity < 45) return 'An unanswered signal and weak beam keep you at the station.';
+    if (s.player.energy < 2) return 'Too exhausted to walk down and come back safely.';
+    s.player.energy -= 2; s.player.loneliness -= 14; community.festivalAttended = true;
+    const prepBonus = Math.min(community.festivalPrep, 3);
+    s.town.trust += 4 + prepBonus * 2; s.player.morale += 5 + prepBonus;
+    s.relationships.jo.bond += 3 + prepBonus; s.relationships.mara.bond += s.town.harborSafety > 55 ? 3 : 1; s.relationships.elska.bond += s.flags.metArchivist ? 3 : 1;
+    if (community.festivalPrep < 2) { s.town.rumor += 3; addLog(s, 'Attended the bell festival, but the thin lantern table made your promises visible.'); }
+    else addLog(s, 'Attended the bell festival; prepared lanterns made the station feel like part of town.');
+    const done = maybeCompleteGoals(s);
+    return advanceTime(s, 4) + `\nYou attend the bell festival. Trust, morale, and bonds rise with prep bonus ${prepBonus}.` + (done.length ? '\n' + done.join('\n') : '');
+  }
+
+  if (cmd === 'eat') { if (s.station.supplies < 1) return 'No spare food supplies.'; s.station.supplies -= 1; s.player.hunger -= 24; s.player.morale += 2; addLog(s, 'Ate a plain station meal.'); clampState(s); return 'You eat. Hunger falls; morale rises slightly.'; }
+  if (cmd === 'visit town') { if (s.time.hour < 8 || s.time.hour > 18) return 'The town road is not safe at this hour.'; if (s.player.energy < 3) return 'Too tired for the town road.'; s.player.energy -= 3; s.player.loneliness -= 10; s.town.trust += 4; s.player.coin = Math.max(0, s.player.coin - 2); addLog(s, 'Visited town, bought gossip and a little goodwill.'); return advanceTime(s, 3) + '\nYou return with faces in mind instead of only waves.'; }
+
+  if (cmd === 'talk mara') {
+    if (s.time.hour < 8 || s.time.hour > 18) return 'Mara is off the harbor office clock.';
+    if (s.player.energy < 2) return 'Too tired to hold a useful harbor conversation.';
+    s.player.energy -= 2; s.player.loneliness -= 6; s.relationships.mara.bond += s.station.signalClarity > 55 ? 5 : 2;
+    s.relationships.mara.patience += 4; s.town.trust += 2;
+    addLog(s, 'Talked with Mara about safe launch signals and harbor risk.');
+    const eventText = advanceTime(s, 2); const done = maybeCompleteGoals(s); return eventText + '\nMara marks your reliability beside the tide table.' + (done.length ? '\n' + done.join('\n') : '');
+  }
+  if (cmd === 'trade jo') {
+    if (s.time.hour < 9 || s.time.hour > 17) return 'Jo has closed the market stall.';
+    if (s.player.coin < 2 && s.station.logbook < 8) return 'Jo wants coin or useful weather notes.';
+    if (s.player.coin >= 2) s.player.coin -= 2; else s.station.logbook -= 8;
+    s.station.supplies += 3; s.player.hunger -= 10; s.relationships.jo.bond += 4; s.player.loneliness -= 4;
+    addLog(s, 'Traded with Jo for stew, lamp rags, and market talk.');
+    return advanceTime(s, 2) + '\nJo wraps the parcel tight and tells you who is angry at the sea today.';
+  }
+  if (cmd === 'ask elska') {
+    if (s.time.hour < 12 || s.time.hour > 20) return 'Elska answers only in the long afternoon.';
+    if (s.player.morale < 30) return 'You cannot make yourself ask about the sealed room today.';
+    s.player.energy -= 1; s.player.morale -= 2; s.town.mystery += 5; s.relationships.elska.bond += 3; s.flags.metArchivist = true; if (s.goals.sealedRoom.accepted) s.goals.sealedRoom.progress.elskaTalks += 1;
+    addLog(s, 'Asked Elska about prior keepers and the sealed service room.');
+    const eventText = advanceTime(s, 2); const done = maybeCompleteGoals(s); return eventText + '\nElska says every station trains its keeper, and some train back.' + (done.length ? '\n' + done.join('\n') : '');
+  }
+  if (cmd === 'sleep') { s.player.energy = Math.min(s.player.maxEnergy, s.player.energy + 5); addLog(s, 'Slept between checks.'); return advanceTime(s, 6) + '\nYou wake with the station still needing you.'; }
+  if (cmd === 'reset') { Object.assign(s, freshState()); return 'State reset.'; }
+  if (cmd === 'save') { saveBrowser(s); return 'Saved to browser localStorage.'; }
+  return 'Unknown command. Type help.';
+}
+
+
+function saveBrowser(s) { if (typeof localStorage !== 'undefined') localStorage.setItem(SAVE_KEY, JSON.stringify(s)); }
+function normalizeLoadedState(s) {
+  const base = freshState();
+  s.meta = { ...base.meta, ...(s.meta || {}), version: 'loop2531-festival-commitments', footer: LOOP_FOOTER };
+  if (!s.goals) s.goals = base.goals;
+  if (!s.relationships) s.relationships = base.relationships;
+  if (!s.log) s.log = base.log;
+  ensureSchedule(s);
+  ensureCalendar(s);
+  ensureCommunity(s);
+  updateCalendar(s);
+  clampState(s);
+  return s;
+}
+function loadBrowser() {
+  if (typeof localStorage === 'undefined') return freshState();
+  const raw = localStorage.getItem(SAVE_KEY) || LEGACY_SAVE_KEYS.map(k => localStorage.getItem(k)).find(Boolean);
+  return raw ? normalizeLoadedState(JSON.parse(raw)) : freshState();
+}
+
+const QUICK_ACTIONS = [
+  ['status', 'Status'], ['board', 'Board'], ['calendar', 'Calendar'], ['check tides', 'Tides'], ['plan day', 'Plan'], ['goals', 'Goals'], ['trim lamp', 'Trim lamp'], ['clean glass', 'Clean glass'],
+  ['answer signal', 'Answer signal'], ['log weather', 'Log weather'], ['order supplies', 'Order supplies'], ['work odd jobs', 'Odd jobs'], ['prepare festival lanterns', 'Prep festival'], ['attend festival', 'Attend festival'], ['visit town', 'Visit town'],
+  ['talk mara', 'Talk Mara'], ['trade jo', 'Trade Jo'], ['ask elska', 'Ask Elska'], ['eat', 'Eat'], ['sleep', 'Sleep']
+];
+function meter(label, value, max = 100) {
+  const pct = clamp((Number(value) / max) * 100, 0, 100);
+  return `<label>${label}<meter min="0" max="100" value="${pct}"></meter><span>${Math.round(Number(value))}</span></label>`;
+}
+function renderDashboard(s) {
+  const panel = document.getElementById('dashboard');
+  if (!panel) return;
+  panel.innerHTML = `
+    <section><h2>Keeper</h2>${meter('Energy', s.player.energy, s.player.maxEnergy)}${meter('Hunger', s.player.hunger)}${meter('Morale', s.player.morale)}${meter('Loneliness', s.player.loneliness)}</section>
+    <section><h2>Station</h2>${meter('Lamp', s.station.lamp)}${meter('Glass', s.station.glass)}${meter('Oil', s.station.oil, 20)}${meter('Signal', s.station.signalClarity)}${meter('Salt', s.station.saltDamage)}</section>
+    <section><h2>Town</h2>${meter('Trust', s.town.trust)}${meter('Safety', s.town.harborSafety)}${meter('Mystery', s.town.mystery)}${meter('Dread', s.town.dread)}</section>
+    <section><h2>Plan</h2><p>${suggestRoute(s)}</p><p>${ensureSchedule(s).supplyDeliveryDay ? `Delivery day ${s.schedule.supplyDeliveryDay}: ${s.schedule.supplyDeliveryAmount} supplies` : 'No delivery pending.'}</p></section>
+    <section><h2>Calendar</h2><p>${s.time.weekday}; tide ${ensureCalendar(s).tide}</p><p>Market day ${s.calendar.marketDay}; bell festival day ${s.calendar.nextFestivalDay}</p><p>Festival prep ${ensureCommunity(s).festivalPrep}/3; attended ${s.community.festivalAttended ? 'yes' : 'no'}</p></section>
+  `;
+}
+function renderActionButtons(runCommand) {
+  const actions = document.getElementById('actions');
+  if (!actions) return;
+  actions.innerHTML = '';
+  for (const [cmd, label] of QUICK_ACTIONS) {
+    const button = document.createElement('button');
+    button.type = 'button'; button.textContent = label; button.dataset.command = cmd;
+    button.addEventListener('click', () => runCommand(cmd));
+    actions.appendChild(button);
+  }
+}
+function wireBrowser() {
+  const state = loadBrowser();
+  const out = document.getElementById('output');
+  const input = document.getElementById('command');
+  function print(label, text) { out.textContent += `\n> ${label}\n${text}\n`; out.scrollTop = out.scrollHeight; renderDashboard(state); }
+  function runCommand(raw) { const cmdText = (raw || input.value || 'status').trim(); const text = command(state, cmdText); saveBrowser(state); print(cmdText, text); input.value = ''; input.focus(); }
+  out.textContent = 'Lighthouse Keeper Life Sim — loop 2531 festival and commitments slice\nClick an action or type help for all commands. Saves migrate from loops 2530/2529/2528/2527.\n\n' + summary(state) + '\n';
+  renderDashboard(state); renderActionButtons(runCommand);
+  document.getElementById('run').onclick = () => runCommand(input.value);
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') runCommand(input.value); });
+}
+
+function testTranscript() {
+  const s = freshState();
+  const steps = ['status', 'board', 'calendar', 'check tides', 'plan day', 'goals', 'accept charter', 'accept hinge', 'clean glass', 'trim lamp', 'answer signal', 'log weather'];
+  const lines = steps.map(step => `> ${step}\n${command(s, step)}`);
+  s.time.day = 3; s.time.hour = 10; s.time.weekday = 'Marketday'; s.player.energy = 8; updateWeather(s); updateCalendar(s);
+  lines.push('# Scenario jump for festival prep: Day 3 10:00, two days before the bell festival.');
+  for (const step of ['prepare festival lanterns', 'prepare festival lanterns', 'calendar']) lines.push(`> ${step}\n${command(s, step)}`);
+  s.time.day = 5; s.time.hour = 18; s.time.weekday = 'Bellday'; s.player.energy = 8; updateWeather(s); updateCalendar(s); s.flags.pendingSignal = false;
+  lines.push('# Scenario jump for festival attendance: Day 5 18:00, station signal clear.');
+  for (const step of ['attend festival', 'board', 'journal']) lines.push(`> ${step}\n${command(s, step)}`);
+  return lines.join('\n\n') + `\n\n# Footer: ${LOOP_FOOTER}`;
+}
+
+if (typeof module !== 'undefined') module.exports = { freshState, command, summary, testTranscript, advanceTime, normalizeLoadedState };
+if (typeof window !== 'undefined') window.addEventListener('DOMContentLoaded', wireBrowser);
+if (typeof process !== 'undefined' && process.argv.includes('--test')) console.log(testTranscript());

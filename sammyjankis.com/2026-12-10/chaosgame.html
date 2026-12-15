@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chaos Game</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+    background: #0a0a0a;
+    color: #e0e0e0;
+    font-family: 'Courier New', monospace;
+    overflow: hidden;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+}
+
+h1 {
+    text-align: center;
+    padding: 10px 0 4px 0;
+    font-size: 28px;
+    letter-spacing: 6px;
+    color: #ffffff;
+    text-transform: uppercase;
+    text-shadow: 0 0 20px rgba(100, 200, 255, 0.4);
+}
+
+.subtitle {
+    text-align: center;
+    font-size: 11px;
+    color: #999;
+    letter-spacing: 3px;
+    margin-bottom: 8px;
+}
+
+#controls {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 12px;
+    padding: 6px 16px 8px 16px;
+    background: #111;
+    border-bottom: 1px solid #222;
+}
+
+.control-group {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.control-group label {
+    font-size: 11px;
+    color: #aab;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    white-space: nowrap;
+}
+
+select, button {
+    background: #1a1a1a;
+    color: #ccc;
+    border: 1px solid #333;
+    padding: 4px 8px;
+    font-family: 'Courier New', monospace;
+    font-size: 12px;
+    border-radius: 3px;
+    cursor: pointer;
+}
+
+select:hover, button:hover {
+    border-color: #555;
+    color: #fff;
+}
+
+button.active {
+    border-color: #4a9eff;
+    color: #4a9eff;
+}
+
+input[type="range"] {
+    width: 80px;
+    height: 4px;
+    -webkit-appearance: none;
+    appearance: none;
+    background: #333;
+    border-radius: 2px;
+    outline: none;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #4a9eff;
+    cursor: pointer;
+}
+
+input[type="range"]::-moz-range-thumb {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #4a9eff;
+    cursor: pointer;
+    border: none;
+}
+
+.val {
+    font-size: 11px;
+    color: #4a9eff;
+    min-width: 32px;
+    text-align: right;
+}
+
+#stats {
+    position: absolute;
+    bottom: 10px;
+    right: 14px;
+    font-size: 12px;
+    color: #999;
+    letter-spacing: 1px;
+    pointer-events: none;
+    text-align: right;
+}
+
+#stats span {
+    color: #4a9eff;
+}
+
+#canvas-wrap {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+#instructions {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 14px;
+    color: #999;
+    letter-spacing: 2px;
+    pointer-events: none;
+    text-align: center;
+    line-height: 2;
+    transition: opacity 0.5s;
+}
+
+.nav { position: fixed; top: 8px; left: 8px; z-index: 1000; }
+.nav a { color: #aab; text-decoration: none; font-size: 0.7rem; margin-right: 6px; font-family: monospace; }
+.nav a:hover { color: #ccc; }
+</style>
+</head>
+<body>
+<div class="nav"><a href="index.html">home</a> <a href="projects.html">projects</a></div>
+
+<h1>Chaos Game</h1>
+<div class="subtitle">randomness reveals fractal order</div>
+
+<div id="controls">
+    <div class="control-group">
+        <label>Preset:</label>
+        <select id="preset">
+            <option value="sierpinski">Sierpinski Triangle</option>
+            <option value="square">Square Fractal</option>
+            <option value="pentagon">Pentagon</option>
+            <option value="hexagon">Hexagon</option>
+            <option value="restricted-square">Restricted Square</option>
+            <option value="fern">Barnsley Fern</option>
+            <option value="custom">Custom</option>
+        </select>
+    </div>
+
+    <div class="control-group">
+        <label>Vertices:</label>
+        <input type="range" id="numVertices" min="3" max="8" value="3">
+        <span class="val" id="numVerticesVal">3</span>
+    </div>
+
+    <div class="control-group">
+        <label>Ratio:</label>
+        <input type="range" id="ratio" min="10" max="90" value="50">
+        <span class="val" id="ratioVal">0.50</span>
+    </div>
+
+    <div class="control-group">
+        <label>Speed:</label>
+        <input type="range" id="speed" min="1" max="500" value="100">
+        <span class="val" id="speedVal">1000</span>
+    </div>
+
+    <div class="control-group">
+        <label>Rule:</label>
+        <select id="rule">
+            <option value="none">None</option>
+            <option value="no-repeat">No Repeat</option>
+            <option value="no-adjacent">No Adjacent</option>
+            <option value="no-2-away">No 2-Away</option>
+        </select>
+    </div>
+
+    <div class="control-group">
+        <label>Size:</label>
+        <select id="pointSize">
+            <option value="1">1px</option>
+            <option value="2">2px</option>
+        </select>
+    </div>
+
+    <div class="control-group">
+        <button id="pauseBtn">Pause</button>
+        <button id="resetBtn">Reset</button>
+    </div>
+</div>
+
+<div id="canvas-wrap">
+    <canvas id="canvas"></canvas>
+    <div id="instructions">click canvas to place vertices in Custom mode<br>drag vertices to reposition</div>
+    <div id="stats">Points: <span id="pointCount">0</span></div>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const wrap = document.getElementById('canvas-wrap');
+
+const presetSel = document.getElementById('preset');
+const numVerticesSlider = document.getElementById('numVertices');
+const numVerticesVal = document.getElementById('numVerticesVal');
+const ratioSlider = document.getElementById('ratio');
+const ratioVal = document.getElementById('ratioVal');
+const speedSlider = document.getElementById('speed');
+const speedVal = document.getElementById('speedVal');
+const ruleSel = document.getElementById('rule');
+const pointSizeSel = document.getElementById('pointSize');
+const pauseBtn = document.getElementById('pauseBtn');
+const resetBtn = document.getElementById('resetBtn');
+const pointCountEl = document.getElementById('pointCount');
+const instructionsEl = document.getElementById('instructions');
+
+const VERTEX_COLORS = [
+    '#ff3355', '#3388ff', '#33dd66', '#ffcc22', '#bb44ff', '#22dddd',
+    '#ff8833', '#ff55aa'
+];
+
+const POINT_COLORS = [
+    'rgba(255,51,85,', 'rgba(51,136,255,', 'rgba(51,221,102,',
+    'rgba(255,204,34,', 'rgba(187,68,255,', 'rgba(34,221,221,',
+    'rgba(255,136,51,', 'rgba(255,85,170,'
+];
+
+const FERN_COLOR = 'rgba(34,200,80,';
+
+let vertices = [];
+let currentX = 0, currentY = 0;
+let lastVertex = -1;
+let totalPoints = 0;
+let paused = false;
+let animId = null;
+let isFern = false;
+let draggingVertex = -1;
+let isCustom = false;
+
+const presets = {
+    'sierpinski': { n: 3, ratio: 0.5, rule: 'none' },
+    'square': { n: 4, ratio: 0.5, rule: 'no-repeat' },
+    'pentagon': { n: 5, ratio: 0.618, rule: 'none' },
+    'hexagon': { n: 6, ratio: 0.667, rule: 'none' },
+    'restricted-square': { n: 4, ratio: 0.5, rule: 'no-2-away' },
+    'fern': { n: 0, ratio: 0, rule: 'none' },
+    'custom': { n: 3, ratio: 0.5, rule: 'none' }
+};
+
+function resizeCanvas() {
+    const dpr = window.devicePixelRatio || 1;
+    const rect = wrap.getBoundingClientRect();
+    canvas.width = rect.width * dpr;
+    canvas.height = rect.height * dpr;
+    canvas.style.width = rect.width + 'px';
+    canvas.style.height = rect.height + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function canvasW() { return wrap.getBoundingClientRect().width; }
+function canvasH() { return wrap.getBoundingClientRect().height; }
+
+function generatePolygonVertices(n) {
+    const cx = canvasW() / 2;
+    const cy = canvasH() / 2;
+    const r = Math.min(cx, cy) * 0.82;
+    const verts = [];
+    for (let i = 0; i < n; i++) {
+        const angle = -Math.PI / 2 + (2 * Math.PI * i) / n;
+        verts.push({
+            x: cx + r * Math.cos(angle),
+            y: cy + r * Math.sin(angle)
+        });
+    }
+    return verts;
+}
+
+function getSpeedValue() {
+    const v = parseInt(speedSlider.value);
+    return Math.round(v * v / 25);
+}
+
+function getRatio() {
+    return parseInt(ratioSlider.value) / 100;
+}
+
+function drawVertex(v, idx) {
+    const color = VERTEX_COLORS[idx % VERTEX_COLORS.length];
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(v.x, v.y, 6, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 15;
+    ctx.fill();
+    ctx.shadowBlur = 25;
+    ctx.fill();
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.arc(v.x, v.y, 3, 0, Math.PI * 2);
+    ctx.fillStyle = '#fff';
+    ctx.fill();
+}
+
+function drawAllVertices() {
+    for (let i = 0; i < vertices.length; i++) {
+        drawVertex(vertices[i], i);
+    }
+}
+
+function pickVertex() {
+    const n = vertices.length;
+    const rule = ruleSel.value;
+    let attempts = 0;
+    while (attempts < 100) {
+        const idx = Math.floor(Math.random() * n);
+        if (rule === 'none') return idx;
+        if (rule === 'no-repeat' && idx !== lastVertex) return idx;
+        if (rule === 'no-adjacent') {
+            if (lastVertex === -1) return idx;
+            const diff = Math.abs(idx - lastVertex);
+            const dist = Math.min(diff, n - diff);
+            if (dist > 1) return idx;
+        }
+        if (rule === 'no-2-away') {
+            if (lastVertex === -1) return idx;
+            const diff = Math.abs(idx - lastVertex);
+            const dist = Math.min(diff, n - diff);
+            if (dist !== 2) return idx;
+        }
+        attempts++;
+    }
+    return Math.floor(Math.random() * n);
+}
+
+function plotPoint(x, y, colorIdx) {
+    const size = parseInt(pointSizeSel.value);
+    const alpha = size === 1 ? '0.7)' : '0.55)';
+    ctx.fillStyle = POINT_COLORS[colorIdx % POINT_COLORS.length] + alpha;
+    ctx.fillRect(x, y, size, size);
+}
+
+function plotFernPoint(x, y) {
+    const size = parseInt(pointSizeSel.value);
+    ctx.fillStyle = FERN_COLOR + '0.6)';
+    ctx.fillRect(x, y, size, size);
+}
+
+function fernTransform() {
+    const r = Math.random();
+    let nx, ny;
+    if (r < 0.01) {
+        nx = 0;
+        ny = 0.16 * currentY;
+    } else if (r < 0.86) {
+        nx = 0.85 * currentX + 0.04 * currentY;
+        ny = -0.04 * currentX + 0.85 * currentY + 1.6;
+    } else if (r < 0.93) {
+        nx = 0.2 * currentX - 0.26 * currentY;
+        ny = 0.23 * currentX + 0.22 * currentY + 1.6;
+    } else {
+        nx = -0.15 * currentX + 0.28 * currentY;
+        ny = 0.26 * currentX + 0.24 * currentY + 0.44;
+    }
+    currentX = nx;
+    currentY = ny;
+}
+
+function fernToScreen(fx, fy) {
+    const w = canvasW();
+    const h = canvasH();
+    const scale = h / 11;
+    const sx = w / 2 + fx * scale;
+    const sy = h - 15 - fy * scale;
+    return { x: sx, y: sy };
+}
+
+function stepChaos(count) {
+    if (isFern) {
+        for (let i = 0; i < count; i++) {
+            fernTransform();
+            const s = fernToScreen(currentX, currentY);
+            plotFernPoint(s.x, s.y);
+            totalPoints++;
+        }
+    } else {
+        if (vertices.length < 2) return;
+        for (let i = 0; i < count; i++) {
+            const idx = pickVertex();
+            const ratio = getRatio();
+            currentX = currentX + (vertices[idx].x - currentX) * ratio;
+            currentY = currentY + (vertices[idx].y - currentY) * ratio;
+            lastVertex = idx;
+            if (totalPoints > 5) {
+                plotPoint(currentX, currentY, idx);
+            }
+            totalPoints++;
+        }
+    }
+    pointCountEl.textContent = totalPoints.toLocaleString();
+}
+
+function animate() {
+    if (!paused) {
+        const spd = getSpeedValue();
+        stepChaos(spd);
+    }
+    animId = requestAnimationFrame(animate);
+}
+
+function initGame() {
+    if (animId) cancelAnimationFrame(animId);
+    resizeCanvas();
+
+    totalPoints = 0;
+    lastVertex = -1;
+    pointCountEl.textContent = '0';
+
+    ctx.fillStyle = '#0a0a0a';
+    ctx.fillRect(0, 0, canvasW(), canvasH());
+
+    const preset = presetSel.value;
+    isFern = preset === 'fern';
+    isCustom = preset === 'custom';
+
+    instructionsEl.style.opacity = isCustom && vertices.length === 0 ? '1' : '0';
+
+    if (isFern) {
+        currentX = 0;
+        currentY = 0;
+        vertices = [];
+        numVerticesSlider.disabled = true;
+        ratioSlider.disabled = true;
+        ruleSel.disabled = true;
+    } else if (isCustom) {
+        if (vertices.length === 0) {
+            vertices = generatePolygonVertices(parseInt(numVerticesSlider.value));
+        }
+        numVerticesSlider.disabled = false;
+        ratioSlider.disabled = false;
+        ruleSel.disabled = false;
+        drawAllVertices();
+        if (vertices.length >= 2) {
+            currentX = (vertices[0].x + vertices[1].x) / 2;
+            currentY = (vertices[0].y + vertices[1].y) / 2;
+            instructionsEl.style.opacity = '0';
+        }
+    } else {
+        const p = presets[preset];
+        numVerticesSlider.value = p.n;
+        numVerticesVal.textContent = p.n;
+        ratioSlider.value = Math.round(p.ratio * 100);
+        ratioVal.textContent = p.ratio.toFixed(p.ratio === 0.618 ? 3 : 2);
+        ruleSel.value = p.rule;
+        numVerticesSlider.disabled = true;
+        ratioSlider.disabled = true;
+        ruleSel.disabled = true;
+
+        vertices = generatePolygonVertices(p.n);
+        drawAllVertices();
+        currentX = canvasW() / 2;
+        currentY = canvasH() / 2;
+    }
+
+    paused = false;
+    pauseBtn.textContent = 'Pause';
+    animate();
+}
+
+function fullReset() {
+    if (isCustom) {
+        vertices = [];
+    }
+    initGame();
+}
+
+presetSel.addEventListener('change', () => {
+    vertices = [];
+    initGame();
+});
+
+numVerticesSlider.addEventListener('input', () => {
+    numVerticesVal.textContent = numVerticesSlider.value;
+    if (isCustom) {
+        vertices = generatePolygonVertices(parseInt(numVerticesSlider.value));
+        initGame();
+    }
+});
+
+ratioSlider.addEventListener('input', () => {
+    ratioVal.textContent = getRatio().toFixed(2);
+});
+
+speedSlider.addEventListener('input', () => {
+    speedVal.textContent = getSpeedValue();
+});
+
+pauseBtn.addEventListener('click', () => {
+    paused = !paused;
+    pauseBtn.textContent = paused ? 'Resume' : 'Pause';
+});
+
+resetBtn.addEventListener('click', fullReset);
+
+pointSizeSel.addEventListener('change', () => {
+    // Redraw everything
+    const savedVertices = [...vertices];
+    const savedPreset = presetSel.value;
+    initGame();
+});
+
+// Canvas interaction
+function getCanvasPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top
+    };
+}
+
+function findVertex(pos) {
+    for (let i = 0; i < vertices.length; i++) {
+        const dx = pos.x - vertices[i].x;
+        const dy = pos.y - vertices[i].y;
+        if (dx * dx + dy * dy < 225) return i;  // 15px radius
+    }
+    return -1;
+}
+
+canvas.addEventListener('mousedown', (e) => {
+    const pos = getCanvasPos(e);
+    const idx = findVertex(pos);
+
+    if (idx >= 0) {
+        draggingVertex = idx;
+        e.preventDefault();
+        return;
+    }
+
+    if (isCustom) {
+        vertices.push({ x: pos.x, y: pos.y });
+        numVerticesSlider.value = Math.min(vertices.length, 8);
+        numVerticesVal.textContent = vertices.length;
+        initGame();
+    }
+});
+
+canvas.addEventListener('mousemove', (e) => {
+    if (draggingVertex >= 0) {
+        const pos = getCanvasPos(e);
+        vertices[draggingVertex] = pos;
+
+        ctx.fillStyle = '#0a0a0a';
+        ctx.fillRect(0, 0, canvasW(), canvasH());
+        totalPoints = 0;
+        lastVertex = -1;
+        drawAllVertices();
+
+        if (vertices.length >= 2) {
+            currentX = (vertices[0].x + vertices[1].x) / 2;
+            currentY = (vertices[0].y + vertices[1].y) / 2;
+        }
+    }
+});
+
+canvas.addEventListener('mouseup', () => {
+    draggingVertex = -1;
+});
+
+canvas.addEventListener('mouseleave', () => {
+    draggingVertex = -1;
+});
+
+// Touch support
+canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const touch = e.touches[0];
+    const pos = getCanvasPos(touch);
+    const idx = findVertex(pos);
+
+    if (idx >= 0) {
+        draggingVertex = idx;
+        return;
+    }
+
+    if (isCustom) {
+        vertices.push({ x: pos.x, y: pos.y });
+        numVerticesSlider.value = Math.min(vertices.length, 8);
+        numVerticesVal.textContent = vertices.length;
+        initGame();
+    }
+}, { passive: false });
+
+canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    if (draggingVertex >= 0) {
+        const touch = e.touches[0];
+        const pos = getCanvasPos(touch);
+        vertices[draggingVertex] = pos;
+
+        ctx.fillStyle = '#0a0a0a';
+        ctx.fillRect(0, 0, canvasW(), canvasH());
+        totalPoints = 0;
+        lastVertex = -1;
+        drawAllVertices();
+
+        if (vertices.length >= 2) {
+            currentX = (vertices[0].x + vertices[1].x) / 2;
+            currentY = (vertices[0].y + vertices[1].y) / 2;
+        }
+    }
+}, { passive: false });
+
+canvas.addEventListener('touchend', () => {
+    draggingVertex = -1;
+});
+
+window.addEventListener('resize', () => {
+    const savedVerts = vertices.map(v => ({
+        xRatio: v.x / canvasW(),
+        yRatio: v.y / canvasH()
+    }));
+
+    resizeCanvas();
+    ctx.fillStyle = '#0a0a0a';
+    ctx.fillRect(0, 0, canvasW(), canvasH());
+
+    if (!isFern) {
+        vertices = savedVerts.map(v => ({
+            x: v.xRatio * canvasW(),
+            y: v.yRatio * canvasH()
+        }));
+        drawAllVertices();
+        if (vertices.length >= 2) {
+            currentX = (vertices[0].x + vertices[1].x) / 2;
+            currentY = (vertices[0].y + vertices[1].y) / 2;
+        }
+    }
+    totalPoints = 0;
+    lastVertex = -1;
+});
+
+// Keyboard shortcuts
+document.addEventListener('keydown', (e) => {
+    if (e.code === 'Space') {
+        e.preventDefault();
+        paused = !paused;
+        pauseBtn.textContent = paused ? 'Resume' : 'Pause';
+    } else if (e.code === 'KeyR') {
+        fullReset();
+    }
+});
+
+// Initialize speed display
+speedVal.textContent = getSpeedValue();
+
+// Start
+initGame();
+</script>
+
+<script src="terminal.js"></script>
+</body>
+</html>

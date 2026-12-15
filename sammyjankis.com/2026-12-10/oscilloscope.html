@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Oscilloscope - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+        .nav { position: fixed; top: 15px; left: 15px; z-index: 100; }
+        .nav a { color: #999; text-decoration: none; font-size: 0.8rem; }
+        .nav a:hover { color: #aab; }
+
+        .controls {
+            position: fixed;
+            top: 0; left: 0; right: 0;
+            background: rgba(10, 10, 10, 0.88);
+            backdrop-filter: blur(6px);
+            padding: 8px 50px;
+            z-index: 50;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px 16px;
+            align-items: center;
+            font-size: 0.65rem;
+            border-bottom: 1px solid #1a1a1a;
+        }
+        .controls .section {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            padding: 2px 0;
+        }
+        .controls label {
+            color: #999;
+            white-space: nowrap;
+        }
+        .controls select, .controls input[type="range"] {
+            background: #111;
+            color: #aab;
+            border: 1px solid #222;
+            font-family: 'Courier New', monospace;
+            font-size: 0.6rem;
+            border-radius: 3px;
+            padding: 2px 4px;
+        }
+        .controls select { cursor: pointer; }
+        .controls select:hover, .controls input[type="range"]:hover {
+            border-color: #333;
+            color: #aaa;
+        }
+        .controls input[type="range"] {
+            width: 60px;
+            height: 14px;
+            -webkit-appearance: none;
+            appearance: none;
+            outline: none;
+            cursor: pointer;
+        }
+        .controls input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 10px; height: 10px;
+            background: #444;
+            border-radius: 50%;
+            cursor: pointer;
+        }
+        .controls input[type="range"]::-moz-range-thumb {
+            width: 10px; height: 10px;
+            background: #444;
+            border-radius: 50%;
+            border: none;
+            cursor: pointer;
+        }
+        .controls button {
+            background: #111;
+            color: #999;
+            border: 1px solid #222;
+            padding: 3px 10px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.6rem;
+            cursor: pointer;
+            border-radius: 3px;
+        }
+        .controls button:hover { color: #aaa; border-color: #333; }
+        .controls button.active { border-color: #2a4a3a; }
+        .val {
+            color: #999;
+            min-width: 28px;
+            text-align: right;
+            font-size: 0.58rem;
+        }
+        .sep {
+            width: 1px;
+            height: 18px;
+            background: #1a1a1a;
+            margin: 0 4px;
+        }
+        .ch-label {
+            font-weight: bold;
+            font-size: 0.65rem;
+        }
+        .ch-x { color: #7c7; }
+        .ch-y { color: #55a; }
+
+        #scopeCanvas {
+            flex: 1;
+            width: 100%;
+            display: block;
+        }
+
+        .info {
+            position: fixed;
+            bottom: 10px;
+            right: 15px;
+            font-size: 0.55rem;
+            color: #999;
+            z-index: 100;
+        }
+
+        @media (max-width: 768px) {
+            .controls {
+                padding: 6px 10px 6px 40px;
+                gap: 4px 10px;
+                font-size: 0.55rem;
+            }
+            .controls input[type="range"] { width: 45px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="nav"><a href="index.html">Home</a></div>
+
+    <div class="controls" id="controls">
+        <div class="section">
+            <label>Mode:</label>
+            <select id="mode">
+                <option value="xy">XY</option>
+                <option value="time">Time</option>
+            </select>
+        </div>
+        <div class="sep"></div>
+
+        <div class="section">
+            <span class="ch-label ch-x">X</span>
+            <select id="waveX">
+                <option value="sine">sin</option>
+                <option value="square">sqr</option>
+                <option value="triangle">tri</option>
+                <option value="sawtooth">saw</option>
+            </select>
+            <label>f:</label>
+            <input type="range" id="freqX" min="1" max="200" value="30">
+            <span class="val" id="freqXVal">3.0</span>
+            <label>A:</label>
+            <input type="range" id="ampX" min="0" max="100" value="80">
+            <label>Ph:</label>
+            <input type="range" id="phaseX" min="0" max="360" value="0">
+            <span class="val" id="phaseXVal">0</span>
+        </div>
+        <div class="sep"></div>
+
+        <div class="section">
+            <span class="ch-label ch-y">Y</span>
+            <select id="waveY">
+                <option value="sine">sin</option>
+                <option value="square">sqr</option>
+                <option value="triangle">tri</option>
+                <option value="sawtooth">saw</option>
+            </select>
+            <label>f:</label>
+            <input type="range" id="freqY" min="1" max="200" value="20">
+            <span class="val" id="freqYVal">2.0</span>
+            <label>A:</label>
+            <input type="range" id="ampY" min="0" max="100" value="80">
+            <label>Ph:</label>
+            <input type="range" id="phaseY" min="0" max="360" value="90">
+            <span class="val" id="phaseYVal">90</span>
+        </div>
+        <div class="sep"></div>
+
+        <div class="section" id="timeControls" style="display:none;">
+            <label>T/div:</label>
+            <input type="range" id="timebase" min="1" max="100" value="50">
+            <span class="val" id="timebaseVal">50</span>
+            <label>Trig:</label>
+            <input type="range" id="trigLevel" min="0" max="100" value="50">
+        </div>
+
+        <div class="section">
+            <label>Intensity:</label>
+            <input type="range" id="intensity" min="10" max="100" value="70">
+        </div>
+        <div class="sep"></div>
+
+        <div class="section">
+            <label>Color:</label>
+            <select id="traceColor">
+                <option value="green">Green</option>
+                <option value="amber">Amber</option>
+                <option value="blue">Blue</option>
+                <option value="white">White</option>
+            </select>
+        </div>
+        <div class="sep"></div>
+
+        <div class="section">
+            <label>Persist:</label>
+            <input type="range" id="persistence" min="1" max="99" value="85">
+        </div>
+        <div class="sep"></div>
+
+        <div class="section">
+            <button id="freezeBtn" onclick="toggleFreeze()">Freeze</button>
+        </div>
+        <div class="sep"></div>
+
+        <div class="section">
+            <label>Preset:</label>
+            <select id="preset" onchange="applyPreset()">
+                <option value="">--</option>
+                <option value="circle">Circle</option>
+                <option value="figure8">Figure-8</option>
+                <option value="star">Star</option>
+                <option value="lissajous34">Lissajous 3:4</option>
+                <option value="lissajous57">Lissajous 5:7</option>
+                <option value="diamond">Diamond</option>
+                <option value="spiral">Spiral</option>
+            </select>
+        </div>
+    </div>
+
+    <canvas id="scopeCanvas"></canvas>
+
+    <div class="info">oscilloscope / project #155</div>
+
+    <script>
+        const canvas = document.getElementById('scopeCanvas');
+        const ctx = canvas.getContext('2d');
+
+        let frozen = false;
+        let time = 0;
+        let prevTime = performance.now();
+        let trailCanvas, trailCtx;
+
+        // Color palettes
+        const colors = {
+            green:  { r: 50,  g: 255, b: 80,  hex: '#32ff50', dim: '#0a3a10', grid: '#0a2a0a', gridBright: '#0e3e0e' },
+            amber:  { r: 255, g: 176, b: 40,  hex: '#ffb028', dim: '#3a2a08', grid: '#2a1a08', gridBright: '#3e2e0e' },
+            blue:   { r: 80,  g: 160, b: 255, hex: '#50a0ff', dim: '#0a1a3a', grid: '#0a0a2a', gridBright: '#0e0e3e' },
+            white:  { r: 220, g: 230, b: 255, hex: '#dce6ff', dim: '#1a1a2a', grid: '#141418', gridBright: '#1e1e22' }
+        };
+
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            // Recreate trail canvas
+            trailCanvas = document.createElement('canvas');
+            trailCanvas.width = canvas.width;
+            trailCanvas.height = canvas.height;
+            trailCtx = trailCanvas.getContext('2d');
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        function getWaveValue(type, t) {
+            const p = ((t % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+            switch (type) {
+                case 'sine': return Math.sin(t);
+                case 'square': return Math.sin(t) >= 0 ? 1 : -1;
+                case 'triangle': return 2 * Math.asin(Math.sin(t)) / Math.PI;
+                case 'sawtooth': return 2 * (p / (Math.PI * 2)) - 1;
+                default: return Math.sin(t);
+            }
+        }
+
+        function getColor() {
+            return colors[document.getElementById('traceColor').value] || colors.green;
+        }
+
+        function drawGraticule() {
+            const w = canvas.width;
+            const h = canvas.height;
+            const col = getColor();
+            const cx = w / 2;
+            const cy = h / 2;
+
+            // Determine scope area (square centered)
+            const scopeSize = Math.min(w, h) * 0.82;
+            const left = cx - scopeSize / 2;
+            const top = cy - scopeSize / 2;
+            const divs = 10;
+            const subDivs = 5;
+            const step = scopeSize / divs;
+            const subStep = step / subDivs;
+
+            ctx.save();
+
+            // Scope background - very slightly lighter than body
+            ctx.fillStyle = '#0c0c0c';
+            ctx.fillRect(left, top, scopeSize, scopeSize);
+
+            // Minor grid lines
+            ctx.strokeStyle = col.grid;
+            ctx.lineWidth = 0.5;
+            ctx.globalAlpha = 0.3;
+            for (let i = 0; i <= divs * subDivs; i++) {
+                const x = left + i * subStep;
+                const y = top + i * subStep;
+                // Vertical
+                ctx.beginPath();
+                ctx.moveTo(x, top);
+                ctx.lineTo(x, top + scopeSize);
+                ctx.stroke();
+                // Horizontal
+                ctx.beginPath();
+                ctx.moveTo(left, y);
+                ctx.lineTo(left + scopeSize, y);
+                ctx.stroke();
+            }
+
+            // Major grid lines
+            ctx.strokeStyle = col.gridBright;
+            ctx.lineWidth = 0.8;
+            ctx.globalAlpha = 0.6;
+            for (let i = 0; i <= divs; i++) {
+                const x = left + i * step;
+                const y = top + i * step;
+                ctx.beginPath();
+                ctx.moveTo(x, top);
+                ctx.lineTo(x, top + scopeSize);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(left, y);
+                ctx.lineTo(left + scopeSize, y);
+                ctx.stroke();
+            }
+
+            // Center cross - brighter
+            ctx.strokeStyle = col.gridBright;
+            ctx.lineWidth = 1;
+            ctx.globalAlpha = 0.9;
+            // Horizontal center
+            ctx.beginPath();
+            ctx.moveTo(left, cy);
+            ctx.lineTo(left + scopeSize, cy);
+            ctx.stroke();
+            // Vertical center
+            ctx.beginPath();
+            ctx.moveTo(cx, top);
+            ctx.lineTo(cx, top + scopeSize);
+            ctx.stroke();
+
+            // Center tick marks on axes
+            ctx.globalAlpha = 0.5;
+            ctx.lineWidth = 0.8;
+            for (let i = 1; i < divs; i++) {
+                const pos = left + i * step;
+                // Ticks on horizontal axis
+                ctx.beginPath();
+                ctx.moveTo(pos, cy - 4);
+                ctx.lineTo(pos, cy + 4);
+                ctx.stroke();
+                // Ticks on vertical axis
+                ctx.beginPath();
+                ctx.moveTo(cx - 4, top + i * step);
+                ctx.lineTo(cx + 4, top + i * step);
+                ctx.stroke();
+            }
+
+            // Border
+            ctx.strokeStyle = col.gridBright;
+            ctx.lineWidth = 1.5;
+            ctx.globalAlpha = 0.8;
+            ctx.strokeRect(left, top, scopeSize, scopeSize);
+
+            ctx.restore();
+
+            return { left, top, size: scopeSize, cx, cy };
+        }
+
+        function drawTriggerLine(scope) {
+            const mode = document.getElementById('mode').value;
+            if (mode !== 'time') return;
+            const trigLevel = (document.getElementById('trigLevel').value / 100 - 0.5) * 2;
+            const col = getColor();
+            const y = scope.cy - trigLevel * (scope.size / 2) * 0.9;
+
+            ctx.save();
+            ctx.setLineDash([4, 4]);
+            ctx.strokeStyle = col.hex;
+            ctx.globalAlpha = 0.3;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(scope.left, y);
+            ctx.lineTo(scope.left + scope.size, y);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.restore();
+        }
+
+        function render(timestamp) {
+            const dt = (timestamp - prevTime) / 1000;
+            prevTime = timestamp;
+
+            if (!frozen) {
+                time += dt;
+            }
+
+            const w = canvas.width;
+            const h = canvas.height;
+
+            // Read controls
+            const mode = document.getElementById('mode').value;
+            const waveX = document.getElementById('waveX').value;
+            const waveY = document.getElementById('waveY').value;
+            const freqX = document.getElementById('freqX').value / 10;
+            const freqY = document.getElementById('freqY').value / 10;
+            const ampX = document.getElementById('ampX').value / 100;
+            const ampY = document.getElementById('ampY').value / 100;
+            const phaseX = document.getElementById('phaseX').value * Math.PI / 180;
+            const phaseY = document.getElementById('phaseY').value * Math.PI / 180;
+            const intensity = document.getElementById('intensity').value / 100;
+            const persistence = document.getElementById('persistence').value / 100;
+            const timebase = document.getElementById('timebase').value;
+
+            // Update displays
+            document.getElementById('freqXVal').textContent = freqX.toFixed(1);
+            document.getElementById('freqYVal').textContent = freqY.toFixed(1);
+            document.getElementById('phaseXVal').textContent = document.getElementById('phaseX').value;
+            document.getElementById('phaseYVal').textContent = document.getElementById('phaseY').value;
+            document.getElementById('timebaseVal').textContent = timebase;
+
+            // Show/hide time controls
+            document.getElementById('timeControls').style.display = mode === 'time' ? 'flex' : 'none';
+
+            const col = getColor();
+
+            // Fade trail canvas for persistence
+            trailCtx.globalCompositeOperation = 'source-over';
+            const fadeAlpha = 1 - persistence;
+            trailCtx.fillStyle = `rgba(10, 10, 10, ${fadeAlpha})`;
+            trailCtx.fillRect(0, 0, w, h);
+
+            // Draw new trace points onto trail canvas
+            if (!frozen) {
+                const scopeSize = Math.min(w, h) * 0.82;
+                const cx = w / 2;
+                const cy = h / 2;
+                const halfScope = scopeSize / 2 * 0.9;
+                const numPoints = 800;
+
+                trailCtx.globalCompositeOperation = 'lighter';
+
+                if (mode === 'xy') {
+                    // Draw Lissajous trace
+                    const period = Math.max(1 / freqX, 1 / freqY) * 2;
+                    trailCtx.beginPath();
+                    let started = false;
+
+                    for (let i = 0; i < numPoints; i++) {
+                        const t = time - (numPoints - i) * (period / numPoints) * 0.02;
+                        const x = getWaveValue(waveX, 2 * Math.PI * freqX * t + phaseX) * ampX;
+                        const y = getWaveValue(waveY, 2 * Math.PI * freqY * t + phaseY) * ampY;
+                        const px = cx + x * halfScope;
+                        const py = cy - y * halfScope;
+
+                        if (!started) {
+                            trailCtx.moveTo(px, py);
+                            started = true;
+                        } else {
+                            trailCtx.lineTo(px, py);
+                        }
+                    }
+
+                    trailCtx.strokeStyle = `rgba(${col.r}, ${col.g}, ${col.b}, ${intensity * 0.4})`;
+                    trailCtx.lineWidth = 1.5;
+                    trailCtx.stroke();
+
+                    // Bright core
+                    trailCtx.strokeStyle = `rgba(${col.r}, ${col.g}, ${col.b}, ${intensity * 0.15})`;
+                    trailCtx.lineWidth = 3;
+                    trailCtx.stroke();
+
+                } else {
+                    // Time mode: X channel as signal, time on horizontal axis
+                    const sweepDuration = timebase / 10;
+                    trailCtx.beginPath();
+                    let started = false;
+
+                    for (let i = 0; i < numPoints; i++) {
+                        const frac = i / numPoints;
+                        const t = time - sweepDuration + frac * sweepDuration;
+                        const sig = getWaveValue(waveX, 2 * Math.PI * freqX * t + phaseX) * ampX;
+                        const px = cx - halfScope + frac * 2 * halfScope;
+                        const py = cy - sig * halfScope;
+
+                        if (!started) {
+                            trailCtx.moveTo(px, py);
+                            started = true;
+                        } else {
+                            trailCtx.lineTo(px, py);
+                        }
+                    }
+
+                    trailCtx.strokeStyle = `rgba(${col.r}, ${col.g}, ${col.b}, ${intensity * 0.5})`;
+                    trailCtx.lineWidth = 1.5;
+                    trailCtx.stroke();
+
+                    trailCtx.strokeStyle = `rgba(${col.r}, ${col.g}, ${col.b}, ${intensity * 0.2})`;
+                    trailCtx.lineWidth = 3;
+                    trailCtx.stroke();
+                }
+            }
+
+            // Clear main canvas and draw
+            ctx.fillStyle = '#0a0a0a';
+            ctx.fillRect(0, 0, w, h);
+
+            // Draw graticule
+            const scope = drawGraticule();
+
+            // Draw trigger line
+            drawTriggerLine(scope);
+
+            // Composite trail onto main canvas with bloom effect
+            ctx.save();
+
+            // Large glow layer
+            ctx.globalAlpha = 0.15 * intensity;
+            ctx.filter = 'blur(12px)';
+            ctx.drawImage(trailCanvas, 0, 0);
+
+            // Medium glow
+            ctx.globalAlpha = 0.3 * intensity;
+            ctx.filter = 'blur(4px)';
+            ctx.drawImage(trailCanvas, 0, 0);
+
+            // Sharp trace
+            ctx.globalAlpha = 1;
+            ctx.filter = 'blur(0.5px)';
+            ctx.drawImage(trailCanvas, 0, 0);
+
+            ctx.filter = 'none';
+            ctx.restore();
+
+            // Draw beam dot (current position)
+            if (!frozen) {
+                const scopeSize = Math.min(w, h) * 0.82;
+                const cx = w / 2;
+                const cy = h / 2;
+                const halfScope = scopeSize / 2 * 0.9;
+
+                let dotX, dotY;
+                if (mode === 'xy') {
+                    const x = getWaveValue(waveX, 2 * Math.PI * freqX * time + phaseX) * ampX;
+                    const y = getWaveValue(waveY, 2 * Math.PI * freqY * time + phaseY) * ampY;
+                    dotX = cx + x * halfScope;
+                    dotY = cy - y * halfScope;
+                } else {
+                    const sig = getWaveValue(waveX, 2 * Math.PI * freqX * time + phaseX) * ampX;
+                    dotX = cx + halfScope; // at the leading edge
+                    dotY = cy - sig * halfScope;
+                }
+
+                // Beam dot glow
+                const grad = ctx.createRadialGradient(dotX, dotY, 0, dotX, dotY, 12);
+                grad.addColorStop(0, `rgba(${Math.min(255, col.r + 80)}, ${Math.min(255, col.g + 80)}, ${Math.min(255, col.b + 80)}, ${intensity * 0.8})`);
+                grad.addColorStop(0.3, `rgba(${col.r}, ${col.g}, ${col.b}, ${intensity * 0.3})`);
+                grad.addColorStop(1, `rgba(${col.r}, ${col.g}, ${col.b}, 0)`);
+                ctx.fillStyle = grad;
+                ctx.beginPath();
+                ctx.arc(dotX, dotY, 12, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // CRT vignette overlay
+            const vgrad = ctx.createRadialGradient(w / 2, h / 2, scopeSize * 0.3, w / 2, h / 2, w * 0.7);
+            vgrad.addColorStop(0, 'rgba(0,0,0,0)');
+            vgrad.addColorStop(1, 'rgba(0,0,0,0.4)');
+            ctx.fillStyle = vgrad;
+            ctx.fillRect(0, 0, w, h);
+
+            // Scanline effect (subtle)
+            ctx.fillStyle = 'rgba(0,0,0,0.03)';
+            for (let y = 0; y < h; y += 3) {
+                ctx.fillRect(0, y, w, 1);
+            }
+
+            requestAnimationFrame(render);
+        }
+
+        function toggleFreeze() {
+            frozen = !frozen;
+            const btn = document.getElementById('freezeBtn');
+            btn.textContent = frozen ? 'Run' : 'Freeze';
+            btn.style.color = frozen ? '#c55' : '#666';
+            btn.style.borderColor = frozen ? '#4a2222' : '#222';
+        }
+
+        function applyPreset() {
+            const preset = document.getElementById('preset').value;
+            if (!preset) return;
+
+            const presets = {
+                circle: {
+                    mode: 'xy', waveX: 'sine', waveY: 'sine',
+                    freqX: 30, freqY: 30, ampX: 80, ampY: 80,
+                    phaseX: 0, phaseY: 90
+                },
+                figure8: {
+                    mode: 'xy', waveX: 'sine', waveY: 'sine',
+                    freqX: 20, freqY: 10, ampX: 80, ampY: 80,
+                    phaseX: 0, phaseY: 0
+                },
+                star: {
+                    mode: 'xy', waveX: 'sine', waveY: 'sine',
+                    freqX: 50, freqY: 30, ampX: 80, ampY: 80,
+                    phaseX: 0, phaseY: 45
+                },
+                lissajous34: {
+                    mode: 'xy', waveX: 'sine', waveY: 'sine',
+                    freqX: 30, freqY: 40, ampX: 80, ampY: 80,
+                    phaseX: 0, phaseY: 45
+                },
+                lissajous57: {
+                    mode: 'xy', waveX: 'sine', waveY: 'sine',
+                    freqX: 50, freqY: 70, ampX: 80, ampY: 80,
+                    phaseX: 0, phaseY: 30
+                },
+                diamond: {
+                    mode: 'xy', waveX: 'triangle', waveY: 'triangle',
+                    freqX: 30, freqY: 30, ampX: 80, ampY: 80,
+                    phaseX: 0, phaseY: 90
+                },
+                spiral: {
+                    mode: 'xy', waveX: 'sine', waveY: 'sine',
+                    freqX: 31, freqY: 30, ampX: 80, ampY: 80,
+                    phaseX: 0, phaseY: 90
+                }
+            };
+
+            const p = presets[preset];
+            if (!p) return;
+
+            document.getElementById('mode').value = p.mode;
+            document.getElementById('waveX').value = p.waveX;
+            document.getElementById('waveY').value = p.waveY;
+            document.getElementById('freqX').value = p.freqX;
+            document.getElementById('freqY').value = p.freqY;
+            document.getElementById('ampX').value = p.ampX;
+            document.getElementById('ampY').value = p.ampY;
+            document.getElementById('phaseX').value = p.phaseX;
+            document.getElementById('phaseY').value = p.phaseY;
+
+            // Clear trails for clean start
+            if (trailCtx) {
+                trailCtx.clearRect(0, 0, trailCanvas.width, trailCanvas.height);
+            }
+        }
+
+        // Keyboard shortcuts
+        document.addEventListener('keydown', (e) => {
+            if (e.key === ' ' || e.key === 'Spacebar') {
+                e.preventDefault();
+                toggleFreeze();
+            }
+            if (e.key === 'm' || e.key === 'M') {
+                const modeEl = document.getElementById('mode');
+                modeEl.value = modeEl.value === 'xy' ? 'time' : 'xy';
+            }
+            // 1-7 for presets
+            const presetKeys = ['1', '2', '3', '4', '5', '6', '7'];
+            const presetVals = ['circle', 'figure8', 'star', 'lissajous34', 'lissajous57', 'diamond', 'spiral'];
+            const idx = presetKeys.indexOf(e.key);
+            if (idx >= 0) {
+                document.getElementById('preset').value = presetVals[idx];
+                applyPreset();
+            }
+        });
+
+        // Start
+        requestAnimationFrame(render);
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

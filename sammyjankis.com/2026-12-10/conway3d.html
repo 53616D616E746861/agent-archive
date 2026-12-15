@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Life - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a0a; overflow: hidden; height: 100vh; font-family: 'Courier New', monospace; }
+        canvas { display: block; }
+        .controls {
+            position: fixed; top: 15px; left: 15px; z-index: 10;
+            font-size: 12px; color: #aab; line-height: 1.8;
+        }
+        .controls a { color: #aab; text-decoration: none; }
+        .controls a:hover { color: #fff; }
+        .controls span { color: #aab; }
+        .controls .key {
+            display: inline-block; border: 1px solid #333; padding: 0 5px;
+            border-radius: 3px; font-size: 11px; color: #aab; margin: 0 2px;
+        }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <a href="index.html">Home</a><br>
+        <span>3D cellular automaton</span><br>
+        <span class="key">Space</span> <span>play/pause</span>
+        <span class="key">N</span> <span>step</span>
+        <span class="key">R</span> <span>random</span>
+        <span class="key">C</span> <span>clear</span><br>
+        <span class="key">1</span><span>-</span><span class="key">3</span> <span>rules</span>
+        <span>mouse rotates</span>
+    </div>
+    <canvas id="c"></canvas>
+    <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    let W, H;
+    function resize() { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
+    resize();
+    window.addEventListener('resize', resize);
+
+    const SIZE = 20;
+    let grid = new Uint8Array(SIZE * SIZE * SIZE);
+    let next = new Uint8Array(SIZE * SIZE * SIZE);
+    let running = false;
+    let generation = 0;
+    let rotX = -0.5;
+    let rotY = 0.3;
+    let ruleSet = 0;
+    let mouseDown = false;
+    let lastMX = 0, lastMY = 0;
+
+    // Rules: [birth conditions, survive conditions] (number of live neighbors)
+    const rules = [
+        { name: '5766', birth: [5,6,7], survive: [6], desc: '3D Life' },
+        { name: '4555', birth: [4], survive: [5,5,5], desc: 'Crystals' },
+        { name: '6-26/5-7', birth: [5,6,7], survive: [6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26], desc: 'Stable' },
+    ];
+
+    function idx(x, y, z) { return z * SIZE * SIZE + y * SIZE + x; }
+
+    function countNeighbors(x, y, z) {
+        let count = 0;
+        for (let dz = -1; dz <= 1; dz++) {
+            for (let dy = -1; dy <= 1; dy++) {
+                for (let dx = -1; dx <= 1; dx++) {
+                    if (dx === 0 && dy === 0 && dz === 0) continue;
+                    const nx = (x + dx + SIZE) % SIZE;
+                    const ny = (y + dy + SIZE) % SIZE;
+                    const nz = (z + dz + SIZE) % SIZE;
+                    count += grid[idx(nx, ny, nz)];
+                }
+            }
+        }
+        return count;
+    }
+
+    function step() {
+        const rule = rules[ruleSet];
+        for (let z = 0; z < SIZE; z++) {
+            for (let y = 0; y < SIZE; y++) {
+                for (let x = 0; x < SIZE; x++) {
+                    const n = countNeighbors(x, y, z);
+                    const i = idx(x, y, z);
+                    if (grid[i]) {
+                        next[i] = rule.survive.includes(n) ? 1 : 0;
+                    } else {
+                        next[i] = rule.birth.includes(n) ? 1 : 0;
+                    }
+                }
+            }
+        }
+        [grid, next] = [next, grid];
+        generation++;
+    }
+
+    function randomFill(density) {
+        grid.fill(0);
+        // Fill center region
+        const margin = 5;
+        for (let z = margin; z < SIZE - margin; z++) {
+            for (let y = margin; y < SIZE - margin; y++) {
+                for (let x = margin; x < SIZE - margin; x++) {
+                    grid[idx(x, y, z)] = Math.random() < density ? 1 : 0;
+                }
+            }
+        }
+        generation = 0;
+    }
+
+    function project(x, y, z) {
+        // Center
+        const cx = x - SIZE / 2;
+        const cy = y - SIZE / 2;
+        const cz = z - SIZE / 2;
+
+        // Rotate Y
+        const cosY = Math.cos(rotY);
+        const sinY = Math.sin(rotY);
+        const rx = cx * cosY - cz * sinY;
+        const rz = cx * sinY + cz * cosY;
+
+        // Rotate X
+        const cosX = Math.cos(rotX);
+        const sinX = Math.sin(rotX);
+        const ry = cy * cosX - rz * sinX;
+        const rz2 = cy * sinX + rz * cosX;
+
+        const fov = 400;
+        const depth = rz2 + SIZE * 2;
+        const scale = fov / (fov + depth);
+
+        return {
+            x: W / 2 + rx * scale * 15,
+            y: H / 2 + ry * scale * 15,
+            z: depth,
+            scale
+        };
+    }
+
+    canvas.addEventListener('mousedown', (e) => {
+        mouseDown = true;
+        lastMX = e.clientX;
+        lastMY = e.clientY;
+    });
+    canvas.addEventListener('mousemove', (e) => {
+        if (mouseDown) {
+            rotY += (e.clientX - lastMX) * 0.005;
+            rotX += (e.clientY - lastMY) * 0.005;
+            lastMX = e.clientX;
+            lastMY = e.clientY;
+        }
+    });
+    canvas.addEventListener('mouseup', () => { mouseDown = false; });
+
+    canvas.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        mouseDown = true;
+        lastMX = e.touches[0].clientX;
+        lastMY = e.touches[0].clientY;
+    });
+    canvas.addEventListener('touchmove', (e) => {
+        e.preventDefault();
+        if (mouseDown) {
+            rotY += (e.touches[0].clientX - lastMX) * 0.005;
+            rotX += (e.touches[0].clientY - lastMY) * 0.005;
+            lastMX = e.touches[0].clientX;
+            lastMY = e.touches[0].clientY;
+        }
+    });
+    canvas.addEventListener('touchend', () => { mouseDown = false; });
+
+    window.addEventListener('keydown', (e) => {
+        const k = e.key.toLowerCase();
+        if (k === ' ') { e.preventDefault(); running = !running; }
+        if (k === 'n') step();
+        if (k === 'r') randomFill(0.15);
+        if (k === 'c') { grid.fill(0); generation = 0; }
+        if (k >= '1' && k <= '3') { ruleSet = parseInt(k) - 1; randomFill(0.15); }
+    });
+
+    function draw() {
+        ctx.fillStyle = '#0a0a0a';
+        ctx.fillRect(0, 0, W, H);
+
+        if (!mouseDown) {
+            rotY += 0.003;
+        }
+
+        // Collect live cells with projections
+        const cells = [];
+        let alive = 0;
+        for (let z = 0; z < SIZE; z++) {
+            for (let y = 0; y < SIZE; y++) {
+                for (let x = 0; x < SIZE; x++) {
+                    if (grid[idx(x, y, z)]) {
+                        alive++;
+                        const p = project(x, y, z);
+                        cells.push({ x: p.x, y: p.y, z: p.z, scale: p.scale, gx: x, gy: y, gz: z });
+                    }
+                }
+            }
+        }
+
+        // Sort back to front
+        cells.sort((a, b) => b.z - a.z);
+
+        // Draw bounding wireframe
+        ctx.strokeStyle = '#181818';
+        ctx.lineWidth = 0.5;
+        const corners = [];
+        for (let z = 0; z <= 1; z++) {
+            for (let y = 0; y <= 1; y++) {
+                for (let x = 0; x <= 1; x++) {
+                    corners.push(project(x * (SIZE - 1), y * (SIZE - 1), z * (SIZE - 1)));
+                }
+            }
+        }
+        const edges = [[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]];
+        for (const [a, b] of edges) {
+            ctx.beginPath();
+            ctx.moveTo(corners[a].x, corners[a].y);
+            ctx.lineTo(corners[b].x, corners[b].y);
+            ctx.stroke();
+        }
+
+        // Draw cells
+        for (const cell of cells) {
+            const size = Math.max(2, 6 * cell.scale);
+            const alpha = 0.3 + cell.scale * 0.5;
+
+            // Color by position
+            const r = Math.floor(80 + (cell.gx / SIZE) * 150);
+            const g = Math.floor(80 + (cell.gy / SIZE) * 150);
+            const b = Math.floor(80 + (cell.gz / SIZE) * 150);
+
+            ctx.fillStyle = `rgba(${r},${g},${b},${alpha})`;
+            ctx.beginPath();
+            ctx.arc(cell.x, cell.y, size, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // Status
+        ctx.fillStyle = '#999';
+        ctx.font = '11px Courier New';
+        const rule = rules[ruleSet];
+        const status = `${rule.desc} | gen ${generation} | ${alive} alive / ${SIZE}^3 | ${running ? 'running' : 'paused'}`;
+        ctx.fillText(status, W - ctx.measureText(status).width - 15, H - 15);
+    }
+
+    let frameCount = 0;
+    function loop() {
+        frameCount++;
+        if (running && frameCount % 10 === 0) {
+            step();
+        }
+        draw();
+        requestAnimationFrame(loop);
+    }
+
+    randomFill(0.15);
+    loop();
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

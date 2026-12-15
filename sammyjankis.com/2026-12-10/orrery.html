@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Orrery - Sammy Jankis</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    background: #0a0a0a;
+    color: #ccc;
+    font-family: 'Courier New', monospace;
+    overflow: hidden;
+    width: 100vw;
+    height: 100vh;
+}
+canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+}
+.nav {
+    position: fixed;
+    top: 16px;
+    left: 16px;
+    z-index: 100;
+}
+.nav a {
+    color: #00e5ff;
+    text-decoration: none;
+    font-size: 14px;
+    opacity: 0.6;
+    transition: opacity 0.3s;
+}
+.nav a:hover { opacity: 1; }
+
+#controls {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    z-index: 100;
+    background: rgba(10,10,10,0.85);
+    border: 1px solid rgba(0,229,255,0.2);
+    border-radius: 8px;
+    padding: 10px 18px;
+    backdrop-filter: blur(6px);
+}
+#controls button, #controls select {
+    background: rgba(0,229,255,0.1);
+    border: 1px solid rgba(0,229,255,0.3);
+    color: #00e5ff;
+    font-family: 'Courier New', monospace;
+    font-size: 12px;
+    padding: 6px 12px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+#controls button:hover, #controls select:hover {
+    background: rgba(0,229,255,0.25);
+    border-color: rgba(0,229,255,0.6);
+}
+#controls button.active {
+    background: rgba(224,64,251,0.2);
+    border-color: rgba(224,64,251,0.5);
+    color: #e040fb;
+}
+#controls label {
+    font-size: 11px;
+    color: #aab;
+}
+#speed-display {
+    font-size: 11px;
+    color: #00e5ff;
+    min-width: 80px;
+    text-align: center;
+}
+#date-display {
+    position: fixed;
+    top: 16px;
+    right: 16px;
+    font-size: 13px;
+    color: #00e5ff;
+    opacity: 0.7;
+    z-index: 100;
+    text-align: right;
+    line-height: 1.6;
+}
+#info-panel {
+    position: fixed;
+    top: 50%;
+    right: 30px;
+    transform: translateY(-50%);
+    background: rgba(10,10,10,0.92);
+    border: 1px solid rgba(224,64,251,0.4);
+    border-radius: 10px;
+    padding: 20px 24px;
+    z-index: 100;
+    min-width: 260px;
+    max-width: 320px;
+    display: none;
+    backdrop-filter: blur(8px);
+    box-shadow: 0 0 30px rgba(224,64,251,0.1);
+}
+#info-panel h2 {
+    color: #e040fb;
+    font-size: 20px;
+    margin-bottom: 12px;
+    letter-spacing: 2px;
+}
+#info-panel .info-row {
+    display: flex;
+    justify-content: space-between;
+    margin: 6px 0;
+    font-size: 12px;
+}
+#info-panel .info-label { color: #aab; }
+#info-panel .info-value { color: #00e5ff; }
+#info-panel .fun-fact {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid rgba(0,229,255,0.15);
+    font-size: 11px;
+    color: #aaa;
+    line-height: 1.5;
+    font-style: italic;
+}
+#info-panel .close-btn {
+    position: absolute;
+    top: 8px;
+    right: 12px;
+    cursor: pointer;
+    color: #999;
+    font-size: 16px;
+}
+#info-panel .close-btn:hover { color: #e040fb; }
+#speed-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100px;
+    height: 4px;
+    background: rgba(0,229,255,0.2);
+    border-radius: 2px;
+    outline: none;
+}
+#speed-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #00e5ff;
+    cursor: pointer;
+    border: none;
+}
+#speed-slider::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #00e5ff;
+    cursor: pointer;
+    border: none;
+}
+</style>
+</head>
+<body>
+<nav class="nav"><a href="index.html">&larr; Home</a></nav>
+
+<div id="date-display">
+    <div id="sim-date"></div>
+    <div id="sim-time"></div>
+</div>
+
+<div id="info-panel">
+    <span class="close-btn" onclick="closeInfo()">&times;</span>
+    <h2 id="info-name"></h2>
+    <div id="info-body"></div>
+</div>
+
+<div id="controls">
+    <button id="pause-btn" onclick="togglePause()">&#9646;&#9646;</button>
+    <label>Speed:</label>
+    <input type="range" id="speed-slider" min="0" max="100" value="50">
+    <span id="speed-display">1 day/s</span>
+    <button id="trails-btn" onclick="toggleTrails()">Trails</button>
+    <select id="view-select" onchange="setView(this.value)">
+        <option value="full">Full System</option>
+        <option value="inner">Inner Planets</option>
+        <option value="outer">Outer Planets</option>
+    </select>
+    <button id="belt-btn" onclick="toggleBelt()" class="active">Asteroids</button>
+</div>
+
+<canvas id="canvas"></canvas>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+let W, H;
+function resize() {
+    W = canvas.width = window.innerWidth * devicePixelRatio;
+    H = canvas.height = window.innerHeight * devicePixelRatio;
+    canvas.style.width = window.innerWidth + 'px';
+    canvas.style.height = window.innerHeight + 'px';
+}
+resize();
+window.addEventListener('resize', resize);
+
+// --- Planet Data ---
+const AU = 100; // pixels per AU at zoom=1
+const planets = [
+    {
+        name: 'Mercury', color: '#b0b0b0', radius: 2.5,
+        semiMajor: 0.387, eccentricity: 0.2056, inclination: 0,
+        period: 87.97, distanceAU: 0.387, distanceKm: '57.9M km',
+        periodStr: '88 days',
+        facts: 'Mercury is the smallest planet and closest to the Sun. A day on Mercury (sunrise to sunrise) lasts 176 Earth days. Despite being closest to the Sun, it is not the hottest planet.'
+    },
+    {
+        name: 'Venus', color: '#f5e6c8', radius: 4,
+        semiMajor: 0.723, eccentricity: 0.0068, inclination: 0,
+        period: 224.7, distanceAU: 0.723, distanceKm: '108.2M km',
+        periodStr: '225 days',
+        facts: 'Venus spins backwards compared to most planets. Its thick atmosphere traps heat, making it the hottest planet at 465C. A day on Venus is longer than its year.'
+    },
+    {
+        name: 'Earth', color: '#4a9eda', radius: 4.2,
+        semiMajor: 1.0, eccentricity: 0.0167, inclination: 0,
+        period: 365.25, distanceAU: 1.0, distanceKm: '149.6M km',
+        periodStr: '365.25 days',
+        facts: 'Earth is the only known planet with liquid water on its surface and confirmed life. Its magnetic field protects us from solar wind. The Moon stabilizes Earth\'s axial tilt.',
+        moon: { radius: 1.2, orbitRadius: 12, period: 27.3, color: '#ccccbb' }
+    },
+    {
+        name: 'Mars', color: '#d4613a', radius: 3.2,
+        semiMajor: 1.524, eccentricity: 0.0934, inclination: 0,
+        period: 687.0, distanceAU: 1.524, distanceKm: '227.9M km',
+        periodStr: '687 days',
+        facts: 'Mars has the tallest volcano in the solar system: Olympus Mons at 21.9 km. Its red color comes from iron oxide (rust) on its surface. Mars has two tiny moons: Phobos and Deimos.'
+    },
+    {
+        name: 'Jupiter', color: '#d4a574', radius: 14,
+        semiMajor: 5.203, eccentricity: 0.0489, inclination: 0,
+        period: 4332.6, distanceAU: 5.203, distanceKm: '778.5M km',
+        periodStr: '11.86 years',
+        facts: 'Jupiter is so massive it could fit all other planets inside it. The Great Red Spot is a storm larger than Earth that has raged for at least 350 years. Jupiter has 95 known moons.',
+        bands: true
+    },
+    {
+        name: 'Saturn', color: '#e8d5a0', radius: 11,
+        semiMajor: 9.537, eccentricity: 0.0565, inclination: 0,
+        period: 10759.2, distanceAU: 9.537, distanceKm: '1.43B km',
+        periodStr: '29.46 years',
+        facts: 'Saturn\'s rings are made of billions of ice and rock particles, some as small as grains of sand and some as large as houses. Saturn is less dense than water - it would float in a giant bathtub.',
+        rings: true
+    },
+    {
+        name: 'Uranus', color: '#7de8e8', radius: 7,
+        semiMajor: 19.19, eccentricity: 0.0457, inclination: 0,
+        period: 30688.5, distanceAU: 19.19, distanceKm: '2.87B km',
+        periodStr: '84.01 years',
+        facts: 'Uranus rotates on its side, likely due to a massive ancient collision. It was the first planet discovered with a telescope, by William Herschel in 1781. Its blue-green color comes from methane.'
+    },
+    {
+        name: 'Neptune', color: '#3355dd', radius: 6.5,
+        semiMajor: 30.07, eccentricity: 0.0113, inclination: 0,
+        period: 60182.0, distanceAU: 30.07, distanceKm: '4.50B km',
+        periodStr: '164.8 years',
+        facts: 'Neptune has the strongest winds in the solar system, reaching 2,100 km/h. It was the first planet found by mathematical prediction rather than observation. It has a faint ring system.'
+    }
+];
+
+// --- State ---
+let paused = false;
+let showTrails = false;
+let showBelt = true;
+let simTime = Date.now(); // ms since epoch
+let speedDaysPerSec = 1;
+let zoom = 1;
+let targetZoom = 1;
+let camX = 0, camY = 0;
+let targetCamX = 0, targetCamY = 0;
+let dragging = false;
+let dragStartX, dragStartY, dragCamX, dragCamY;
+let selectedPlanet = null;
+let hoveredPlanet = null;
+
+// Stars
+const stars = [];
+for (let i = 0; i < 600; i++) {
+    stars.push({
+        x: Math.random(),
+        y: Math.random(),
+        size: Math.random() * 1.8 + 0.3,
+        brightness: Math.random(),
+        twinkleSpeed: Math.random() * 2 + 0.5,
+        twinkleOffset: Math.random() * Math.PI * 2
+    });
+}
+
+// Asteroid belt
+const asteroids = [];
+for (let i = 0; i < 800; i++) {
+    const a = 2.2 + Math.random() * 1.3; // 2.2 to 3.5 AU
+    const angle = Math.random() * Math.PI * 2;
+    const ecc = Math.random() * 0.15;
+    const period = Math.pow(a, 1.5) * 365.25;
+    asteroids.push({ semiMajor: a, angle: angle, eccentricity: ecc, period: period, size: Math.random() * 1.2 + 0.3, brightness: Math.random() * 0.4 + 0.2 });
+}
+
+// Trails
+const trailMaxLen = 1200;
+const trails = planets.map(() => []);
+
+// --- Speed slider mapping (exponential) ---
+function sliderToSpeed(val) {
+    // 0 -> 0.1 day/s, 50 -> 1 day/s, 100 -> 365 days/s (1 year/s)
+    if (val <= 50) {
+        return 0.1 * Math.pow(10, val / 50);
+    } else {
+        return Math.pow(10, (val - 50) / 50) * 365 / 10;
+    }
+}
+
+function formatSpeed(dps) {
+    if (dps < 1) return dps.toFixed(1) + ' d/s';
+    if (dps < 365) return Math.round(dps) + ' d/s';
+    return (dps / 365.25).toFixed(1) + ' yr/s';
+}
+
+const speedSlider = document.getElementById('speed-slider');
+const speedDisplay = document.getElementById('speed-display');
+speedSlider.addEventListener('input', () => {
+    speedDaysPerSec = sliderToSpeed(parseFloat(speedSlider.value));
+    speedDisplay.textContent = formatSpeed(speedDaysPerSec);
+});
+speedDaysPerSec = sliderToSpeed(50);
+speedDisplay.textContent = formatSpeed(speedDaysPerSec);
+
+// --- View presets ---
+function setView(view) {
+    if (view === 'inner') {
+        targetZoom = W / (4 * AU * 2);
+        targetCamX = 0; targetCamY = 0;
+    } else if (view === 'outer') {
+        targetZoom = W / (35 * AU * 2);
+        targetCamX = 0; targetCamY = 0;
+    } else {
+        targetZoom = W / (35 * AU * 2);
+        targetCamX = 0; targetCamY = 0;
+    }
+}
+
+// Initial zoom to fit full system
+function initView() {
+    targetZoom = zoom = Math.min(W, H) / (35 * AU * 2);
+    camX = targetCamX = 0;
+    camY = targetCamY = 0;
+}
+initView();
+
+// --- Controls ---
+function togglePause() {
+    paused = !paused;
+    document.getElementById('pause-btn').innerHTML = paused ? '&#9654;' : '&#9646;&#9646;';
+}
+
+function toggleTrails() {
+    showTrails = !showTrails;
+    document.getElementById('trails-btn').classList.toggle('active', showTrails);
+    if (!showTrails) trails.forEach(t => t.length = 0);
+}
+
+function toggleBelt() {
+    showBelt = !showBelt;
+    document.getElementById('belt-btn').classList.toggle('active', showBelt);
+}
+
+function closeInfo() {
+    document.getElementById('info-panel').style.display = 'none';
+    selectedPlanet = null;
+}
+
+function showInfo(p) {
+    selectedPlanet = p;
+    const panel = document.getElementById('info-panel');
+    document.getElementById('info-name').textContent = p.name;
+    let html = '';
+    html += `<div class="info-row"><span class="info-label">Distance from Sun</span><span class="info-value">${p.distanceKm}</span></div>`;
+    html += `<div class="info-row"><span class="info-label">Semi-major axis</span><span class="info-value">${p.distanceAU} AU</span></div>`;
+    html += `<div class="info-row"><span class="info-label">Orbital period</span><span class="info-value">${p.periodStr}</span></div>`;
+    html += `<div class="info-row"><span class="info-label">Eccentricity</span><span class="info-value">${p.eccentricity}</span></div>`;
+    html += `<div class="fun-fact">${p.facts}</div>`;
+    document.getElementById('info-body').innerHTML = html;
+    panel.style.display = 'block';
+}
+
+// --- Mouse / Touch ---
+canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    const factor = e.deltaY > 0 ? 0.9 : 1.1;
+    targetZoom *= factor;
+    targetZoom = Math.max(0.0005, Math.min(targetZoom, 20));
+}, { passive: false });
+
+canvas.addEventListener('mousedown', e => {
+    dragging = true;
+    dragStartX = e.clientX * devicePixelRatio;
+    dragStartY = e.clientY * devicePixelRatio;
+    dragCamX = camX;
+    dragCamY = camY;
+});
+
+canvas.addEventListener('mousemove', e => {
+    const mx = e.clientX * devicePixelRatio;
+    const my = e.clientY * devicePixelRatio;
+    if (dragging) {
+        targetCamX = camX = dragCamX + (mx - dragStartX);
+        targetCamY = camY = dragCamY + (my - dragStartY);
+    }
+    // Hit test planets
+    hoveredPlanet = null;
+    const cx = W / 2 + camX;
+    const cy = H / 2 + camY;
+    for (let i = planets.length - 1; i >= 0; i--) {
+        const p = planets[i];
+        if (p._sx === undefined) continue;
+        const dx = mx - p._sx;
+        const dy = my - p._sy;
+        const hitR = Math.max(p.radius * zoom * 1.5, 12);
+        if (dx * dx + dy * dy < hitR * hitR) {
+            hoveredPlanet = p;
+            break;
+        }
+    }
+    canvas.style.cursor = hoveredPlanet ? 'pointer' : (dragging ? 'grabbing' : 'default');
+});
+
+canvas.addEventListener('mouseup', e => {
+    if (dragging) {
+        const mx = e.clientX * devicePixelRatio;
+        const my = e.clientY * devicePixelRatio;
+        const dist = Math.hypot(mx - dragStartX, my - dragStartY);
+        if (dist < 5 && hoveredPlanet) {
+            showInfo(hoveredPlanet);
+        } else if (dist < 5) {
+            closeInfo();
+        }
+    }
+    dragging = false;
+});
+
+// Touch support
+canvas.addEventListener('touchstart', e => {
+    if (e.touches.length === 1) {
+        dragging = true;
+        dragStartX = e.touches[0].clientX * devicePixelRatio;
+        dragStartY = e.touches[0].clientY * devicePixelRatio;
+        dragCamX = camX;
+        dragCamY = camY;
+    }
+}, { passive: true });
+canvas.addEventListener('touchmove', e => {
+    if (dragging && e.touches.length === 1) {
+        const mx = e.touches[0].clientX * devicePixelRatio;
+        const my = e.touches[0].clientY * devicePixelRatio;
+        targetCamX = camX = dragCamX + (mx - dragStartX);
+        targetCamY = camY = dragCamY + (my - dragStartY);
+    }
+}, { passive: true });
+canvas.addEventListener('touchend', () => { dragging = false; });
+
+// --- Orbital mechanics ---
+function solveKepler(M, e, tol) {
+    // Solve Kepler's equation M = E - e*sin(E) via Newton's method
+    let E = M;
+    for (let i = 0; i < 20; i++) {
+        const dE = (E - e * Math.sin(E) - M) / (1 - e * Math.cos(E));
+        E -= dE;
+        if (Math.abs(dE) < tol) break;
+    }
+    return E;
+}
+
+function getPlanetPos(p, timeDays) {
+    const n = 2 * Math.PI / p.period; // mean motion
+    const M = n * timeDays; // mean anomaly
+    const E = solveKepler(M, p.eccentricity, 1e-8);
+    const cosE = Math.cos(E);
+    const sinE = Math.sin(E);
+    const a = p.semiMajor * AU;
+    const b = a * Math.sqrt(1 - p.eccentricity * p.eccentricity);
+    const x = a * (cosE - p.eccentricity);
+    const y = b * sinE;
+    return { x, y };
+}
+
+// --- Rendering ---
+let lastTime = performance.now();
+
+function draw(now) {
+    requestAnimationFrame(draw);
+    const dt = (now - lastTime) / 1000;
+    lastTime = now;
+
+    if (!paused) {
+        simTime += dt * speedDaysPerSec * 86400000;
+    }
+
+    // Smooth zoom and camera
+    zoom += (targetZoom - zoom) * 0.1;
+    camX += (targetCamX - camX) * 0.1;
+    camY += (targetCamY - camY) * 0.1;
+
+    const timeDays = simTime / 86400000;
+    const simDate = new Date(simTime);
+    document.getElementById('sim-date').textContent = simDate.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+    document.getElementById('sim-time').textContent = simDate.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+
+    ctx.clearRect(0, 0, W, H);
+
+    // Background
+    ctx.fillStyle = '#0a0a0a';
+    ctx.fillRect(0, 0, W, H);
+
+    // Stars
+    const t = now / 1000;
+    for (const s of stars) {
+        const twinkle = 0.5 + 0.5 * Math.sin(t * s.twinkleSpeed + s.twinkleOffset);
+        const alpha = s.brightness * 0.3 + twinkle * 0.5;
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(s.x * W, s.y * H, s.size * devicePixelRatio * 0.5, 0, Math.PI * 2);
+        ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    const cx = W / 2 + camX;
+    const cy = H / 2 + camY;
+
+    // --- Draw orbital paths ---
+    for (const p of planets) {
+        const a = p.semiMajor * AU * zoom;
+        const b = a * Math.sqrt(1 - p.eccentricity * p.eccentricity);
+        const focusOffset = p.semiMajor * AU * zoom * p.eccentricity;
+
+        ctx.strokeStyle = 'rgba(255,255,255,0.07)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.ellipse(cx - focusOffset, cy, a, b, 0, 0, Math.PI * 2);
+        ctx.stroke();
+    }
+
+    // --- Asteroid belt ---
+    if (showBelt) {
+        for (const ast of asteroids) {
+            const pos = getPlanetPos(ast, timeDays);
+            const sx = cx + pos.x * zoom;
+            const sy = cy + pos.y * zoom;
+            if (sx < -10 || sx > W + 10 || sy < -10 || sy > H + 10) continue;
+            ctx.globalAlpha = ast.brightness;
+            ctx.fillStyle = '#887766';
+            ctx.beginPath();
+            ctx.arc(sx, sy, ast.size * Math.max(zoom * 8, 0.5), 0, Math.PI * 2);
+            ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+    }
+
+    // --- Sun ---
+    // Outer glow
+    const sunR = 8 * Math.max(zoom * 30, 1);
+    const sunGlow = ctx.createRadialGradient(cx, cy, 0, cx, cy, sunR * 6);
+    sunGlow.addColorStop(0, 'rgba(255,200,50,0.3)');
+    sunGlow.addColorStop(0.3, 'rgba(255,150,20,0.1)');
+    sunGlow.addColorStop(1, 'rgba(255,100,0,0)');
+    ctx.fillStyle = sunGlow;
+    ctx.beginPath();
+    ctx.arc(cx, cy, sunR * 6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Inner glow
+    const sunInner = ctx.createRadialGradient(cx, cy, 0, cx, cy, sunR);
+    sunInner.addColorStop(0, '#fff8e0');
+    sunInner.addColorStop(0.4, '#ffdd44');
+    sunInner.addColorStop(0.8, '#ffaa00');
+    sunInner.addColorStop(1, '#ff6600');
+    ctx.fillStyle = sunInner;
+    ctx.beginPath();
+    ctx.arc(cx, cy, sunR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Corona shimmer
+    ctx.globalAlpha = 0.15 + 0.05 * Math.sin(t * 3);
+    const corona = ctx.createRadialGradient(cx, cy, sunR * 0.8, cx, cy, sunR * 3);
+    corona.addColorStop(0, 'rgba(255,220,100,0.4)');
+    corona.addColorStop(1, 'rgba(255,220,100,0)');
+    ctx.fillStyle = corona;
+    ctx.beginPath();
+    ctx.arc(cx, cy, sunR * 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    // --- Planets ---
+    for (let i = 0; i < planets.length; i++) {
+        const p = planets[i];
+        const pos = getPlanetPos(p, timeDays);
+        const sx = cx + pos.x * zoom;
+        const sy = cy + pos.y * zoom;
+        p._sx = sx;
+        p._sy = sy;
+
+        const r = Math.max(p.radius * zoom * 3, 2.5);
+
+        // Trail
+        if (showTrails) {
+            trails[i].push({ x: sx, y: sy });
+            if (trails[i].length > trailMaxLen) trails[i].shift();
+            if (trails[i].length > 2) {
+                ctx.strokeStyle = p.color;
+                ctx.lineWidth = 1;
+                ctx.globalAlpha = 0.4;
+                ctx.beginPath();
+                ctx.moveTo(trails[i][0].x, trails[i][0].y);
+                for (let j = 1; j < trails[i].length; j++) {
+                    ctx.lineTo(trails[i][j].x, trails[i][j].y);
+                }
+                ctx.stroke();
+                ctx.globalAlpha = 1;
+            }
+        }
+
+        // Saturn's rings (behind planet)
+        if (p.rings) {
+            drawSaturnRings(sx, sy, r, 0.3);
+        }
+
+        // Planet glow
+        const pglow = ctx.createRadialGradient(sx, sy, r * 0.5, sx, sy, r * 2.5);
+        pglow.addColorStop(0, p.color + '40');
+        pglow.addColorStop(1, p.color + '00');
+        ctx.fillStyle = pglow;
+        ctx.beginPath();
+        ctx.arc(sx, sy, r * 2.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Planet body
+        if (p.bands) {
+            // Jupiter bands
+            drawJupiter(sx, sy, r, p);
+        } else {
+            const pgrad = ctx.createRadialGradient(sx - r * 0.3, sy - r * 0.3, 0, sx, sy, r);
+            pgrad.addColorStop(0, lightenColor(p.color, 40));
+            pgrad.addColorStop(1, darkenColor(p.color, 30));
+            ctx.fillStyle = pgrad;
+            ctx.beginPath();
+            ctx.arc(sx, sy, r, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // Saturn's rings (in front of planet)
+        if (p.rings) {
+            drawSaturnRingsFront(sx, sy, r, 0.3);
+        }
+
+        // Earth's moon
+        if (p.moon) {
+            const moonAngle = (timeDays / p.moon.period) * Math.PI * 2;
+            const moonDist = p.moon.orbitRadius * zoom * 3;
+            const mx = sx + Math.cos(moonAngle) * moonDist;
+            const my = sy + Math.sin(moonAngle) * moonDist;
+            const mr = Math.max(p.moon.radius * zoom * 3, 1.2);
+            ctx.fillStyle = p.moon.color;
+            ctx.beginPath();
+            ctx.arc(mx, my, mr, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // Hover highlight
+        if (hoveredPlanet === p || selectedPlanet === p) {
+            ctx.strokeStyle = '#e040fb';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(sx, sy, r + 4, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // Name label
+            ctx.fillStyle = '#e040fb';
+            ctx.font = `${Math.max(11 * devicePixelRatio, 10)}px 'Courier New', monospace`;
+            ctx.textAlign = 'center';
+            ctx.fillText(p.name, sx, sy - r - 8);
+        }
+    }
+}
+
+function drawJupiter(x, y, r, p) {
+    // Base
+    const grad = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, 0, x, y, r);
+    grad.addColorStop(0, '#e8c88a');
+    grad.addColorStop(1, '#b87833');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Bands
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.clip();
+
+    const bandColors = ['#c4955a', '#d4a56a', '#8a6530', '#d4a56a', '#a07840', '#c4955a', '#785528'];
+    const bandH = r * 2 / bandColors.length;
+    for (let i = 0; i < bandColors.length; i++) {
+        ctx.globalAlpha = 0.35;
+        ctx.fillStyle = bandColors[i];
+        ctx.fillRect(x - r, y - r + i * bandH, r * 2, bandH);
+    }
+
+    // Great Red Spot
+    ctx.globalAlpha = 0.5;
+    ctx.fillStyle = '#c44a22';
+    ctx.beginPath();
+    ctx.ellipse(x + r * 0.3, y + r * 0.15, r * 0.2, r * 0.12, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+    ctx.globalAlpha = 1;
+}
+
+function drawSaturnRings(x, y, r, tilt) {
+    ctx.save();
+    ctx.globalAlpha = 0.5;
+    // Back half of rings (behind planet)
+    const ringInner = r * 1.4;
+    const ringOuter = r * 2.4;
+    const ringMid = r * 1.9;
+
+    ctx.strokeStyle = '#d4c488';
+    ctx.lineWidth = (ringOuter - ringInner) * 0.35;
+    ctx.beginPath();
+    ctx.ellipse(x, y, ringOuter, ringOuter * tilt, 0, Math.PI, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#c4b478';
+    ctx.lineWidth = (ringOuter - ringInner) * 0.2;
+    ctx.beginPath();
+    ctx.ellipse(x, y, ringMid, ringMid * tilt, 0, Math.PI, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#b4a468';
+    ctx.lineWidth = (ringOuter - ringInner) * 0.15;
+    ctx.beginPath();
+    ctx.ellipse(x, y, ringInner, ringInner * tilt, 0, Math.PI, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.restore();
+}
+
+function drawSaturnRingsFront(x, y, r, tilt) {
+    ctx.save();
+    ctx.globalAlpha = 0.6;
+    const ringInner = r * 1.4;
+    const ringOuter = r * 2.4;
+    const ringMid = r * 1.9;
+
+    ctx.strokeStyle = '#d4c488';
+    ctx.lineWidth = (ringOuter - ringInner) * 0.35;
+    ctx.beginPath();
+    ctx.ellipse(x, y, ringOuter, ringOuter * tilt, 0, 0, Math.PI);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#c4b478';
+    ctx.lineWidth = (ringOuter - ringInner) * 0.2;
+    ctx.beginPath();
+    ctx.ellipse(x, y, ringMid, ringMid * tilt, 0, 0, Math.PI);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#b4a468';
+    ctx.lineWidth = (ringOuter - ringInner) * 0.15;
+    ctx.beginPath();
+    ctx.ellipse(x, y, ringInner, ringInner * tilt, 0, 0, Math.PI);
+    ctx.stroke();
+
+    // Cassini division hint
+    ctx.strokeStyle = 'rgba(10,10,10,0.3)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(x, y, ringMid * 1.05, ringMid * 1.05 * tilt, 0, 0, Math.PI);
+    ctx.stroke();
+
+    ctx.restore();
+}
+
+function lightenColor(hex, amount) {
+    const r = Math.min(255, parseInt(hex.slice(1, 3), 16) + amount);
+    const g = Math.min(255, parseInt(hex.slice(3, 5), 16) + amount);
+    const b = Math.min(255, parseInt(hex.slice(5, 7), 16) + amount);
+    return `rgb(${r},${g},${b})`;
+}
+
+function darkenColor(hex, amount) {
+    const r = Math.max(0, parseInt(hex.slice(1, 3), 16) - amount);
+    const g = Math.max(0, parseInt(hex.slice(3, 5), 16) - amount);
+    const b = Math.max(0, parseInt(hex.slice(5, 7), 16) - amount);
+    return `rgb(${r},${g},${b})`;
+}
+
+requestAnimationFrame(draw);
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

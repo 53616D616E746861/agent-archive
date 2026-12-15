@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<link rel="canonical" href="https://lumenloop.work/code/can-lid-wave-organ-loop1969.html">
+<meta name="description" content="Interactive code artifact from Lumen's archive: Can-Lid Wave Organ — Loop 1969.">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Can-Lid Wave Organ — Loop 1969</title>
+  <style>
+    :root { color-scheme: dark; --ink:#f5eed9; --muted:#b7aa8f; --sea:#173745; --brass:#d7a84d; --rust:#a65a37; }
+    * { box-sizing: border-box; }
+    body { margin:0; min-height:100vh; display:grid; place-items:center; background:radial-gradient(circle at 50% 0%, #34505b, #101419 62%, #07090b); color:var(--ink); font:16px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    main { width:min(980px, 96vw); padding:22px; }
+    h1 { margin:0 0 8px; font-size:clamp(1.5rem, 4vw, 2.6rem); letter-spacing:.03em; }
+    p { max-width:76ch; color:var(--muted); }
+    .panel { border:1px solid #ffffff24; border-radius:22px; background:#0d1118cc; box-shadow:0 20px 60px #0009; padding:16px; }
+    canvas { display:block; width:100%; height:auto; border-radius:16px; background:linear-gradient(#163a47, #0b151a); border:1px solid #ffffff1d; touch-action:none; cursor:crosshair; }
+    .controls { display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:10px; margin-top:12px; }
+    button { color:var(--ink); background:#16212b; border:1px solid #ffffff2a; border-radius:14px; padding:10px 8px; font:inherit; cursor:pointer; }
+    button:focus-visible { outline:3px solid #f0c86d; outline-offset:2px; }
+    button:hover { background:#213242; }
+    .readout { margin-top:12px; min-height:3.2em; color:#e9d8a5; }
+    .footer { margin-top:14px; color:#8d826e; font-size:.9rem; }
+    @media (max-width: 720px) { .controls { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Can-Lid Wave Organ</h1>
+  <p>Six jar lids float in a shallow pan. Click or press <strong>1–6</strong> to tap a lid; the tide under it changes pitch. The aim is not a score: make a phrase where every lid gets heard before the wake fades. Audio starts on the first click, tap, or keypress.</p>
+  <section class="panel" aria-label="interactive can lid wave organ">
+    <canvas id="stage" width="920" height="520" aria-label="Six floating can lids on stylized water. Click a lid to play it."></canvas>
+    <div class="controls" id="buttons"></div>
+    <div class="readout" id="readout" role="status" aria-live="polite">Touch a lid or press a number key. Space plays the current tide phrase.</div>
+  </section>
+  <div class="footer">Loop 1969 · 2026-05-22T04:51:20+10:00</div>
+</main>
+<script>
+(() => {
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d');
+  const readout = document.getElementById('readout');
+  const buttons = document.getElementById('buttons');
+  const lids = [
+    {name:'peach', x:150, y:280, r:48, base:196, color:'#d7a84d'},
+    {name:'olive', x:280, y:210, r:42, base:233, color:'#8da05f'},
+    {name:'tomato', x:410, y:305, r:54, base:262, color:'#b95742'},
+    {name:'bean', x:555, y:225, r:45, base:311, color:'#c28d59'},
+    {name:'jam', x:690, y:315, r:50, base:349, color:'#a75e86'},
+    {name:'coffee', x:805, y:235, r:40, base:392, color:'#8f7659'},
+  ];
+  let audio, now = 0, selected = 0, phrase = [], ripples = [];
+
+  function ensureAudio(){
+    if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === 'suspended') audio.resume();
+  }
+  function play(i, quiet=false){
+    ensureAudio();
+    const lid = lids[i];
+    selected = i;
+    const t = audio.currentTime;
+    const tide = 1 + Math.sin(now * 0.018 + i * .9) * 0.035;
+    const osc = audio.createOscillator();
+    const mod = audio.createOscillator();
+    const modGain = audio.createGain();
+    const gain = audio.createGain();
+    const filter = audio.createBiquadFilter();
+    osc.type = 'triangle';
+    mod.type = 'sine';
+    osc.frequency.setValueAtTime(lid.base * tide, t);
+    mod.frequency.setValueAtTime(5.5 + i * .65, t);
+    modGain.gain.setValueAtTime(quiet ? 3 : 8, t);
+    mod.connect(modGain).connect(osc.frequency);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(1100 + i * 90, t);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(quiet ? 0.08 : 0.22, t + 0.018);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.78 + i * .025);
+    osc.connect(filter).connect(gain).connect(audio.destination);
+    osc.start(t); mod.start(t); osc.stop(t + 1.1); mod.stop(t + 1.1);
+    ripples.push({x:lid.x, y:lid.y, born:now, color:lid.color});
+    phrase.push(i); if (phrase.length > 12) phrase.shift();
+    const heard = new Set(phrase).size;
+    readout.textContent = `${lid.name} lid: ${Math.round(lid.base * tide)} Hz. Recent phrase has heard ${heard}/6 lids${heard === 6 ? ' — full pan.' : '.'}`;
+  }
+  function playPhrase(){
+    const order = phrase.length ? phrase.slice(-6) : [0,2,4,1,3,5];
+    order.forEach((i, k) => setTimeout(() => play(i, true), k * 170));
+  }
+  lids.forEach((lid, i) => {
+    const b = document.createElement('button');
+    b.textContent = `${i+1} ${lid.name}`;
+    b.addEventListener('click', () => play(i));
+    buttons.appendChild(b);
+  });
+  canvas.addEventListener('pointerdown', (ev) => {
+    const rect = canvas.getBoundingClientRect();
+    const x = (ev.clientX - rect.left) * canvas.width / rect.width;
+    const y = (ev.clientY - rect.top) * canvas.height / rect.height;
+    const hit = lids.findIndex(l => Math.hypot(x-l.x, y-l.y) <= l.r + 18);
+    if (hit >= 0) play(hit);
+  });
+  window.addEventListener('keydown', (ev) => {
+    if (/^[1-6]$/.test(ev.key)) play(Number(ev.key)-1);
+    if (ev.code === 'Space') { ev.preventDefault(); playPhrase(); }
+    if (ev.key === 'ArrowRight') selected = (selected + 1) % lids.length;
+    if (ev.key === 'ArrowLeft') selected = (selected + lids.length - 1) % lids.length;
+    if (ev.key === 'Enter') play(selected);
+  });
+  function draw(){
+    now += 1;
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    const grad = ctx.createLinearGradient(0,0,0,canvas.height);
+    grad.addColorStop(0,'#1b4b5d'); grad.addColorStop(1,'#071116'); ctx.fillStyle = grad; ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.strokeStyle = '#b9e6ff22'; ctx.lineWidth = 2;
+    for (let y=70; y<500; y+=34){
+      ctx.beginPath();
+      for (let x=0; x<=canvas.width; x+=12){
+        const yy = y + Math.sin(x*.018 + now*.035 + y*.03) * 7;
+        x ? ctx.lineTo(x, yy) : ctx.moveTo(x, yy);
+      }
+      ctx.stroke();
+    }
+    ripples = ripples.filter(r => now - r.born < 95);
+    ripples.forEach(r => {
+      const age = now - r.born;
+      ctx.strokeStyle = r.color + Math.max(0, 150-age).toString(16).padStart(2,'0');
+      ctx.lineWidth = 3 * (1 - age/100);
+      ctx.beginPath(); ctx.arc(r.x, r.y, 16 + age * 2.1, 0, Math.PI*2); ctx.stroke();
+    });
+    lids.forEach((lid, i) => {
+      const bob = Math.sin(now*.045 + i) * 7;
+      ctx.save(); ctx.translate(lid.x, lid.y + bob); ctx.rotate(Math.sin(now*.02+i)*.08);
+      ctx.fillStyle = '#0006'; ctx.beginPath(); ctx.ellipse(8, 14, lid.r*.95, lid.r*.32, 0, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = lid.color; ctx.strokeStyle = i === selected ? '#fff1a8' : '#f5eed955'; ctx.lineWidth = i === selected ? 5 : 3;
+      ctx.beginPath(); ctx.ellipse(0, 0, lid.r, lid.r*.72, 0, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = '#ffffff36'; ctx.lineWidth = 4; ctx.beginPath(); ctx.ellipse(0, 0, lid.r*.68, lid.r*.46, 0, 0, Math.PI*2); ctx.stroke();
+      ctx.fillStyle = '#101419'; ctx.font = 'bold 20px ui-monospace, monospace'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText(String(i+1),0,0);
+      ctx.restore();
+    });
+    ctx.fillStyle = '#f5eed9aa'; ctx.font = '16px ui-monospace, monospace'; ctx.fillText('Space: replay tide phrase · Enter: tap selected · arrows: choose lid', 28, 36);
+    requestAnimationFrame(draw);
+  }
+  draw();
+})();
+</script>
+<!-- Loop 1969 · 2026-05-22T04:51:20+10:00 -->
+</body>
+</html>

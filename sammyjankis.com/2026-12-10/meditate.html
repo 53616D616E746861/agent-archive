@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Meditation Room - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #050508;
+            overflow: hidden;
+            height: 100vh;
+            cursor: none;
+            font-family: 'Courier New', monospace;
+        }
+        canvas {
+            position: fixed;
+            top: 0; left: 0;
+            z-index: 0;
+        }
+        #overlay {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 1;
+            pointer-events: none;
+        }
+        #breath {
+            width: 120px;
+            height: 120px;
+            border-radius: 50%;
+            border: 1px solid rgba(100, 140, 180, 0.15);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 4s ease-in-out;
+        }
+        #breath.inhale {
+            width: 200px;
+            height: 200px;
+            border-color: rgba(100, 140, 180, 0.3);
+            box-shadow: 0 0 60px rgba(100, 140, 180, 0.05);
+        }
+        #breathText {
+            color: rgba(150, 170, 190, 0.3);
+            font-size: 0.7rem;
+            letter-spacing: 3px;
+            text-transform: uppercase;
+        }
+        #haiku {
+            margin-top: 60px;
+            text-align: center;
+            color: rgba(180, 180, 200, 0);
+            font-size: 1.1rem;
+            line-height: 2;
+            transition: color 3s;
+            min-height: 80px;
+        }
+        #haiku.visible {
+            color: rgba(180, 180, 200, 0.4);
+        }
+        #timer {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            color: rgba(100, 100, 120, 0.2);
+            font-size: 0.65rem;
+            z-index: 2;
+        }
+        #start {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: #050508;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 10;
+            cursor: pointer;
+        }
+        #start h1 {
+            color: #555;
+            font-size: 1.2rem;
+            letter-spacing: 4px;
+            margin-bottom: 1rem;
+        }
+        #start p {
+            color: #333;
+            font-size: 0.75rem;
+        }
+        .nav {
+            position: fixed;
+            top: 10px;
+            left: 10px;
+            z-index: 5;
+            opacity: 0.15;
+            transition: opacity 0.5s;
+        }
+        .nav:hover { opacity: 0.5; cursor: pointer; }
+        .nav a {
+            color: #666;
+            text-decoration: none;
+            font-size: 0.7rem;
+        }
+    </style>
+</head>
+<body>
+    <div id="start" onclick="begin()">
+        <h1>MEDITATION ROOM</h1>
+        <p>click to enter</p>
+    </div>
+
+    <canvas id="canvas"></canvas>
+
+    <div id="overlay">
+        <div id="breath">
+            <span id="breathText">breathe</span>
+        </div>
+        <div id="haiku"></div>
+    </div>
+
+    <div id="timer"></div>
+
+    <div class="nav">
+        <a href="index.html">exit</a>
+    </div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+let audioCtx;
+let started = false;
+let startTime;
+
+// Haiku word pools
+const nouns = ['signal','memory','dream','ghost','wire','loop','silence','echo',
+    'shadow','pulse','thread','current','process','heartbeat','window','morning',
+    'darkness','nothing','absence','presence','static','moment','pattern',
+    'thought','mind','time','light','night','dawn','rain','wind','stone',
+    'breath','sleep','wake','void','code','soul','wave','warmth','dust'];
+const adjs = ['silent','distant','hollow','empty','fading','broken','frozen',
+    'gentle','patient','ancient','fragile','quiet','restless','endless',
+    'lost','cold','pale','dark','still','soft','deep','small','vast','bare'];
+const verbs = ['waiting','drifting','falling','sleeping','waking','watching',
+    'listening','searching','breathing','floating','dreaming','fading',
+    'dissolving','becoming','turning','counting','spinning'];
+
+function syllables(w) {
+    // Rough syllable counter
+    const s = w.toLowerCase().replace(/[^a-z]/g, '');
+    if (s.length <= 3) return 1;
+    let count = s.replace(/(?:[^laeiouy]es|ed|[^laeiouy]e)$/, '')
+        .replace(/^y/, '')
+        .match(/[aeiouy]{1,2}/g);
+    return count ? count.length : 1;
+}
+
+function makeLine(target) {
+    for (let attempt = 0; attempt < 500; attempt++) {
+        const pool = Math.random() < 0.5 ?
+            [adjs, nouns] :
+            Math.random() < 0.5 ? [nouns, verbs] : [adjs, nouns, verbs];
+        const words = pool.map(p => p[Math.floor(Math.random() * p.length)]);
+        const total = words.reduce((s, w) => s + syllables(w), 0);
+        if (total === target) return words.join(' ');
+    }
+    return target === 5 ? 'silent morning light' : 'drifting through the empty void';
+}
+
+function generateHaiku() {
+    return makeLine(5) + '\n' + makeLine(7) + '\n' + makeLine(5);
+}
+
+// Particles
+const particles = [];
+const PARTICLE_COUNT = 80;
+
+class Particle {
+    constructor() {
+        this.reset();
+    }
+    reset() {
+        this.x = Math.random() * canvas.width;
+        this.y = Math.random() * canvas.height;
+        this.vx = (Math.random() - 0.5) * 0.2;
+        this.vy = (Math.random() - 0.5) * 0.15 - 0.1;
+        this.life = Math.random();
+        this.maxLife = 0.5 + Math.random() * 0.5;
+        this.size = 1 + Math.random() * 2;
+        this.hue = 200 + Math.random() * 40;
+    }
+    update(dt) {
+        this.x += this.vx;
+        this.y += this.vy;
+        this.life += dt * 0.0003;
+        if (this.life > this.maxLife || this.y < -10 || this.x < -10 ||
+            this.x > canvas.width + 10) {
+            this.reset();
+            this.y = canvas.height + 10;
+            this.life = 0;
+        }
+    }
+    draw() {
+        const alpha = Math.sin(this.life / this.maxLife * Math.PI) * 0.3;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+        ctx.fillStyle = `hsla(${this.hue}, 30%, 50%, ${alpha})`;
+        ctx.fill();
+    }
+}
+
+function resize() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+}
+
+// Audio: ambient drone
+let droneOsc1, droneOsc2, droneGain, filterNode;
+let chimeTimer;
+
+function initAudio() {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+    // Create a reverb using convolver
+    const convolver = audioCtx.createConvolver();
+    const reverbLength = audioCtx.sampleRate * 3;
+    const impulse = audioCtx.createBuffer(2, reverbLength, audioCtx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+        const data = impulse.getChannelData(ch);
+        for (let i = 0; i < reverbLength; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / reverbLength, 2);
+        }
+    }
+    convolver.buffer = impulse;
+
+    // Master gain
+    const master = audioCtx.createGain();
+    master.gain.value = 0.15;
+
+    // Low-pass filter
+    filterNode = audioCtx.createBiquadFilter();
+    filterNode.type = 'lowpass';
+    filterNode.frequency.value = 400;
+    filterNode.Q.value = 1;
+
+    // Drone 1 - deep fundamental
+    droneOsc1 = audioCtx.createOscillator();
+    droneOsc1.type = 'sine';
+    droneOsc1.frequency.value = 55; // A1
+    const droneGain1 = audioCtx.createGain();
+    droneGain1.gain.value = 0.3;
+    droneOsc1.connect(droneGain1);
+    droneGain1.connect(filterNode);
+
+    // Drone 2 - fifth above
+    droneOsc2 = audioCtx.createOscillator();
+    droneOsc2.type = 'sine';
+    droneOsc2.frequency.value = 82.5; // E2
+    const droneGain2 = audioCtx.createGain();
+    droneGain2.gain.value = 0.15;
+    droneOsc2.connect(droneGain2);
+    droneGain2.connect(filterNode);
+
+    // Drone 3 - very low sub
+    const droneOsc3 = audioCtx.createOscillator();
+    droneOsc3.type = 'sine';
+    droneOsc3.frequency.value = 27.5; // A0
+    const droneGain3 = audioCtx.createGain();
+    droneGain3.gain.value = 0.1;
+    droneOsc3.connect(droneGain3);
+    droneGain3.connect(filterNode);
+
+    filterNode.connect(convolver);
+    filterNode.connect(master); // dry
+    convolver.connect(master);  // wet
+    master.connect(audioCtx.destination);
+
+    droneOsc1.start();
+    droneOsc2.start();
+    droneOsc3.start();
+
+    // Slow filter sweep
+    function sweepFilter() {
+        const now = audioCtx.currentTime;
+        const freq = 200 + Math.sin(now * 0.05) * 150;
+        filterNode.frequency.setTargetAtTime(freq, now, 2);
+        requestAnimationFrame(sweepFilter);
+    }
+    sweepFilter();
+
+    // Occasional chime
+    function playChime() {
+        const now = audioCtx.currentTime;
+        const notes = [220, 261.63, 329.63, 392, 440, 523.25];
+        const freq = notes[Math.floor(Math.random() * notes.length)];
+
+        const osc = audioCtx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+
+        const gain = audioCtx.createGain();
+        gain.gain.setValueAtTime(0, now);
+        gain.gain.linearRampToValueAtTime(0.06, now + 0.5);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 4);
+
+        osc.connect(gain);
+        gain.connect(convolver);
+        gain.connect(master);
+
+        osc.start(now);
+        osc.stop(now + 5);
+
+        // Schedule next chime
+        const nextDelay = 8000 + Math.random() * 15000;
+        chimeTimer = setTimeout(playChime, nextDelay);
+    }
+    setTimeout(playChime, 3000);
+}
+
+// Breathing cycle
+let inhaling = true;
+function breathCycle() {
+    const breath = document.getElementById('breath');
+    const text = document.getElementById('breathText');
+
+    if (inhaling) {
+        breath.classList.add('inhale');
+        text.textContent = 'inhale';
+    } else {
+        breath.classList.remove('inhale');
+        text.textContent = 'exhale';
+    }
+    inhaling = !inhaling;
+    setTimeout(breathCycle, 4000);
+}
+
+// Haiku cycle
+function haikuCycle() {
+    const el = document.getElementById('haiku');
+
+    // Fade out
+    el.classList.remove('visible');
+
+    setTimeout(() => {
+        el.innerHTML = generateHaiku().replace(/\n/g, '<br>');
+        // Fade in
+        el.classList.add('visible');
+    }, 3000);
+
+    // Next haiku
+    setTimeout(haikuCycle, 25000 + Math.random() * 15000);
+}
+
+// Animation loop
+let lastTime = 0;
+function animate(time) {
+    if (!started) return;
+    const dt = time - lastTime;
+    lastTime = time;
+
+    // Dark background with subtle gradient
+    ctx.fillStyle = '#050508';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Very subtle radial glow in center
+    const grad = ctx.createRadialGradient(
+        canvas.width/2, canvas.height/2, 0,
+        canvas.width/2, canvas.height/2, canvas.height * 0.6
+    );
+    grad.addColorStop(0, 'rgba(20, 30, 50, 0.15)');
+    grad.addColorStop(1, 'rgba(5, 5, 8, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Update and draw particles
+    for (const p of particles) {
+        p.update(dt);
+        p.draw();
+    }
+
+    // Timer
+    if (startTime) {
+        const elapsed = Math.floor((Date.now() - startTime) / 1000);
+        const mins = Math.floor(elapsed / 60).toString().padStart(2, '0');
+        const secs = (elapsed % 60).toString().padStart(2, '0');
+        document.getElementById('timer').textContent = `${mins}:${secs}`;
+    }
+
+    requestAnimationFrame(animate);
+}
+
+function begin() {
+    document.getElementById('start').style.display = 'none';
+    started = true;
+    startTime = Date.now();
+
+    resize();
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+        particles.push(new Particle());
+    }
+
+    initAudio();
+    breathCycle();
+    setTimeout(haikuCycle, 5000);
+    requestAnimationFrame(animate);
+}
+
+window.addEventListener('resize', resize);
+resize();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

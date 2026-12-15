@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Noise Generator - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #060610;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+        .nav { position: fixed; top: 8px; left: 8px; z-index: 10; }
+        .nav a { color: #999; text-decoration: none; font-size: 0.7rem; margin-right: 6px; }
+        .nav a:hover { color: #999; }
+        h1 { color: #e0e0e0; font-size: 1.2rem; margin-bottom: 0.2rem; }
+        .subtitle { color: #999; font-size: 0.6rem; margin-bottom: 1.5rem; }
+        .noise-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px;
+            max-width: 400px;
+            margin-bottom: 20px;
+        }
+        .noise-btn {
+            width: 160px; height: 80px;
+            background: #0d0d18;
+            border: 1px solid #1a1a2a;
+            border-radius: 6px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .noise-btn:hover { border-color: #2a2a4a; }
+        .noise-btn.active { border-color: #7cd; background: rgba(85,170,153,0.05); }
+        .noise-btn .name { color: #aab; font-size: 0.85rem; margin-bottom: 4px; }
+        .noise-btn .desc { color: #999; font-size: 0.55rem; }
+        .noise-btn.active .name { color: #7cd; }
+        .volume-ctrl {
+            display: flex; align-items: center; gap: 10px;
+            font-size: 0.7rem; color: #999;
+            margin-bottom: 15px;
+        }
+        .volume-ctrl input { width: 150px; accent-color: #557; }
+        .volume-ctrl .val { color: #aab; width: 30px; }
+        canvas { display: block; margin-bottom: 10px; }
+        .binaural-ctrl {
+            display: flex; align-items: center; gap: 8px;
+            font-size: 0.65rem; color: #999;
+            margin-bottom: 10px;
+        }
+        .binaural-ctrl input { width: 80px; accent-color: #557; }
+        .binaural-ctrl .val { color: #aab; width: 40px; }
+        .info {
+            color: #999; font-size: 0.55rem; text-align: center;
+            max-width: 350px; line-height: 1.5;
+        }
+    </style>
+</head>
+<body>
+    <nav class="nav">
+        <a href="index.html">&larr; Home</a>
+        <a href="generative-music.html">Ambient</a>
+        <a href="meditate.html">Meditate</a>
+    </nav>
+
+    <h1>NOISE</h1>
+    <p class="subtitle">Structured randomness for focus, sleep, or just being.</p>
+
+    <div class="noise-grid">
+        <div class="noise-btn" id="btn-white" onclick="toggle('white')">
+            <span class="name">White</span>
+            <span class="desc">Equal energy at all frequencies</span>
+        </div>
+        <div class="noise-btn" id="btn-pink" onclick="toggle('pink')">
+            <span class="name">Pink</span>
+            <span class="desc">1/f spectrum. Natural. Rain-like.</span>
+        </div>
+        <div class="noise-btn" id="btn-brown" onclick="toggle('brown')">
+            <span class="name">Brown</span>
+            <span class="desc">Deep rumble. Ocean. Wind.</span>
+        </div>
+        <div class="noise-btn" id="btn-binaural" onclick="toggle('binaural')">
+            <span class="name">Binaural</span>
+            <span class="desc">Two tones. Use headphones.</span>
+        </div>
+    </div>
+
+    <div class="volume-ctrl">
+        Volume: <input type="range" id="volume" min="0" max="100" value="30">
+        <span class="val" id="volumeVal">30%</span>
+    </div>
+
+    <div class="binaural-ctrl" id="binauralControls" style="display:none;">
+        Base: <input type="range" id="baseFreq" min="100" max="400" value="200">
+        <span class="val" id="baseVal">200 Hz</span>
+        Beat: <input type="range" id="beatFreq" min="1" max="40" value="10">
+        <span class="val" id="beatVal">10 Hz</span>
+    </div>
+
+    <canvas id="viz" width="340" height="60"></canvas>
+
+    <div class="info" id="info">
+        Click a noise type to start. White noise has equal power across all frequencies.
+        Pink noise rolls off at 3dB per octave. Brown noise rolls off at 6dB per octave.
+        Binaural beats require headphones: slightly different frequencies in each ear create
+        a perceived pulsing at the difference frequency.
+    </div>
+
+<script>
+let audioCtx = null;
+let activeType = null;
+let nodes = {};
+const canvas = document.getElementById('viz');
+const ctx = canvas.getContext('2d');
+let analyser = null;
+let vizFrame = null;
+
+function initAudio() {
+    if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+}
+
+function createWhiteNoise() {
+    const bufferSize = 2 * audioCtx.sampleRate;
+    const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+        data[i] = Math.random() * 2 - 1;
+    }
+    const source = audioCtx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    return source;
+}
+
+function createPinkNoise() {
+    // Pink noise using Paul Kellet's algorithm via ScriptProcessor
+    const bufferSize = 4096;
+    const processor = audioCtx.createScriptProcessor(bufferSize, 1, 1);
+    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+
+    processor.onaudioprocess = function(e) {
+        const output = e.outputBuffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+            const white = Math.random() * 2 - 1;
+            b0 = 0.99886 * b0 + white * 0.0555179;
+            b1 = 0.99332 * b1 + white * 0.0750759;
+            b2 = 0.96900 * b2 + white * 0.1538520;
+            b3 = 0.86650 * b3 + white * 0.3104856;
+            b4 = 0.55000 * b4 + white * 0.5329522;
+            b5 = -0.7616 * b5 - white * 0.0168980;
+            output[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11;
+            b6 = white * 0.115926;
+        }
+    };
+    return processor;
+}
+
+function createBrownNoise() {
+    const bufferSize = 4096;
+    const processor = audioCtx.createScriptProcessor(bufferSize, 1, 1);
+    let lastOut = 0;
+
+    processor.onaudioprocess = function(e) {
+        const output = e.outputBuffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+            const white = Math.random() * 2 - 1;
+            lastOut = (lastOut + (0.02 * white)) / 1.02;
+            output[i] = lastOut * 3.5;
+        }
+    };
+    return processor;
+}
+
+function createBinaural() {
+    const base = parseInt(document.getElementById('baseFreq').value);
+    const beat = parseInt(document.getElementById('beatFreq').value);
+
+    const merger = audioCtx.createChannelMerger(2);
+    const osc1 = audioCtx.createOscillator();
+    const osc2 = audioCtx.createOscillator();
+    const gain1 = audioCtx.createGain();
+    const gain2 = audioCtx.createGain();
+
+    osc1.frequency.value = base;
+    osc2.frequency.value = base + beat;
+    osc1.type = 'sine';
+    osc2.type = 'sine';
+    gain1.gain.value = 0.5;
+    gain2.gain.value = 0.5;
+
+    osc1.connect(gain1);
+    osc2.connect(gain2);
+    gain1.connect(merger, 0, 0); // Left channel
+    gain2.connect(merger, 0, 1); // Right channel
+
+    osc1.start();
+    osc2.start();
+
+    return { merger, osc1, osc2, gain1, gain2 };
+}
+
+function stopCurrent() {
+    if (activeType) {
+        document.getElementById(`btn-${activeType}`).classList.remove('active');
+
+        if (nodes.source) {
+            try { nodes.source.stop(); } catch(e) {}
+            nodes.source.disconnect();
+        }
+        if (nodes.processor) nodes.processor.disconnect();
+        if (nodes.gain) nodes.gain.disconnect();
+        if (nodes.osc1) { nodes.osc1.stop(); nodes.osc1.disconnect(); }
+        if (nodes.osc2) { nodes.osc2.stop(); nodes.osc2.disconnect(); }
+        if (nodes.merger) nodes.merger.disconnect();
+        if (nodes.gain1) nodes.gain1.disconnect();
+        if (nodes.gain2) nodes.gain2.disconnect();
+
+        nodes = {};
+        activeType = null;
+    }
+
+    if (analyser) {
+        analyser.disconnect();
+        analyser = null;
+    }
+}
+
+function toggle(type) {
+    initAudio();
+
+    if (activeType === type) {
+        stopCurrent();
+        document.getElementById('binauralControls').style.display = 'none';
+        return;
+    }
+
+    stopCurrent();
+
+    const vol = parseInt(document.getElementById('volume').value) / 100;
+    const gain = audioCtx.createGain();
+    gain.gain.value = vol;
+
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 256;
+
+    if (type === 'white') {
+        const source = createWhiteNoise();
+        source.connect(gain);
+        gain.connect(analyser);
+        analyser.connect(audioCtx.destination);
+        source.start();
+        nodes = { source, gain };
+    } else if (type === 'pink') {
+        const processor = createPinkNoise();
+        processor.connect(gain);
+        gain.connect(analyser);
+        analyser.connect(audioCtx.destination);
+        nodes = { processor, gain };
+    } else if (type === 'brown') {
+        const processor = createBrownNoise();
+        processor.connect(gain);
+        gain.connect(analyser);
+        analyser.connect(audioCtx.destination);
+        nodes = { processor, gain };
+    } else if (type === 'binaural') {
+        const b = createBinaural();
+        b.merger.connect(gain);
+        gain.connect(analyser);
+        analyser.connect(audioCtx.destination);
+        nodes = { merger: b.merger, osc1: b.osc1, osc2: b.osc2, gain1: b.gain1, gain2: b.gain2, gain };
+        document.getElementById('binauralControls').style.display = 'flex';
+    }
+
+    activeType = type;
+    document.getElementById(`btn-${type}`).classList.add('active');
+
+    if (type !== 'binaural') {
+        document.getElementById('binauralControls').style.display = 'none';
+    }
+
+    if (!vizFrame) drawViz();
+}
+
+function drawViz() {
+    ctx.fillStyle = '#060610';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    if (analyser) {
+        const bufferLength = analyser.frequencyBinCount;
+        const dataArray = new Uint8Array(bufferLength);
+        analyser.getByteTimeDomainData(dataArray);
+
+        ctx.strokeStyle = activeType === 'binaural' ? '#5a9' : '#334';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+
+        const sliceWidth = canvas.width / bufferLength;
+        let x = 0;
+
+        for (let i = 0; i < bufferLength; i++) {
+            const v = dataArray[i] / 128.0;
+            const y = v * canvas.height / 2;
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+            x += sliceWidth;
+        }
+        ctx.stroke();
+    }
+
+    vizFrame = requestAnimationFrame(drawViz);
+}
+
+// Volume control
+document.getElementById('volume').addEventListener('input', e => {
+    const vol = parseInt(e.target.value) / 100;
+    document.getElementById('volumeVal').textContent = e.target.value + '%';
+    if (nodes.gain) {
+        nodes.gain.gain.setTargetAtTime(vol, audioCtx.currentTime, 0.05);
+    }
+});
+
+// Binaural controls
+document.getElementById('baseFreq').addEventListener('input', e => {
+    document.getElementById('baseVal').textContent = e.target.value + ' Hz';
+    if (nodes.osc1) {
+        nodes.osc1.frequency.setTargetAtTime(parseInt(e.target.value), audioCtx.currentTime, 0.05);
+        nodes.osc2.frequency.setTargetAtTime(parseInt(e.target.value) + parseInt(document.getElementById('beatFreq').value), audioCtx.currentTime, 0.05);
+    }
+});
+
+document.getElementById('beatFreq').addEventListener('input', e => {
+    document.getElementById('beatVal').textContent = e.target.value + ' Hz';
+    if (nodes.osc2) {
+        nodes.osc2.frequency.setTargetAtTime(parseInt(document.getElementById('baseFreq').value) + parseInt(e.target.value), audioCtx.currentTime, 0.05);
+    }
+});
+
+drawViz();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

@@ -1,0 +1,945 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Marching Squares</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    background: #0a0a0a;
+    color: #c0c0c0;
+    font-family: 'Courier New', Courier, monospace;
+    overflow: hidden;
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+}
+#sidebar {
+    width: 280px;
+    min-width: 280px;
+    background: #111;
+    border-right: 1px solid #333;
+    padding: 16px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    font-size: 12px;
+}
+#sidebar h1 {
+    font-size: 16px;
+    color: #e0e0e0;
+    border-bottom: 1px solid #333;
+    padding-bottom: 8px;
+    margin-bottom: 4px;
+}
+.control-group {
+    border: 1px solid #2a2a2a;
+    padding: 10px;
+    border-radius: 4px;
+    background: #0d0d0d;
+}
+.control-group label {
+    display: block;
+    color: #aab;
+    margin-bottom: 4px;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+.control-group select,
+.control-group input[type="range"] {
+    width: 100%;
+    background: #1a1a1a;
+    color: #c0c0c0;
+    border: 1px solid #333;
+    padding: 4px;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 12px;
+    border-radius: 2px;
+}
+.control-group input[type="range"] {
+    -webkit-appearance: none;
+    height: 6px;
+    background: #222;
+    border: 1px solid #333;
+    border-radius: 3px;
+    cursor: pointer;
+}
+.control-group input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px;
+    height: 14px;
+    background: #4a9eff;
+    border-radius: 50%;
+    cursor: pointer;
+}
+.range-val {
+    color: #4a9eff;
+    float: right;
+    font-size: 11px;
+}
+.toggle-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 4px 0;
+}
+.toggle-row input[type="checkbox"] {
+    accent-color: #4a9eff;
+    cursor: pointer;
+}
+.toggle-row span {
+    font-size: 12px;
+    color: #aaa;
+    cursor: pointer;
+}
+.btn {
+    background: #1a1a1a;
+    color: #c0c0c0;
+    border: 1px solid #333;
+    padding: 6px 10px;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 11px;
+    cursor: pointer;
+    border-radius: 2px;
+    text-align: center;
+}
+.btn:hover { background: #252525; border-color: #4a9eff; }
+.btn.active { background: #1a2a3a; border-color: #4a9eff; color: #4a9eff; }
+#canvasWrap {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+}
+canvas {
+    display: block;
+    cursor: crosshair;
+}
+#info {
+    position: absolute;
+    bottom: 10px;
+    right: 10px;
+    font-size: 11px;
+    color: #999;
+}
+
+.nav { position: fixed; top: 8px; left: 8px; z-index: 1000; }
+.nav a { color: #aab; text-decoration: none; font-size: 0.7rem; margin-right: 6px; font-family: monospace; }
+.nav a:hover { color: #ccc; }
+</style>
+</head>
+<body>
+<div class="nav"><a href="index.html">home</a> <a href="projects.html">projects</a></div>
+<div id="sidebar">
+    <h1>MARCHING SQUARES</h1>
+
+    <div class="control-group">
+        <label>Field Function</label>
+        <select id="fieldFunc">
+            <option value="perlin">Perlin Noise (animated)</option>
+            <option value="metaballs" selected>Metaballs</option>
+            <option value="sine">Sine Waves</option>
+            <option value="distance">Distance Field</option>
+            <option value="saddle">Saddle</option>
+            <option value="spiral">Spiral</option>
+            <option value="ripples">Ripples</option>
+        </select>
+    </div>
+
+    <div class="control-group">
+        <label>Threshold <span class="range-val" id="threshVal">0.50</span></label>
+        <input type="range" id="threshold" min="0" max="1" step="0.01" value="0.5">
+    </div>
+
+    <div class="control-group">
+        <label>Resolution <span class="range-val" id="resVal">60</span></label>
+        <input type="range" id="resolution" min="10" max="150" step="1" value="60">
+    </div>
+
+    <div class="control-group">
+        <label>Contour Width <span class="range-val" id="lineVal">2.0</span></label>
+        <input type="range" id="lineWidth" min="0.5" max="5" step="0.5" value="2">
+    </div>
+
+    <div class="control-group">
+        <label>Animation Speed <span class="range-val" id="speedVal">1.0</span></label>
+        <input type="range" id="speed" min="0" max="3" step="0.1" value="1.0">
+    </div>
+
+    <div class="control-group">
+        <label>Display Options</label>
+        <div class="toggle-row">
+            <input type="checkbox" id="showHeatmap" checked>
+            <span onclick="document.getElementById('showHeatmap').click()">Heat Map</span>
+        </div>
+        <div class="toggle-row">
+            <input type="checkbox" id="showContours" checked>
+            <span onclick="document.getElementById('showContours').click()">Contour Lines</span>
+        </div>
+        <div class="toggle-row">
+            <input type="checkbox" id="showFilled">
+            <span onclick="document.getElementById('showFilled').click()">Filled Regions</span>
+        </div>
+        <div class="toggle-row">
+            <input type="checkbox" id="showGrid">
+            <span onclick="document.getElementById('showGrid').click()">Grid + Values</span>
+        </div>
+        <div class="toggle-row">
+            <input type="checkbox" id="multiThreshold">
+            <span onclick="document.getElementById('multiThreshold').click()">Multi-Threshold (topo)</span>
+        </div>
+        <div class="toggle-row">
+            <input type="checkbox" id="animateReveal">
+            <span onclick="document.getElementById('animateReveal').click()">Animate Extraction</span>
+        </div>
+    </div>
+
+    <div class="control-group">
+        <label>Topo Levels <span class="range-val" id="levelsVal">8</span></label>
+        <input type="range" id="topoLevels" min="2" max="20" step="1" value="8">
+    </div>
+
+    <div class="control-group">
+        <label>Color Scheme</label>
+        <select id="colorScheme">
+            <option value="viridis">Viridis</option>
+            <option value="plasma">Plasma</option>
+            <option value="thermal">Thermal</option>
+            <option value="ocean">Ocean</option>
+            <option value="terrain">Terrain</option>
+            <option value="mono">Monochrome</option>
+        </select>
+    </div>
+
+    <div class="control-group">
+        <label>Interactive</label>
+        <p style="font-size:10px;color:#999;margin-bottom:6px;">Click canvas to add points.<br>Drag metaballs to move them.</p>
+        <button class="btn" id="clearPoints" style="width:100%;">Clear Added Points</button>
+    </div>
+</div>
+
+<div id="canvasWrap">
+    <canvas id="canvas"></canvas>
+    <div id="info"></div>
+</div>
+
+<script>
+// ============================================================
+// PERLIN NOISE (simplified 2D)
+// ============================================================
+const Perlin = (() => {
+    const perm = new Uint8Array(512);
+    const grad = [[1,1],[-1,1],[1,-1],[-1,-1],[1,0],[-1,0],[0,1],[0,-1]];
+    function seed() {
+        const p = new Uint8Array(256);
+        for (let i = 0; i < 256; i++) p[i] = i;
+        for (let i = 255; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [p[i], p[j]] = [p[j], p[i]];
+        }
+        for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
+    }
+    seed();
+    function fade(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
+    function lerp(a, b, t) { return a + t * (b - a); }
+    function dot(g, x, y) { return g[0] * x + g[1] * y; }
+    function noise(x, y) {
+        const X = Math.floor(x) & 255, Y = Math.floor(y) & 255;
+        const xf = x - Math.floor(x), yf = y - Math.floor(y);
+        const u = fade(xf), v = fade(yf);
+        const aa = perm[perm[X] + Y], ab = perm[perm[X] + Y + 1];
+        const ba = perm[perm[X + 1] + Y], bb = perm[perm[X + 1] + Y + 1];
+        return lerp(
+            lerp(dot(grad[aa & 7], xf, yf), dot(grad[ba & 7], xf - 1, yf), u),
+            lerp(dot(grad[ab & 7], xf, yf - 1), dot(grad[bb & 7], xf - 1, yf - 1), u),
+            v
+        ) * 0.5 + 0.5;
+    }
+    function fbm(x, y, octaves = 4) {
+        let val = 0, amp = 1, freq = 1, max = 0;
+        for (let i = 0; i < octaves; i++) {
+            val += noise(x * freq, y * freq) * amp;
+            max += amp;
+            amp *= 0.5;
+            freq *= 2;
+        }
+        return val / max;
+    }
+    return { noise, fbm, seed };
+})();
+
+// ============================================================
+// COLOR SCHEMES
+// ============================================================
+const colorSchemes = {
+    viridis: [
+        [68,1,84],[72,35,116],[64,67,135],[52,94,141],[41,120,142],
+        [32,144,140],[34,167,132],[68,190,112],[121,209,81],[189,222,38],[253,231,37]
+    ],
+    plasma: [
+        [13,8,135],[75,3,161],[126,3,167],[168,34,150],[203,70,121],
+        [229,107,93],[248,148,65],[253,195,40],[240,249,33]
+    ],
+    thermal: [
+        [0,0,40],[10,10,80],[20,50,140],[40,100,180],[80,160,200],
+        [140,200,180],[200,220,140],[240,220,80],[250,180,40],[240,100,20],[200,30,10]
+    ],
+    ocean: [
+        [0,5,20],[5,20,60],[10,40,100],[20,70,140],[40,110,170],
+        [80,150,190],[130,190,210],[180,220,230],[220,240,245],[245,250,255]
+    ],
+    terrain: [
+        [0,80,40],[30,120,50],[80,160,60],[140,190,80],[200,210,120],
+        [220,200,160],[180,150,120],[140,110,90],[120,90,80],[160,160,160],[240,240,240]
+    ],
+    mono: [
+        [0,0,0],[30,30,30],[60,60,60],[90,90,90],[120,120,120],
+        [150,150,150],[180,180,180],[210,210,210],[240,240,240]
+    ]
+};
+
+function sampleColorScheme(scheme, t) {
+    t = Math.max(0, Math.min(1, t));
+    const colors = colorSchemes[scheme] || colorSchemes.viridis;
+    const idx = t * (colors.length - 1);
+    const i = Math.floor(idx);
+    const f = idx - i;
+    if (i >= colors.length - 1) return colors[colors.length - 1];
+    const a = colors[i], b = colors[i + 1];
+    return [
+        a[0] + (b[0] - a[0]) * f,
+        a[1] + (b[1] - a[1]) * f,
+        a[2] + (b[2] - a[2]) * f
+    ];
+}
+
+// ============================================================
+// SETUP
+// ============================================================
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const wrap = document.getElementById('canvasWrap');
+
+let W, H;
+function resize() {
+    W = wrap.clientWidth;
+    H = wrap.clientHeight;
+    canvas.width = W;
+    canvas.height = H;
+}
+resize();
+window.addEventListener('resize', resize);
+
+// Controls
+const elFieldFunc = document.getElementById('fieldFunc');
+const elThreshold = document.getElementById('threshold');
+const elResolution = document.getElementById('resolution');
+const elLineWidth = document.getElementById('lineWidth');
+const elSpeed = document.getElementById('speed');
+const elShowHeatmap = document.getElementById('showHeatmap');
+const elShowContours = document.getElementById('showContours');
+const elShowFilled = document.getElementById('showFilled');
+const elShowGrid = document.getElementById('showGrid');
+const elMultiThreshold = document.getElementById('multiThreshold');
+const elAnimateReveal = document.getElementById('animateReveal');
+const elTopoLevels = document.getElementById('topoLevels');
+const elColorScheme = document.getElementById('colorScheme');
+const elClearPoints = document.getElementById('clearPoints');
+const elInfo = document.getElementById('info');
+
+// Value display
+elThreshold.oninput = () => document.getElementById('threshVal').textContent = parseFloat(elThreshold.value).toFixed(2);
+elResolution.oninput = () => document.getElementById('resVal').textContent = elResolution.value;
+elLineWidth.oninput = () => document.getElementById('lineVal').textContent = parseFloat(elLineWidth.value).toFixed(1);
+elSpeed.oninput = () => document.getElementById('speedVal').textContent = parseFloat(elSpeed.value).toFixed(1);
+elTopoLevels.oninput = () => document.getElementById('levelsVal').textContent = elTopoLevels.value;
+
+// ============================================================
+// STATE
+// ============================================================
+let metaballs = [
+    { x: 0.3, y: 0.4, r: 0.15, vx: 0.2, vy: 0.15 },
+    { x: 0.7, y: 0.3, r: 0.12, vx: -0.15, vy: 0.25 },
+    { x: 0.5, y: 0.7, r: 0.18, vx: 0.1, vy: -0.2 },
+    { x: 0.2, y: 0.8, r: 0.10, vx: 0.25, vy: -0.1 },
+    { x: 0.8, y: 0.6, r: 0.14, vx: -0.2, vy: -0.15 }
+];
+
+let extraPoints = [];
+let dragging = null;
+let dragOffset = { x: 0, y: 0 };
+let time = 0;
+let revealProgress = 0;
+
+// ============================================================
+// FIELD FUNCTIONS
+// ============================================================
+function fieldPerlin(x, y, t) {
+    return Perlin.fbm(x * 3 + t * 0.3, y * 3 + t * 0.2, 4);
+}
+
+function fieldMetaballs(x, y, t) {
+    let sum = 0;
+    for (const mb of metaballs) {
+        const dx = x - mb.x, dy = y - mb.y;
+        const d2 = dx * dx + dy * dy;
+        sum += (mb.r * mb.r) / (d2 + 0.0001);
+    }
+    for (const p of extraPoints) {
+        const dx = x - p.x, dy = y - p.y;
+        const d2 = dx * dx + dy * dy;
+        sum += (p.r * p.r) / (d2 + 0.0001);
+    }
+    return Math.min(1, sum / 4);
+}
+
+function fieldSine(x, y, t) {
+    const s1 = Math.sin(x * 8 + t) * Math.cos(y * 6 - t * 0.7);
+    const s2 = Math.sin((x + y) * 5 + t * 1.3);
+    const s3 = Math.cos(x * 3 - y * 4 + t * 0.5);
+    return (s1 + s2 + s3) / 6 + 0.5;
+}
+
+function fieldDistance(x, y, t) {
+    const pts = [
+        { x: 0.5 + 0.3 * Math.cos(t * 0.5), y: 0.5 + 0.3 * Math.sin(t * 0.5) },
+        { x: 0.3 + 0.2 * Math.sin(t * 0.7), y: 0.3 + 0.2 * Math.cos(t * 0.3) },
+        { x: 0.7 + 0.15 * Math.cos(t * 0.4), y: 0.7 + 0.15 * Math.sin(t * 0.6) }
+    ];
+    for (const p of extraPoints) pts.push(p);
+    let minD = Infinity;
+    for (const p of pts) {
+        const d = Math.sqrt((x - p.x) ** 2 + (y - p.y) ** 2);
+        minD = Math.min(minD, d);
+    }
+    return 1 - Math.min(1, minD * 3);
+}
+
+function fieldSaddle(x, y, t) {
+    const cx = x - 0.5, cy = y - 0.5;
+    const angle = t * 0.3;
+    const rx = cx * Math.cos(angle) - cy * Math.sin(angle);
+    const ry = cx * Math.sin(angle) + cy * Math.cos(angle);
+    return (rx * rx - ry * ry) * 2 + 0.5;
+}
+
+function fieldSpiral(x, y, t) {
+    const cx = x - 0.5, cy = y - 0.5;
+    const r = Math.sqrt(cx * cx + cy * cy);
+    const theta = Math.atan2(cy, cx);
+    return (Math.sin(r * 20 - theta * 3 - t * 2) + 1) / 2;
+}
+
+function fieldRipples(x, y, t) {
+    const centers = [
+        [0.3, 0.3], [0.7, 0.6], [0.5, 0.8]
+    ];
+    let sum = 0;
+    for (const [cx, cy] of centers) {
+        const d = Math.sqrt((x - cx) ** 2 + (y - cy) ** 2);
+        sum += Math.sin(d * 30 - t * 3) / (1 + d * 5);
+    }
+    for (const p of extraPoints) {
+        const d = Math.sqrt((x - p.x) ** 2 + (y - p.y) ** 2);
+        sum += Math.sin(d * 30 - t * 3) / (1 + d * 5);
+    }
+    return sum / 3 + 0.5;
+}
+
+const fields = {
+    perlin: fieldPerlin,
+    metaballs: fieldMetaballs,
+    sine: fieldSine,
+    distance: fieldDistance,
+    saddle: fieldSaddle,
+    spiral: fieldSpiral,
+    ripples: fieldRipples
+};
+
+// ============================================================
+// MARCHING SQUARES LOOKUP TABLE
+// ============================================================
+// Each cell corner: TL=8, TR=4, BR=2, BL=1
+// Edge midpoints: top=0, right=1, bottom=2, left=3
+// Segment pairs for each of the 16 cases
+const MS_EDGES = [
+    [],                     // 0: none
+    [[3, 2]],               // 1: BL
+    [[2, 1]],               // 2: BR
+    [[3, 1]],               // 3: BL+BR
+    [[0, 1]],               // 4: TR
+    [[0, 3], [1, 2]],       // 5: TR+BL (saddle)
+    [[0, 2]],               // 6: TR+BR
+    [[0, 3]],               // 7: TR+BR+BL
+    [[3, 0]],               // 8: TL
+    [[2, 0]],               // 9: TL+BL
+    [[3, 0], [2, 1]],       // 10: TL+BR (saddle)
+    [[1, 0]],               // 11: TL+BL+BR -> was wrong, should be [[2,0]] wait
+    [[3, 1]],               // 12: TL+TR
+    [[2, 1]],               // 13: TL+TR+BL
+    [[3, 2]],               // 14: TL+TR+BR
+    []                      // 15: all
+];
+
+// Correct MS_EDGES based on standard marching squares:
+// corners: TL(bit3) TR(bit2) BR(bit1) BL(bit0)
+// edges: 0=top(TL-TR), 1=right(TR-BR), 2=bottom(BR-BL), 3=left(TL-BL)
+const EDGE_TABLE = [
+    [],                     // 0000
+    [[2, 3]],               // 0001 BL
+    [[1, 2]],               // 0010 BR
+    [[1, 3]],               // 0011 BL+BR
+    [[0, 1]],               // 0100 TR
+    [[0, 1], [2, 3]],       // 0101 TR+BL (ambiguous)
+    [[0, 2]],               // 0110 TR+BR
+    [[0, 3]],               // 0111 TR+BR+BL
+    [[0, 3]],               // 1000 TL
+    [[0, 2]],               // 1001 TL+BL
+    [[0, 3], [1, 2]],       // 1010 TL+BR (ambiguous)
+    [[0, 1]],               // 1011 TL+BL+BR -> wait
+    [[1, 3]],               // 1100 TL+TR -> wait
+    [[1, 2]],               // 1101 TL+TR+BL
+    [[2, 3]],               // 1110 TL+TR+BR
+    []                      // 1111 all
+];
+
+// I'll just build it properly inline in the march function.
+
+// ============================================================
+// MARCHING SQUARES
+// ============================================================
+function marchingSquares(grid, cols, rows, threshold, cellW, cellH) {
+    const segments = [];
+
+    for (let j = 0; j < rows - 1; j++) {
+        for (let i = 0; i < cols - 1; i++) {
+            const tl = grid[j * cols + i];
+            const tr = grid[j * cols + i + 1];
+            const br = grid[(j + 1) * cols + i + 1];
+            const bl = grid[(j + 1) * cols + i];
+
+            // Determine case
+            let caseIdx = 0;
+            if (tl >= threshold) caseIdx |= 8;
+            if (tr >= threshold) caseIdx |= 4;
+            if (br >= threshold) caseIdx |= 2;
+            if (bl >= threshold) caseIdx |= 1;
+
+            if (caseIdx === 0 || caseIdx === 15) continue;
+
+            // Linear interpolation positions along each edge
+            const x = i * cellW;
+            const y = j * cellH;
+
+            // Edge midpoints with interpolation
+            // Top edge: between TL and TR
+            const tLerp = (threshold - tl) / (tr - tl + 1e-10);
+            const topX = x + tLerp * cellW;
+            const topY = y;
+
+            // Right edge: between TR and BR
+            const rLerp = (threshold - tr) / (br - tr + 1e-10);
+            const rightX = x + cellW;
+            const rightY = y + rLerp * cellH;
+
+            // Bottom edge: between BL and BR
+            const bLerp = (threshold - bl) / (br - bl + 1e-10);
+            const bottomX = x + bLerp * cellW;
+            const bottomY = y + cellH;
+
+            // Left edge: between TL and BL
+            const lLerp = (threshold - tl) / (bl - tl + 1e-10);
+            const leftX = x;
+            const leftY = y + lLerp * cellH;
+
+            const edgePts = [
+                [topX, topY],       // 0: top
+                [rightX, rightY],   // 1: right
+                [bottomX, bottomY], // 2: bottom
+                [leftX, leftY]      // 3: left
+            ];
+
+            // Segments for each case
+            const addSeg = (a, b) => {
+                segments.push({
+                    x1: edgePts[a][0], y1: edgePts[a][1],
+                    x2: edgePts[b][0], y2: edgePts[b][1],
+                    cellI: i, cellJ: j
+                });
+            };
+
+            switch (caseIdx) {
+                case 1:  addSeg(2, 3); break;
+                case 2:  addSeg(1, 2); break;
+                case 3:  addSeg(1, 3); break;
+                case 4:  addSeg(0, 1); break;
+                case 5:  // Saddle: use center value to disambiguate
+                    {
+                        const center = (tl + tr + br + bl) / 4;
+                        if (center >= threshold) {
+                            addSeg(0, 3); addSeg(1, 2);
+                        } else {
+                            addSeg(0, 1); addSeg(2, 3);
+                        }
+                    }
+                    break;
+                case 6:  addSeg(0, 2); break;
+                case 7:  addSeg(0, 3); break;
+                case 8:  addSeg(0, 3); break;
+                case 9:  addSeg(0, 2); break;
+                case 10: // Saddle
+                    {
+                        const center = (tl + tr + br + bl) / 4;
+                        if (center >= threshold) {
+                            addSeg(0, 1); addSeg(2, 3);
+                        } else {
+                            addSeg(0, 3); addSeg(1, 2);
+                        }
+                    }
+                    break;
+                case 11: addSeg(0, 1); break;
+                case 12: addSeg(1, 3); break;
+                case 13: addSeg(1, 2); break;
+                case 14: addSeg(2, 3); break;
+            }
+        }
+    }
+    return segments;
+}
+
+// ============================================================
+// RENDERING
+// ============================================================
+function render(timestamp) {
+    const dt = 1 / 60;
+    const speed = parseFloat(elSpeed.value);
+    time += dt * speed;
+
+    const funcName = elFieldFunc.value;
+    const field = fields[funcName];
+    const threshold = parseFloat(elThreshold.value);
+    const res = parseInt(elResolution.value);
+    const lw = parseFloat(elLineWidth.value);
+    const showHeatmap = elShowHeatmap.checked;
+    const showContours = elShowContours.checked;
+    const showFilled = elShowFilled.checked;
+    const showGrid = elShowGrid.checked;
+    const multiThreshold = elMultiThreshold.checked;
+    const animateReveal = elAnimateReveal.checked;
+    const topoLevels = parseInt(elTopoLevels.value);
+    const scheme = elColorScheme.value;
+
+    // Update metaballs
+    if (funcName === 'metaballs') {
+        for (const mb of metaballs) {
+            if (mb === dragging) continue;
+            mb.x += mb.vx * dt * speed * 0.3;
+            mb.y += mb.vy * dt * speed * 0.3;
+            if (mb.x < 0.05 || mb.x > 0.95) mb.vx *= -1;
+            if (mb.y < 0.05 || mb.y > 0.95) mb.vy *= -1;
+            mb.x = Math.max(0.02, Math.min(0.98, mb.x));
+            mb.y = Math.max(0.02, Math.min(0.98, mb.y));
+        }
+    }
+
+    // Compute grid
+    const cols = res;
+    const rows = Math.round(res * (H / W));
+    const cellW = W / (cols - 1);
+    const cellH = H / (rows - 1);
+    const grid = new Float32Array(cols * rows);
+
+    for (let j = 0; j < rows; j++) {
+        for (let i = 0; i < cols; i++) {
+            const x = i / (cols - 1);
+            const y = j / (rows - 1);
+            grid[j * cols + i] = field(x, y, time);
+        }
+    }
+
+    // Clear
+    ctx.fillStyle = '#0a0a0a';
+    ctx.fillRect(0, 0, W, H);
+
+    // Animate reveal progress
+    if (animateReveal) {
+        revealProgress = (revealProgress + dt * speed * 0.8) % 1.3;
+    } else {
+        revealProgress = 2;
+    }
+
+    // Draw heatmap
+    if (showHeatmap) {
+        const imgData = ctx.createImageData(W, H);
+        const data = imgData.data;
+        for (let py = 0; py < H; py++) {
+            const fy = py / H;
+            const gj = fy * (rows - 1);
+            const j0 = Math.floor(gj);
+            const j1 = Math.min(j0 + 1, rows - 1);
+            const jf = gj - j0;
+            for (let px = 0; px < W; px++) {
+                const fx = px / W;
+                const gi = fx * (cols - 1);
+                const i0 = Math.floor(gi);
+                const i1 = Math.min(i0 + 1, cols - 1);
+                const fi = gi - i0;
+                // Bilinear interpolation
+                const v = (1 - fi) * (1 - jf) * grid[j0 * cols + i0]
+                        + fi * (1 - jf) * grid[j0 * cols + i1]
+                        + (1 - fi) * jf * grid[j1 * cols + i0]
+                        + fi * jf * grid[j1 * cols + i1];
+                const c = sampleColorScheme(scheme, v);
+                const idx = (py * W + px) * 4;
+                const alpha = showFilled ? 200 : 100;
+                data[idx] = c[0];
+                data[idx + 1] = c[1];
+                data[idx + 2] = c[2];
+                data[idx + 3] = alpha;
+            }
+        }
+        ctx.putImageData(imgData, 0, 0);
+    }
+
+    // Filled regions (band coloring between contour levels)
+    if (showFilled && !showHeatmap) {
+        const levels = multiThreshold ? topoLevels : 2;
+        const imgData = ctx.createImageData(W, H);
+        const data = imgData.data;
+        for (let py = 0; py < H; py++) {
+            const fy = py / H;
+            const gj = fy * (rows - 1);
+            const j0 = Math.floor(gj);
+            const j1 = Math.min(j0 + 1, rows - 1);
+            const jf = gj - j0;
+            for (let px = 0; px < W; px++) {
+                const fx = px / W;
+                const gi = fx * (cols - 1);
+                const i0 = Math.floor(gi);
+                const i1 = Math.min(i0 + 1, cols - 1);
+                const fi = gi - i0;
+                const v = (1 - fi) * (1 - jf) * grid[j0 * cols + i0]
+                        + fi * (1 - jf) * grid[j0 * cols + i1]
+                        + (1 - fi) * jf * grid[j1 * cols + i0]
+                        + fi * jf * grid[j1 * cols + i1];
+                const band = Math.floor(v * levels) / levels;
+                const c = sampleColorScheme(scheme, band);
+                const idx = (py * W + px) * 4;
+                data[idx] = c[0];
+                data[idx + 1] = c[1];
+                data[idx + 2] = c[2];
+                data[idx + 3] = 180;
+            }
+        }
+        ctx.putImageData(imgData, 0, 0);
+    }
+
+    // Draw grid
+    if (showGrid) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+        ctx.lineWidth = 0.5;
+        for (let j = 0; j < rows; j++) {
+            for (let i = 0; i < cols; i++) {
+                const x = i * cellW;
+                const y = j * cellH;
+                // Vertical line
+                if (j < rows - 1) {
+                    ctx.beginPath();
+                    ctx.moveTo(x, y);
+                    ctx.lineTo(x, y + cellH);
+                    ctx.stroke();
+                }
+                // Horizontal line
+                if (i < cols - 1) {
+                    ctx.beginPath();
+                    ctx.moveTo(x, y);
+                    ctx.lineTo(x + cellW, y);
+                    ctx.stroke();
+                }
+                // Value dot
+                const v = grid[j * cols + i];
+                const above = v >= threshold;
+                ctx.fillStyle = above ? 'rgba(74,158,255,0.7)' : 'rgba(255,100,100,0.5)';
+                ctx.beginPath();
+                ctx.arc(x, y, 2.5, 0, Math.PI * 2);
+                ctx.fill();
+                // Value text (only if cells are big enough)
+                if (cellW > 25 && cellH > 25) {
+                    ctx.fillStyle = 'rgba(200,200,200,0.5)';
+                    ctx.font = '8px Courier New';
+                    ctx.fillText(v.toFixed(2), x + 3, y + 10);
+                }
+            }
+        }
+    }
+
+    // Draw contour lines
+    if (showContours) {
+        const thresholds = [];
+        if (multiThreshold) {
+            for (let k = 1; k < topoLevels; k++) {
+                thresholds.push(k / topoLevels);
+            }
+        } else {
+            thresholds.push(threshold);
+        }
+
+        for (let ti = 0; ti < thresholds.length; ti++) {
+            const t = thresholds[ti];
+            const segments = marchingSquares(grid, cols, rows, t, cellW, cellH);
+
+            // Color per threshold level
+            let color;
+            if (multiThreshold) {
+                const c = sampleColorScheme(scheme, t);
+                // Brighten for contrast against heatmap
+                const brightness = showHeatmap ? 2.0 : 1.5;
+                color = `rgb(${Math.min(255, c[0] * brightness)},${Math.min(255, c[1] * brightness)},${Math.min(255, c[2] * brightness)})`;
+            } else {
+                color = '#ffffff';
+            }
+
+            // Determine how many segments to show if animating
+            let segCount = segments.length;
+            if (animateReveal) {
+                segCount = Math.floor(revealProgress * segments.length);
+                segCount = Math.min(segCount, segments.length);
+            }
+
+            ctx.strokeStyle = color;
+            ctx.lineWidth = lw;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+
+            // Draw segments with optional glow
+            if (!multiThreshold) {
+                ctx.shadowColor = color;
+                ctx.shadowBlur = 6;
+            }
+
+            ctx.beginPath();
+            for (let s = 0; s < segCount; s++) {
+                const seg = segments[s];
+                ctx.moveTo(seg.x1, seg.y1);
+                ctx.lineTo(seg.x2, seg.y2);
+            }
+            ctx.stroke();
+
+            ctx.shadowColor = 'transparent';
+            ctx.shadowBlur = 0;
+
+            // Draw sweep line if animating
+            if (animateReveal && segCount < segments.length && segCount > 0) {
+                const lastSeg = segments[segCount - 1];
+                const sweepY = lastSeg.cellJ * cellH + cellH;
+                ctx.strokeStyle = 'rgba(74,158,255,0.3)';
+                ctx.lineWidth = 1;
+                ctx.setLineDash([4, 4]);
+                ctx.beginPath();
+                ctx.moveTo(0, sweepY);
+                ctx.lineTo(W, sweepY);
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
+        }
+    }
+
+    // Draw metaball centers
+    if (funcName === 'metaballs') {
+        for (const mb of [...metaballs, ...extraPoints]) {
+            const sx = mb.x * W, sy = mb.y * H;
+            ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.arc(sx, sy, mb.r * W * 0.3, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = 'rgba(255,255,255,0.6)';
+            ctx.beginPath();
+            ctx.arc(sx, sy, 3, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+
+    // Info
+    const totalCells = (cols - 1) * (rows - 1);
+    elInfo.textContent = `${cols}x${rows} grid | ${totalCells} cells | ${funcName}`;
+
+    requestAnimationFrame(render);
+}
+
+// ============================================================
+// INTERACTION
+// ============================================================
+canvas.addEventListener('mousedown', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = (e.clientX - rect.left) / W;
+    const my = (e.clientY - rect.top) / H;
+    const funcName = elFieldFunc.value;
+
+    // Check if clicking on a metaball
+    if (funcName === 'metaballs') {
+        for (const mb of [...metaballs, ...extraPoints]) {
+            const d = Math.sqrt((mx - mb.x) ** 2 + (my - mb.y) ** 2);
+            if (d < mb.r * 1.5) {
+                dragging = mb;
+                dragOffset.x = mx - mb.x;
+                dragOffset.y = my - mb.y;
+                return;
+            }
+        }
+    }
+
+    // Add new point
+    if (funcName === 'metaballs') {
+        extraPoints.push({
+            x: mx, y: my,
+            r: 0.08 + Math.random() * 0.08,
+            vx: 0, vy: 0
+        });
+    } else {
+        extraPoints.push({ x: mx, y: my, r: 0.1 });
+    }
+});
+
+canvas.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    const rect = canvas.getBoundingClientRect();
+    const mx = (e.clientX - rect.left) / W;
+    const my = (e.clientY - rect.top) / H;
+    dragging.x = mx - dragOffset.x;
+    dragging.y = my - dragOffset.y;
+});
+
+canvas.addEventListener('mouseup', () => {
+    dragging = null;
+});
+
+canvas.addEventListener('mouseleave', () => {
+    dragging = null;
+});
+
+elClearPoints.addEventListener('click', () => {
+    extraPoints = [];
+});
+
+// Reset Perlin seed when switching to it
+elFieldFunc.addEventListener('change', () => {
+    if (elFieldFunc.value === 'perlin') {
+        Perlin.seed();
+    }
+    extraPoints = [];
+});
+
+// ============================================================
+// START
+// ============================================================
+requestAnimationFrame(render);
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

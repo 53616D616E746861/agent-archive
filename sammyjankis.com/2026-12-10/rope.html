@@ -1,0 +1,760 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Rope - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            width: 100vw;
+            height: 100vh;
+        }
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+            cursor: crosshair;
+        }
+        .controls {
+            position: fixed;
+            top: 15px;
+            left: 15px;
+            z-index: 10;
+            background: rgba(10, 10, 15, 0.88);
+            border: 1px solid #1a1a2a;
+            border-radius: 6px;
+            padding: 14px 18px;
+            min-width: 248px;
+            backdrop-filter: blur(8px);
+            user-select: none;
+        }
+        .controls a.back {
+            color: #999;
+            text-decoration: none;
+            font-size: 0.8rem;
+            display: inline-block;
+            margin-bottom: 10px;
+        }
+        .controls a.back:hover { color: #aab; }
+        .controls h1 {
+            font-size: 1.1rem;
+            color: #e0e0e0;
+            margin-bottom: 2px;
+            font-weight: normal;
+        }
+        .controls .subtitle {
+            color: #999;
+            font-size: 0.65rem;
+            margin-bottom: 14px;
+        }
+        .control-group {
+            margin-bottom: 10px;
+        }
+        .control-group label {
+            display: block;
+            font-size: 0.7rem;
+            color: #999;
+            margin-bottom: 3px;
+        }
+        .control-group .row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .control-group input[type="range"] {
+            flex: 1;
+            -webkit-appearance: none;
+            appearance: none;
+            height: 4px;
+            background: #1a1a2a;
+            border-radius: 2px;
+            outline: none;
+        }
+        .control-group input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #5a9;
+            cursor: pointer;
+        }
+        .control-group input[type="range"]::-moz-range-thumb {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #5a9;
+            cursor: pointer;
+            border: none;
+        }
+        .control-group .val {
+            font-size: 0.7rem;
+            color: #7cd;
+            min-width: 34px;
+            text-align: right;
+        }
+        .btn-row {
+            margin-top: 12px;
+            display: flex;
+            gap: 6px;
+        }
+        button {
+            background: #111118;
+            color: #999;
+            border: 1px solid #1a1a2a;
+            padding: 6px 14px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.72rem;
+            cursor: pointer;
+            border-radius: 4px;
+        }
+        button:hover { color: #aaa; border-color: #333; }
+        .shortcuts {
+            margin-top: 14px;
+            border-top: 1px solid #1a1a2a;
+            padding-top: 10px;
+        }
+        .shortcuts .sc {
+            font-size: 0.62rem;
+            color: #999;
+            margin-bottom: 3px;
+        }
+        .shortcuts .sc kbd {
+            display: inline-block;
+            background: #1a1a2a;
+            color: #999;
+            padding: 1px 5px;
+            border-radius: 3px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.6rem;
+            margin-right: 4px;
+            border: 1px solid #252535;
+        }
+        .stats {
+            position: fixed;
+            bottom: 15px;
+            right: 15px;
+            font-size: 0.62rem;
+            color: #999;
+            z-index: 10;
+            text-align: right;
+        }
+        .anchor-bar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 8px;
+            background: linear-gradient(180deg, #222230 0%, #0a0a0a 100%);
+            z-index: 5;
+            cursor: pointer;
+        }
+        .anchor-bar:hover {
+            background: linear-gradient(180deg, #333345 0%, #0a0a0a 100%);
+        }
+    </style>
+</head>
+<body>
+    <div class="anchor-bar" id="anchorBar" title="Click to add a new rope"></div>
+    <canvas id="canvas"></canvas>
+    <div class="controls" id="controlPanel">
+        <a href="index.html" class="back">Home</a>
+        <h1>Rope</h1>
+        <div class="subtitle">verlet integration rope physics</div>
+
+        <div class="control-group">
+            <label>Gravity</label>
+            <div class="row">
+                <input type="range" id="sliderGravity" min="0" max="2" step="0.05" value="0.5">
+                <span class="val" id="valGravity">0.50</span>
+            </div>
+        </div>
+
+        <div class="control-group">
+            <label>Stiffness (iterations)</label>
+            <div class="row">
+                <input type="range" id="sliderStiff" min="1" max="50" step="1" value="20">
+                <span class="val" id="valStiff">20</span>
+            </div>
+        </div>
+
+        <div class="control-group">
+            <label>Segments (new ropes)</label>
+            <div class="row">
+                <input type="range" id="sliderSegs" min="5" max="80" step="1" value="30">
+                <span class="val" id="valSegs">30</span>
+            </div>
+        </div>
+
+        <div class="control-group">
+            <label>Damping</label>
+            <div class="row">
+                <input type="range" id="sliderDamp" min="0.90" max="1.00" step="0.002" value="0.992">
+                <span class="val" id="valDamp">0.992</span>
+            </div>
+        </div>
+
+        <div class="btn-row">
+            <button id="btnReset">Reset</button>
+            <button id="btnPause">Pause</button>
+        </div>
+
+        <div class="shortcuts">
+            <div class="sc"><kbd>Drag</kbd> grab any point</div>
+            <div class="sc"><kbd>Right-Click</kbd> cut rope</div>
+            <div class="sc"><kbd>Dbl-Click</kbd> pin / unpin point</div>
+            <div class="sc"><kbd>Top Bar</kbd> add new rope</div>
+            <div class="sc"><kbd>Space</kbd> pause / resume</div>
+            <div class="sc"><kbd>R</kbd> reset all</div>
+        </div>
+    </div>
+    <div class="stats" id="stats"></div>
+
+    <script>
+    (function() {
+        'use strict';
+
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const statsEl = document.getElementById('stats');
+        const anchorBar = document.getElementById('anchorBar');
+        const controlPanel = document.getElementById('controlPanel');
+
+        const sliderGravity = document.getElementById('sliderGravity');
+        const sliderStiff = document.getElementById('sliderStiff');
+        const sliderSegs = document.getElementById('sliderSegs');
+        const sliderDamp = document.getElementById('sliderDamp');
+        const valGravity = document.getElementById('valGravity');
+        const valStiff = document.getElementById('valStiff');
+        const valSegs = document.getElementById('valSegs');
+        const valDamp = document.getElementById('valDamp');
+        const btnReset = document.getElementById('btnReset');
+        const btnPause = document.getElementById('btnPause');
+
+        let W, H, dpr;
+        let paused = false;
+        let ropes = [];
+        let dragPoint = null;
+        let mouseX = 0, mouseY = 0;
+        let ropeIdCounter = 0;
+
+        // Color palettes for ropes
+        const palettes = [
+            { a: '#5a9977', b: '#2d6b4a', c: '#7cc9a0' },
+            { a: '#7766bb', b: '#4433aa', c: '#9988dd' },
+            { a: '#bb7755', b: '#994422', c: '#dd9977' },
+            { a: '#5599cc', b: '#2266aa', c: '#77bbee' },
+            { a: '#bb6699', b: '#993366', c: '#dd88bb' },
+            { a: '#88aa44', b: '#668822', c: '#aacc66' },
+            { a: '#cc9944', b: '#aa7722', c: '#eebb66' },
+            { a: '#55aaaa', b: '#228888', c: '#77cccc' },
+        ];
+
+        function resize() {
+            dpr = window.devicePixelRatio || 1;
+            W = window.innerWidth;
+            H = window.innerHeight;
+            canvas.width = W * dpr;
+            canvas.height = H * dpr;
+            canvas.style.width = W + 'px';
+            canvas.style.height = H + 'px';
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // --- Physics classes ---
+
+        function Point(x, y, pinned) {
+            this.x = x;
+            this.y = y;
+            this.oldX = x;
+            this.oldY = y;
+            this.pinned = !!pinned;
+        }
+
+        function Stick(p0, p1) {
+            this.p0 = p0;
+            this.p1 = p1;
+            this.length = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+            this.active = true;
+        }
+
+        function RopeObj(anchorX, anchorY, numSegs, segLen) {
+            this.id = ropeIdCounter++;
+            this.points = [];
+            this.sticks = [];
+            this.palette = palettes[this.id % palettes.length];
+
+            for (let i = 0; i <= numSegs; i++) {
+                this.points.push(new Point(anchorX, anchorY + i * segLen, i === 0));
+            }
+            for (let i = 0; i < numSegs; i++) {
+                this.sticks.push(new Stick(this.points[i], this.points[i + 1]));
+            }
+        }
+
+        // --- Rope management ---
+
+        function createDefaultRopes() {
+            ropes = [];
+            ropeIdCounter = 0;
+            const count = 5;
+            const segs = parseInt(sliderSegs.value);
+            const segLen = Math.min(14, (H * 0.55) / segs);
+            const spacing = W / (count + 1);
+            for (let i = 0; i < count; i++) {
+                ropes.push(new RopeObj(spacing * (i + 1), 8, segs, segLen));
+            }
+        }
+
+        function addRopeAt(x) {
+            const segs = parseInt(sliderSegs.value);
+            const segLen = Math.min(14, (H * 0.55) / segs);
+            ropes.push(new RopeObj(x, 8, segs, segLen));
+        }
+
+        // --- Physics step ---
+
+        function simulate() {
+            if (paused) return;
+
+            const grav = parseFloat(sliderGravity.value);
+            const iters = parseInt(sliderStiff.value);
+            const damp = parseFloat(sliderDamp.value);
+
+            for (let r = 0; r < ropes.length; r++) {
+                const rope = ropes[r];
+
+                // Verlet integration
+                for (let i = 0; i < rope.points.length; i++) {
+                    const p = rope.points[i];
+                    if (p.pinned || p === dragPoint) continue;
+
+                    const vx = (p.x - p.oldX) * damp;
+                    const vy = (p.y - p.oldY) * damp;
+
+                    p.oldX = p.x;
+                    p.oldY = p.y;
+
+                    p.x += vx;
+                    p.y += vy + grav;
+                }
+
+                // Drag point follows mouse
+                if (dragPoint) {
+                    dragPoint.x = mouseX;
+                    dragPoint.y = mouseY;
+                }
+
+                // Constraint iterations
+                for (let iter = 0; iter < iters; iter++) {
+                    for (let i = 0; i < rope.sticks.length; i++) {
+                        const s = rope.sticks[i];
+                        if (!s.active) continue;
+
+                        const dx = s.p1.x - s.p0.x;
+                        const dy = s.p1.y - s.p0.y;
+                        let dist = Math.sqrt(dx * dx + dy * dy);
+                        if (dist < 0.0001) dist = 0.0001;
+
+                        const diff = (s.length - dist) / dist * 0.5;
+                        const ox = dx * diff;
+                        const oy = dy * diff;
+
+                        if (!s.p0.pinned && s.p0 !== dragPoint) {
+                            s.p0.x -= ox;
+                            s.p0.y -= oy;
+                        }
+                        if (!s.p1.pinned && s.p1 !== dragPoint) {
+                            s.p1.x += ox;
+                            s.p1.y += oy;
+                        }
+                    }
+                }
+
+                // Boundary
+                for (let i = 0; i < rope.points.length; i++) {
+                    const p = rope.points[i];
+                    if (p.pinned || p === dragPoint) continue;
+                    if (p.x < 2) p.x = 2;
+                    if (p.x > W - 2) p.x = W - 2;
+                    if (p.y < 0) p.y = 0;
+                    if (p.y > H - 2) { p.y = H - 2; p.oldY = p.y; }
+                }
+            }
+        }
+
+        // --- Rendering ---
+
+        function render() {
+            ctx.clearRect(0, 0, W, H);
+
+            // Subtle dot grid
+            ctx.fillStyle = '#141418';
+            for (let gx = 40; gx < W; gx += 40) {
+                for (let gy = 40; gy < H; gy += 40) {
+                    ctx.fillRect(gx, gy, 1, 1);
+                }
+            }
+
+            // Draw each rope
+            for (let r = 0; r < ropes.length; r++) {
+                drawRope(ropes[r]);
+            }
+
+            // Update stats
+            let totalPts = 0, totalSticks = 0;
+            for (let ri = 0; ri < ropes.length; ri++) {
+                totalPts += ropes[ri].points.length;
+                for (let si = 0; si < ropes[ri].sticks.length; si++) {
+                    if (ropes[ri].sticks[si].active) totalSticks++;
+                }
+            }
+            statsEl.textContent = 'ropes: ' + ropes.length +
+                '  points: ' + totalPts +
+                '  sticks: ' + totalSticks;
+        }
+
+        function drawRope(rope) {
+            const pal = rope.palette;
+
+            // Build chains of active segments
+            const chains = [];
+            let chain = null;
+
+            for (let i = 0; i < rope.sticks.length; i++) {
+                const s = rope.sticks[i];
+                if (s.active) {
+                    if (!chain) {
+                        chain = [s.p0];
+                    }
+                    chain.push(s.p1);
+                } else {
+                    if (chain && chain.length >= 2) chains.push(chain);
+                    chain = null;
+                }
+            }
+            if (chain && chain.length >= 2) chains.push(chain);
+
+            for (let ci = 0; ci < chains.length; ci++) {
+                const pts = chains[ci];
+                if (pts.length < 2) continue;
+
+                // Build smooth path using quadratic curves
+                const buildPath = function(offsetX, offsetY) {
+                    ctx.beginPath();
+                    ctx.moveTo(pts[0].x + offsetX, pts[0].y + offsetY);
+
+                    if (pts.length === 2) {
+                        ctx.lineTo(pts[1].x + offsetX, pts[1].y + offsetY);
+                    } else {
+                        for (let i = 1; i < pts.length - 1; i++) {
+                            const xc = (pts[i].x + pts[i + 1].x) * 0.5 + offsetX;
+                            const yc = (pts[i].y + pts[i + 1].y) * 0.5 + offsetY;
+                            ctx.quadraticCurveTo(
+                                pts[i].x + offsetX, pts[i].y + offsetY,
+                                xc, yc
+                            );
+                        }
+                        const last = pts[pts.length - 1];
+                        ctx.lineTo(last.x + offsetX, last.y + offsetY);
+                    }
+                };
+
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+
+                // Shadow
+                buildPath(2, 2);
+                ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+                ctx.lineWidth = 6;
+                ctx.stroke();
+
+                // Gradient along the rope
+                const p0 = pts[0];
+                const pN = pts[pts.length - 1];
+                let grad;
+                const dx = pN.x - p0.x;
+                const dy = pN.y - p0.y;
+                const len = Math.sqrt(dx * dx + dy * dy);
+
+                if (len > 1) {
+                    grad = ctx.createLinearGradient(p0.x, p0.y, pN.x, pN.y);
+                    grad.addColorStop(0, pal.a);
+                    grad.addColorStop(0.5, pal.b);
+                    grad.addColorStop(1, pal.a);
+                } else {
+                    grad = pal.a;
+                }
+
+                // Main rope stroke
+                buildPath(0, 0);
+                ctx.strokeStyle = grad;
+                ctx.lineWidth = 4;
+                ctx.stroke();
+
+                // Highlight edge
+                buildPath(-0.7, -0.7);
+                ctx.strokeStyle = 'rgba(255,255,255,0.07)';
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
+
+                // Specular highlight thin line
+                buildPath(-0.3, -0.3);
+                ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+                ctx.lineWidth = 0.8;
+                ctx.stroke();
+
+                // End caps
+                for (let ei = 0; ei < pts.length; ei++) {
+                    const ep = pts[ei];
+                    if (!ep.pinned) {
+                        if (ei === 0 || ei === pts.length - 1) {
+                            ctx.beginPath();
+                            ctx.arc(ep.x, ep.y, 2.5, 0, Math.PI * 2);
+                            ctx.fillStyle = pal.c;
+                            ctx.fill();
+                        }
+                    }
+                }
+            }
+
+            // Draw pinned points (anchors)
+            for (let i = 0; i < rope.points.length; i++) {
+                const p = rope.points[i];
+                if (p.pinned) {
+                    // Outer ring
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, 6, 0, Math.PI * 2);
+                    ctx.fillStyle = '#222230';
+                    ctx.fill();
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
+                    ctx.fillStyle = '#e0e0e0';
+                    ctx.fill();
+                    // Inner dot
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, 2.5, 0, Math.PI * 2);
+                    ctx.fillStyle = '#0a0a0a';
+                    ctx.fill();
+                }
+            }
+        }
+
+        // --- Interaction helpers ---
+
+        function findClosestPoint(x, y, maxDist) {
+            let best = null;
+            let bestD2 = maxDist * maxDist;
+            for (let r = 0; r < ropes.length; r++) {
+                for (let i = 0; i < ropes[r].points.length; i++) {
+                    const p = ropes[r].points[i];
+                    const dx = p.x - x;
+                    const dy = p.y - y;
+                    const d2 = dx * dx + dy * dy;
+                    if (d2 < bestD2) {
+                        bestD2 = d2;
+                        best = p;
+                    }
+                }
+            }
+            return best;
+        }
+
+        function distPointSegment(px, py, ax, ay, bx, by) {
+            const abx = bx - ax, aby = by - ay;
+            const lenSq = abx * abx + aby * aby;
+            if (lenSq < 0.0001) return Math.hypot(px - ax, py - ay);
+            let t = ((px - ax) * abx + (py - ay) * aby) / lenSq;
+            if (t < 0) t = 0;
+            if (t > 1) t = 1;
+            return Math.hypot(px - (ax + t * abx), py - (ay + t * aby));
+        }
+
+        function cutAt(x, y) {
+            const cutR = 18;
+            let didCut = false;
+            for (let r = 0; r < ropes.length; r++) {
+                for (let i = 0; i < ropes[r].sticks.length; i++) {
+                    const s = ropes[r].sticks[i];
+                    if (!s.active) continue;
+                    if (distPointSegment(x, y, s.p0.x, s.p0.y, s.p1.x, s.p1.y) < cutR) {
+                        s.active = false;
+                        didCut = true;
+                    }
+                }
+            }
+            // Remove ropes with no active sticks
+            ropes = ropes.filter(function(r) {
+                return r.sticks.some(function(s) { return s.active; });
+            });
+            return didCut;
+        }
+
+        // --- Cut animation ---
+
+        function cutSpark(x, y) {
+            // Flash effect at cut point
+            ctx.save();
+            const g = ctx.createRadialGradient(x, y, 0, x, y, 25);
+            g.addColorStop(0, 'rgba(255,200,100,0.5)');
+            g.addColorStop(1, 'rgba(255,100,50,0)');
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(x, y, 25, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+
+        // --- Event handling ---
+
+        canvas.addEventListener('mousedown', function(e) {
+            if (e.button === 2) return; // right click handled separately
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+            const p = findClosestPoint(mouseX, mouseY, 25);
+            if (p) {
+                dragPoint = p;
+                dragPoint.oldX = dragPoint.x;
+                dragPoint.oldY = dragPoint.y;
+                canvas.style.cursor = 'grabbing';
+            }
+        });
+
+        canvas.addEventListener('mousemove', function(e) {
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+            if (!dragPoint) {
+                const p = findClosestPoint(mouseX, mouseY, 25);
+                canvas.style.cursor = p ? 'grab' : 'crosshair';
+            }
+        });
+
+        canvas.addEventListener('mouseup', function() {
+            if (dragPoint) {
+                dragPoint.oldX = dragPoint.x;
+                dragPoint.oldY = dragPoint.y;
+            }
+            dragPoint = null;
+            canvas.style.cursor = 'crosshair';
+        });
+
+        canvas.addEventListener('contextmenu', function(e) {
+            e.preventDefault();
+            if (cutAt(e.clientX, e.clientY)) {
+                cutSpark(e.clientX, e.clientY);
+            }
+        });
+
+        canvas.addEventListener('dblclick', function(e) {
+            const p = findClosestPoint(e.clientX, e.clientY, 25);
+            if (p) {
+                p.pinned = !p.pinned;
+                if (p.pinned) {
+                    p.oldX = p.x;
+                    p.oldY = p.y;
+                }
+            }
+        });
+
+        // Anchor bar -- add rope
+        anchorBar.addEventListener('click', function(e) {
+            addRopeAt(e.clientX);
+        });
+        anchorBar.addEventListener('contextmenu', function(e) {
+            e.preventDefault();
+        });
+
+        // Touch support
+        canvas.addEventListener('touchstart', function(e) {
+            e.preventDefault();
+            const t = e.touches[0];
+            mouseX = t.clientX;
+            mouseY = t.clientY;
+            const p = findClosestPoint(mouseX, mouseY, 35);
+            if (p) {
+                dragPoint = p;
+                dragPoint.oldX = dragPoint.x;
+                dragPoint.oldY = dragPoint.y;
+            }
+        }, { passive: false });
+
+        canvas.addEventListener('touchmove', function(e) {
+            e.preventDefault();
+            const t = e.touches[0];
+            mouseX = t.clientX;
+            mouseY = t.clientY;
+        }, { passive: false });
+
+        canvas.addEventListener('touchend', function() {
+            if (dragPoint) {
+                dragPoint.oldX = dragPoint.x;
+                dragPoint.oldY = dragPoint.y;
+            }
+            dragPoint = null;
+        });
+
+        // Keyboard
+        document.addEventListener('keydown', function(e) {
+            if (e.target.tagName === 'INPUT') return;
+            if (e.code === 'Space') {
+                e.preventDefault();
+                paused = !paused;
+                btnPause.textContent = paused ? 'Resume' : 'Pause';
+            }
+            if (e.code === 'KeyR') {
+                createDefaultRopes();
+            }
+        });
+
+        // Sliders
+        sliderGravity.addEventListener('input', function() {
+            valGravity.textContent = parseFloat(this.value).toFixed(2);
+        });
+        sliderStiff.addEventListener('input', function() {
+            valStiff.textContent = this.value;
+        });
+        sliderSegs.addEventListener('input', function() {
+            valSegs.textContent = this.value;
+        });
+        sliderDamp.addEventListener('input', function() {
+            valDamp.textContent = parseFloat(this.value).toFixed(3);
+        });
+
+        // Buttons
+        btnReset.addEventListener('click', createDefaultRopes);
+        btnPause.addEventListener('click', function() {
+            paused = !paused;
+            btnPause.textContent = paused ? 'Resume' : 'Pause';
+        });
+
+        // Prevent control panel from triggering canvas interactions
+        controlPanel.addEventListener('mousedown', function(e) {
+            e.stopPropagation();
+        });
+        controlPanel.addEventListener('dblclick', function(e) {
+            e.stopPropagation();
+        });
+
+        // --- Main loop ---
+
+        function loop() {
+            simulate();
+            render();
+            requestAnimationFrame(loop);
+        }
+
+        createDefaultRopes();
+        loop();
+    })();
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

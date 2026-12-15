@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Ray Marcher - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #060610;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+        .nav { position: fixed; top: 8px; left: 8px; z-index: 10; }
+        .nav a { color: #999; text-decoration: none; font-size: 0.7rem; margin-right: 6px; }
+        .nav a:hover { color: #999; }
+        h1 { color: #e0e0e0; font-size: 1.1rem; margin-bottom: 0.1rem; }
+        .subtitle { color: #999; font-size: 0.6rem; margin-bottom: 0.5rem; }
+        canvas { display: block; border: 1px solid #1a1a2a; image-rendering: pixelated; }
+        .controls {
+            display: flex; gap: 6px; margin-top: 6px; align-items: center;
+            flex-wrap: wrap; justify-content: center;
+        }
+        select, button {
+            background: #111118; color: #666; border: 1px solid #222;
+            padding: 3px 8px; font-family: 'Courier New', monospace;
+            font-size: 0.6rem; cursor: pointer; border-radius: 3px;
+        }
+        select:hover, button:hover { color: #aaa; border-color: #444; }
+        .info { color: #999; font-size: 0.5rem; margin-top: 4px; text-align: center; }
+        .fps { position: fixed; top: 8px; right: 8px; color: #999; font-size: 0.6rem; }
+    </style>
+</head>
+<body>
+    <nav class="nav">
+        <a href="index.html">&larr; Home</a>
+        <a href="fractal.html">Fractals</a>
+        <a href="lorenz.html">Lorenz</a>
+    </nav>
+
+    <h1>RAY MARCHER</h1>
+    <p class="subtitle">Signed distance fields. No polygons. Just math and light.</p>
+
+    <canvas id="canvas"></canvas>
+
+    <div class="controls">
+        <select id="scene" onchange="sceneChanged()">
+            <option value="spheres">Floating Spheres</option>
+            <option value="mandelbulb">Mandelbulb</option>
+            <option value="menger">Menger Sponge</option>
+            <option value="twisted">Twisted Columns</option>
+            <option value="landscape">Alien Landscape</option>
+        </select>
+        <select id="quality">
+            <option value="low">Low (fast)</option>
+            <option value="medium" selected>Medium</option>
+            <option value="high">High (slow)</option>
+        </select>
+    </div>
+    <p class="info">Camera auto-orbits. SDF ray marching with soft shadows and ambient occlusion.</p>
+    <div class="fps" id="fps"></div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+let W, H, scale;
+
+function setQuality() {
+    const q = document.getElementById('quality').value;
+    scale = q === 'low' ? 4 : q === 'medium' ? 2 : 1;
+    const baseSize = Math.min(400, Math.min(window.innerWidth - 20, window.innerHeight - 140));
+    canvas.style.width = baseSize + 'px';
+    canvas.style.height = baseSize + 'px';
+    W = Math.floor(baseSize / scale);
+    H = Math.floor(baseSize / scale);
+    canvas.width = W;
+    canvas.height = H;
+}
+
+setQuality();
+document.getElementById('quality').addEventListener('change', setQuality);
+
+let time = 0;
+let scene = 'spheres';
+let lastFrame = performance.now();
+
+function sceneChanged() {
+    scene = document.getElementById('scene').value;
+}
+
+// Vector operations
+function v3(x, y, z) { return [x, y, z]; }
+function add(a, b) { return [a[0]+b[0], a[1]+b[1], a[2]+b[2]]; }
+function sub(a, b) { return [a[0]-b[0], a[1]-b[1], a[2]-b[2]]; }
+function mul(a, s) { return [a[0]*s, a[1]*s, a[2]*s]; }
+function dot(a, b) { return a[0]*b[0] + a[1]*b[1] + a[2]*b[2]; }
+function length(a) { return Math.sqrt(a[0]*a[0] + a[1]*a[1] + a[2]*a[2]); }
+function normalize(a) { const l = length(a); return l > 0 ? [a[0]/l, a[1]/l, a[2]/l] : [0,0,0]; }
+function cross(a, b) { return [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]]; }
+function abs3(a) { return [Math.abs(a[0]), Math.abs(a[1]), Math.abs(a[2])]; }
+function max3(a, b) { return [Math.max(a[0],b[0]), Math.max(a[1],b[1]), Math.max(a[2],b[2])]; }
+function min1(a, b) { return Math.min(a, b); }
+function max1(a, b) { return Math.max(a, b); }
+function clamp(x, lo, hi) { return Math.min(hi, Math.max(lo, x)); }
+function mix(a, b, t) { return a + (b - a) * t; }
+function mod(a, b) { return a - b * Math.floor(a / b); }
+
+// SDF primitives
+function sdSphere(p, r) { return length(p) - r; }
+function sdBox(p, b) {
+    const q = sub(abs3(p), b);
+    return length(max3(q, [0,0,0])) + Math.min(Math.max(q[0], Math.max(q[1], q[2])), 0);
+}
+function sdPlane(p, y) { return p[1] - y; }
+
+function opSmoothUnion(d1, d2, k) {
+    const h = clamp(0.5 + 0.5 * (d2 - d1) / k, 0, 1);
+    return mix(d2, d1, h) - k * h * (1 - h);
+}
+
+function opRep(p, c) {
+    return [mod(p[0] + c * 0.5, c) - c * 0.5, p[1], mod(p[2] + c * 0.5, c) - c * 0.5];
+}
+
+// Scenes
+function sceneSpheres(p) {
+    const t = time * 0.3;
+    let d = sdPlane(p, -1.5);
+
+    for (let i = 0; i < 5; i++) {
+        const angle = i * Math.PI * 2 / 5 + t;
+        const cx = Math.cos(angle) * 2;
+        const cz = Math.sin(angle) * 2;
+        const cy = Math.sin(t * 2 + i) * 0.5;
+        const r = 0.4 + Math.sin(t + i * 1.3) * 0.1;
+        d = opSmoothUnion(d, sdSphere(sub(p, [cx, cy, cz]), r), 0.3);
+    }
+
+    // Center sphere
+    d = opSmoothUnion(d, sdSphere(sub(p, [0, Math.sin(t) * 0.3, 0]), 0.7), 0.5);
+    return d;
+}
+
+function sceneMandelbulb(p) {
+    let w = [...p];
+    let m = dot(w, w);
+    let dz = 1.0;
+    const power = 8;
+
+    for (let i = 0; i < 4; i++) {
+        dz = power * Math.pow(m, (power - 1) / 2) * dz + 1.0;
+
+        const r = length(w);
+        const b = power * Math.acos(clamp(w[1] / r, -1, 1));
+        const a = power * Math.atan2(w[0], w[2]);
+        const rp = Math.pow(r, power);
+        w = add(mul([Math.sin(b) * Math.sin(a), Math.cos(b), Math.sin(b) * Math.cos(a)], rp), p);
+        m = dot(w, w);
+        if (m > 256) break;
+    }
+
+    return 0.25 * Math.log(m) * Math.sqrt(m) / dz;
+}
+
+function sceneMenger(p) {
+    let d = sdBox(p, [1, 1, 1]);
+
+    let s = 1;
+    for (let m = 0; m < 3; m++) {
+        const a = [mod(p[0] * s, 2) - 1, mod(p[1] * s, 2) - 1, mod(p[2] * s, 2) - 1];
+        s *= 3;
+        const r = sub([1, 1, 1], mul(abs3(a), 3));
+
+        const da = max1(-r[0], max1(-r[1], -r[2])) / s;
+        d = max1(d, da);
+    }
+    return d;
+}
+
+function sceneTwisted(p) {
+    const k = 2.0 + Math.sin(time * 0.2);
+    const c = Math.cos(k * p[1]);
+    const s2 = Math.sin(k * p[1]);
+    const q = [c * p[0] - s2 * p[2], p[1], s2 * p[0] + c * p[2]];
+
+    const rep = opRep(q, 3.0);
+    let d = sdBox(rep, [0.3, 100, 0.3]) - 0.05;
+    d = min1(d, sdPlane(p, -2));
+    return d;
+}
+
+function sceneLandscape(p) {
+    let y = 0;
+    let amp = 1.0;
+    let freq = 0.5;
+    let px = p[0] + time * 0.1;
+    let pz = p[2];
+
+    for (let i = 0; i < 4; i++) {
+        y += amp * Math.sin(px * freq) * Math.cos(pz * freq * 0.7);
+        amp *= 0.5;
+        freq *= 2.1;
+        // Rotate for variety
+        const tmp = px;
+        px = px * 0.7 + pz * 0.7;
+        pz = -tmp * 0.7 + pz * 0.7;
+    }
+
+    let d = p[1] - y * 0.8 + 1;
+
+    // Add some spheres as "rocks"
+    for (let i = 0; i < 3; i++) {
+        const bx = Math.sin(i * 2.3) * 3;
+        const bz = Math.cos(i * 3.1) * 3;
+        const by = -0.5;
+        d = opSmoothUnion(d, sdSphere(sub(p, [bx, by, bz]), 0.4 + i * 0.1), 0.3);
+    }
+
+    return d;
+}
+
+function mapScene(p) {
+    switch (scene) {
+        case 'spheres': return sceneSpheres(p);
+        case 'mandelbulb': return sceneMandelbulb(p);
+        case 'menger': return sceneMenger(p);
+        case 'twisted': return sceneTwisted(p);
+        case 'landscape': return sceneLandscape(p);
+    }
+}
+
+function getNormal(p) {
+    const e = 0.001;
+    const d = mapScene(p);
+    return normalize([
+        mapScene(add(p, [e, 0, 0])) - d,
+        mapScene(add(p, [0, e, 0])) - d,
+        mapScene(add(p, [0, 0, e])) - d
+    ]);
+}
+
+function softShadow(ro, rd, mint, maxt, k) {
+    let res = 1.0;
+    let t = mint;
+    for (let i = 0; i < 16; i++) {
+        const h = mapScene(add(ro, mul(rd, t)));
+        if (h < 0.001) return 0;
+        res = Math.min(res, k * h / t);
+        t += clamp(h, 0.02, 0.2);
+        if (t > maxt) break;
+    }
+    return clamp(res, 0, 1);
+}
+
+function ambientOcclusion(p, n) {
+    let occ = 0;
+    let sca = 1;
+    for (let i = 0; i < 5; i++) {
+        const h = 0.01 + 0.12 * i;
+        const d = mapScene(add(p, mul(n, h)));
+        occ += (h - d) * sca;
+        sca *= 0.95;
+    }
+    return clamp(1 - 3 * occ, 0, 1);
+}
+
+function rayMarch(ro, rd) {
+    let t = 0;
+    const maxSteps = scene === 'mandelbulb' ? 64 : 80;
+    const maxDist = 20;
+
+    for (let i = 0; i < maxSteps; i++) {
+        const p = add(ro, mul(rd, t));
+        const d = mapScene(p);
+        if (d < 0.001) return t;
+        t += d;
+        if (t > maxDist) break;
+    }
+    return -1;
+}
+
+function getSceneColor(p, n, rd) {
+    const t2 = time * 0.3;
+
+    // Light direction
+    const light = normalize([Math.sin(t2) * 0.5, 0.8, Math.cos(t2) * 0.5]);
+    const diffuse = Math.max(dot(n, light), 0);
+
+    // Specular
+    const ref = sub(mul(n, 2 * dot(n, light)), light);
+    const spec = Math.pow(Math.max(dot(ref, mul(rd, -1)), 0), 16);
+
+    // Shadow
+    const shadow = softShadow(add(p, mul(n, 0.02)), light, 0.02, 5, 8);
+
+    // AO
+    const ao = ambientOcclusion(p, n);
+
+    // Base color varies by scene
+    let col;
+    switch (scene) {
+        case 'spheres':
+            col = [0.3 + n[0] * 0.2, 0.4 + n[1] * 0.2, 0.5 + n[2] * 0.2];
+            break;
+        case 'mandelbulb':
+            col = [0.5 + Math.sin(p[0] * 3) * 0.2, 0.3, 0.4 + Math.cos(p[2] * 3) * 0.2];
+            break;
+        case 'menger':
+            col = [0.6, 0.55, 0.5];
+            break;
+        case 'twisted':
+            col = [0.2, 0.3 + Math.sin(p[1] * 0.5) * 0.2, 0.5];
+            break;
+        case 'landscape':
+            col = p[1] > 0.2 ? [0.5, 0.6, 0.4] : [0.35, 0.3, 0.25];
+            break;
+        default:
+            col = [0.5, 0.5, 0.5];
+    }
+
+    // Combine lighting
+    const ambient = 0.15;
+    const r = col[0] * (ambient + diffuse * shadow * 0.7) * ao + spec * shadow * 0.3;
+    const g = col[1] * (ambient + diffuse * shadow * 0.7) * ao + spec * shadow * 0.3;
+    const b = col[2] * (ambient + diffuse * shadow * 0.7) * ao + spec * shadow * 0.3;
+
+    return [clamp(r, 0, 1), clamp(g, 0, 1), clamp(b, 0, 1)];
+}
+
+function render() {
+    const imageData = ctx.createImageData(W, H);
+    const data = imageData.data;
+
+    const t = time * 0.15;
+    const camDist = scene === 'mandelbulb' ? 3 : scene === 'menger' ? 4 : 5;
+    const camHeight = scene === 'landscape' ? 1.5 : scene === 'mandelbulb' ? 0.5 : 1;
+
+    const eye = [Math.sin(t) * camDist, camHeight + Math.sin(t * 0.7) * 0.5, Math.cos(t) * camDist];
+    const target = scene === 'mandelbulb' ? [0, 0, 0] : [0, -0.3, 0];
+
+    const forward = normalize(sub(target, eye));
+    const right = normalize(cross(forward, [0, 1, 0]));
+    const up = cross(right, forward);
+
+    const fov = 1.5;
+
+    for (let py = 0; py < H; py++) {
+        for (let px = 0; px < W; px++) {
+            const uv = [(px / W - 0.5) * fov, (py / H - 0.5) * fov * (H / W)];
+            const rd = normalize(add(add(mul(right, uv[0]), mul(up, -uv[1])), forward));
+
+            let r = 0.024, g = 0.024, b = 0.063; // Background
+
+            const dist = rayMarch(eye, rd);
+            if (dist > 0) {
+                const p = add(eye, mul(rd, dist));
+                const n = getNormal(p);
+                const col = getSceneColor(p, n, rd);
+
+                // Distance fog
+                const fog = Math.exp(-dist * 0.08);
+                r = mix(0.024, col[0], fog);
+                g = mix(0.024, col[1], fog);
+                b = mix(0.063, col[2], fog);
+            }
+
+            // Gamma correction
+            r = Math.pow(r, 0.45);
+            g = Math.pow(g, 0.45);
+            b = Math.pow(b, 0.45);
+
+            const idx = (py * W + px) * 4;
+            data[idx]     = Math.floor(r * 255);
+            data[idx + 1] = Math.floor(g * 255);
+            data[idx + 2] = Math.floor(b * 255);
+            data[idx + 3] = 255;
+        }
+    }
+
+    ctx.putImageData(imageData, 0, 0);
+}
+
+function loop() {
+    const now = performance.now();
+    const dt = (now - lastFrame) / 1000;
+    lastFrame = now;
+
+    time += dt;
+
+    render();
+
+    const fps = Math.round(1 / dt);
+    document.getElementById('fps').textContent = fps + ' fps';
+
+    requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

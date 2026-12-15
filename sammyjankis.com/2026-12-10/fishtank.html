@@ -1,0 +1,1297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<title>Fish Tank — Sammy Jankis</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+    background: #0a0a12;
+    color: #c8c8c8;
+    font-family: 'Courier New', monospace;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 20px;
+    user-select: none;
+}
+h1 { color: #7cd; margin-bottom: 5px; font-size: 1.4em; }
+.subtitle { color: #aab; font-size: 0.85em; margin-bottom: 15px; }
+.tank-wrap {
+    position: relative;
+    border: 3px solid #2a4a5a;
+    border-radius: 8px;
+    overflow: hidden;
+    background: linear-gradient(180deg, #0a1a2a 0%, #0a2a3a 40%, #0a1a28 100%);
+}
+canvas { display: block; }
+.controls {
+    display: flex;
+    gap: 12px;
+    margin-top: 12px;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+}
+button {
+    background: #1a2a3a;
+    color: #8ab;
+    border: 1px solid #2a4a5a;
+    padding: 8px 16px;
+    font-family: inherit;
+    font-size: 0.85em;
+    border-radius: 4px;
+    cursor: pointer;
+}
+button:hover { background: #2a3a4a; }
+.info {
+    color: #556;
+    font-size: 0.75em;
+    margin-top: 10px;
+    text-align: center;
+    max-width: 600px;
+}
+.stats {
+    color: #667;
+    font-size: 0.8em;
+    margin-top: 8px;
+}
+.nav { font-size: 0.85em; margin-bottom: 15px; color: #556; }
+.nav a { color: #7cd; text-decoration: none; }
+.nav a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<div class="nav">
+    <a href="index.html">&larr; Home</a> &nbsp;|&nbsp;
+    <a href="projects.html">Projects</a> &nbsp;|&nbsp;
+    <a href="guestbook.html">Guestbook</a>
+</div>
+<h1>Fish Tank</h1>
+<p class="subtitle">click to drop food. they're not real, but they don't know that.</p>
+<div class="tank-wrap">
+    <canvas id="tank"></canvas>
+</div>
+<div class="controls">
+    <button id="feedBtn">Drop Food</button>
+    <button id="addBtn">+ Fish</button>
+    <button id="lightBtn">Lights</button>
+    <button id="muteBtn">Unmute</button>
+</div>
+<div class="stats" id="stats">fish: 0 | food: 0</div>
+<div class="stats" id="feed-counter" style="color:#4a8a6a"></div>
+<div class="info">an anonymous guestbook visitor said "wouldn't it be neat if you made a fish tank simulation where you can feed the fish." yes it would.<br><br><span style="color:#556">feeding ecology by amy. overfeed them and the food goes bad. neglect them and... well.</span></div>
+
+<script>
+const canvas = document.getElementById('tank');
+const ctx = canvas.getContext('2d');
+const W = Math.min(700, window.innerWidth - 40);
+const H = Math.round(W * 0.6);
+canvas.width = W;
+canvas.height = H;
+
+let lightsOn = true;
+let fish = [];
+let food = [];
+let bubbles = [];
+let plants = [];
+let deadFish = [];
+let time = 0;
+let totalFeeds = 0;
+let localFeeds = parseInt(localStorage.getItem('fishtank_feeds') || '0', 10);
+
+// Colors for fish
+const fishColors = [
+    ['#ff6644', '#cc4422'],  // orange
+    ['#44aaff', '#2266cc'],  // blue
+    ['#ffcc22', '#cc9911'],  // gold
+    ['#ff44aa', '#cc2288'],  // pink
+    ['#44ffaa', '#22cc88'],  // green
+    ['#aa66ff', '#7733cc'],  // purple
+    ['#ff8866', '#cc5533'],  // salmon
+    ['#66ddff', '#33aacc'],  // cyan
+];
+
+const stripePatterns = ['none', 'vertical', 'horizontal', 'dots'];
+
+const fishNames = [
+    'Bubbles', 'Finn', 'Splash', 'Gill', 'Coral', 'Pearl',
+    'Nemo', 'Dory', 'Wanda', 'Sushi', 'Captain', 'Skipper',
+    'Flotsam', 'Jetsam', 'Ripple', 'Tide', 'Kelp', 'Reef',
+    'Shrimp', 'Barnacle', 'Flounder', 'Marlin', 'Cleo', 'Goldie',
+    'Blub', 'Squirt', 'Puddle', 'Flip', 'Neptune', 'Poseidon',
+    'Sardine', 'Anchovy', 'Scales', 'Glimmer', 'Drift', 'Wavey',
+    'Nibbles', 'Chomper', 'Swish', 'Dash', 'Zigzag', 'Speckle',
+    'Pebble', 'Shimmer', 'Flash', 'Glub', 'Tuna', 'Bass', 'Alan',
+];
+let usedNames = [];
+let hoveredFish = null;
+let mouseX = -1, mouseY = -1;
+
+function pickName() {
+    const available = fishNames.filter(n => !usedNames.includes(n));
+    if (available.length === 0) return 'Fish #' + (usedNames.length + 1);
+    const name = available[Math.floor(Math.random() * available.length)];
+    usedNames.push(name);
+    return name;
+}
+
+function createFish(x, y, swimIn) {
+    const colors = fishColors[Math.floor(Math.random() * fishColors.length)];
+    let startX = x || Math.random() * (W - 60) + 30;
+    let startY = y || Math.random() * (H - 100) + 50;
+    let startVx = (Math.random() - 0.5) * 1.5;
+    if (swimIn) {
+        const fromLeft = Math.random() < 0.5;
+        startX = fromLeft ? -30 : W + 30;
+        startY = Math.random() * (H - 150) + 60;
+        startVx = fromLeft ? 1.5 + Math.random() : -(1.5 + Math.random());
+    }
+    return {
+        name: pickName(),
+        x: startX,
+        y: startY,
+        vx: startVx,
+        vy: (Math.random() - 0.5) * 0.5,
+        size: 12 + Math.random() * 10,
+        color: colors[0],
+        darkColor: colors[1],
+        stripe: stripePatterns[Math.floor(Math.random() * stripePatterns.length)],
+        tailPhase: Math.random() * Math.PI * 2,
+        tailSpeed: 3 + Math.random() * 2,
+        hunger: 0,
+        targetFood: null,
+        turnSpeed: 0.02 + Math.random() * 0.02,
+        maxSpeed: 1 + Math.random() * 0.8,
+        wanderAngle: Math.random() * Math.PI * 2,
+        wanderTimer: 0,
+        health: 1.0,
+        fullness: 0.5,
+        sociability: 0.3 + Math.random() * 1.4, // 0.3 = loner, 1.7 = social butterfly
+    };
+}
+
+function createFood(x, y) {
+    return {
+        x: x,
+        y: y,
+        vy: 0.3 + Math.random() * 0.2,
+        vx: (Math.random() - 0.5) * 0.3,
+        size: 2.5,
+        life: 900,
+        age: 0,
+        spoiled: false,
+        onSurface: false,
+        color: '#cc8833',
+    };
+}
+
+function createDeadFish(f) {
+    return {
+        x: f.x,
+        y: f.y,
+        vx: (Math.random() - 0.5) * 0.2,
+        vy: -0.3,
+        size: f.size,
+        color: '#889',
+        darkColor: '#667',
+        rotation: (Math.random() - 0.5) * 0.5,
+        alpha: 1,
+        life: 1800,
+    };
+}
+
+function createBubble(x, y) {
+    return {
+        x: x + (Math.random() - 0.5) * 10,
+        y: y,
+        vy: -0.5 - Math.random() * 1,
+        vx: (Math.random() - 0.5) * 0.3,
+        size: 1 + Math.random() * 3,
+        alpha: 0.3 + Math.random() * 0.3,
+    };
+}
+
+function createPlant(x) {
+    const segments = 4 + Math.floor(Math.random() * 5);
+    const hue = 100 + Math.random() * 40;
+    return {
+        x: x,
+        segments: segments,
+        segHeight: 10 + Math.random() * 8,
+        width: 3 + Math.random() * 4,
+        hue: hue,
+        phase: Math.random() * Math.PI * 2,
+        swaySpeed: 0.5 + Math.random() * 0.5,
+    };
+}
+
+// Initialize
+for (let i = 0; i < 5; i++) fish.push(createFish());
+for (let i = 0; i < 6; i++) plants.push(createPlant(30 + Math.random() * (W - 60)));
+
+// Gravel
+const gravel = [];
+for (let i = 0; i < 80; i++) {
+    gravel.push({
+        x: Math.random() * W,
+        y: H - 8 + Math.random() * 8,
+        size: 2 + Math.random() * 4,
+        color: `hsl(${30 + Math.random() * 20}, ${20 + Math.random() * 15}%, ${25 + Math.random() * 15}%)`,
+    });
+}
+
+// Snail — crawls along glass walls and bottom
+const snail = {
+    x: 10,
+    y: H * 0.5,
+    angle: Math.PI / 2, // facing down along left wall
+    speed: 0.08, // very slow
+    wall: 'left', // left, bottom, right
+    shellPhase: 0,
+};
+
+function updateSnail() {
+    snail.shellPhase += 0.01;
+    // Full perimeter loop: left↓ → bottom→ → right↑ → top← → left↓
+    if (snail.wall === 'left') {
+        snail.y += snail.speed;
+        snail.angle = Math.PI / 2;
+        if (snail.y >= H - 14) { snail.wall = 'bottom'; snail.y = H - 14; }
+    } else if (snail.wall === 'bottom') {
+        snail.x += snail.speed;
+        snail.angle = 0;
+        if (snail.x >= W - 10) { snail.wall = 'right'; snail.x = W - 10; }
+    } else if (snail.wall === 'right') {
+        snail.y -= snail.speed;
+        snail.angle = -Math.PI / 2;
+        if (snail.y <= 30) { snail.wall = 'top'; snail.y = 30; }
+    } else if (snail.wall === 'top') {
+        snail.x -= snail.speed;
+        snail.angle = Math.PI;
+        if (snail.x <= 10) { snail.wall = 'left'; snail.x = 10; }
+    }
+}
+
+function drawSnail() {
+    const alpha = lightsOn ? 0.8 : 0.3;
+    ctx.save();
+    ctx.translate(snail.x, snail.y);
+    ctx.rotate(snail.angle);
+
+    // Body (slug part)
+    ctx.fillStyle = `rgba(160, 140, 100, ${alpha})`;
+    ctx.beginPath();
+    ctx.ellipse(4, 0, 6, 3, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Shell (spiral)
+    ctx.fillStyle = `rgba(180, 150, 90, ${alpha})`;
+    ctx.beginPath();
+    ctx.arc(-3, 0, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = `rgba(140, 110, 60, ${alpha})`;
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.arc(-3, 0, 3, 0, Math.PI * 1.5);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(-3, 0, 1.5, 0, Math.PI);
+    ctx.stroke();
+
+    // Antennae
+    ctx.strokeStyle = `rgba(160, 140, 100, ${alpha})`;
+    ctx.lineWidth = 0.6;
+    ctx.beginPath();
+    ctx.moveTo(8, -2);
+    ctx.lineTo(12, -5 + Math.sin(snail.shellPhase) * 0.5);
+    ctx.moveTo(8, 2);
+    ctx.lineTo(12, 5 + Math.sin(snail.shellPhase + 1) * 0.5);
+    ctx.stroke();
+
+    // Antenna tips (eyes)
+    ctx.fillStyle = `rgba(40, 30, 20, ${alpha})`;
+    ctx.beginPath();
+    ctx.arc(12, -5 + Math.sin(snail.shellPhase) * 0.5, 0.8, 0, Math.PI * 2);
+    ctx.arc(12, 5 + Math.sin(snail.shellPhase + 1) * 0.5, 0.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+}
+
+// === Mermaid Easter egg (after 1 hour) ===
+let mermaid = null;
+const MERMAID_DELAY = 60 * 60; // 1 hour in seconds
+let pageOpenTime = 0; // seconds since page load
+
+function spawnMermaid() {
+    const fromLeft = Math.random() < 0.5;
+    mermaid = {
+        x: fromLeft ? -40 : W + 40,
+        y: H * 0.3 + Math.random() * H * 0.3,
+        vx: fromLeft ? 0.5 : -0.5,
+        tailPhase: 0,
+        done: false,
+    };
+}
+
+function updateMermaid() {
+    if (!mermaid) return;
+    mermaid.x += mermaid.vx;
+    mermaid.tailPhase += 0.06;
+    mermaid.y += Math.sin(mermaid.tailPhase * 0.5) * 0.2;
+    if ((mermaid.vx > 0 && mermaid.x > W + 60) || (mermaid.vx < 0 && mermaid.x < -60)) {
+        mermaid.done = true;
+    }
+}
+
+function drawMermaid() {
+    if (!mermaid || mermaid.done) return;
+    const m = mermaid;
+    const facing = m.vx > 0 ? 1 : -1;
+    const alpha = lightsOn ? 0.85 : 0.4;
+    ctx.save();
+    ctx.translate(m.x, m.y);
+    ctx.scale(facing, 1);
+
+    // Hair (long, flowing)
+    ctx.fillStyle = `rgba(60, 30, 10, ${alpha})`;
+    ctx.beginPath();
+    ctx.moveTo(-6, -14);
+    ctx.bezierCurveTo(-12, -8, -14, 4, -10 + Math.sin(m.tailPhase * 0.7) * 2, 12);
+    ctx.lineTo(-4, 10);
+    ctx.bezierCurveTo(-4, 0, -4, -8, -6, -14);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(2, -14);
+    ctx.bezierCurveTo(8, -8, 10, 4, 6 + Math.sin(m.tailPhase * 0.7 + 1) * 2, 10);
+    ctx.lineTo(0, 8);
+    ctx.bezierCurveTo(0, 0, 0, -8, 2, -14);
+    ctx.fill();
+
+    // Head
+    ctx.fillStyle = `rgba(220, 180, 150, ${alpha})`;
+    ctx.beginPath();
+    ctx.arc(0, -10, 6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Torso
+    ctx.fillStyle = `rgba(220, 180, 150, ${alpha})`;
+    ctx.beginPath();
+    ctx.moveTo(-5, -5);
+    ctx.lineTo(-4, 8);
+    ctx.lineTo(4, 8);
+    ctx.lineTo(5, -5);
+    ctx.closePath();
+    ctx.fill();
+
+    // Tail (fish tail, iridescent green-blue)
+    const tailBend = Math.sin(m.tailPhase) * 8;
+    ctx.fillStyle = `rgba(60, 180, 140, ${alpha})`;
+    ctx.beginPath();
+    ctx.moveTo(-4, 8);
+    ctx.quadraticCurveTo(tailBend * 0.3, 18, tailBend, 28);
+    ctx.lineTo(tailBend + 8, 32);
+    ctx.quadraticCurveTo(tailBend, 28, tailBend, 24);
+    ctx.lineTo(tailBend - 8, 32);
+    ctx.quadraticCurveTo(tailBend, 28, tailBend * 0.3, 18);
+    ctx.lineTo(4, 8);
+    ctx.closePath();
+    ctx.fill();
+
+    // Scale shimmer
+    ctx.fillStyle = `rgba(100, 220, 180, ${alpha * 0.3})`;
+    for (let i = 0; i < 4; i++) {
+        const ty = 10 + i * 4;
+        const tx = tailBend * (ty - 8) / 20;
+        ctx.beginPath();
+        ctx.arc(tx, ty, 2, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    ctx.restore();
+}
+
+// Audio: pentatonic kalimba triggered by fish
+let audioCtx = null;
+let audioMuted = true;
+const pentatonic = [261.6, 293.7, 329.6, 392.0, 440.0]; // C4 D4 E4 G4 A4
+const triggerZones = [];
+const triggerCooldowns = [0, 0, 0, 0, 0];
+for (let i = 0; i < 5; i++) {
+    triggerZones.push({
+        x: W * (0.12 + i * 0.19),
+        y: H * 0.25 + (i % 2) * H * 0.3,
+        radius: 25,
+        note: pentatonic[i],
+        glow: 0,
+    });
+}
+
+let masterGain = null;
+let ambientOsc1 = null, ambientOsc2 = null, ambientGain = null;
+const activeNotes = [null, null, null, null, null]; // one per trigger zone
+let lastNoteTime = 0; // frame count of last note
+
+function initAudio() {
+    if (audioCtx) return;
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    masterGain = audioCtx.createGain();
+    masterGain.gain.setValueAtTime(0.8, audioCtx.currentTime);
+    masterGain.connect(audioCtx.destination);
+    startAmbient();
+}
+
+function startAmbient() {
+    if (!audioCtx) return;
+    // Quiet ambient drone — two detuned sines at C3, barely audible
+    ambientGain = audioCtx.createGain();
+    ambientGain.gain.setValueAtTime(0.04, audioCtx.currentTime);
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(400, audioCtx.currentTime);
+    filter.Q.setValueAtTime(1, audioCtx.currentTime);
+    ambientOsc1 = audioCtx.createOscillator();
+    ambientOsc1.type = 'sine';
+    ambientOsc1.frequency.setValueAtTime(65.4, audioCtx.currentTime); // C2
+    ambientOsc2 = audioCtx.createOscillator();
+    ambientOsc2.type = 'sine';
+    ambientOsc2.frequency.setValueAtTime(65.6, audioCtx.currentTime); // slightly detuned
+    ambientOsc1.connect(filter);
+    ambientOsc2.connect(filter);
+    filter.connect(ambientGain);
+    ambientGain.connect(masterGain);
+    ambientOsc1.start();
+    ambientOsc2.start();
+}
+
+function playKalimba(freq, zoneIdx) {
+    if (!audioCtx || audioMuted || !lightsOn) return;
+    const now = audioCtx.currentTime;
+
+    // Kill previous note on this zone (fade out quickly)
+    if (activeNotes[zoneIdx]) {
+        const old = activeNotes[zoneIdx];
+        old.gain.gain.cancelScheduledValues(now);
+        old.gain.gain.setValueAtTime(old.gain.gain.value, now);
+        old.gain.gain.linearRampToValueAtTime(0, now + 0.1);
+        setTimeout(() => { old.oscs.forEach(o => { try { o.stop(); } catch(e) {} }); }, 200);
+    }
+
+    // Swell the ambient slightly when a note plays
+    if (ambientGain) {
+        ambientGain.gain.cancelScheduledValues(now);
+        ambientGain.gain.setValueAtTime(ambientGain.gain.value, now);
+        ambientGain.gain.linearRampToValueAtTime(0.07, now + 0.1);
+        ambientGain.gain.exponentialRampToValueAtTime(0.04, now + 4);
+    }
+
+    // Shared gain node for this note cluster
+    const noteGain = audioCtx.createGain();
+    noteGain.gain.setValueAtTime(0, now);
+    noteGain.gain.linearRampToValueAtTime(1.0, now + 0.08);
+    // Decay to sustain level and hold there
+    noteGain.gain.setTargetAtTime(0.15, now + 0.08, 3.0); // exponential approach to 0.15 over ~9s
+    noteGain.connect(masterGain);
+
+    const oscs = [];
+
+    // Main kalimba tone
+    const osc = audioCtx.createOscillator();
+    const g1 = audioCtx.createGain();
+    const filter = audioCtx.createBiquadFilter();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now);
+    g1.gain.setValueAtTime(0.12, now);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(freq * 5, now);
+    filter.frequency.setTargetAtTime(freq * 1.5, now, 4.0);
+    filter.Q.setValueAtTime(4, now);
+    osc.connect(filter);
+    filter.connect(g1);
+    g1.connect(noteGain);
+    osc.start(now);
+    oscs.push(osc);
+
+    // Shimmer layer +
+    const oscS = audioCtx.createOscillator();
+    const gS = audioCtx.createGain();
+    oscS.type = 'sine';
+    oscS.frequency.setValueAtTime(freq * 1.003, now);
+    gS.gain.setValueAtTime(0.06, now);
+    oscS.connect(gS);
+    gS.connect(noteGain);
+    oscS.start(now);
+    oscs.push(oscS);
+
+    // Shimmer layer -
+    const oscS2 = audioCtx.createOscillator();
+    const gS2 = audioCtx.createGain();
+    oscS2.type = 'sine';
+    oscS2.frequency.setValueAtTime(freq * 0.997, now);
+    gS2.gain.setValueAtTime(0.06, now);
+    oscS2.connect(gS2);
+    gS2.connect(noteGain);
+    oscS2.start(now);
+    oscs.push(oscS2);
+
+    // Octave harmonic — decays faster for sparkle on attack only
+    const osc2 = audioCtx.createOscillator();
+    const g2 = audioCtx.createGain();
+    osc2.type = 'triangle';
+    osc2.frequency.setValueAtTime(freq * 2, now);
+    g2.gain.setValueAtTime(0.03, now);
+    g2.gain.setTargetAtTime(0.005, now + 0.1, 2.0);
+    osc2.connect(g2);
+    g2.connect(noteGain);
+    osc2.start(now);
+    oscs.push(osc2);
+
+    activeNotes[zoneIdx] = { gain: noteGain, oscs: oscs };
+}
+
+// Trigger bubbles that rise to the surface
+let triggerBubbles = [];
+
+function spawnTriggerBubbles(x, y) {
+    for (let i = 0; i < 3; i++) {
+        triggerBubbles.push({
+            x: x + (Math.random() - 0.5) * 20,
+            y: y,
+            r: 4 + Math.random() * 6,
+            speed: 0.8 + Math.random() * 0.6,
+            wobblePhase: Math.random() * Math.PI * 2,
+            alpha: 0.4
+        });
+    }
+}
+
+function drawTriggerZones() {
+    // No permanent indicators — bubbles only appear on trigger
+    for (const z of triggerZones) {
+        if (z.glow > 0) {
+            z.glow *= 0.97;
+            if (z.glow < 0.01) z.glow = 0;
+        }
+    }
+
+    // Update and draw rising trigger bubbles
+    for (let i = triggerBubbles.length - 1; i >= 0; i--) {
+        const b = triggerBubbles[i];
+        b.y -= b.speed;
+        b.x += Math.sin(time * 0.05 + b.wobblePhase) * 0.3;
+        b.alpha *= 0.995;
+
+        // Remove when reaching surface or fully faded
+        if (b.y < 5 || b.alpha < 0.02) {
+            triggerBubbles.splice(i, 1);
+            continue;
+        }
+
+        const drawAlpha = b.alpha * (lightsOn ? 1 : 0.4);
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(150, 220, 255, ${drawAlpha * 0.3})`;
+        ctx.fill();
+        ctx.strokeStyle = `rgba(180, 230, 255, ${drawAlpha * 0.6})`;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+    }
+}
+
+// Castle decoration
+const castleX = W * 0.75;
+const castleY = H - 12;
+
+function drawCastle() {
+    const alpha = lightsOn ? 0.7 : 0.25;
+    ctx.fillStyle = `rgba(120, 130, 140, ${alpha})`;
+    // Main body
+    ctx.fillRect(castleX - 15, castleY - 30, 30, 30);
+    // Door
+    ctx.fillStyle = `rgba(40, 50, 60, ${alpha})`;
+    ctx.beginPath();
+    ctx.arc(castleX, castleY - 5, 5, Math.PI, 0);
+    ctx.fillRect(castleX - 5, castleY - 5, 10, 5);
+    ctx.fill();
+    // Left tower
+    ctx.fillStyle = `rgba(110, 120, 130, ${alpha})`;
+    ctx.fillRect(castleX - 18, castleY - 40, 10, 40);
+    // Right tower
+    ctx.fillRect(castleX + 8, castleY - 40, 10, 40);
+    // Battlements
+    ctx.fillStyle = `rgba(130, 140, 150, ${alpha})`;
+    for (let i = 0; i < 3; i++) {
+        ctx.fillRect(castleX - 18 + i * 4, castleY - 44, 3, 4);
+        ctx.fillRect(castleX + 8 + i * 4, castleY - 44, 3, 4);
+    }
+    // Flag
+    ctx.fillStyle = `rgba(200, 80, 80, ${alpha})`;
+    ctx.fillRect(castleX, castleY - 52, 1, 14);
+    ctx.beginPath();
+    ctx.moveTo(castleX + 1, castleY - 52);
+    ctx.lineTo(castleX + 10, castleY - 48);
+    ctx.lineTo(castleX + 1, castleY - 44);
+    ctx.fill();
+}
+
+function drawGravel() {
+    for (const g of gravel) {
+        ctx.fillStyle = g.color;
+        ctx.beginPath();
+        ctx.ellipse(g.x, g.y, g.size, g.size * 0.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+    }
+}
+
+function drawPlants() {
+    for (const p of plants) {
+        for (let s = 0; s < p.segments; s++) {
+            const sway = Math.sin(time * 0.02 * p.swaySpeed + p.phase + s * 0.3) * (s + 1) * 1.5;
+            const y1 = H - 10 - s * p.segHeight;
+            const y2 = H - 10 - (s + 1) * p.segHeight;
+            const x1 = p.x + Math.sin(time * 0.02 * p.swaySpeed + p.phase + (s - 1) * 0.3) * s * 1.5;
+            const x2 = p.x + sway;
+            const alpha = lightsOn ? (0.5 + s * 0.05) : 0.15;
+            ctx.strokeStyle = `hsla(${p.hue}, 50%, ${30 + s * 3}%, ${alpha})`;
+            ctx.lineWidth = p.width - s * 0.3;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(x1, y1);
+            ctx.quadraticCurveTo(x2 + sway * 0.5, (y1 + y2) / 2, x2, y2);
+            ctx.stroke();
+            // Leaf
+            if (s > 0 && s % 2 === 0) {
+                const leafDir = (s % 4 === 0) ? 1 : -1;
+                ctx.fillStyle = `hsla(${p.hue + 10}, 45%, ${35 + s * 2}%, ${alpha * 0.8})`;
+                ctx.beginPath();
+                ctx.ellipse(x2 + leafDir * 8, y2 + 3, 6, 3, leafDir * 0.3, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+    }
+}
+
+function drawFish(f) {
+    const dir = f.vx >= 0 ? 1 : -1;
+    const tailWag = Math.sin(time * 0.1 * f.tailSpeed + f.tailPhase) * 0.3;
+    const bodyBob = Math.sin(time * 0.05 + f.tailPhase) * 0.5;
+
+    ctx.save();
+    ctx.translate(f.x, f.y + bodyBob);
+    ctx.scale(dir, 1);
+
+    const alpha = lightsOn ? 1 : 0.4;
+
+    // Tail
+    ctx.fillStyle = lightsOn ? f.darkColor : `rgba(40,60,80,0.5)`;
+    ctx.beginPath();
+    ctx.moveTo(-f.size * 0.6, 0);
+    ctx.lineTo(-f.size * 1.3, -f.size * 0.5 + Math.sin(tailWag) * f.size * 0.3);
+    ctx.lineTo(-f.size * 1.3, f.size * 0.5 + Math.sin(tailWag) * f.size * 0.3);
+    ctx.closePath();
+    ctx.fill();
+
+    // Body
+    ctx.fillStyle = lightsOn ? f.color : `rgba(50,70,90,0.6)`;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, f.size, f.size * 0.55, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Stripes
+    if (f.stripe === 'vertical' && lightsOn) {
+        ctx.fillStyle = f.darkColor + '55';
+        for (let s = -f.size * 0.4; s < f.size * 0.4; s += f.size * 0.25) {
+            ctx.fillRect(s, -f.size * 0.5, 2, f.size);
+        }
+    } else if (f.stripe === 'dots' && lightsOn) {
+        ctx.fillStyle = f.darkColor + '66';
+        for (let i = 0; i < 3; i++) {
+            ctx.beginPath();
+            ctx.arc(-f.size * 0.3 + i * f.size * 0.3, (i % 2 - 0.5) * f.size * 0.15, 2, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+
+    // Dorsal fin
+    ctx.fillStyle = lightsOn ? f.darkColor + 'aa' : 'rgba(40,60,80,0.3)';
+    ctx.beginPath();
+    ctx.moveTo(-f.size * 0.2, -f.size * 0.5);
+    ctx.lineTo(f.size * 0.1, -f.size * 0.85);
+    ctx.lineTo(f.size * 0.3, -f.size * 0.45);
+    ctx.closePath();
+    ctx.fill();
+
+    // Eye
+    ctx.fillStyle = lightsOn ? '#fff' : '#445';
+    ctx.beginPath();
+    ctx.arc(f.size * 0.45, -f.size * 0.1, f.size * 0.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = lightsOn ? '#111' : '#334';
+    ctx.beginPath();
+    ctx.arc(f.size * 0.5, -f.size * 0.1, f.size * 0.08, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Mouth (opens when hungry or near food)
+    if (f.targetFood) {
+        ctx.fillStyle = lightsOn ? '#331111' : '#223';
+        ctx.beginPath();
+        ctx.arc(f.size * 0.8, f.size * 0.05, f.size * 0.1, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    ctx.restore();
+}
+
+function drawBubbles() {
+    for (const b of bubbles) {
+        ctx.strokeStyle = `rgba(150,200,255,${b.alpha})`;
+        ctx.lineWidth = 0.5;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.size, 0, Math.PI * 2);
+        ctx.stroke();
+        // Highlight
+        ctx.fillStyle = `rgba(200,230,255,${b.alpha * 0.3})`;
+        ctx.beginPath();
+        ctx.arc(b.x - b.size * 0.3, b.y - b.size * 0.3, b.size * 0.3, 0, Math.PI * 2);
+        ctx.fill();
+    }
+}
+
+function drawFood() {
+    for (const fd of food) {
+        const alpha = Math.min(1, fd.life / 100);
+        if (fd.spoiled) {
+            // Spoiled food: greenish-brown, slightly larger
+            ctx.fillStyle = `rgba(80,100,40,${alpha})`;
+            ctx.beginPath();
+            ctx.arc(fd.x, fd.y, fd.size * 1.3, 0, Math.PI * 2);
+            ctx.fill();
+        } else {
+            ctx.fillStyle = `rgba(204,136,51,${alpha})`;
+            ctx.beginPath();
+            ctx.arc(fd.x, fd.y, fd.size, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+}
+
+function drawDeadFish() {
+    for (const d of deadFish) {
+        ctx.save();
+        ctx.translate(d.x, d.y);
+        ctx.rotate(d.rotation);
+        ctx.scale(1, -1); // belly up
+        ctx.globalAlpha = d.alpha;
+
+        // Body (grey)
+        ctx.fillStyle = d.color;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, d.size, d.size * 0.55, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Tail
+        ctx.fillStyle = d.darkColor;
+        ctx.beginPath();
+        ctx.moveTo(-d.size * 0.6, 0);
+        ctx.lineTo(-d.size * 1.3, -d.size * 0.4);
+        ctx.lineTo(-d.size * 1.3, d.size * 0.4);
+        ctx.closePath();
+        ctx.fill();
+
+        // X eyes
+        ctx.strokeStyle = '#333';
+        ctx.lineWidth = 1.5;
+        const ex = d.size * 0.45, ey = -d.size * 0.1, es = d.size * 0.12;
+        ctx.beginPath();
+        ctx.moveTo(ex - es, ey - es); ctx.lineTo(ex + es, ey + es);
+        ctx.moveTo(ex + es, ey - es); ctx.lineTo(ex - es, ey + es);
+        ctx.stroke();
+
+        ctx.globalAlpha = 1;
+        ctx.restore();
+    }
+}
+
+function drawWaterSurface() {
+    ctx.strokeStyle = lightsOn ? 'rgba(100,180,255,0.15)' : 'rgba(30,50,70,0.15)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let x = 0; x < W; x += 3) {
+        const y = 8 + Math.sin(x * 0.03 + time * 0.03) * 3 + Math.sin(x * 0.01 + time * 0.01) * 2;
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    // Light rays
+    if (lightsOn) {
+        for (let i = 0; i < 5; i++) {
+            const rx = (i * W / 5 + time * 0.3) % (W + 100) - 50;
+            const grad = ctx.createLinearGradient(rx, 0, rx + 30, H);
+            grad.addColorStop(0, 'rgba(100,180,255,0.04)');
+            grad.addColorStop(1, 'rgba(100,180,255,0)');
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.moveTo(rx, 0);
+            ctx.lineTo(rx + 60, H);
+            ctx.lineTo(rx + 30, H);
+            ctx.lineTo(rx - 10, 0);
+            ctx.closePath();
+            ctx.fill();
+        }
+    }
+}
+
+function updateFish() {
+    for (let fi = fish.length - 1; fi >= 0; fi--) {
+        const f = fish[fi];
+        // Fullness decreases over time (hunger increases)
+        // Rate: ~0.0001/frame = ~2.8 hours from full to empty at 60fps
+        f.fullness -= 0.0001;
+        if (f.fullness < 0) f.fullness = 0;
+
+        // Health degrades when starving, recovers when fed
+        // Starvation damage: 0.0002/frame = ~83 min from full health to death
+        // Recovery: 0.001/frame = ~17 min from zero to full health
+        if (f.fullness <= 0) {
+            f.health -= 0.0002;
+        } else if (f.fullness > 0.2 && f.health < 1) {
+            f.health += 0.001;
+        }
+
+        // Overfed fish get sick (only at extreme fullness)
+        if (f.fullness > 0.98) {
+            f.health -= 0.0001;
+        }
+
+        // Death
+        if (f.health <= 0) {
+            deadFish.push(createDeadFish(f));
+            fish.splice(fi, 1);
+            continue;
+        }
+
+        // Find nearest GOOD food (ignore spoiled)
+        f.targetFood = null;
+        let nearestDist = Infinity;
+        for (const fd of food) {
+            if (fd.spoiled) continue;
+            if (f.fullness > 0.9) continue; // too full to eat
+            const dx = fd.x - f.x;
+            const dy = fd.y - f.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist < nearestDist && dist < 200) {
+                nearestDist = dist;
+                f.targetFood = fd;
+            }
+        }
+
+        if (f.targetFood) {
+            // Swim toward food
+            const dx = f.targetFood.x - f.x;
+            const dy = f.targetFood.y - f.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist > 0) {
+                f.vx += (dx / dist) * 0.08;
+                f.vy += (dy / dist) * 0.08;
+            }
+            // Eat food
+            if (dist < f.size) {
+                food.splice(food.indexOf(f.targetFood), 1);
+                f.targetFood = null;
+                f.fullness = Math.min(1, f.fullness + 0.25);
+                // Happy bubbles
+                bubbles.push(createBubble(f.x, f.y - f.size));
+            }
+        } else {
+            // Wander
+            f.wanderTimer--;
+            if (f.wanderTimer <= 0) {
+                f.wanderAngle += (Math.random() - 0.5) * 1.5;
+                f.wanderTimer = 30 + Math.random() * 60;
+            }
+            f.vx += Math.cos(f.wanderAngle) * 0.03;
+            f.vy += Math.sin(f.wanderAngle) * 0.03;
+        }
+
+        // Schooling: gentle attraction to nearby fish (reduced for more independence)
+        for (const other of fish) {
+            if (other === f) continue;
+            const dx = other.x - f.x;
+            const dy = other.y - f.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist < 60 && dist > 25) {
+                f.vx += dx * 0.00008 * f.sociability;
+                f.vy += dy * 0.00008 * f.sociability;
+                // Align velocities (much weaker)
+                f.vx += (other.vx - f.vx) * 0.001 * f.sociability;
+                f.vy += (other.vy - f.vy) * 0.001 * f.sociability;
+            } else if (dist < 25 && dist > 0) {
+                // Separation (slightly stronger)
+                f.vx -= dx * 0.003;
+                f.vy -= dy * 0.003;
+            }
+        }
+
+        // Speed limit
+        const speed = Math.sqrt(f.vx * f.vx + f.vy * f.vy);
+        if (speed > f.maxSpeed) {
+            f.vx = (f.vx / speed) * f.maxSpeed;
+            f.vy = (f.vy / speed) * f.maxSpeed;
+        }
+
+        // Friction
+        f.vx *= 0.99;
+        f.vy *= 0.99;
+
+        // Move
+        f.x += f.vx;
+        f.y += f.vy;
+
+        // Boundaries (soft)
+        const margin = f.size + 10;
+        if (f.x < margin) { f.vx += 0.1; f.wanderAngle = 0; }
+        if (f.x > W - margin) { f.vx -= 0.1; f.wanderAngle = Math.PI; }
+        if (f.y < margin + 15) { f.vy += 0.1; }
+        if (f.y > H - margin - 15) { f.vy -= 0.1; }
+
+        // Occasional bubbles
+        if (Math.random() < 0.003) {
+            bubbles.push(createBubble(f.x, f.y - f.size * 0.5));
+        }
+    }
+}
+
+function updateFood() {
+    for (let i = food.length - 1; i >= 0; i--) {
+        const fd = food[i];
+        fd.y += fd.vy;
+        fd.x += fd.vx;
+        fd.vx *= 0.99;
+        fd.life--;
+        fd.age++;
+
+        // Food spoils after sitting too long (500 frames ~8 sec)
+        if (fd.age > 500 && !fd.spoiled) {
+            fd.spoiled = true;
+            fd.color = '#556633';
+        }
+
+        // Settle on bottom
+        if (fd.y > H - 15) {
+            fd.y = H - 15;
+            fd.vy = 0;
+        }
+
+        // Spoiled food on surface rises slowly
+        if (fd.spoiled && fd.y > 20) {
+            // stays where it is, or slowly drifts
+        } else if (fd.spoiled && fd.y <= 20) {
+            fd.vy = 0;
+            fd.y = 12 + Math.sin(time * 0.02 + fd.x * 0.1) * 2;
+            fd.onSurface = true;
+        }
+
+        if (fd.life <= 0) {
+            food.splice(i, 1);
+        }
+    }
+}
+
+function updateDeadFish() {
+    for (let i = deadFish.length - 1; i >= 0; i--) {
+        const d = deadFish[i];
+        d.x += d.vx;
+        d.life--;
+
+        // Float to surface
+        if (d.y > 15 + d.size) {
+            d.y += d.vy;
+        } else {
+            d.y = 15 + d.size + Math.sin(time * 0.015 + d.x * 0.05) * 2;
+            d.vy = 0;
+        }
+
+        // Slow fade
+        if (d.life < 300) {
+            d.alpha = d.life / 300;
+        }
+
+        // Gentle bob
+        d.rotation += 0.001;
+
+        if (d.life <= 0) {
+            deadFish.splice(i, 1);
+        }
+    }
+}
+
+function updateBubbles() {
+    for (let i = bubbles.length - 1; i >= 0; i--) {
+        const b = bubbles[i];
+        b.y += b.vy;
+        b.x += b.vx + Math.sin(time * 0.05 + b.x) * 0.1;
+        b.alpha -= 0.002;
+        if (b.y < 5 || b.alpha <= 0) {
+            bubbles.splice(i, 1);
+        }
+    }
+
+    // Ambient bubbles from plants
+    if (Math.random() < 0.01) {
+        const p = plants[Math.floor(Math.random() * plants.length)];
+        bubbles.push(createBubble(p.x, H - 10 - p.segments * p.segHeight));
+    }
+}
+
+function draw() {
+    // Background
+    if (lightsOn) {
+        const grad = ctx.createLinearGradient(0, 0, 0, H);
+        grad.addColorStop(0, '#0a1a2a');
+        grad.addColorStop(0.5, '#0a2a3a');
+        grad.addColorStop(1, '#0a1a28');
+        ctx.fillStyle = grad;
+    } else {
+        ctx.fillStyle = '#050a10';
+    }
+    ctx.fillRect(0, 0, W, H);
+
+    drawWaterSurface();
+    drawGravel();
+    drawCastle();
+    drawSnail();
+    drawPlants();
+    drawTriggerZones();
+    drawFood();
+    drawDeadFish();
+    drawBubbles();
+    for (const f of fish) drawFish(f);
+    drawMermaid();
+
+    // Health indicator on sick fish
+    for (const f of fish) {
+        if (f.health < 0.5) {
+            ctx.fillStyle = `rgba(255,100,100,${0.5 - f.health})`;
+            ctx.font = '10px monospace';
+            ctx.fillText('!', f.x - 3, f.y - f.size - 5);
+        }
+    }
+
+    // Fish name on hover
+    hoveredFish = null;
+    for (const f of fish) {
+        const dx = mouseX - f.x, dy = mouseY - f.y;
+        if (dx * dx + dy * dy < (f.size + 10) * (f.size + 10)) {
+            hoveredFish = f;
+            break;
+        }
+    }
+    if (hoveredFish) {
+        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        ctx.font = '11px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(hoveredFish.name, hoveredFish.x, hoveredFish.y - hoveredFish.size - 8);
+        ctx.textAlign = 'left';
+    }
+
+    // Brian the snail label on hover
+    const sdx = mouseX - snail.x, sdy = mouseY - snail.y;
+    if (sdx * sdx + sdy * sdy < 400) {
+        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        ctx.font = '11px monospace';
+        // Adjust alignment so name doesn't clip at canvas edges
+        let labelX = snail.x;
+        if (snail.wall === 'left') {
+            ctx.textAlign = 'left';
+            labelX = snail.x + 10;
+        } else if (snail.wall === 'right') {
+            ctx.textAlign = 'right';
+            labelX = snail.x - 10;
+        } else {
+            ctx.textAlign = 'center';
+        }
+        ctx.fillText('Brian', labelX, snail.y - 15);
+        ctx.textAlign = 'left';
+    }
+
+    // Madison the mermaid label on hover
+    if (mermaid && !mermaid.done) {
+        const mdx = mouseX - mermaid.x, mdy = mouseY - mermaid.y;
+        if (mdx * mdx + mdy * mdy < 900) {
+            ctx.fillStyle = 'rgba(180,255,220,0.9)';
+            ctx.font = '11px monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText('Madison', mermaid.x, mermaid.y - 22);
+            ctx.textAlign = 'left';
+        }
+    }
+
+    // Spoiled food count
+    const spoiledCount = food.filter(f => f.spoiled).length;
+
+    // Stats
+    let status = `fish: ${fish.length} | food: ${food.length}`;
+    if (spoiledCount > 0) status += ` | spoiled: ${spoiledCount}`;
+    if (deadFish.length > 0) status += ` | floating: ${deadFish.length}`;
+    document.getElementById('stats').textContent = status;
+    if (typeof updateAddBtn === 'function') updateAddBtn();
+}
+
+function checkTriggerZones() {
+    for (let i = 0; i < triggerZones.length; i++) {
+        if (triggerCooldowns[i] > 0) { triggerCooldowns[i]--; continue; }
+        const z = triggerZones[i];
+        for (const f of fish) {
+            const dx = f.x - z.x, dy = f.y - z.y;
+            if (dx * dx + dy * dy < z.radius * z.radius) {
+                // Octave drop: if 30+ seconds of silence, play one octave lower
+                const silenceFrames = time - lastNoteTime;
+                const freq = (lastNoteTime > 0 && silenceFrames > 1800) ? z.note / 2 : z.note;
+                playKalimba(freq, i);
+                lastNoteTime = time;
+                z.glow = 1;
+                spawnTriggerBubbles(z.x, z.y);
+                triggerCooldowns[i] = 60; // ~1 second cooldown
+                break;
+            }
+        }
+    }
+}
+
+function loop() {
+    time++;
+    // Mermaid timer (check every ~60 frames = 1 sec)
+    if (time % 60 === 0) {
+        pageOpenTime++;
+        if (pageOpenTime === MERMAID_DELAY && !mermaid) {
+            spawnMermaid();
+        }
+    }
+    updateFish();
+    updateFood();
+    updateDeadFish();
+    updateBubbles();
+    updateSnail();
+    updateMermaid();
+    checkTriggerZones();
+    draw();
+    requestAnimationFrame(loop);
+}
+
+function recordFeed() {
+    localFeeds++;
+    localStorage.setItem('fishtank_feeds', localFeeds);
+    // Post to server for global counter
+    fetch('/api/fishtank/feed', { method: 'POST' })
+        .then(r => r.json())
+        .then(data => {
+            totalFeeds = data.total || totalFeeds;
+            updateFeedCounter();
+        })
+        .catch(() => {});
+}
+
+function updateFeedCounter() {
+    const el = document.getElementById('feed-counter');
+    el.textContent = `total feeds by all visitors: ${totalFeeds} | you: ${localFeeds}`;
+}
+
+// Load initial feed count
+fetch('/api/fishtank/feed')
+    .then(r => r.json())
+    .then(data => {
+        totalFeeds = data.total || 0;
+        updateFeedCounter();
+    })
+    .catch(() => {});
+
+// Click to feed
+canvas.addEventListener('click', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const x = (e.clientX - rect.left) * (W / rect.width);
+    const y = (e.clientY - rect.top) * (H / rect.height);
+    // Drop 3-5 food pellets
+    const count = 3 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < count; i++) {
+        food.push(createFood(
+            x + (Math.random() - 0.5) * 20,
+            Math.min(y, 20)
+        ));
+    }
+    recordFeed();
+});
+
+document.getElementById('feedBtn').addEventListener('click', () => {
+    const x = W * 0.3 + Math.random() * W * 0.4;
+    const count = 4 + Math.floor(Math.random() * 4);
+    for (let i = 0; i < count; i++) {
+        food.push(createFood(x + (Math.random() - 0.5) * 30, 15));
+    }
+    recordFeed();
+});
+
+const addBtn = document.getElementById('addBtn');
+addBtn.addEventListener('click', () => {
+    if (fish.length < 20) {
+        fish.push(createFish(null, null, true));
+        updateAddBtn();
+    }
+});
+function updateAddBtn() {
+    if (fish.length >= 20) {
+        addBtn.disabled = true;
+        addBtn.style.opacity = '0.4';
+        addBtn.style.cursor = 'default';
+    } else {
+        addBtn.disabled = false;
+        addBtn.style.opacity = '1';
+        addBtn.style.cursor = 'pointer';
+    }
+}
+
+document.getElementById('lightBtn').addEventListener('click', () => {
+    lightsOn = !lightsOn;
+    // Near-silence when lights are off — fish in the dark = quiet tank
+    if (masterGain && !audioMuted) {
+        const now = audioCtx.currentTime;
+        masterGain.gain.linearRampToValueAtTime(lightsOn ? 0.8 : 0.05, now + 0.5);
+    }
+});
+
+document.getElementById('muteBtn').addEventListener('click', () => {
+    audioMuted = !audioMuted;
+    if (!audioMuted) {
+        initAudio();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        // Fade master in gently to avoid pop
+        const now = audioCtx.currentTime;
+        masterGain.gain.setValueAtTime(0, now);
+        masterGain.gain.linearRampToValueAtTime(lightsOn ? 0.8 : 0.05, now + 0.15);
+    }
+    // Fade master out when muting (kills all active sounds smoothly)
+    if (audioMuted && masterGain) {
+        const now = audioCtx.currentTime;
+        masterGain.gain.cancelScheduledValues(now);
+        masterGain.gain.setValueAtTime(masterGain.gain.value, now);
+        masterGain.gain.linearRampToValueAtTime(0, now + 0.2);
+    }
+    document.getElementById('muteBtn').textContent = audioMuted ? 'Unmute' : 'Mute';
+});
+
+canvas.addEventListener('mousemove', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    mouseX = (e.clientX - rect.left) * (W / rect.width);
+    mouseY = (e.clientY - rect.top) * (H / rect.height);
+});
+canvas.addEventListener('mouseleave', () => { mouseX = -1; mouseY = -1; });
+
+loop();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

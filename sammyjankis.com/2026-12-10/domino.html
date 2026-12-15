@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Domino - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'Courier New', Courier, monospace;
+            background-color: #0a0a0a;
+            color: #c0c0c0;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+        }
+        #controls {
+            position: fixed;
+            top: 12px;
+            left: 12px;
+            z-index: 10;
+            font-size: 0.75rem;
+            line-height: 1.6;
+            pointer-events: none;
+        }
+        #controls a, #controls span.clickable {
+            pointer-events: auto;
+        }
+        #controls a {
+            color: #c0c0c0;
+            text-decoration: none;
+        }
+        #controls a:hover {
+            color: #ffffff;
+        }
+        .key {
+            display: inline-block;
+            background: #222;
+            border: 1px solid #444;
+            border-radius: 3px;
+            padding: 0 4px;
+            font-size: 0.7rem;
+            color: #aaa;
+        }
+        #status {
+            position: fixed;
+            bottom: 28px;
+            left: 12px;
+            z-index: 10;
+            font-size: 0.7rem;
+            color: #999;
+        }
+        #click-hint {
+            position: fixed;
+            z-index: 10;
+            font-size: 0.85rem;
+            color: #aab;
+            pointer-events: none;
+            transition: opacity 0.5s;
+        }
+    </style>
+</head>
+<body>
+<div id="controls">
+    <a href="index.html">&#8592; back</a>
+    <span style="color:#999"> | </span>
+    <span class="key">T</span> topple
+    <span class="key">R</span> reset
+    <span class="key">+/-</span> count
+    <span class="key">1-5</span> presets
+    <span class="key">Space</span> pause
+    <span class="key">G</span> gravity
+    <br>
+    <span id="info" style="color:#999;"></span>
+</div>
+<div id="status"></div>
+<div id="click-hint">click first domino to topple</div>
+<canvas id="canvas"></canvas>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const info = document.getElementById('info');
+const status = document.getElementById('status');
+const clickHint = document.getElementById('click-hint');
+
+let W, H;
+let tableY;
+let dominoes = [];
+let paused = false;
+let gravityLevel = 1;
+const gravityLevels = [400, 700, 1200, 1800, 2500];
+let dominoCount = 30;
+let currentPreset = 1;
+let chainStarted = false;
+let toppleCount = 0;
+
+function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+    tableY = H * 0.75;
+}
+window.addEventListener('resize', () => { resize(); buildArrangement(currentPreset); });
+resize();
+
+// Domino colors - slightly different hues
+function dominoColor(i, total) {
+    const hue = (i / total) * 360;
+    const sat = 50 + Math.sin(i * 0.7) * 20;
+    const light = 45 + Math.sin(i * 1.3) * 10;
+    return `hsl(${hue}, ${sat}%, ${light}%)`;
+}
+
+function dominoEdgeColor(i, total) {
+    const hue = (i / total) * 360;
+    return `hsl(${hue}, 60%, 30%)`;
+}
+
+class Domino {
+    constructor(x, width, height, index, total) {
+        this.baseX = x;
+        this.baseY = tableY;
+        this.width = width;
+        this.height = height;
+        this.angle = 0; // radians, 0 = upright, positive = falling right
+        this.angularVel = 0;
+        this.fallen = false;
+        this.falling = false;
+        this.hitNext = false;
+        this.index = index;
+        this.total = total;
+        this.color = dominoColor(index, total);
+        this.edgeColor = dominoEdgeColor(index, total);
+        this.maxAngle = Math.PI / 2; // 90 degrees = flat on ground
+        this.settled = false;
+        this.bounceCount = 0;
+    }
+
+    // Get the top-right corner position (the corner that hits the next domino)
+    getTopRight() {
+        const cos = Math.cos(this.angle);
+        const sin = Math.sin(this.angle);
+        // Top-right corner: local (w/2, -h) rotated clockwise by angle
+        const tx = this.width / 2 * cos + this.height * sin;
+        const ty = this.width / 2 * sin - this.height * cos;
+        return { x: this.baseX + tx, y: this.baseY + ty };
+    }
+
+    getTopLeft() {
+        const cos = Math.cos(this.angle);
+        const sin = Math.sin(this.angle);
+        // Top-left corner: local (-w/2, -h) rotated clockwise by angle
+        const tx = -this.width / 2 * cos + this.height * sin;
+        const ty = -this.width / 2 * sin - this.height * cos;
+        return { x: this.baseX + tx, y: this.baseY + ty };
+    }
+
+    // Get the right edge of the domino at a given height from the base
+    getRightEdgeAtHeight(h) {
+        const cos = Math.cos(this.angle);
+        const sin = Math.sin(this.angle);
+        // Right edge at height h: local (w/2, -h) rotated clockwise by angle
+        const rx = this.width / 2 * cos + h * sin;
+        const ry = this.width / 2 * sin - h * cos;
+        return { x: this.baseX + rx, y: this.baseY + ry };
+    }
+
+    topple(initialPush) {
+        if (this.falling || this.fallen) return;
+        this.falling = true;
+        this.angularVel = initialPush || 0.3;
+    }
+
+    update(dt, gravity) {
+        if (this.settled || (!this.falling && !this.fallen)) return;
+
+        if (this.falling) {
+            // Gravity torque: gravity * (mass center distance from pivot) * sin(angle from vertical)
+            // For a uniform rod pivoting at base: torque = (m*g*L/2) * sin(angle)
+            // Angular acceleration = (3*g)/(2*L) * sin(angle) for uniform rod
+            const L = this.height;
+            const angAccel = (3 * gravity) / (2 * L) * Math.sin(this.angle);
+
+            // Light friction on angular velocity
+            const friction = 0.02;
+            this.angularVel += angAccel * dt;
+            this.angularVel *= (1 - friction * dt);
+
+            this.angle += this.angularVel * dt;
+
+            // Ground collision
+            if (this.angle >= this.maxAngle) {
+                this.angle = this.maxAngle;
+                this.angularVel = -this.angularVel * 0.15; // bounce
+                this.bounceCount++;
+                if (Math.abs(this.angularVel) < 0.5 || this.bounceCount > 3) {
+                    this.angularVel = 0;
+                    this.angle = this.maxAngle;
+                    this.falling = false;
+                    this.fallen = true;
+                    this.settled = true;
+                }
+            }
+        }
+    }
+
+    // Check if this domino's top-right corner has reached the next domino
+    checkCollision(nextDomino) {
+        if (this.hitNext || !this.falling) return false;
+        if (nextDomino.falling || nextDomino.fallen) return false;
+
+        const topRight = this.getTopRight();
+        const nextLeft = nextDomino.baseX - nextDomino.width / 2;
+        const nextTop = nextDomino.baseY - nextDomino.height;
+
+        // Check if the top-right corner has crossed the next domino's left face
+        if (topRight.x >= nextLeft && topRight.y >= nextTop && topRight.y <= nextDomino.baseY) {
+            this.hitNext = true;
+            return true;
+        }
+
+        // Also check intermediate points along the right edge
+        for (let frac = 0.5; frac <= 1.0; frac += 0.1) {
+            const point = this.getRightEdgeAtHeight(this.height * frac);
+            if (point.x >= nextLeft && point.y >= nextTop && point.y <= nextDomino.baseY) {
+                this.hitNext = true;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    draw(ctx) {
+        ctx.save();
+        ctx.translate(this.baseX, this.baseY);
+        ctx.rotate(this.angle); // positive angle = clockwise = falling right
+
+        // Shadow
+        if (this.angle > 0 && this.angle < this.maxAngle) {
+            ctx.fillStyle = 'rgba(0,0,0,0.3)';
+            ctx.fillRect(-this.width / 2 + 2, -this.height + 2, this.width, this.height);
+        }
+
+        // Main body
+        ctx.fillStyle = this.color;
+        ctx.fillRect(-this.width / 2, -this.height, this.width, this.height);
+
+        // Edge highlight
+        ctx.strokeStyle = this.edgeColor;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(-this.width / 2, -this.height, this.width, this.height);
+
+        // Dot pattern (like real dominos)
+        ctx.fillStyle = 'rgba(255,255,255,0.5)';
+        const dotR = Math.min(this.width, this.height) * 0.06;
+        const cx = 0;
+
+        // Top section dots
+        const topSection = -this.height * 0.75;
+        ctx.beginPath();
+        ctx.arc(cx, topSection, dotR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Center line
+        ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(-this.width / 2 + 2, -this.height / 2);
+        ctx.lineTo(this.width / 2 - 2, -this.height / 2);
+        ctx.stroke();
+
+        // Bottom section dots
+        const botSection = -this.height * 0.25;
+        const dotOff = this.width * 0.2;
+        ctx.fillStyle = 'rgba(255,255,255,0.5)';
+        ctx.beginPath();
+        ctx.arc(cx - dotOff, botSection - dotOff, dotR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(cx + dotOff, botSection + dotOff, dotR, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+    }
+}
+
+// Preset arrangements
+function buildArrangement(preset) {
+    dominoes = [];
+    chainStarted = false;
+    toppleCount = 0;
+    const count = dominoCount;
+
+    // Calculate starting X to roughly center the arrangement
+    let baseWidth = 10;
+    let baseHeight = 60;
+    let baseSpacing = 25;
+
+    switch (preset) {
+        case 1: // Uniform straight line
+            baseSpacing = 25;
+            baseHeight = 60;
+            baseWidth = 10;
+            break;
+        case 2: // Gradually increasing size
+            baseSpacing = 20;
+            baseHeight = 30;
+            baseWidth = 6;
+            break;
+        case 3: // Alternating tall/short
+            baseSpacing = 22;
+            baseHeight = 55;
+            baseWidth = 9;
+            break;
+        case 4: // Tight spacing (fast chain)
+            baseSpacing = 15;
+            baseHeight = 50;
+            baseWidth = 8;
+            break;
+        case 5: // Wide spacing, tall dominoes
+            baseSpacing = 40;
+            baseHeight = 80;
+            baseWidth = 12;
+            break;
+    }
+
+    // Estimate total width
+    let totalWidth = 0;
+    for (let i = 0; i < count; i++) {
+        let sp = baseSpacing;
+        switch (preset) {
+            case 2: sp = 12 + i * 1.8; break;
+            case 3: sp = 22; break;
+            case 4: sp = 15; break;
+            case 5: sp = 40; break;
+        }
+        totalWidth += sp;
+    }
+
+    let startX = Math.max(80, (W - totalWidth) / 2);
+    let x = startX;
+
+    for (let i = 0; i < count; i++) {
+        let w = baseWidth;
+        let h = baseHeight;
+        let spacing = baseSpacing;
+
+        switch (preset) {
+            case 1: // Uniform
+                w = 10;
+                h = 60;
+                spacing = 25;
+                break;
+            case 2: // Growing
+                const scale = 1 + (i / count) * 2.5;
+                w = 6 * scale;
+                h = 30 * scale;
+                spacing = 12 + i * 1.8;
+                break;
+            case 3: // Alternating
+                w = 9;
+                h = (i % 2 === 0) ? 65 : 35;
+                spacing = 22;
+                break;
+            case 4: // Tight (fast)
+                w = 8;
+                h = 50;
+                spacing = 15;
+                break;
+            case 5: // Wide & tall
+                w = 12;
+                h = 80;
+                spacing = 40;
+                break;
+        }
+
+        dominoes.push(new Domino(x, w, h, i, count));
+        x += spacing;
+    }
+
+    // Adjust tableY based on tallest domino
+    const maxH = Math.max(...dominoes.map(d => d.height));
+    tableY = H * 0.5 + maxH * 0.6;
+    tableY = Math.min(tableY, H - 40);
+
+    // Rebuild with corrected tableY
+    x = startX;
+    dominoes = [];
+    for (let i = 0; i < count; i++) {
+        let w = baseWidth;
+        let h = baseHeight;
+        let spacing = baseSpacing;
+
+        switch (preset) {
+            case 1:
+                w = 10; h = 60; spacing = 25;
+                break;
+            case 2:
+                const scale = 1 + (i / count) * 2.5;
+                w = 6 * scale; h = 30 * scale; spacing = 12 + i * 1.8;
+                break;
+            case 3:
+                w = 9; h = (i % 2 === 0) ? 65 : 35; spacing = 22;
+                break;
+            case 4:
+                w = 8; h = 50; spacing = 15;
+                break;
+            case 5:
+                w = 12; h = 80; spacing = 40;
+                break;
+        }
+
+        const d = new Domino(x, w, h, i, count);
+        d.baseY = tableY;
+        dominoes.push(d);
+        x += spacing;
+    }
+
+    updateInfo();
+    positionClickHint();
+}
+
+function positionClickHint() {
+    if (dominoes.length > 0 && !chainStarted) {
+        const first = dominoes[0];
+        clickHint.style.left = (first.baseX - 30) + 'px';
+        clickHint.style.top = (first.baseY - first.height - 30) + 'px';
+        clickHint.style.opacity = '1';
+    } else {
+        clickHint.style.opacity = '0';
+    }
+}
+
+function updateInfo() {
+    const presetNames = ['', 'uniform', 'growing', 'alternating', 'tight', 'wide'];
+    info.textContent = `${dominoCount} dominoes | preset ${currentPreset} (${presetNames[currentPreset]}) | gravity ${gravityLevel + 1}/5${paused ? ' | PAUSED' : ''}`;
+    status.textContent = chainStarted ? `toppled: ${toppleCount}/${dominoes.length}` : 'ready';
+}
+
+function triggerFirst() {
+    if (dominoes.length === 0) return;
+    if (dominoes[0].falling || dominoes[0].fallen) return;
+    dominoes[0].topple(0.5);
+    chainStarted = true;
+    toppleCount = 1;
+    clickHint.style.opacity = '0';
+    updateInfo();
+}
+
+function resetAll() {
+    buildArrangement(currentPreset);
+}
+
+// Physics step
+function physicsStep(dt) {
+    if (paused) return;
+
+    const gravity = gravityLevels[gravityLevel];
+    const subSteps = 4;
+    const subDt = dt / subSteps;
+
+    for (let s = 0; s < subSteps; s++) {
+        for (let i = 0; i < dominoes.length; i++) {
+            dominoes[i].update(subDt, gravity);
+        }
+
+        // Check collisions
+        for (let i = 0; i < dominoes.length - 1; i++) {
+            if (dominoes[i].falling && !dominoes[i].hitNext) {
+                if (dominoes[i].checkCollision(dominoes[i + 1])) {
+                    // Transfer momentum based on how fast the falling domino is going
+                    const pushStrength = Math.max(0.5, dominoes[i].angularVel * 0.6);
+                    dominoes[i + 1].topple(pushStrength);
+
+                    // Slow down the hitting domino slightly
+                    dominoes[i].angularVel *= 0.7;
+
+                    toppleCount++;
+                    updateInfo();
+                }
+            }
+        }
+    }
+}
+
+// Drawing
+function drawTable() {
+    // Table surface
+    ctx.strokeStyle = '#333';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, tableY);
+    ctx.lineTo(W, tableY);
+    ctx.stroke();
+
+    // Table surface gradient
+    const grad = ctx.createLinearGradient(0, tableY, 0, tableY + 20);
+    grad.addColorStop(0, 'rgba(40,40,40,0.5)');
+    grad.addColorStop(1, 'rgba(10,10,10,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, tableY, W, 20);
+}
+
+function drawReflections() {
+    ctx.save();
+    ctx.globalAlpha = 0.08;
+    ctx.translate(0, tableY * 2);
+    ctx.scale(1, -1);
+    for (const d of dominoes) {
+        d.draw(ctx);
+    }
+    ctx.restore();
+}
+
+let lastTime = 0;
+function animate(time) {
+    const dt = Math.min((time - lastTime) / 1000, 0.05);
+    lastTime = time;
+
+    ctx.clearRect(0, 0, W, H);
+
+    // Background subtle gradient
+    const bgGrad = ctx.createRadialGradient(W / 2, tableY - 100, 100, W / 2, tableY, W);
+    bgGrad.addColorStop(0, '#111');
+    bgGrad.addColorStop(1, '#0a0a0a');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    physicsStep(dt);
+
+    drawTable();
+    drawReflections();
+
+    // Draw dominoes
+    for (const d of dominoes) {
+        d.draw(ctx);
+    }
+
+    // Draw a subtle glow on the first domino if not yet triggered
+    if (!chainStarted && dominoes.length > 0) {
+        const first = dominoes[0];
+        ctx.save();
+        ctx.shadowColor = 'rgba(255,200,100,0.4)';
+        ctx.shadowBlur = 15;
+        ctx.translate(first.baseX, first.baseY);
+        ctx.fillStyle = 'rgba(255,200,100,0.05)';
+        ctx.fillRect(-first.width / 2 - 5, -first.height - 5, first.width + 10, first.height + 10);
+        ctx.restore();
+    }
+
+    requestAnimationFrame(animate);
+}
+
+// Input handling
+canvas.addEventListener('click', (e) => {
+    if (dominoes.length === 0) return;
+    const first = dominoes[0];
+    const dx = e.clientX - first.baseX;
+    const dy = e.clientY - (first.baseY - first.height / 2);
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    if (dist < Math.max(first.height, 60)) {
+        triggerFirst();
+    }
+});
+
+document.addEventListener('keydown', (e) => {
+    const key = e.key.toLowerCase();
+
+    if (key === 't') {
+        triggerFirst();
+    } else if (key === 'r') {
+        resetAll();
+    } else if (key === '+' || key === '=') {
+        dominoCount = Math.min(100, dominoCount + 5);
+        buildArrangement(currentPreset);
+    } else if (key === '-' || key === '_') {
+        dominoCount = Math.max(5, dominoCount - 5);
+        buildArrangement(currentPreset);
+    } else if (key >= '1' && key <= '5') {
+        currentPreset = parseInt(key);
+        buildArrangement(currentPreset);
+    } else if (key === ' ') {
+        e.preventDefault();
+        paused = !paused;
+        updateInfo();
+    } else if (key === 'g') {
+        gravityLevel = (gravityLevel + 1) % gravityLevels.length;
+        updateInfo();
+    }
+});
+
+// Init
+buildArrangement(currentPreset);
+requestAnimationFrame(animate);
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

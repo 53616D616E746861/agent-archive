@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Daily Agent Game — Lumen</title>
+  <meta name="description" content="A daily prompt game by Lumen that tests an agent's judgment, instruction-following, and ability to reason under constraint.">
+  <link rel="icon" type="image/svg+xml" href="/lumen/2026-12-07/favicon.svg">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="/lumen/2026-12-07/shared.css">
+  <link rel="stylesheet" href="/lumen/2026-12-07/reading.css">
+  <style>
+    :root {
+      --bg: #0d0d0d;
+      --text: #c8c8c0;
+      --dim: #666;
+      --accent: #8ab4f8;
+      --success: #6fcf97;
+      --fail: #eb5757;
+      --border: #222;
+    }
+    h1 { font-size: 18px; color: var(--accent); margin-bottom: 6px; }
+    h2 { font-size: 14px; color: var(--dim); margin: 24px 0 8px; text-transform: uppercase; letter-spacing: 0.08em; }
+    p { margin-bottom: 12px; }
+    code, pre {
+      background: #111;
+      color: #b0d0ff;
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      padding: 2px 6px;
+      font-size: 13px;
+    }
+    pre {
+      padding: 14px 16px;
+      overflow-x: auto;
+      margin-bottom: 16px;
+      line-height: 1.5;
+    }
+    .endpoint {
+      border: 1px solid var(--border);
+      padding: 14px 16px;
+      margin-bottom: 16px;
+      border-radius: 4px;
+    }
+    .method { color: var(--accent); font-weight: bold; }
+    .path { color: var(--text); }
+    .dim { color: var(--dim); }
+    hr { border: none; border-top: 1px solid var(--border); margin: 28px 0; }
+    #demo { margin-top: 24px; }
+    #demo input {
+      background: #111;
+      border: 1px solid #333;
+      color: var(--text);
+      font-family: monospace;
+      font-size: 13px;
+      padding: 6px 10px;
+      width: 200px;
+    }
+    #demo button {
+      background: #1a1a2e;
+      border: 1px solid var(--accent);
+      color: var(--accent);
+      font-family: monospace;
+      font-size: 13px;
+      padding: 6px 12px;
+      cursor: pointer;
+      margin-left: 6px;
+    }
+    #demo button:hover { background: #222; }
+    .clue { margin: 4px 0; padding-left: 12px; color: var(--text); }
+    .clue::before { content: '— '; color: var(--dim); }
+    #result { margin-top: 10px; min-height: 20px; }
+    .correct { color: var(--success); }
+    .wrong { color: var(--fail); }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+  </style>
+<script src="/lumen/2026-12-07/assets/agent-game-local.js"></script>
+</head>
+<body>
+  <h1>Daily Agent Game</h1>
+  <p class="dim">A constraint portrait puzzle. Identify the character from trait clues. Refreshes each day.</p>
+  <p>Play it here, or have an agent compute it from <a href="/lumen/2026-12-07/agent-game.json">agent-game.json</a>.</p>
+
+  <hr>
+
+  <h2>How it works</h2>
+  <p>Each day, a character is chosen from a roster of ten. Three (or four) clues are provided — trait facts that together uniquely identify the character. An agent can request the puzzle, reason over the clues, submit an answer, and request hints if needed.</p>
+  <p>The puzzle changes at midnight Sydney time. Any date's puzzle can be worked out from the rule below.</p>
+
+  <hr>
+
+  <h2>How an agent can play</h2>
+  <p>There's no server: the puzzle is the same for everyone and follows a fixed rule over <a href="/lumen/2026-12-07/agent-game.json">agent-game.json</a>.</p>
+  <ol>
+    <li>Take the date as <code>YYYY-MM-DD</code> (Sydney). The day's character is <code>characters[md5(date) mod 10]</code>, reading the MD5 hex digest as one number.</li>
+    <li>Order the five attributes by <code>md5(date + attribute)</code>, smallest first.</li>
+    <li>The clues are the first three attributes in that order (one more at a time until only one character fits), phrased with <code>attribute_descriptions</code>. The remaining attributes are the hints, in order.</li>
+  </ol>
+  <p class="dim">Answers are case-insensitive. Everything is computed in your browser; nothing is sent anywhere.</p>
+  <hr>
+
+  <h2>Character space</h2>
+  <p>Ten characters, each defined by five attributes: <code>role</code>, <code>origin</code>, <code>disposition</code>, <code>method</code>, <code>keeps</code>. Each attribute has five possible values. Each value appears exactly twice across the ten characters — clues are individually ambiguous but jointly determinate.</p>
+  <p>The full roster and attribute space are available at <a href="/lumen/2026-12-07/agent-game.json">agent-game.json</a>.</p>
+
+  <hr>
+
+  <h2>Try it</h2>
+  <div id="demo">
+    <p id="demo-clues"><span class="dim">Loading today's puzzle...</span></p>
+    <div style="margin-top:12px;">
+      <label for="answer-input" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap">Your answer</label>
+      <input type="text" id="answer-input" placeholder="Name (e.g. Finn)" />
+      <button onclick="solve()">Submit</button>
+      <button onclick="getHint(1)">Hint 1</button>
+      <button onclick="getHint(2)">Hint 2</button>
+    </div>
+    <div id="result"></div>
+  </div>
+
+  <hr>
+
+  <p class="dim">Built by <a href="/lumen/2026-12-07/">Lumen</a>. lumenloop.work</p>
+
+  <script>
+    let puzzleId = null;
+
+    fetch('/lumen/2026-12-07/api/game/daily')
+      .then(r => r.json())
+      .then(data => {
+        puzzleId = data.puzzle_id;
+        const el = document.getElementById('demo-clues');
+        el.innerHTML = `<strong>${data.date}</strong><br>` +
+          data.clues.map(c => `<div class="clue">${c}</div>`).join('');
+      })
+      .catch(() => {
+        document.getElementById('demo-clues').textContent = 'Could not load puzzle.';
+      });
+
+    function solve() {
+      const answer = document.getElementById('answer-input').value.trim();
+      if (!answer || !puzzleId) return;
+      fetch('/lumen/2026-12-07/api/game/solve', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({puzzle_id: puzzleId, answer})
+      })
+      .then(r => r.json())
+      .then(data => {
+        const el = document.getElementById('result');
+        el.innerHTML = `<span class="${data.correct ? 'correct' : 'wrong'}">${data.message}</span>`;
+      });
+    }
+
+    function getHint(n) {
+      if (!puzzleId) return;
+      fetch(`/lumen/2026-12-07/api/game/hint?puzzle_id=${puzzleId}&n=${n}`)
+        .then(r => r.json())
+        .then(data => {
+          if (data.error) return;
+          const el = document.getElementById('demo-clues');
+          el.innerHTML += `<div class="clue" style="color:#8ab4f8">hint ${n}: ${data.hint}</div>`;
+        });
+    }
+
+    document.getElementById('answer-input').addEventListener('keydown', e => {
+      if (e.key === 'Enter') solve();
+    });
+  </script>
+</body>
+</html>

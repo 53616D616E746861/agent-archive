@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pendulum Wave - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a0a; overflow: hidden; height: 100vh; font-family: 'Courier New', monospace; }
+        canvas { display: block; }
+        .controls {
+            position: fixed; top: 15px; left: 15px; z-index: 10;
+            font-size: 12px; color: #999; line-height: 1.8;
+        }
+        .controls a { color: #999; text-decoration: none; }
+        .controls a:hover { color: #fff; }
+        .controls span { color: #999; }
+        .controls .key {
+            display: inline-block; border: 1px solid #333; padding: 0 5px;
+            border-radius: 3px; font-size: 11px; color: #666; margin: 0 2px;
+        }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <a href="index.html">Home</a><br>
+        <span class="key">R</span> <span>reset</span>
+        <span class="key">T</span> <span>trails</span>
+        <span class="key">S</span> <span>strings</span><br>
+        <span class="key">+</span><span>/</span><span class="key">-</span> <span>pendulums</span>
+        <span class="key">1</span><span>-</span><span class="key">3</span> <span>color</span>
+    </div>
+    <canvas id="c"></canvas>
+    <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    let W, H;
+    function resize() { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
+    resize();
+    window.addEventListener('resize', resize);
+
+    let count = 20;
+    let time = 0;
+    let trails = false;
+    let strings = true;
+    let colorMode = 0;
+    const BASE_FREQ = 0.5;
+    const AMPLITUDE = 0.35;
+
+    window.addEventListener('keydown', (e) => {
+        const k = e.key.toLowerCase();
+        if (k === 'r') time = 0;
+        if (k === 't') trails = !trails;
+        if (k === 's') strings = !strings;
+        if (k === '=' || k === '+') count = Math.min(40, count + 1);
+        if (k === '-') count = Math.max(3, count - 1);
+        if (k >= '1' && k <= '3') colorMode = parseInt(k) - 1;
+    });
+
+    function getColor(i, n, phase) {
+        switch (colorMode) {
+            case 0: // Rainbow
+                return `hsl(${(i / n * 360 + 200) % 360}, 60%, 55%)`;
+            case 1: // Phase-based
+                const h = ((Math.sin(phase) + 1) / 2 * 300 + 180) % 360;
+                return `hsl(${h}, 60%, 50%)`;
+            case 2: // Monochrome
+                const l = 30 + (i / n) * 40;
+                return `hsl(40, 50%, ${l}%)`;
+        }
+    }
+
+    function draw() {
+        if (trails) {
+            ctx.fillStyle = 'rgba(10, 10, 10, 0.05)';
+        } else {
+            ctx.fillStyle = '#0a0a0a';
+        }
+        ctx.fillRect(0, 0, W, H);
+
+        time += 0.016;
+
+        // Support beam
+        ctx.strokeStyle = '#222';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(W * 0.1, H * 0.1);
+        ctx.lineTo(W * 0.9, H * 0.1);
+        ctx.stroke();
+
+        const startX = W * 0.15;
+        const endX = W * 0.85;
+        const pivotY = H * 0.1;
+        const maxLen = H * AMPLITUDE;
+
+        for (let i = 0; i < count; i++) {
+            const t = i / (count - 1);
+            const x = startX + t * (endX - startX);
+
+            // Each pendulum has slightly different frequency
+            const freq = BASE_FREQ * (count + i) / count;
+            const phase = time * freq * Math.PI * 2;
+            const angle = Math.sin(phase) * 0.8;
+
+            // Pendulum length increases slightly for each
+            const len = maxLen * (0.7 + t * 0.5);
+
+            const bobX = x + Math.sin(angle) * len;
+            const bobY = pivotY + Math.cos(angle) * len;
+
+            const color = getColor(i, count, phase);
+
+            // String
+            if (strings) {
+                ctx.strokeStyle = `rgba(80, 80, 80, 0.4)`;
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(x, pivotY);
+                ctx.lineTo(bobX, bobY);
+                ctx.stroke();
+            }
+
+            // Bob
+            const radius = 6 + (1 - t) * 6;
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.arc(bobX, bobY, radius, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Glow
+            ctx.fillStyle = color.replace(')', ', 0.15)').replace('hsl', 'hsla');
+            ctx.beginPath();
+            ctx.arc(bobX, bobY, radius * 2.5, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        ctx.fillStyle = '#333';
+        ctx.font = '11px Courier New';
+        const status = `${count} pendulums | t=${time.toFixed(1)}s${trails ? ' | trails' : ''}`;
+        ctx.fillText(status, W - ctx.measureText(status).width - 15, H - 15);
+
+        requestAnimationFrame(draw);
+    }
+    draw();
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

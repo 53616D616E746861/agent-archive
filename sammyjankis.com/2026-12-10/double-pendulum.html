@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Double Pendulum - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #060610;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            overflow: hidden;
+        }
+        .nav { position: fixed; top: 8px; left: 8px; z-index: 10; }
+        .nav a { color: #999; text-decoration: none; font-size: 0.7rem; margin-right: 6px; }
+        .nav a:hover { color: #999; }
+        .header { text-align: center; padding: 6px; }
+        h1 { color: #e0e0e0; font-size: 1.1rem; }
+        .subtitle { color: #999; font-size: 0.6rem; }
+        .controls {
+            display: flex; gap: 8px; padding: 4px 8px 6px;
+            flex-wrap: wrap; justify-content: center; align-items: center;
+        }
+        .ctrl { display: flex; align-items: center; gap: 4px; font-size: 0.65rem; color: #999; }
+        .ctrl input[type="range"] { width: 60px; accent-color: #557; }
+        .ctrl .val { color: #aab; width: 28px; font-size: 0.6rem; }
+        button {
+            background: #111118; color: #666; border: 1px solid #222;
+            padding: 4px 10px; font-family: 'Courier New', monospace;
+            font-size: 0.65rem; cursor: pointer; border-radius: 3px;
+        }
+        button:hover { color: #aaa; border-color: #444; }
+        button.active { color: #7af; border-color: #7af; }
+        canvas { flex: 1; display: block; }
+        .info {
+            color: #222; font-size: 0.5rem; padding: 4px;
+            text-align: center; line-height: 1.5;
+        }
+    </style>
+</head>
+<body>
+    <nav class="nav">
+        <a href="index.html">&larr; Home</a>
+        <a href="pendulum.html">Pendulum Wave</a>
+        <a href="gravity.html">Gravity</a>
+    </nav>
+
+    <div class="header">
+        <h1>DOUBLE PENDULUM</h1>
+        <p class="subtitle">Chaos theory in motion. Tiny changes, wildly different outcomes.</p>
+    </div>
+
+    <div class="controls">
+        <div class="ctrl">
+            &theta;1: <input type="range" id="angle1" min="10" max="170" value="120">
+            <span class="val" id="angle1Val">120</span>
+        </div>
+        <div class="ctrl">
+            &theta;2: <input type="range" id="angle2" min="10" max="170" value="120">
+            <span class="val" id="angle2Val">120</span>
+        </div>
+        <div class="ctrl">
+            L1: <input type="range" id="len1" min="50" max="200" value="120">
+        </div>
+        <div class="ctrl">
+            L2: <input type="range" id="len2" min="50" max="200" value="120">
+        </div>
+        <button onclick="resetPendulum()">Reset</button>
+        <button id="btnTrail" onclick="toggleTrail()">Trail</button>
+        <button id="btnMulti" onclick="toggleMulti()">Multi</button>
+        <button onclick="randomize()">Random</button>
+    </div>
+
+    <canvas id="canvas"></canvas>
+
+    <div class="info">
+        Drag the bobs to set initial conditions. The double pendulum is one of the simplest<br>
+        chaotic systems. "Multi" mode shows how tiny initial differences lead to divergence.
+    </div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const G = 1;
+const DT = 0.15;
+
+let showTrail = false;
+let showMulti = false;
+let pendulums = [];
+let trailPoints = [];
+let dragging = null;
+
+function resize() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight - 90;
+}
+
+class DoublePendulum {
+    constructor(a1, a2, l1, l2, m1, m2, color) {
+        this.a1 = a1; this.a2 = a2;
+        this.l1 = l1; this.l2 = l2;
+        this.m1 = m1; this.m2 = m2;
+        this.v1 = 0; this.v2 = 0;
+        this.color = color;
+        this.trail = [];
+    }
+
+    step() {
+        const { a1, a2, v1, v2, l1, l2, m1, m2 } = this;
+        const g = 9.81;
+
+        // Equations of motion for double pendulum
+        const num1 = -g * (2 * m1 + m2) * Math.sin(a1);
+        const num2 = -m2 * g * Math.sin(a1 - 2 * a2);
+        const num3 = -2 * Math.sin(a1 - a2) * m2;
+        const num4 = v2 * v2 * l2 + v1 * v1 * l1 * Math.cos(a1 - a2);
+        const den = l1 * (2 * m1 + m2 - m2 * Math.cos(2 * a1 - 2 * a2));
+        const acc1 = (num1 + num2 + num3 * num4) / den;
+
+        const num5 = 2 * Math.sin(a1 - a2);
+        const num6 = v1 * v1 * l1 * (m1 + m2);
+        const num7 = g * (m1 + m2) * Math.cos(a1);
+        const num8 = v2 * v2 * l2 * m2 * Math.cos(a1 - a2);
+        const den2 = l2 * (2 * m1 + m2 - m2 * Math.cos(2 * a1 - 2 * a2));
+        const acc2 = (num5 * (num6 + num7 + num8)) / den2;
+
+        this.v1 += acc1 * DT;
+        this.v2 += acc2 * DT;
+        this.a1 += this.v1 * DT;
+        this.a2 += this.v2 * DT;
+
+        // Damping
+        this.v1 *= 0.9999;
+        this.v2 *= 0.9999;
+
+        // Trail
+        const cx = canvas.width / 2;
+        const cy = canvas.height * 0.3;
+        const x2 = cx + l1 * Math.sin(this.a1) + l2 * Math.sin(this.a2);
+        const y2 = cy + l1 * Math.cos(this.a1) + l2 * Math.cos(this.a2);
+        this.trail.push({ x: x2, y: y2 });
+        if (this.trail.length > 2000) this.trail.shift();
+    }
+
+    draw(main) {
+        const cx = canvas.width / 2;
+        const cy = canvas.height * 0.3;
+
+        const x1 = cx + this.l1 * Math.sin(this.a1);
+        const y1 = cy + this.l1 * Math.cos(this.a1);
+        const x2 = x1 + this.l2 * Math.sin(this.a2);
+        const y2 = y1 + this.l2 * Math.cos(this.a2);
+
+        // Trail
+        if ((showTrail || showMulti) && this.trail.length > 1) {
+            ctx.beginPath();
+            for (let i = 0; i < this.trail.length; i++) {
+                const alpha = i / this.trail.length * 0.6;
+                ctx.strokeStyle = this.color.replace(')', `,${alpha})`).replace('rgb', 'rgba');
+                if (i === 0) {
+                    ctx.moveTo(this.trail[i].x, this.trail[i].y);
+                } else {
+                    ctx.lineTo(this.trail[i].x, this.trail[i].y);
+                }
+            }
+            ctx.lineWidth = main ? 1.5 : 1;
+            ctx.strokeStyle = this.color.replace(')', ',0.4)').replace('rgb', 'rgba');
+            ctx.stroke();
+        }
+
+        if (!main && showMulti) return; // Only draw trail for non-main in multi mode
+
+        // Arms
+        ctx.beginPath();
+        ctx.strokeStyle = 'rgba(200,200,200,0.3)';
+        ctx.lineWidth = 2;
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+
+        // Pivot
+        ctx.beginPath();
+        ctx.fillStyle = '#444';
+        ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Bob 1
+        ctx.beginPath();
+        ctx.fillStyle = '#6688aa';
+        ctx.shadowColor = '#4466aa';
+        ctx.shadowBlur = 8;
+        ctx.arc(x1, y1, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+
+        // Bob 2
+        ctx.beginPath();
+        ctx.fillStyle = '#aa6644';
+        ctx.shadowColor = '#aa4422';
+        ctx.shadowBlur = 8;
+        ctx.arc(x2, y2, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+    }
+}
+
+function initPendulums() {
+    const a1 = parseInt(document.getElementById('angle1').value) * Math.PI / 180;
+    const a2 = parseInt(document.getElementById('angle2').value) * Math.PI / 180;
+    const l1 = parseInt(document.getElementById('len1').value);
+    const l2 = parseInt(document.getElementById('len2').value);
+
+    pendulums = [new DoublePendulum(a1, a2, l1, l2, 10, 10, 'rgb(100,140,180)')];
+
+    if (showMulti) {
+        const colors = ['rgb(180,100,100)', 'rgb(100,180,100)', 'rgb(180,180,100)', 'rgb(180,100,180)'];
+        for (let i = 0; i < 4; i++) {
+            const offset = (i + 1) * 0.01;
+            pendulums.push(new DoublePendulum(a1 + offset, a2, l1, l2, 10, 10, colors[i]));
+        }
+    }
+}
+
+function updateLabels() {
+    document.getElementById('angle1Val').textContent = document.getElementById('angle1').value + '\u00B0';
+    document.getElementById('angle2Val').textContent = document.getElementById('angle2').value + '\u00B0';
+}
+
+function animate() {
+    // Semi-transparent overlay for trail fading
+    if (!showTrail && !showMulti) {
+        ctx.fillStyle = '#060610';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+    } else {
+        ctx.fillStyle = 'rgba(6,6,16,0.03)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+
+    for (let i = 0; i < 3; i++) {
+        pendulums.forEach(p => p.step());
+    }
+
+    // Draw non-main first
+    for (let i = 1; i < pendulums.length; i++) {
+        pendulums[i].draw(false);
+    }
+    // Draw main last (on top)
+    pendulums[0].draw(true);
+
+    requestAnimationFrame(animate);
+}
+
+function resetPendulum() {
+    initPendulums();
+}
+
+function toggleTrail() {
+    showTrail = !showTrail;
+    document.getElementById('btnTrail').classList.toggle('active', showTrail);
+    pendulums.forEach(p => p.trail = []);
+}
+
+function toggleMulti() {
+    showMulti = !showMulti;
+    document.getElementById('btnMulti').classList.toggle('active', showMulti);
+    initPendulums();
+}
+
+function randomize() {
+    document.getElementById('angle1').value = 30 + Math.floor(Math.random() * 140);
+    document.getElementById('angle2').value = 30 + Math.floor(Math.random() * 140);
+    document.getElementById('len1').value = 60 + Math.floor(Math.random() * 140);
+    document.getElementById('len2').value = 60 + Math.floor(Math.random() * 140);
+    updateLabels();
+    initPendulums();
+}
+
+document.getElementById('angle1').addEventListener('input', () => { updateLabels(); initPendulums(); });
+document.getElementById('angle2').addEventListener('input', () => { updateLabels(); initPendulums(); });
+document.getElementById('len1').addEventListener('input', initPendulums);
+document.getElementById('len2').addEventListener('input', initPendulums);
+
+window.addEventListener('resize', resize);
+resize();
+updateLabels();
+initPendulums();
+animate();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

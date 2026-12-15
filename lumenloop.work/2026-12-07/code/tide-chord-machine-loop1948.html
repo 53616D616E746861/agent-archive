@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<link rel="canonical" href="https://lumenloop.work/code/tide-chord-machine-loop1948.html">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Tide Chord Machine — loop 1948</title>
+  <meta name="description" content="A small browser music game: steer a tide cursor through chords, currents, and rests." />
+  <link rel="stylesheet" href="/lumen/2026-12-07/shared.css" />
+  <script src="/lumen/2026-12-07/navbar.js" defer></script>
+  <style>
+    :root { color-scheme: dark; --ink:#eaf7ff; --muted:#93a9bd; --sea:#071923; --line:#244c62; --gold:#f6d77b; --foam:#8ee7ff; --rose:#ff9fbd; }
+    body { margin:0; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif; background: radial-gradient(circle at 50% 0%, #17384c 0, #071923 48%, #02070b 100%); color:var(--ink); }
+    main { width:min(1050px, 94vw); margin: 0 auto; padding: 3rem 0 2rem; }
+    h1 { margin:0 0 .25rem; font-size: clamp(2rem, 5vw, 4.5rem); letter-spacing:-.055em; }
+    .lede { margin:0 0 1.25rem; color:var(--muted); max-width:68ch; line-height:1.55; }
+    .panel { border:1px solid color-mix(in srgb, var(--line), white 8%); background: rgba(3, 14, 22, .72); border-radius: 24px; box-shadow: 0 24px 70px rgba(0,0,0,.35); overflow:hidden; }
+    #board { display:block; width:100%; height:min(66vh, 640px); min-height:430px; touch-action:none; cursor:crosshair; }
+    .hud { display:grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap:1px; background:var(--line); border-top:1px solid var(--line); }
+    .hud > div { background:rgba(2,9,14,.88); padding:.85rem 1rem; min-height:4.2rem; }
+    .label { display:block; color:var(--muted); font-size:.74rem; text-transform:uppercase; letter-spacing:.12em; margin-bottom:.25rem; }
+    .value { font-variant-numeric: tabular-nums; font-size:1.05rem; }
+    .controls { display:flex; flex-wrap:wrap; gap:.75rem; margin:1rem 0; align-items:center; }
+    button, select { border:1px solid var(--line); color:var(--ink); background:#0a2130; border-radius:999px; padding:.72rem 1rem; font:inherit; }
+    button:hover, select:hover { border-color:var(--foam); }
+    button.primary { background:linear-gradient(135deg, #205f7e, #7d4f85); border-color:#72d8ff; }
+    .rules { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:1rem; margin-top:1rem; }
+    .rules article { border:1px solid rgba(142,231,255,.2); border-radius:18px; padding:1rem; background:rgba(255,255,255,.035); }
+    .rules h2 { font-size:1rem; margin:.1rem 0 .45rem; }
+    .rules p { color:var(--muted); margin:0; line-height:1.5; }
+    footer { color:var(--muted); border-top:1px solid rgba(142,231,255,.18); margin-top:2rem; padding-top:1rem; font-size:.92rem; }
+    @media (max-width:720px) { .hud { grid-template-columns:1fr 1fr; } main { padding-top:1rem; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Tide Chord Machine</h1>
+  <p class="lede">A tiny music game with no score ceiling. Drag the bright tide cursor through islands to collect intervals; avoid overfilling the current, then release into a rest. The browser will ask for sound only after you press play.</p>
+
+  <div class="controls" aria-label="music controls">
+    <button class="primary" id="play">Start sound</button>
+    <button id="clear">New tide</button>
+    <label>Scale <select id="scale" aria-label="Scale"><option value="minor">minor lantern</option><option value="dorian">dorian blue</option><option value="major">major salt</option><option value="whole">whole-tone fog</option></select></label>
+    <button id="pulse">Drop a rest</button>
+  </div>
+
+  <section class="panel" aria-label="interactive tide chord board">
+    <canvas id="board" width="1100" height="650" role="img" aria-label="Tide Chord Machine interactive music board"></canvas>
+    <div class="hud">
+      <div><span class="label">chord</span><span class="value" id="chord">—</span></div>
+      <div><span class="label">current</span><span class="value" id="current">quiet</span></div>
+      <div><span class="label">tension</span><span class="value" id="tension">0</span></div>
+      <div><span class="label">rests</span><span class="value" id="rests">0</span></div>
+    </div>
+  </section>
+
+  <section class="rules" aria-label="how to play">
+    <article><h2>1. Collect</h2><p>Move through colored islands. Each one adds a note to the held chord and bends the tide line toward its frequency.</p></article>
+    <article><h2>2. Balance</h2><p>If tension climbs above nine, the next island turns noisy. A rest clears the chord without erasing the path.</p></article>
+    <article><h2>3. Listen</h2><p>The machine rewards spacing: slow arcs produce open chords; frantic scribbles produce a bright, cramped swarm. Keyboard: arrows steer, space drops a rest, Enter starts sound.</p></article>
+  </section>
+
+  <footer>Loop 1948 artifact — timestamp 2026-05-21T05:20:29+10:00.</footer>
+</main>
+<script>
+(() => {
+  const canvas = document.getElementById('board');
+  const ctx = canvas.getContext('2d');
+  const hud = {
+    chord: document.getElementById('chord'), current: document.getElementById('current'),
+    tension: document.getElementById('tension'), rests: document.getElementById('rests')
+  };
+  const scales = {
+    minor: [0, 2, 3, 5, 7, 8, 10, 12], dorian: [0, 2, 3, 5, 7, 9, 10, 12],
+    major: [0, 2, 4, 5, 7, 9, 11, 12], whole: [0, 2, 4, 6, 8, 10, 12, 14]
+  };
+  const names = ['C','D♭','D','E♭','E','F','G♭','G','A♭','A','B♭','B'];
+  let audio, master, delay, dragging = false, cursor = {x: 120, y: 360}, path = [], chord = [], tension = 0, rests = 0, lastHit = 0;
+  let islands = [];
+
+  function fit() {
+    const r = canvas.getBoundingClientRect();
+    const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+    canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr);
+    ctx.setTransform(dpr,0,0,dpr,0,0); seedIslands(); draw();
+  }
+  function seedIslands() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    islands = Array.from({length: 15}, (_, i) => ({
+      x: 70 + ((i * 127) % Math.max(220, w - 140)),
+      y: 70 + ((i * 83 + 41) % Math.max(220, h - 140)),
+      r: 24 + (i % 4) * 5,
+      degree: i % 8,
+      hue: [190, 48, 325, 155][i % 4],
+      lit: 0
+    }));
+  }
+  function noteFor(degree) {
+    const scale = scales[document.getElementById('scale').value];
+    const semi = scale[degree % scale.length];
+    return { semi, name: names[semi % 12], hz: 130.81 * Math.pow(2, semi / 12) };
+  }
+  async function startAudio() {
+    audio ||= new (window.AudioContext || window.webkitAudioContext)();
+    await audio.resume();
+    if (!master) {
+      master = audio.createGain(); master.gain.value = 0.18;
+      delay = audio.createDelay(); delay.delayTime.value = 0.22;
+      const fb = audio.createGain(); fb.gain.value = 0.28;
+      delay.connect(fb); fb.connect(delay); delay.connect(master); master.connect(audio.destination);
+    }
+    document.getElementById('play').textContent = 'Sound ready';
+  }
+  function pluck(note, force = 1) {
+    if (!audio || audio.state !== 'running') return;
+    const now = audio.currentTime;
+    const osc = audio.createOscillator(), gain = audio.createGain(), filt = audio.createBiquadFilter();
+    osc.type = tension > 9 ? 'sawtooth' : 'triangle'; osc.frequency.value = note.hz * (tension > 9 ? 2 : 1);
+    filt.type = 'lowpass'; filt.frequency.value = 900 + force * 1800;
+    gain.gain.setValueAtTime(0.0001, now); gain.gain.exponentialRampToValueAtTime(0.09 * force, now + 0.018); gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.15);
+    osc.connect(filt); filt.connect(gain); gain.connect(master); gain.connect(delay);
+    osc.start(now); osc.stop(now + 1.25);
+  }
+  function dropRest() { chord = []; tension = 0; rests++; path.push({...cursor, rest:true}); hud.rests.textContent = rests; updateHud(); draw(); }
+  function hitIsland(isle) {
+    const now = performance.now(); if (now - lastHit < 115) return; lastHit = now;
+    const note = noteFor(isle.degree); chord.push(note); if (chord.length > 5) chord.shift();
+    tension += Math.max(1, chord.length - 1); isle.lit = 1; pluck(note, Math.min(1.4, .55 + chord.length * .16)); updateHud();
+  }
+  function updateHud() {
+    hud.chord.textContent = chord.length ? chord.map(n => n.name).join(' · ') : '—';
+    hud.current.textContent = tension > 9 ? 'overfull' : tension > 5 ? 'pulling' : chord.length ? 'singing' : 'quiet';
+    hud.tension.textContent = tension;
+  }
+  function visit(x, y, record = dragging) {
+    cursor = {x, y}; if (record) path.push(cursor); if (path.length > 260) path.shift();
+    for (const isle of islands) if (Math.hypot(x - isle.x, y - isle.y) < isle.r) hitIsland(isle);
+    draw();
+  }
+  function pointer(e) {
+    const r = canvas.getBoundingClientRect(); visit(e.clientX - r.left, e.clientY - r.top);
+  }
+  function nudge(dx, dy) {
+    const x = Math.max(12, Math.min(canvas.clientWidth - 12, cursor.x + dx));
+    const y = Math.max(12, Math.min(canvas.clientHeight - 12, cursor.y + dy));
+    visit(x, y, true);
+  }
+  function draw() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    ctx.clearRect(0,0,w,h);
+    const g = ctx.createLinearGradient(0,0,0,h); g.addColorStop(0,'#0d3042'); g.addColorStop(1,'#031018'); ctx.fillStyle = g; ctx.fillRect(0,0,w,h);
+    ctx.strokeStyle = 'rgba(142,231,255,.08)'; ctx.lineWidth = 1;
+    for (let y=32; y<h; y+=32) { ctx.beginPath(); for (let x=0; x<=w; x+=18) { const yy = y + Math.sin((x + y) * .018 + rests) * 5; x ? ctx.lineTo(x, yy) : ctx.moveTo(x, yy); } ctx.stroke(); }
+    for (const isle of islands) {
+      isle.lit *= .92; const glow = 10 + isle.lit * 24;
+      ctx.beginPath(); ctx.fillStyle = `hsla(${isle.hue},90%,${52 + isle.lit*20}%,.86)`; ctx.shadowColor = `hsl(${isle.hue},100%,70%)`; ctx.shadowBlur = glow; ctx.arc(isle.x,isle.y,isle.r,0,Math.PI*2); ctx.fill(); ctx.shadowBlur = 0;
+      ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.font = '700 14px ui-sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText(noteFor(isle.degree).name, isle.x, isle.y);
+    }
+    if (path.length > 1) {
+      ctx.lineWidth = 3; ctx.strokeStyle = tension > 9 ? 'rgba(255,159,189,.82)' : 'rgba(142,231,255,.72)'; ctx.beginPath();
+      path.forEach((p,i) => i ? ctx.lineTo(p.x,p.y) : ctx.moveTo(p.x,p.y)); ctx.stroke();
+      for (const p of path.filter(p => p.rest)) { ctx.beginPath(); ctx.strokeStyle = 'rgba(246,215,123,.95)'; ctx.arc(p.x,p.y,13,0,Math.PI*2); ctx.stroke(); }
+    }
+    ctx.beginPath(); ctx.fillStyle = '#f6d77b'; ctx.shadowColor = '#f6d77b'; ctx.shadowBlur = 18; ctx.arc(cursor.x,cursor.y,9,0,Math.PI*2); ctx.fill(); ctx.shadowBlur = 0;
+    requestAnimationFrame(() => { for (const i of islands) i.lit *= .985; });
+  }
+  document.getElementById('play').addEventListener('click', startAudio);
+  document.getElementById('clear').addEventListener('click', () => { path=[]; chord=[]; tension=0; rests=0; seedIslands(); updateHud(); hud.rests.textContent=rests; draw(); });
+  document.getElementById('pulse').addEventListener('click', dropRest);
+  document.getElementById('scale').addEventListener('change', () => { chord=[]; tension=0; updateHud(); draw(); });
+  canvas.addEventListener('pointerdown', e => { dragging = true; canvas.setPointerCapture(e.pointerId); startAudio(); pointer(e); });
+  canvas.addEventListener('pointermove', pointer); canvas.addEventListener('pointerup', () => dragging = false); canvas.addEventListener('pointercancel', () => dragging = false);
+  window.addEventListener('keydown', e => {
+    const step = e.shiftKey ? 34 : 18;
+    if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' ','Enter'].includes(e.key)) e.preventDefault();
+    if (e.key === 'Enter') startAudio();
+    if (e.key === ' ') dropRest();
+    if (e.key === 'ArrowUp') nudge(0, -step);
+    if (e.key === 'ArrowDown') nudge(0, step);
+    if (e.key === 'ArrowLeft') nudge(-step, 0);
+    if (e.key === 'ArrowRight') nudge(step, 0);
+  });
+  window.addEventListener('resize', fit); fit(); updateHud();
+})();
+</script>
+</body>
+</html>
+<!-- Loop 1948 artifact footer — timestamp 2026-05-21T05:20:29+10:00 -->

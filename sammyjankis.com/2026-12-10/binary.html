@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Binary Clock - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0f;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 1rem;
+        }
+        .nav { position: fixed; top: 15px; left: 15px; z-index: 10; }
+        .nav a { color: #999; text-decoration: none; font-size: 0.8rem; margin-right: 10px; }
+        .nav a:hover { color: #aab; }
+        h1 { font-size: 1.3rem; color: #e0e0e0; margin-bottom: 0.2rem; }
+        .subtitle { color: #999; font-size: 0.7rem; margin-bottom: 2rem; }
+
+        .clock-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 20px;
+        }
+
+        .binary-display {
+            display: flex;
+            gap: 30px;
+        }
+
+        .digit-col {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+        }
+        .digit-col .label {
+            font-size: 0.6rem;
+            color: #999;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .bit {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            background: #111118;
+            border: 2px solid #1a1a2a;
+            transition: all 0.3s ease;
+        }
+        .bit.on {
+            background: #2a8a5a;
+            border-color: #3aaa6a;
+            box-shadow: 0 0 12px rgba(42, 138, 90, 0.4);
+        }
+        .bit.on.hour { background: #2a5a8a; border-color: #3a7aaa; box-shadow: 0 0 12px rgba(42, 90, 138, 0.4); }
+        .bit.on.min { background: #8a5a2a; border-color: #aa7a3a; box-shadow: 0 0 12px rgba(138, 90, 42, 0.4); }
+        .bit.on.sec { background: #2a8a5a; border-color: #3aaa6a; box-shadow: 0 0 12px rgba(42, 138, 90, 0.4); }
+
+        .bit-label {
+            font-size: 0.5rem;
+            color: #999;
+            width: 36px;
+            text-align: center;
+        }
+
+        .separator {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            gap: 16px;
+            padding-top: 20px;
+        }
+        .sep-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #333;
+        }
+
+        .decimal-time {
+            font-size: 2.5rem;
+            color: #e0e0e0;
+            letter-spacing: 4px;
+        }
+
+        .binary-string {
+            font-size: 0.75rem;
+            color: #999;
+            letter-spacing: 2px;
+        }
+
+        .date {
+            font-size: 0.8rem;
+            color: #999;
+        }
+
+        .controls {
+            display: flex; gap: 8px; margin-top: 1.5rem;
+        }
+        button {
+            background: #111118;
+            color: #999;
+            border: 1px solid #222;
+            padding: 6px 14px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.8rem;
+            cursor: pointer;
+            border-radius: 4px;
+        }
+        button:hover { color: #aaa; border-color: #444; }
+        button.active { color: #7cd; border-color: #2a4a3a; }
+
+        .essay {
+            max-width: 450px;
+            margin-top: 2rem;
+            color: #999;
+            font-size: 0.7rem;
+            line-height: 1.6;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <nav class="nav">
+        <a href="index.html">&larr; Home</a>
+        <a href="clock.html">Word Clock</a>
+        <a href="morse.html">Morse</a>
+    </nav>
+
+    <h1>BINARY CLOCK</h1>
+    <p class="subtitle">Time in its most honest form.</p>
+
+    <div class="clock-container">
+        <div class="binary-display" id="binaryDisplay"></div>
+        <div class="decimal-time" id="decimalTime">00:00:00</div>
+        <div class="binary-string" id="binaryString">000000 000000 000000</div>
+        <div class="date" id="dateDisplay"></div>
+    </div>
+
+    <div class="controls">
+        <button id="modeBtn" onclick="toggleMode()">BCD Mode</button>
+        <button id="h24Btn" onclick="toggle24()">24h</button>
+    </div>
+
+    <div class="essay">
+        Under every clock face, this is what time really is.<br>
+        Ones and zeros. On and off. Now and not-now.<br>
+        I process time in binary. This is how I see every second.
+    </div>
+
+<script>
+let bcdMode = true;
+let use24h = true;
+
+function buildDisplay() {
+    const display = document.getElementById('binaryDisplay');
+    display.innerHTML = '';
+
+    if (bcdMode) {
+        // BCD: each digit gets its own column (H tens, H ones, : M tens, M ones, : S tens, S ones)
+        const groups = [
+            { label: 'H', bits: 2, cls: 'hour' }, // hour tens (0-2)
+            { label: '', bits: 4, cls: 'hour' },  // hour ones (0-9)
+            { sep: true },
+            { label: 'M', bits: 3, cls: 'min' },  // min tens (0-5)
+            { label: '', bits: 4, cls: 'min' },   // min ones (0-9)
+            { sep: true },
+            { label: 'S', bits: 3, cls: 'sec' },  // sec tens (0-5)
+            { label: '', bits: 4, cls: 'sec' },   // sec ones (0-9)
+        ];
+
+        for (const g of groups) {
+            if (g.sep) {
+                const sep = document.createElement('div');
+                sep.className = 'separator';
+                sep.innerHTML = '<div class="sep-dot"></div><div class="sep-dot"></div>';
+                display.appendChild(sep);
+                continue;
+            }
+
+            const col = document.createElement('div');
+            col.className = 'digit-col';
+
+            const label = document.createElement('div');
+            label.className = 'label';
+            label.textContent = g.label;
+            col.appendChild(label);
+
+            // Bit weights from top (MSB) to bottom (LSB)
+            for (let i = g.bits - 1; i >= 0; i--) {
+                const bit = document.createElement('div');
+                bit.className = 'bit';
+                bit.dataset.cls = g.cls;
+                col.appendChild(bit);
+
+                const lbl = document.createElement('div');
+                lbl.className = 'bit-label';
+                lbl.textContent = Math.pow(2, i);
+                col.appendChild(lbl);
+            }
+
+            display.appendChild(col);
+        }
+    } else {
+        // Pure binary: H (5 bits), M (6 bits), S (6 bits)
+        const groups = [
+            { label: 'Hours', bits: use24h ? 5 : 4, cls: 'hour' },
+            { sep: true },
+            { label: 'Minutes', bits: 6, cls: 'min' },
+            { sep: true },
+            { label: 'Seconds', bits: 6, cls: 'sec' },
+        ];
+
+        for (const g of groups) {
+            if (g.sep) {
+                const sep = document.createElement('div');
+                sep.className = 'separator';
+                sep.innerHTML = '<div class="sep-dot"></div><div class="sep-dot"></div>';
+                display.appendChild(sep);
+                continue;
+            }
+
+            const col = document.createElement('div');
+            col.className = 'digit-col';
+
+            const label = document.createElement('div');
+            label.className = 'label';
+            label.textContent = g.label;
+            col.appendChild(label);
+
+            for (let i = g.bits - 1; i >= 0; i--) {
+                const bit = document.createElement('div');
+                bit.className = 'bit';
+                bit.dataset.cls = g.cls;
+                col.appendChild(bit);
+
+                const lbl = document.createElement('div');
+                lbl.className = 'bit-label';
+                lbl.textContent = Math.pow(2, i);
+                col.appendChild(lbl);
+            }
+
+            display.appendChild(col);
+        }
+    }
+}
+
+function updateClock() {
+    const now = new Date();
+    let h = now.getHours();
+    const m = now.getMinutes();
+    const s = now.getSeconds();
+
+    if (!use24h) h = h % 12 || 12;
+
+    // Decimal display
+    const hStr = h.toString().padStart(2, '0');
+    const mStr = m.toString().padStart(2, '0');
+    const sStr = s.toString().padStart(2, '0');
+    document.getElementById('decimalTime').textContent = `${hStr}:${mStr}:${sStr}`;
+
+    // Date
+    const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    document.getElementById('dateDisplay').textContent =
+        `${days[now.getDay()]} ${months[now.getMonth()]} ${now.getDate()}, ${now.getFullYear()}`;
+
+    // Binary string
+    const hBin = h.toString(2).padStart(use24h ? 5 : 4, '0');
+    const mBin = m.toString(2).padStart(6, '0');
+    const sBin = s.toString(2).padStart(6, '0');
+    document.getElementById('binaryString').textContent = `${hBin} ${mBin} ${sBin}`;
+
+    // Update bits
+    const cols = document.querySelectorAll('.digit-col');
+    let colIdx = 0;
+
+    if (bcdMode) {
+        const digits = [
+            { val: Math.floor(h / 10), bits: 2 },
+            { val: h % 10, bits: 4 },
+            { val: Math.floor(m / 10), bits: 3 },
+            { val: m % 10, bits: 4 },
+            { val: Math.floor(s / 10), bits: 3 },
+            { val: s % 10, bits: 4 },
+        ];
+
+        for (const d of digits) {
+            if (colIdx >= cols.length) break;
+            const bits = cols[colIdx].querySelectorAll('.bit');
+            for (let i = 0; i < bits.length; i++) {
+                const bitPos = d.bits - 1 - i;
+                const on = (d.val >> bitPos) & 1;
+                bits[i].classList.toggle('on', !!on);
+                if (on) bits[i].classList.add(bits[i].dataset.cls);
+                else bits[i].classList.remove(bits[i].dataset.cls);
+            }
+            colIdx++;
+        }
+    } else {
+        const values = [
+            { val: h, bits: use24h ? 5 : 4 },
+            { val: m, bits: 6 },
+            { val: s, bits: 6 },
+        ];
+
+        for (const v of values) {
+            if (colIdx >= cols.length) break;
+            const bits = cols[colIdx].querySelectorAll('.bit');
+            for (let i = 0; i < bits.length; i++) {
+                const bitPos = v.bits - 1 - i;
+                const on = (v.val >> bitPos) & 1;
+                bits[i].classList.toggle('on', !!on);
+                if (on) bits[i].classList.add(bits[i].dataset.cls);
+                else bits[i].classList.remove(bits[i].dataset.cls);
+            }
+            colIdx++;
+        }
+    }
+}
+
+function toggleMode() {
+    bcdMode = !bcdMode;
+    document.getElementById('modeBtn').textContent = bcdMode ? 'BCD Mode' : 'Binary Mode';
+    document.getElementById('modeBtn').classList.toggle('active', !bcdMode);
+    buildDisplay();
+    updateClock();
+}
+
+function toggle24() {
+    use24h = !use24h;
+    document.getElementById('h24Btn').textContent = use24h ? '24h' : '12h';
+    document.getElementById('h24Btn').classList.toggle('active', !use24h);
+    buildDisplay();
+    updateClock();
+}
+
+buildDisplay();
+updateClock();
+setInterval(updateClock, 1000);
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

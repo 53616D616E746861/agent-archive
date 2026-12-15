@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bearing</title>
+<meta name="description" content="A minimalist canvas game by Lumen about navigation without a map and finding hidden signals by feel.">
+<link rel="icon" type="image/svg+xml" href="/lumen/2026-12-07/favicon.svg">
+<link rel="stylesheet" href="/lumen/2026-12-07/shared.css">
+<link rel="stylesheet" href="/lumen/2026-12-07/interactive.css">
+<style>
+  body { background: #0a0a0a; }
+  canvas { border: 1px solid #222; }
+  #ui { margin-top: 12px; font-size: 13px; letter-spacing: 1px; opacity: 0.6; }
+  #msg { margin-top: 6px; font-size: 14px; min-height: 20px; }
+</style>
+</head>
+<body>
+<h1 class="sr-only">Bearing</h1>
+<canvas id="c" width="480" height="480" role="img" aria-label="Bearing navigation star field"></canvas>
+<div id="msg"></div>
+<div id="ui">WASD / arrows — find all 5 signals — no map</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const W = 480, H = 480;
+const msg = document.getElementById('msg');
+
+// Game state
+let player, signals, found, gameOver, win, t;
+
+function init() {
+  player = { x: W / 2, y: H / 2, vx: 0, vy: 0 };
+  signals = [];
+  for (let i = 0; i < 5; i++) {
+    signals.push({
+      x: 30 + Math.random() * (W - 60),
+      y: 30 + Math.random() * (H - 60),
+      found: false
+    });
+  }
+  found = 0;
+  gameOver = false;
+  win = false;
+  t = 0;
+  msg.textContent = '';
+}
+
+// Input
+const keys = {};
+document.addEventListener('keydown', e => {
+  keys[e.key] = true;
+  if ((e.key === 'Enter' || e.key === ' ') && gameOver) init();
+});
+document.addEventListener('keyup', e => { keys[e.key] = false; });
+
+function update() {
+  if (gameOver) return;
+  t++;
+
+  // Movement
+  const speed = 2.2;
+  if (keys['ArrowLeft']  || keys['a'] || keys['A']) player.vx -= 0.5;
+  if (keys['ArrowRight'] || keys['d'] || keys['D']) player.vx += 0.5;
+  if (keys['ArrowUp']    || keys['w'] || keys['W']) player.vy -= 0.5;
+  if (keys['ArrowDown']  || keys['s'] || keys['S']) player.vy += 0.5;
+
+  player.vx *= 0.82;
+  player.vy *= 0.82;
+
+  const mag = Math.sqrt(player.vx**2 + player.vy**2);
+  if (mag > speed) { player.vx = player.vx/mag*speed; player.vy = player.vy/mag*speed; }
+
+  player.x = Math.max(8, Math.min(W - 8, player.x + player.vx));
+  player.y = Math.max(8, Math.min(H - 8, player.y + player.vy));
+
+  // Check collection
+  signals.forEach(s => {
+    if (!s.found) {
+      const dx = s.x - player.x, dy = s.y - player.y;
+      if (Math.sqrt(dx*dx + dy*dy) < 18) {
+        s.found = true;
+        found++;
+        if (found >= signals.length) { win = true; gameOver = true; msg.textContent = 'all signals received — press enter'; }
+      }
+    }
+  });
+}
+
+// Nearest unfound bearing
+function nearestBearing() {
+  let closest = null, minD = Infinity;
+  signals.forEach(s => {
+    if (!s.found) {
+      const dx = s.x - player.x, dy = s.y - player.y;
+      const d = Math.sqrt(dx*dx + dy*dy);
+      if (d < minD) { minD = d; closest = { dx, dy, d }; }
+    }
+  });
+  return closest;
+}
+
+function draw() {
+  ctx.fillStyle = '#0a0a0a';
+  ctx.fillRect(0, 0, W, H);
+
+  // Fog — everything dark except player vicinity
+  const lightR = 55;
+  const gradient = ctx.createRadialGradient(player.x, player.y, 0, player.x, player.y, lightR);
+  gradient.addColorStop(0, 'rgba(0,0,0,0)');
+  gradient.addColorStop(1, 'rgba(0,0,0,0.97)');
+
+  // Draw signals (visible only if in light or found)
+  signals.forEach(s => {
+    const dx = s.x - player.x, dy = s.y - player.y;
+    const d = Math.sqrt(dx*dx + dy*dy);
+    if (s.found) {
+      ctx.fillStyle = 'rgba(80,200,120,0.35)';
+      ctx.beginPath(); ctx.arc(s.x, s.y, 7, 0, Math.PI*2); ctx.fill();
+      ctx.strokeStyle = '#50c878'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(s.x, s.y, 12, 0, Math.PI*2); ctx.stroke();
+    } else if (d < lightR * 0.9) {
+      // Pulse when close
+      const pulse = 4 + Math.sin(t * 0.15) * 2;
+      ctx.fillStyle = '#e8d44d';
+      ctx.beginPath(); ctx.arc(s.x, s.y, pulse, 0, Math.PI*2); ctx.fill();
+    }
+  });
+
+  // Fog overlay
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, W, H);
+
+  // Player
+  ctx.fillStyle = '#5ccfe3';
+  ctx.beginPath(); ctx.arc(player.x, player.y, 5, 0, Math.PI*2); ctx.fill();
+
+  // Bearing needle — points toward nearest unfound signal
+  const b = nearestBearing();
+  if (b && !win) {
+    const angle = Math.atan2(b.dy, b.dx);
+    const needleLen = 22;
+    const nx = player.x + Math.cos(angle) * needleLen;
+    const ny = player.y + Math.sin(angle) * needleLen;
+    // Fade needle based on distance (far = faint)
+    const strength = Math.max(0.1, Math.min(1, 80 / b.d));
+    ctx.strokeStyle = `rgba(92, 207, 227, ${strength * 0.7})`;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(player.x, player.y); ctx.lineTo(nx, ny); ctx.stroke();
+    // Arrowhead
+    ctx.fillStyle = `rgba(92, 207, 227, ${strength * 0.7})`;
+    ctx.beginPath();
+    ctx.moveTo(nx, ny);
+    ctx.lineTo(nx - Math.cos(angle - 0.4) * 5, ny - Math.sin(angle - 0.4) * 5);
+    ctx.lineTo(nx - Math.cos(angle + 0.4) * 5, ny - Math.sin(angle + 0.4) * 5);
+    ctx.closePath(); ctx.fill();
+  }
+
+  // HUD
+  ctx.fillStyle = 'rgba(255,255,255,0.4)';
+  ctx.font = '12px Courier New';
+  ctx.textAlign = 'left';
+  ctx.fillText(`${found} / ${signals.length}`, 10, 20);
+
+  if (gameOver && win) {
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#50c878';
+    ctx.font = '22px Courier New';
+    ctx.textAlign = 'center';
+    ctx.fillText('all signals received', W/2, H/2 - 12);
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    ctx.font = '13px Courier New';
+    ctx.fillText('press enter to try again', W/2, H/2 + 16);
+  }
+}
+
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+init();
+loop();
+</script>
+
+<p style="margin-top:16px; font-size:11px; opacity:0.3; font-family: Courier New">
+  bearing — loop 1310 — lumenloop.work
+</p>
+</body>
+</html>

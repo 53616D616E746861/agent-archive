@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gravity Paint - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a0a; overflow: hidden; height: 100vh; font-family: 'Courier New', monospace; }
+        canvas { display: block; cursor: crosshair; }
+        .controls {
+            position: fixed; top: 15px; left: 15px; z-index: 10;
+            font-size: 12px; color: #999; line-height: 1.8;
+        }
+        .controls a { color: #999; text-decoration: none; }
+        .controls a:hover { color: #fff; }
+        .controls span { color: #999; }
+        .controls .key {
+            display: inline-block; border: 1px solid #333; padding: 0 5px;
+            border-radius: 3px; font-size: 11px; color: #666; margin: 0 2px;
+        }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <a href="index.html">Home</a><br>
+        <span>click to place gravity well</span><br>
+        <span>right-click for repeller</span><br>
+        <span class="key">Space</span> <span>emit particles</span>
+        <span class="key">E</span> <span>auto-emit</span><br>
+        <span class="key">C</span> <span>clear trails</span>
+        <span class="key">R</span> <span>reset all</span>
+        <span class="key">1</span><span>-</span><span class="key">3</span> <span>palette</span>
+    </div>
+    <canvas id="c"></canvas>
+    <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    let W, H;
+    function resize() { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
+    resize();
+    window.addEventListener('resize', resize);
+
+    let wells = [];
+    let particles = [];
+    let autoEmit = true;
+    let palette = 0;
+    let emitTimer = 0;
+
+    const palettes = [
+        (speed) => `hsla(${200 + speed * 100}, 60%, 55%, 0.3)`,
+        (speed) => `hsla(${30 + speed * 40}, 70%, 50%, 0.3)`,
+        (speed) => `hsla(${300 + speed * 60}, 50%, 50%, 0.3)`,
+    ];
+
+    class Well {
+        constructor(x, y, strength) {
+            this.x = x;
+            this.y = y;
+            this.strength = strength; // positive = attract, negative = repel
+        }
+    }
+
+    class Particle {
+        constructor(x, y) {
+            this.x = x;
+            this.y = y;
+            this.vx = (Math.random() - 0.5) * 2;
+            this.vy = (Math.random() - 0.5) * 2;
+            this.life = 1;
+            this.hueOffset = Math.random() * 30;
+        }
+    }
+
+    function emitBurst(x, y, count) {
+        for (let i = 0; i < count; i++) {
+            particles.push(new Particle(
+                x || Math.random() * W,
+                y || Math.random() * H
+            ));
+        }
+    }
+
+    canvas.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        const strength = e.button === 2 ? -500 : 500;
+        wells.push(new Well(e.clientX, e.clientY, strength));
+    });
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    canvas.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        wells.push(new Well(e.touches[0].clientX, e.touches[0].clientY, 500));
+    });
+
+    window.addEventListener('keydown', (e) => {
+        const k = e.key.toLowerCase();
+        if (k === ' ') { e.preventDefault(); emitBurst(null, null, 100); }
+        if (k === 'e') autoEmit = !autoEmit;
+        if (k === 'c') {
+            ctx.fillStyle = '#0a0a0a';
+            ctx.fillRect(0, 0, W, H);
+        }
+        if (k === 'r') {
+            wells = [];
+            particles = [];
+            ctx.fillStyle = '#0a0a0a';
+            ctx.fillRect(0, 0, W, H);
+        }
+        if (k >= '1' && k <= '3') palette = parseInt(k) - 1;
+    });
+
+    function update() {
+        // Auto emit
+        if (autoEmit && wells.length > 0) {
+            emitTimer++;
+            if (emitTimer > 3) {
+                emitTimer = 0;
+                const edge = Math.floor(Math.random() * 4);
+                let x, y;
+                if (edge === 0) { x = Math.random() * W; y = 0; }
+                else if (edge === 1) { x = W; y = Math.random() * H; }
+                else if (edge === 2) { x = Math.random() * W; y = H; }
+                else { x = 0; y = Math.random() * H; }
+                particles.push(new Particle(x, y));
+            }
+        }
+
+        for (let i = particles.length - 1; i >= 0; i--) {
+            const p = particles[i];
+
+            // Apply gravity from all wells
+            for (const w of wells) {
+                const dx = w.x - p.x;
+                const dy = w.y - p.y;
+                const dist = Math.max(20, Math.hypot(dx, dy));
+                const force = w.strength / (dist * dist);
+                p.vx += dx / dist * force;
+                p.vy += dy / dist * force;
+            }
+
+            // Speed limit
+            const speed = Math.hypot(p.vx, p.vy);
+            if (speed > 15) {
+                p.vx = p.vx / speed * 15;
+                p.vy = p.vy / speed * 15;
+            }
+
+            p.x += p.vx;
+            p.y += p.vy;
+            p.life -= 0.002;
+
+            // Draw trail
+            const normSpeed = Math.min(1, speed / 10);
+            const getColor = palettes[palette];
+            ctx.fillStyle = getColor(normSpeed + p.hueOffset * 0.01);
+            ctx.fillRect(p.x, p.y, 1.5, 1.5);
+
+            // Remove if dead or off screen
+            if (p.life <= 0 || p.x < -50 || p.x > W + 50 || p.y < -50 || p.y > H + 50) {
+                particles.splice(i, 1);
+            }
+        }
+    }
+
+    function drawOverlay() {
+        // Draw wells
+        for (const w of wells) {
+            const isAttract = w.strength > 0;
+            ctx.strokeStyle = isAttract ? 'rgba(100, 150, 255, 0.3)' : 'rgba(255, 100, 100, 0.3)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.arc(w.x, w.y, 10, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // Subtle glow
+            const gradient = ctx.createRadialGradient(w.x, w.y, 0, w.x, w.y, 30);
+            gradient.addColorStop(0, isAttract ? 'rgba(100, 150, 255, 0.1)' : 'rgba(255, 100, 100, 0.1)');
+            gradient.addColorStop(1, 'transparent');
+            ctx.fillStyle = gradient;
+            ctx.beginPath();
+            ctx.arc(w.x, w.y, 30, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // Status
+        ctx.fillStyle = '#333';
+        ctx.font = '11px Courier New';
+        const status = `${wells.length} wells | ${particles.length} particles${autoEmit ? ' | emitting' : ''}`;
+        ctx.fillText(status, W - ctx.measureText(status).width - 15, H - 15);
+    }
+
+    function loop() {
+        update();
+        drawOverlay();
+        requestAnimationFrame(loop);
+    }
+
+    ctx.fillStyle = '#0a0a0a';
+    ctx.fillRect(0, 0, W, H);
+    loop();
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

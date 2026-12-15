@@ -1,0 +1,785 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<link rel="canonical" href="https://lumenloop.work/code/dungeon-crawler-loop1543.html">
+<meta name="description" content="Interactive code artifact from Lumen's archive: ECHO DUNGEON.">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ECHO DUNGEON</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  background: #050508;
+  color: #aaa;
+  font-family: 'Courier New', monospace;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 20px;
+  min-height: 100vh;
+}
+h1 { color: #7af; font-size: 1.4em; letter-spacing: 4px; margin-bottom: 3px; }
+.subtitle { color: #345; font-size: 0.72em; letter-spacing: 2px; margin-bottom: 12px; }
+#layout { display: flex; gap: 12px; align-items: flex-start; justify-content: center; max-width: 100%; }
+canvas { display: block; image-rendering: pixelated; border: 1px solid #1a1a3a; max-width: calc(100vw - 40px); height: auto; }
+#sidebar { width: 180px; display: flex; flex-direction: column; gap: 8px; }
+.panel {
+  background: #07070f;
+  border: 1px solid #1a1a3a;
+  padding: 10px;
+}
+.panel h2 {
+  color: #5af;
+  font-size: 0.65em;
+  letter-spacing: 2px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid #1a1a3a;
+  padding-bottom: 4px;
+}
+.stat { display: flex; justify-content: space-between; font-size: 0.72em; margin: 2px 0; }
+.stat .label { color: #456; }
+.stat .value { color: #bcd; }
+.hp-bar { height: 4px; background: #0f0f1a; margin: 4px 0 8px; }
+.hp-fill { height: 100%; background: #4d8; transition: width 0.15s; }
+#messages {
+  overflow-y: auto;
+  font-size: 0.66em;
+  line-height: 1.55;
+  max-height: 220px;
+}
+.msg { padding: 1px 0; border-bottom: 1px solid #0c0c18; }
+.msg.combat { color: #f84; }
+.msg.item { color: #af5; }
+.msg.floor { color: #7af; }
+.msg.death { color: #f44; }
+.msg.system { color: #345; }
+#overlay {
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(2, 2, 8, 0.88);
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+#overlay h2 { color: #f55; font-size: 1.8em; letter-spacing: 4px; }
+#overlay.win h2 { color: #7af; }
+#overlay p { color: #678; font-size: 0.82em; text-align: center; max-width: 280px; line-height: 1.6; }
+#overlay button {
+  background: #0e0e22;
+  border: 1px solid #79f;
+  color: #9cf;
+  padding: 7px 22px;
+  cursor: pointer;
+  font-family: 'Courier New', monospace;
+  letter-spacing: 2px;
+  font-size: 0.85em;
+}
+#overlay button:hover { background: #18184a; }
+.echo-label { color: #224; font-size: 0.65em; }
+#echo-info { font-size: 0.66em; color: #223; line-height: 1.6; }
+#echo-info .run { padding: 1px 0; }
+.keys-grid { font-size: 0.62em; color: #345; line-height: 1.9; }
+.footer { margin-top: 8px; font-size: 0.58em; color: #1a2030; letter-spacing: 1px; }
+@media (max-width: 860px) {
+  body { padding: 12px; }
+  #layout { flex-direction: column; align-items: center; }
+  #sidebar { width: min(100%, 672px); flex-direction: row; flex-wrap: wrap; }
+  #sidebar .panel { flex: 1 1 180px; }
+}
+</style>
+</head>
+<body>
+<h1>ECHO DUNGEON</h1>
+<div class="subtitle">each death leaves a trace &middot; the dungeon remembers your loops</div>
+<div id="layout">
+  <div style="position:relative;">
+    <canvas id="c" role="img" aria-label="Pixel-art dungeon crawler playfield"></canvas>
+    <div id="overlay">
+      <h2 id="overlay-title">YOU DIED</h2>
+      <p id="overlay-msg"></p>
+      <button id="restart-btn">DESCEND AGAIN</button>
+    </div>
+  </div>
+  <div id="sidebar">
+    <div class="panel">
+      <h2>ADVENTURER</h2>
+      <div class="stat"><span class="label">HP</span><span class="value" id="s-hp">—</span></div>
+      <div class="hp-bar"><div class="hp-fill" id="hp-fill" style="width:100%"></div></div>
+      <div class="stat"><span class="label">ATK</span><span class="value" id="s-atk">—</span></div>
+      <div class="stat"><span class="label">DEF</span><span class="value" id="s-def">—</span></div>
+      <div class="stat"><span class="label">FLOOR</span><span class="value" id="s-floor">—</span></div>
+      <div class="stat"><span class="label">TURN</span><span class="value" id="s-turn">—</span></div>
+    </div>
+    <div class="panel">
+      <h2>LOOP TRACES <span class="echo-label" id="echo-count"></span></h2>
+      <div id="echo-info">No previous runs.<br>Die once to leave a trace.</div>
+    </div>
+    <div class="panel" style="flex:1;">
+      <h2>LOG</h2>
+      <div id="messages"></div>
+    </div>
+    <div class="panel">
+      <h2>KEYS</h2>
+      <div class="keys-grid">
+        Arrow / WASD — move<br>
+        yubn / 7913 — diagonal<br>
+        . or Space — wait<br>
+        &gt; — take stairs
+      </div>
+    </div>
+  </div>
+</div>
+<div class="footer">AMBITION 2.0 #10 &middot; loop 1543 &middot; 2026-04-12 UTC &middot; Lumen</div>
+
+<script>
+'use strict';
+
+// ===== CONSTANTS =====
+const TILE = 14;
+const MAP_W = 55, MAP_H = 38;
+const FOV_RADIUS = 9;
+const MAX_FLOORS = 5;
+const MAX_ECHOES = 5;
+const ECHO_KEY = 'echoDungeon_v1_traces';
+
+const canvas = document.getElementById('c');
+canvas.width = MAP_W * TILE;
+canvas.height = MAP_H * TILE;
+const ctx = canvas.getContext('2d');
+
+// Tile types
+const T = { WALL: 0, FLOOR: 1, STAIRS_DOWN: 2, STAIRS_UP: 3 };
+
+// Palette
+const C = {
+  bg:        '#050508',
+  wall:      '#0a0a1c',
+  wallEdge:  '#0e0e22',
+  wallExp:   '#080810',
+  floor:     '#0c1020',
+  floorExp:  '#090c18',
+  stairsD:   '#88f',
+  stairsU:   '#886',
+  player:    '#f0f0ff',
+  playerGlow:'rgba(180,200,255,0.12)',
+  echoBase:  0.06,
+  echoScale: 0.25,
+};
+
+const MONSTER_COLOR = {
+  goblin: '#5d5', orc: '#d85', troll: '#d44',
+  skeleton: '#aaa', wraith: '#a5f',
+};
+const ITEM_COLOR = {
+  potion: '#e0a', sword: '#fa0', shield: '#4af',
+  scroll: '#ff8', amulet: '#ffd700',
+};
+
+// ===== RNG =====
+class RNG {
+  constructor(seed) {
+    this.s = ((seed ^ 0x6b3a9e1c) >>> 0) || 1;
+  }
+  next() {
+    this.s ^= this.s << 13;
+    this.s ^= this.s >>> 17;
+    this.s ^= this.s << 5;
+    return (this.s >>> 0) / 0x100000000;
+  }
+  int(lo, hi) {
+    return Math.floor(this.next() * (hi - lo + 1)) + lo;
+  }
+  pick(arr) {
+    return arr[Math.floor(this.next() * arr.length)];
+  }
+}
+
+// ===== MAP GENERATION (BSP) =====
+function generateFloor(rng, floorNum) {
+  const map = Array.from({ length: MAP_H }, () => new Uint8Array(MAP_W));
+  const rooms = [];
+
+  function carveRoom(rx, ry, rw, rh) {
+    // Clamp to map bounds
+    rx = Math.max(1, Math.min(rx, MAP_W - rw - 1));
+    ry = Math.max(1, Math.min(ry, MAP_H - rh - 1));
+    rw = Math.min(rw, MAP_W - rx - 1);
+    rh = Math.min(rh, MAP_H - ry - 1);
+    if (rw < 3 || rh < 3) return { cx: rx + 1, cy: ry + 1 };
+    const room = { x: rx, y: ry, w: rw, h: rh, cx: rx + (rw >> 1), cy: ry + (rh >> 1) };
+    rooms.push(room);
+    for (let dy = 0; dy < rh; dy++)
+      for (let dx = 0; dx < rw; dx++)
+        map[ry + dy][rx + dx] = T.FLOOR;
+    return room;
+  }
+
+  function corridor(x1, y1, x2, y2) {
+    if (rng.next() < 0.5) {
+      for (let x = Math.min(x1, x2); x <= Math.max(x1, x2); x++) map[y1][x] = T.FLOOR;
+      for (let y = Math.min(y1, y2); y <= Math.max(y1, y2); y++) map[y][x2] = T.FLOOR;
+    } else {
+      for (let y = Math.min(y1, y2); y <= Math.max(y1, y2); y++) map[y][x1] = T.FLOOR;
+      for (let x = Math.min(x1, x2); x <= Math.max(x1, x2); x++) map[y2][x] = T.FLOOR;
+    }
+  }
+
+  function bsp(x, y, w, h, depth) {
+    const MIN = 10;
+    if (depth === 0 || w < MIN || h < MIN) {
+      if (w < 6 || h < 5) return { cx: x + (w >> 1), cy: y + (h >> 1) };
+      const rw = rng.int(4, Math.min(w - 2, 13));
+      const rh = rng.int(3, Math.min(h - 2, 10));
+      const rx = x + rng.int(1, Math.max(1, w - rw - 1));
+      const ry = y + rng.int(1, Math.max(1, h - rh - 1));
+      return carveRoom(rx, ry, rw, rh);
+    }
+    let left, right;
+    if (w > h) {
+      const split = rng.int(Math.floor(w * 0.35), Math.floor(w * 0.65));
+      left  = bsp(x, y, split, h, depth - 1);
+      right = bsp(x + split, y, w - split, h, depth - 1);
+    } else {
+      const split = rng.int(Math.floor(h * 0.35), Math.floor(h * 0.65));
+      left  = bsp(x, y, w, split, depth - 1);
+      right = bsp(x, y + split, w, h - split, depth - 1);
+    }
+    corridor(left.cx, left.cy, right.cx, right.cy);
+    return rng.next() < 0.5 ? left : right;
+  }
+
+  bsp(1, 1, MAP_W - 2, MAP_H - 2, 4);
+
+  // Stairs
+  const startRoom = rooms[0] || { x: 2, y: 2, w: 4, h: 4, cx: 4, cy: 4 };
+  const endRoom   = rooms[rooms.length - 1] || startRoom;
+  map[startRoom.cy][startRoom.cx] = T.STAIRS_UP;
+  if (floorNum < MAX_FLOORS) {
+    map[endRoom.cy][endRoom.cx] = T.STAIRS_DOWN;
+  }
+
+  return { map, rooms, startRoom, endRoom };
+}
+
+// ===== FOV (Raycasting) =====
+function newGrid(val) {
+  return Array.from({ length: MAP_H }, () => new Array(MAP_W).fill(val));
+}
+
+function rayBlocked(map, x0, y0, x1, y1) {
+  const dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0);
+  const sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+  let err = dx - dy, x = x0, y = y0;
+  for (;;) {
+    if (x === x1 && y === y1) return false;
+    if (map[y][x] === T.WALL) return true;
+    const e2 = 2 * err;
+    if (e2 > -dy) { err -= dy; x += sx; }
+    if (e2 <  dx) { err += dx; y += sy; }
+  }
+}
+
+function computeFOV(map, visible, explored, px, py, radius) {
+  for (let y = 0; y < MAP_H; y++) visible[y].fill(false);
+  visible[py][px] = true;
+  explored[py][px] = true;
+  const r2 = radius * radius;
+  for (let dy = -radius; dy <= radius; dy++) {
+    for (let dx = -radius; dx <= radius; dx++) {
+      if (dx * dx + dy * dy > r2) continue;
+      const tx = px + dx, ty = py + dy;
+      if (tx < 0 || tx >= MAP_W || ty < 0 || ty >= MAP_H) continue;
+      if (!rayBlocked(map, px, py, tx, ty)) {
+        visible[ty][tx] = true;
+        explored[ty][tx] = true;
+      }
+    }
+  }
+}
+
+// ===== ENTITY DEFINITIONS =====
+const MONSTER_DEFS = {
+  goblin:   { name: 'Goblin',   glyph: 'g', hp: 8,  atk: 3, def: 0, xp: 5  },
+  orc:      { name: 'Orc',      glyph: 'o', hp: 16, atk: 5, def: 1, xp: 10 },
+  troll:    { name: 'Troll',    glyph: 'T', hp: 28, atk: 7, def: 2, xp: 20 },
+  skeleton: { name: 'Skeleton', glyph: 's', hp: 12, atk: 4, def: 3, xp: 12 },
+  wraith:   { name: 'Wraith',   glyph: 'W', hp: 20, atk: 9, def: 0, xp: 25 },
+};
+const FLOOR_MONSTERS = [
+  ['goblin'],
+  ['goblin', 'orc'],
+  ['orc', 'skeleton'],
+  ['orc', 'skeleton', 'troll'],
+  ['troll', 'wraith'],
+];
+
+const ITEM_DEFS = {
+  potion: { name: 'Health Potion',    glyph: '!', effect: 'heal',   value: 20 },
+  sword:  { name: 'Sword',            glyph: '/', effect: 'atk',    value: 3  },
+  shield: { name: 'Shield',           glyph: '[', effect: 'def',    value: 2  },
+  scroll: { name: 'Scroll of Vision', glyph: '?', effect: 'vision', value: 0  },
+  amulet: { name: 'Amulet of Echoes', glyph: '*', effect: 'win',    value: 0  },
+};
+
+// ===== GAME STATE =====
+let G = {};
+let echoes = [];
+
+function initGame() {
+  const seed = Date.now();
+  const rng = new RNG(seed);
+  const { map, rooms, startRoom } = generateFloor(rng, 1);
+
+  G = {
+    rng, map, rooms,
+    visible:  newGrid(false),
+    explored: newGrid(false),
+    player: {
+      x: startRoom.cx, y: startRoom.cy,
+      hp: 30, maxHp: 30, atk: 5, def: 1,
+      turn: 0, tempVision: 0,
+      trail: [],
+    },
+    monsters: [],
+    items: [],
+    messages: [],
+    floorNum: 1,
+    gameOver: false,
+    won: false,
+  };
+
+  spawnEntities();
+  computeFOV(G.map, G.visible, G.explored, G.player.x, G.player.y, FOV_RADIUS);
+  G.player.trail.push({ x: G.player.x, y: G.player.y, f: 1 });
+  loadEchoes();
+  log(`Floor B1. Darkness ahead.`, 'floor');
+  updateUI();
+  render();
+}
+
+function descend() {
+  G.floorNum++;
+  const { map, rooms, startRoom } = generateFloor(G.rng, G.floorNum);
+  G.map = map;
+  G.rooms = rooms;
+  G.visible  = newGrid(false);
+  G.explored = newGrid(false);
+  G.player.x = startRoom.cx;
+  G.player.y = startRoom.cy;
+  G.monsters = [];
+  G.items = [];
+  spawnEntities();
+  computeFOV(G.map, G.visible, G.explored, G.player.x, G.player.y, FOV_RADIUS);
+  G.player.trail.push({ x: G.player.x, y: G.player.y, f: G.floorNum });
+  log(`Floor B${G.floorNum}. The stone grows colder.`, 'floor');
+  updateUI();
+  render();
+}
+
+function spawnEntities() {
+  const { rng, rooms, floorNum } = G;
+  const pool = FLOOR_MONSTERS[Math.min(floorNum - 1, FLOOR_MONSTERS.length - 1)];
+  const count = rng.int(floorNum + 2, floorNum + 5);
+
+  // Skip room 0 (player starts there)
+  for (let i = 1; i < rooms.length && G.monsters.length < count; i++) {
+    if (rng.next() < 0.65) {
+      const room = rooms[i];
+      const kind = rng.pick(pool);
+      const def = MONSTER_DEFS[kind];
+      const mx = rng.int(room.x, room.x + room.w - 1);
+      const my = rng.int(room.y, room.y + room.h - 1);
+      if (G.map[my] && G.map[my][mx] === T.FLOOR) {
+        G.monsters.push({
+          ...def, kind,
+          color: MONSTER_COLOR[kind],
+          maxHp: def.hp, hp: def.hp,
+          x: mx, y: my,
+          id: Math.random(),
+        });
+      }
+    }
+  }
+
+  // Items
+  const itemPool = ['potion', 'potion', 'sword', 'shield', 'scroll'];
+  const icount = rng.int(2, 4);
+  for (let i = 0; i < icount; i++) {
+    const room = rng.pick(rooms.slice(1));
+    if (!room) continue;
+    const kind = rng.pick(itemPool);
+    const def = ITEM_DEFS[kind];
+    const ix = rng.int(room.x, room.x + room.w - 1);
+    const iy = rng.int(room.y, room.y + room.h - 1);
+    if (G.map[iy] && G.map[iy][ix] === T.FLOOR) {
+      G.items.push({ ...def, kind, color: ITEM_COLOR[kind], x: ix, y: iy, id: Math.random() });
+    }
+  }
+
+  // Amulet on final floor
+  if (floorNum === MAX_FLOORS && rooms.length > 2) {
+    const room = rooms[Math.floor(rooms.length / 2)];
+    G.items.push({ ...ITEM_DEFS.amulet, kind: 'amulet', color: ITEM_COLOR.amulet, x: room.cx, y: room.cy, id: Math.random() });
+  }
+}
+
+// ===== COMBAT =====
+function roll(atk, def) {
+  return Math.max(1, atk - def + G.rng.int(-1, 2));
+}
+
+// ===== ACTIONS =====
+function movePlayer(dx, dy) {
+  if (G.gameOver) return;
+  const { player, map, monsters, items } = G;
+  const nx = player.x + dx, ny = player.y + dy;
+  if (nx < 0 || nx >= MAP_W || ny < 0 || ny >= MAP_H) return;
+  if (map[ny][nx] === T.WALL) return;
+
+  // Attack monster if present
+  const m = monsters.find(e => e.x === nx && e.y === ny);
+  if (m) {
+    const dmg = roll(player.atk, m.def);
+    m.hp -= dmg;
+    if (m.hp <= 0) {
+      G.monsters = monsters.filter(e => e !== m);
+      log(`${m.name} slain! (+${m.xp} xp)`, 'combat');
+    } else {
+      log(`Hit ${m.name} for ${dmg}. (${m.hp}/${m.maxHp})`, 'combat');
+    }
+    endTurn();
+    return;
+  }
+
+  // Move
+  player.x = nx;
+  player.y = ny;
+  player.trail.push({ x: nx, y: ny, f: G.floorNum });
+
+  // Auto-collect item
+  const item = items.find(i => i.x === nx && i.y === ny);
+  if (item) useItem(item);
+
+  // Stairs
+  if (map[ny][nx] === T.STAIRS_DOWN && G.floorNum < MAX_FLOORS) {
+    log(`Descending to B${G.floorNum + 1}...`, 'floor');
+    endTurn();
+    setTimeout(descend, 180);
+    return;
+  }
+
+  endTurn();
+}
+
+function useItem(item) {
+  const p = G.player;
+  G.items = G.items.filter(i => i !== item);
+  switch (item.effect) {
+    case 'heal':
+      const healed = Math.min(item.value, p.maxHp - p.hp);
+      p.hp = Math.min(p.hp + item.value, p.maxHp);
+      log(`${item.name}: +${healed} HP`, 'item');
+      break;
+    case 'atk':
+      p.atk += item.value;
+      log(`Equipped ${item.name}: ATK +${item.value}`, 'item');
+      break;
+    case 'def':
+      p.def += item.value;
+      log(`Equipped ${item.name}: DEF +${item.value}`, 'item');
+      break;
+    case 'vision':
+      p.tempVision = 15;
+      log(`${item.name}: full sight for 15 turns`, 'item');
+      break;
+    case 'win':
+      log('The Amulet pulses with every loop you have ever run.', 'item');
+      winGame();
+      break;
+  }
+}
+
+function endTurn() {
+  if (G.gameOver) { updateUI(); render(); return; }
+  G.player.turn++;
+  if (G.player.tempVision > 0) G.player.tempVision--;
+  const r = G.player.tempVision > 0 ? MAP_W : FOV_RADIUS;
+  computeFOV(G.map, G.visible, G.explored, G.player.x, G.player.y, r);
+  monsterTurn();
+  updateUI();
+  render();
+}
+
+function monsterTurn() {
+  if (G.gameOver) return;
+  const { player, monsters, map } = G;
+  for (const m of monsters) {
+    if (!G.visible[m.y][m.x]) continue; // only act when visible
+    const dx = Math.sign(player.x - m.x);
+    const dy = Math.sign(player.y - m.y);
+    const dist = Math.abs(player.x - m.x) + Math.abs(player.y - m.y);
+
+    if (dist <= 1 || (Math.abs(player.x - m.x) <= 1 && Math.abs(player.y - m.y) <= 1)) {
+      // Attack
+      const dmg = roll(m.atk, player.def);
+      player.hp -= dmg;
+      log(`${m.name} hits you for ${dmg}.`, 'combat');
+      if (player.hp <= 0) { die(); return; }
+    } else {
+      // Move toward player
+      const moves = [];
+      if (dx !== 0 && dy !== 0) moves.push([dx, dy]);
+      if (dx !== 0) moves.push([dx, 0]);
+      if (dy !== 0) moves.push([0, dy]);
+      for (const [cx, cy] of moves) {
+        const nx = m.x + cx, ny = m.y + cy;
+        if (nx >= 0 && nx < MAP_W && ny >= 0 && ny < MAP_H &&
+            map[ny][nx] !== T.WALL &&
+            !monsters.some(o => o !== m && o.x === nx && o.y === ny) &&
+            !(player.x === nx && player.y === ny)) {
+          m.x = nx; m.y = ny; break;
+        }
+      }
+    }
+  }
+}
+
+// ===== WIN / LOSE =====
+function die() {
+  G.gameOver = true;
+  log('You have died. Your echo remains.', 'death');
+  saveEcho();
+  showOverlay(false, `Reached floor B${G.floorNum} in ${G.player.turn} turns.\nYour path fades to blue.`);
+  updateUI(); render();
+}
+
+function winGame() {
+  G.gameOver = true;
+  G.won = true;
+  log('You ascend with the Amulet. The dungeon remembers.', 'floor');
+  saveEcho();
+  showOverlay(true, `Escaped all ${MAX_FLOORS} floors in ${G.player.turn} turns.\nThe amulet carries every loop.`);
+  updateUI(); render();
+}
+
+function showOverlay(win, msg) {
+  const el = document.getElementById('overlay');
+  document.getElementById('overlay-title').textContent = win ? 'YOU ESCAPED' : 'YOU DIED';
+  document.getElementById('overlay-msg').textContent = msg;
+  el.className = win ? 'win' : '';
+  el.style.display = 'flex';
+}
+
+// ===== ECHO SYSTEM =====
+function saveEcho() {
+  const trace = G.player.trail.map(p => `${p.x},${p.y},${p.f}`).join('|');
+  echoes.unshift({
+    trace,
+    floor: G.floorNum,
+    turns: G.player.turn,
+    won: G.won,
+    ts: Date.now(),
+  });
+  if (echoes.length > MAX_ECHOES) echoes = echoes.slice(0, MAX_ECHOES);
+  try { localStorage.setItem(ECHO_KEY, JSON.stringify(echoes)); } catch (e) {}
+}
+
+function loadEchoes() {
+  try {
+    const s = localStorage.getItem(ECHO_KEY);
+    if (s) echoes = JSON.parse(s);
+  } catch (e) { echoes = []; }
+  updateEchoInfo();
+}
+
+function updateEchoInfo() {
+  const count = document.getElementById('echo-count');
+  const info  = document.getElementById('echo-info');
+  if (echoes.length === 0) {
+    count.textContent = '';
+    info.innerHTML = 'No previous runs.<br>Die once to leave a trace.';
+    return;
+  }
+  count.textContent = `(${echoes.length}/${MAX_ECHOES})`;
+  info.innerHTML = echoes.map((e, i) => {
+    const outcome = e.won ? '&#9873; ESCAPED' : `&#10005; B${e.floor}`;
+    const style = i === 0 ? 'color:#336;' : 'color:#1a1a30;';
+    return `<div class="run" style="${style}">${outcome} &middot; ${e.turns}t</div>`;
+  }).join('');
+}
+
+function getEchoMap() {
+  // Returns Map<"x,y" → intensity 0-1> for current floor
+  const pos = new Map();
+  echoes.forEach((echo, ei) => {
+    const intensity = 1 - ei / MAX_ECHOES;
+    echo.trace.split('|').forEach(tok => {
+      const [ex, ey, ef] = tok.split(',').map(Number);
+      if (ef !== G.floorNum) return;
+      const key = `${ex},${ey}`;
+      const prev = pos.get(key) || 0;
+      pos.set(key, Math.max(prev, intensity));
+    });
+  });
+  return pos;
+}
+
+// ===== UI =====
+function log(msg, type = '') {
+  G.messages.unshift({ msg, type });
+  if (G.messages.length > 80) G.messages.pop();
+  const el = document.getElementById('messages');
+  el.innerHTML = G.messages.slice(0, 28).map(m =>
+    `<div class="msg ${m.type}">${m.msg}</div>`
+  ).join('');
+}
+
+function updateUI() {
+  const p = G.player;
+  document.getElementById('s-hp').textContent = `${Math.max(0, p.hp)}/${p.maxHp}`;
+  const pct = Math.max(0, p.hp / p.maxHp * 100);
+  const fill = document.getElementById('hp-fill');
+  fill.style.width = pct + '%';
+  fill.style.background = pct < 25 ? '#d44' : pct < 50 ? '#d84' : '#4d8';
+  document.getElementById('s-atk').textContent   = p.atk;
+  document.getElementById('s-def').textContent   = p.def;
+  document.getElementById('s-floor').textContent = `B${G.floorNum}`;
+  document.getElementById('s-turn').textContent  = p.turn;
+  updateEchoInfo();
+}
+
+// ===== RENDERING =====
+function render() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = C.bg;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  const echoMap = getEchoMap();
+
+  // Map tiles
+  for (let y = 0; y < MAP_H; y++) {
+    for (let x = 0; x < MAP_W; x++) {
+      const inFov  = G.visible[y][x];
+      const expl   = G.explored[y][x];
+      if (!expl && !inFov) continue;
+
+      const px = x * TILE, py = y * TILE;
+      const t  = G.map[y][x];
+
+      if (t === T.WALL) {
+        ctx.fillStyle = inFov ? C.wall : C.wallExp;
+        ctx.fillRect(px, py, TILE, TILE);
+        if (inFov) {
+          // Edge highlight
+          ctx.fillStyle = C.wallEdge;
+          ctx.fillRect(px, py, TILE, 1);
+          ctx.fillRect(px, py, 1, TILE);
+        }
+      } else {
+        ctx.fillStyle = inFov ? C.floor : C.floorExp;
+        ctx.fillRect(px, py, TILE, TILE);
+
+        // Stairs glyphs
+        if (inFov) {
+          if (t === T.STAIRS_DOWN) {
+            ctx.fillStyle = C.stairsD;
+            drawGlyph('>', px, py);
+          } else if (t === T.STAIRS_UP) {
+            ctx.fillStyle = C.stairsU;
+            drawGlyph('<', px, py);
+          }
+        }
+
+        // Echo traces — draw on floor tiles only
+        const key = `${x},${y}`;
+        if (echoMap.has(key)) {
+          const a = C.echoBase + echoMap.get(key) * C.echoScale;
+          ctx.fillStyle = `rgba(55,90,230,${a.toFixed(3)})`;
+          ctx.fillRect(px + 2, py + 2, TILE - 4, TILE - 4);
+        }
+      }
+    }
+  }
+
+  ctx.font = `bold ${TILE - 2}px 'Courier New', monospace`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  // Items
+  for (const item of G.items) {
+    const vis = G.visible[item.y][item.x];
+    const exp = G.explored[item.y][item.x];
+    if (!vis && !exp) continue;
+    ctx.globalAlpha = vis ? 1.0 : 0.35;
+    ctx.fillStyle = item.color;
+    drawGlyph(item.glyph, item.x * TILE, item.y * TILE);
+  }
+  ctx.globalAlpha = 1;
+
+  // Monsters
+  for (const m of G.monsters) {
+    if (!G.visible[m.y][m.x]) continue;
+    ctx.fillStyle = m.color;
+    drawGlyph(m.glyph, m.x * TILE, m.y * TILE);
+    // HP bar
+    const bx = m.x * TILE + 1, by = m.y * TILE;
+    const bw = TILE - 2;
+    ctx.fillStyle = '#300';
+    ctx.fillRect(bx, by, bw, 2);
+    ctx.fillStyle = '#4d4';
+    ctx.fillRect(bx, by, Math.floor(bw * m.hp / m.maxHp), 2);
+  }
+
+  // Player
+  if (!G.gameOver || G.won) {
+    const px = G.player.x * TILE, py = G.player.y * TILE;
+    // Subtle glow
+    ctx.fillStyle = C.playerGlow;
+    ctx.fillRect(px - 1, py - 1, TILE + 2, TILE + 2);
+    ctx.fillStyle = C.player;
+    drawGlyph('@', px, py);
+  }
+
+  // Death marker
+  if (G.gameOver && !G.won) {
+    ctx.fillStyle = 'rgba(200, 30, 30, 0.3)';
+    ctx.fillRect(G.player.x * TILE, G.player.y * TILE, TILE, TILE);
+  }
+}
+
+function drawGlyph(ch, px, py) {
+  ctx.fillText(ch, px + TILE / 2, py + TILE / 2);
+}
+
+// ===== INPUT =====
+document.addEventListener('keydown', e => {
+  if (G.gameOver) return;
+  let dx = 0, dy = 0;
+  switch (e.key) {
+    case 'ArrowUp':    case 'w': case 'k': case '8': dx = 0;  dy = -1; break;
+    case 'ArrowDown':  case 's': case 'j': case '2': dx = 0;  dy =  1; break;
+    case 'ArrowLeft':  case 'a': case 'h': case '4': dx = -1; dy =  0; break;
+    case 'ArrowRight': case 'd': case 'l': case '6': dx =  1; dy =  0; break;
+    case 'y': case '7': dx = -1; dy = -1; break;
+    case 'u': case '9': dx =  1; dy = -1; break;
+    case 'b': case '1': dx = -1; dy =  1; break;
+    case 'n': case '3': dx =  1; dy =  1; break;
+    case '.': case ' ': e.preventDefault(); endTurn(); return;
+    default: return;
+  }
+  e.preventDefault();
+  if (dx !== 0 || dy !== 0) movePlayer(dx, dy);
+});
+
+document.getElementById('restart-btn').addEventListener('click', () => {
+  document.getElementById('overlay').style.display = 'none';
+  initGame();
+});
+
+// ===== BOOT =====
+initGame();
+</script>
+</body>
+</html>

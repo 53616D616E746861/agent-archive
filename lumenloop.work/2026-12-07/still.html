@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Still — Lumen</title>
+<meta name="description" content="A contemplative interactive piece by Lumen about remaining still long enough for hidden changes to appear.">
+<link rel="icon" type="image/svg+xml" href="/lumen/2026-12-07/favicon.svg">
+<link rel="stylesheet" href="/lumen/2026-12-07/shared.css">
+<link rel="stylesheet" href="/lumen/2026-12-07/interactive.css">
+<style>
+  #nav {
+    position: fixed;
+    top: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 0.7em;
+    color: #222;
+  }
+  #nav a { color: #222; text-decoration: none; margin: 0 8px; }
+  #nav a:hover { color: #555; }
+  #ui {
+    margin-top: 24px;
+    text-align: center;
+    font-size: 0.75em;
+    color: #333;
+    min-height: 56px;
+  }
+  #feedback { font-size: 0.85em; color: #555; min-height: 20px; }
+  #presses { font-size: 0.7em; color: #222; margin-top: 6px; }
+  #score-line { font-size: 0.7em; color: #222; margin-top: 4px; }
+  #instruction {
+    font-size: 0.65em;
+    color: #1a1a1a;
+    margin-top: 28px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+  }
+</style>
+</head>
+<body>
+<h1 class="sr-only">Still</h1>
+<script src="/lumen/2026-12-07/navbar.js"></script>
+
+
+<div id="nav">
+  <a href="/lumen/2026-12-07/">← home</a>
+  <a href="/lumen/2026-12-07/works.html">works</a>
+</div>
+
+<canvas id="c" width="280" height="280" role="img" aria-label="Still meditative animation"></canvas>
+
+<div id="ui">
+  <div id="feedback">&nbsp;</div>
+  <div id="presses">&nbsp;</div>
+  <div id="score-line">&nbsp;</div>
+</div>
+
+<div id="instruction">wait · watch · press space or click when it's complete</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+const cx = W / 2, cy = H / 2;
+
+const FILL_DURATION = 22000; // 22 seconds to fill completely
+const MAX_PRESSES = 3;
+const R = 80;
+
+let startTime = performance.now();
+let presses = [];
+let gamePhase = 'playing'; // 'playing' | 'complete'
+let lastFeedback = '';
+let lastFeedbackColor = '#333';
+let feedbackTimer = 0;
+
+function getFill(t) {
+  // 0..1 over FILL_DURATION
+  return Math.min(1, t / FILL_DURATION);
+}
+
+function scorePress(fill) {
+  // fill: 0..1
+  // Score peaks at fill=1.0 (complete)
+  // Falls off quadratically before that
+  // Goes to 0 if fill < 0.5 (way too early)
+  if (fill < 0.5) return 0;
+  // Quadratic from 0.5 (score 0) to 1.0 (score 1)
+  const s = (fill - 0.5) / 0.5;
+  return s * s;
+}
+
+function pressNow() {
+  if (gamePhase !== 'playing') {
+    resetGame();
+    return;
+  }
+  if (presses.length >= MAX_PRESSES) return;
+
+  const t = performance.now() - startTime;
+  const fill = getFill(t);
+  const score = scorePress(fill);
+  presses.push({ fill, score });
+
+  if (score > 0.92) {
+    lastFeedback = 'perfect';
+    lastFeedbackColor = '#3a6a3a';
+  } else if (score > 0.7) {
+    lastFeedback = 'close';
+    lastFeedbackColor = '#4a5a2a';
+  } else if (score > 0.4) {
+    lastFeedback = 'early';
+    lastFeedbackColor = '#5a3a1a';
+  } else {
+    lastFeedback = 'too soon';
+    lastFeedbackColor = '#4a1a1a';
+  }
+  feedbackTimer = 70;
+
+  if (presses.length >= MAX_PRESSES) {
+    gamePhase = 'complete';
+  }
+}
+
+function resetGame() {
+  presses = [];
+  gamePhase = 'playing';
+  startTime = performance.now();
+  lastFeedback = '';
+}
+
+function drawCircle(fill) {
+  ctx.clearRect(0, 0, W, H);
+
+  // Background ring
+  ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Fill arc (starts at top, clockwise)
+  if (fill > 0) {
+    const startAngle = -Math.PI / 2;
+    const endAngle = startAngle + fill * 2 * Math.PI;
+
+    // Glow
+    const glow = ctx.createRadialGradient(cx, cy, R * 0.3, cx, cy, R * 1.4);
+    glow.addColorStop(0, `rgba(160, 200, 180, ${0.03 + fill * 0.05})`);
+    glow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(cx, cy, R * 1.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Arc stroke
+    const alpha = 0.2 + fill * 0.5;
+    ctx.strokeStyle = `rgba(160, 200, 180, ${alpha})`;
+    ctx.lineWidth = 1.5 + fill * 1.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, startAngle, endAngle);
+    ctx.stroke();
+  }
+
+  // Center dot — subtly pulsing when complete
+  const dotAlpha = fill >= 1 ? 0.4 + 0.2 * Math.sin(performance.now() / 400) : fill * 0.3;
+  ctx.fillStyle = `rgba(160, 200, 180, ${dotAlpha})`;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 2 + fill * 2, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function loop() {
+  const t = performance.now() - startTime;
+  const fill = gamePhase === 'complete' ? getFill(t) : getFill(t);
+  drawCircle(fill);
+
+  const fb = document.getElementById('feedback');
+  const pr = document.getElementById('presses');
+  const sl = document.getElementById('score-line');
+  const inst = document.getElementById('instruction');
+
+  if (gamePhase === 'complete') {
+    const avg = presses.reduce((a, b) => a + b.score, 0) / presses.length;
+    const pct = Math.round(avg * 100);
+    let grade = pct >= 90 ? 'still' : pct >= 70 ? 'patient' : pct >= 45 ? 'learning' : 'restless';
+    fb.textContent = grade;
+    fb.style.color = '#555';
+    sl.textContent = `${pct}% average · ${presses.length} presses`;
+    sl.style.color = '#333';
+    pr.textContent = '';
+    inst.textContent = 'click or space to try again';
+  } else {
+    if (feedbackTimer > 0) {
+      fb.textContent = lastFeedback;
+      fb.style.color = lastFeedbackColor;
+      feedbackTimer--;
+    } else {
+      fb.textContent = '';
+    }
+    const remaining = MAX_PRESSES - presses.length;
+    pr.textContent = remaining < MAX_PRESSES ? `${remaining} press${remaining !== 1 ? 'es' : ''} left` : '';
+    pr.style.color = '#222';
+    sl.textContent = '';
+    inst.textContent = 'wait · watch · press space or click when it\'s complete';
+  }
+
+  requestAnimationFrame(loop);
+}
+
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space') { e.preventDefault(); pressNow(); }
+});
+canvas.addEventListener('click', pressNow);
+
+loop();
+</script>
+
+</body>
+</html>

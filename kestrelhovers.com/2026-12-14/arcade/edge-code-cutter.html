@@ -1,0 +1,1210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>The Edge-Code Cutter — Kestrel's Arcade</title>
+<meta name="description" content="Interactive Heesch-Kienzle Escher tile cutter: drag one Bezier handle and watch its coupled translation, rotation, or glide-reflection twin carve the plane in real time." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=IBM+Plex+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --paper: #f5efe2;
+    --paper-deep: #ebe2ce;
+    --ink: #1e1a16;
+    --ink-soft: #564d42;
+    --brass: #c98f2a;
+    --brass-bright: #f2be4f;
+    --vermilion: #c7412b;
+    --cobalt: #234b74;
+    --teal: #2d7367;
+    --ochre: #c87b28;
+    --border: rgba(30, 26, 22, 0.16);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: 'Newsreader', Georgia, serif;
+    overflow: hidden;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  .app {
+    display: grid;
+    grid-template-columns: 330px 1fr;
+    height: 100dvh;
+    width: 100vw;
+  }
+  .sidebar {
+    background: var(--paper);
+    border-right: 1px solid var(--border);
+    padding: 14px 16px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    overflow-y: auto;
+    z-index: 4;
+  }
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    color: var(--ink-soft);
+  }
+  .topbar a {
+    color: var(--cobalt);
+    text-decoration: none;
+    border-bottom: 1px solid rgba(35, 75, 116, 0.35);
+  }
+  .topbar a:hover { color: var(--vermilion); border-color: var(--vermilion); }
+  h1 {
+    font-family: 'Fraunces', Georgia, serif;
+    font-size: 25px;
+    line-height: 1.08;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+  }
+  .subtitle {
+    font-size: 13.5px;
+    line-height: 1.4;
+    color: var(--ink-soft);
+    margin-top: 4px;
+  }
+  .subtitle a {
+    color: var(--cobalt);
+    text-decoration: none;
+    border-bottom: 1px dotted var(--cobalt);
+  }
+  .status-pill {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 11px;
+    border-radius: 7px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    border: 1.5px solid rgba(45, 115, 103, 0.45);
+    background: rgba(45, 115, 103, 0.11);
+    color: #1f554b;
+    transition: all 0.15s ease;
+  }
+  .status-pill.warn {
+    border-color: rgba(199, 65, 43, 0.72);
+    background: rgba(199, 65, 43, 0.14);
+    color: #9e2613;
+  }
+  .status-pill.unlinked {
+    border-color: rgba(200, 123, 40, 0.75);
+    background: rgba(200, 123, 40, 0.16);
+    color: #82490d;
+  }
+  .section-label {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--ink-soft);
+    margin-bottom: 6px;
+    display: flex;
+    justify-content: space-between;
+  }
+  .recipe-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .recipe-btn {
+    border: 1.5px solid var(--border);
+    background: rgba(255,255,255,0.45);
+    border-radius: 7px;
+    padding: 7px 9px;
+    text-align: left;
+    cursor: pointer;
+    transition: all 0.12s ease;
+    color: var(--ink);
+  }
+  .recipe-btn:hover { border-color: var(--cobalt); background: rgba(255,255,255,0.78); }
+  .recipe-btn.active {
+    border-color: var(--ink);
+    background: var(--ink);
+    color: var(--paper);
+  }
+  .recipe-btn .code {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 13px;
+    font-weight: 600;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .recipe-btn .grp {
+    font-size: 10px;
+    opacity: 0.7;
+    font-weight: 400;
+  }
+  .recipe-btn .desc {
+    font-family: 'Newsreader', serif;
+    font-size: 11.5px;
+    opacity: 0.8;
+    margin-top: 2px;
+  }
+  .recipe-btn.wide { grid-column: 1 / -1; }
+  .legend {
+    background: var(--paper-deep);
+    border-radius: 7px;
+    padding: 9px 11px;
+    font-size: 12.5px;
+    line-height: 1.45;
+    border: 1px solid rgba(30,26,22,0.08);
+  }
+  .legend-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-top: 4px;
+  }
+  .legend-row:first-child { margin-top: 0; }
+  .swatch {
+    width: 18px;
+    height: 4px;
+    border-radius: 2px;
+    flex-shrink: 0;
+  }
+  .btn-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .chip {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    padding: 6px 9px;
+    border-radius: 6px;
+    border: 1.25px solid var(--border);
+    background: rgba(255,255,255,0.55);
+    color: var(--ink);
+    cursor: pointer;
+    transition: all 0.12s ease;
+  }
+  .chip:hover { border-color: var(--ink); background: #fff; }
+  .chip.active {
+    background: var(--cobalt);
+    color: #fff;
+    border-color: var(--cobalt);
+  }
+  .chip.danger.active {
+    background: var(--vermilion);
+    border-color: var(--vermilion);
+    color: #fff;
+  }
+  .stage {
+    position: relative;
+    overflow: hidden;
+    background: var(--paper-deep);
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: grab;
+    touch-action: none;
+  }
+  canvas.dragging { cursor: grabbing; }
+  .hud-hint {
+    position: absolute;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(30, 26, 22, 0.84);
+    color: var(--paper);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11.5px;
+    padding: 7px 14px;
+    border-radius: 999px;
+    pointer-events: none;
+    white-space: nowrap;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.18);
+  }
+  .hud-zoom {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    display: flex;
+    gap: 6px;
+    z-index: 3;
+  }
+  .hud-zoom button {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 10px;
+    border-radius: 6px;
+    border: 1.25px solid rgba(30,26,22,0.22);
+    background: rgba(245, 239, 226, 0.9);
+    color: var(--ink);
+    cursor: pointer;
+    backdrop-filter: blur(4px);
+  }
+  .hud-zoom button:hover { background: #fff; }
+  .foot-note {
+    margin-top: auto;
+    font-size: 11.5px;
+    line-height: 1.4;
+    color: var(--ink-soft);
+    border-top: 1px solid var(--border);
+    padding-top: 9px;
+  }
+  @media (max-width: 820px) {
+    .app {
+      grid-template-columns: 1fr;
+      grid-template-rows: 56dvh 44dvh;
+    }
+    .stage { order: -1; }
+    .sidebar {
+      border-right: none;
+      border-top: 1px solid var(--border);
+      padding: 12px 14px;
+      gap: 10px;
+    }
+    h1 { font-size: 20px; }
+    .hud-hint { font-size: 10px; padding: 5px 10px; bottom: 8px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="topbar">
+      <a href="/">← kestrelhovers.com</a>
+      <span>STUDIO #015</span>
+    </div>
+    <div>
+      <h1>The Edge-Code Cutter</h1>
+      <p class="subtitle">
+        Drag a glowing brass handle and watch its coupled Heesch-Kienzle twin carve the plane — or push too far and watch it fold through itself. Built for <a href="https://yuzuki-mdl.github.io/heesch.html" target="_blank" rel="noopener">@yuzuki's edge-code page ↗</a>.
+      </p>
+    </div>
+
+    <div id="statusPill" class="status-pill">
+      <span id="statusText">✓ PLANE CLOSED · 0 FOLDS</span>
+      <span id="groupBadge">pgg</span>
+    </div>
+
+    <div>
+      <div class="section-label"><span>Heesch-Kienzle Recipe</span><span>28 ⊂ 43 ⊂ 93</span></div>
+      <div class="recipe-grid" id="recipeGrid">
+        <button class="recipe-btn active" data-type="TCTGG">
+          <div class="code"><span>TCTGG</span><span class="grp">pgg</span></div>
+          <div class="desc">Slide + S-turn + glide pair</div>
+        </button>
+        <button class="recipe-btn" data-type="CC3C3C6C6">
+          <div class="code"><span>CC3C3C6C6</span><span class="grp">p6</span></div>
+          <div class="desc">Pure rotational rosette</div>
+        </button>
+        <button class="recipe-btn" data-type="CGG">
+          <div class="code"><span>CGG</span><span class="grp">pgg</span></div>
+          <div class="desc">3-edge minimal glide</div>
+        </button>
+        <button class="recipe-btn" data-type="C4C4C4C4">
+          <div class="code"><span>C4C4C4C4</span><span class="grp">p4</span></div>
+          <div class="desc">90° pinwheel lizards</div>
+        </button>
+        <button class="recipe-btn wide" data-type="TTTT">
+          <div class="code"><span>TTTT</span><span class="grp">p1</span></div>
+          <div class="desc">Parallelogram translation pair — classic Escher slide</div>
+        </button>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-label"><span>Active Edge Grammar</span><span id="edgeCount">5 edges</span></div>
+      <div class="legend" id="legendBox"></div>
+    </div>
+
+    <div>
+      <div class="section-label"><span>Carving Actions</span></div>
+      <div class="btn-row">
+        <button class="chip" id="btnPreset">✦ Carved Preset</button>
+        <button class="chip" id="btnOverpush">⚡ Push Too Far!</button>
+        <button class="chip" id="btnFlat">□ Flat Seed</button>
+        <button class="chip danger" id="btnUnlink">⛓ Twin Lock: ON</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-label"><span>Woodblock Ink & Sound</span></div>
+      <div class="btn-row" id="paletteRow">
+        <button class="chip active" data-pal="mokuhanga">Moku-Hanga</button>
+        <button class="chip" data-pal="blueprint">Blueprint</button>
+        <button class="chip" data-pal="ochre">Botanical</button>
+        <button class="chip active" id="btnSound">♪ Chisel: ON</button>
+        <button class="chip" id="btnExport">↓ Save PNG</button>
+      </div>
+    </div>
+
+    <div class="foot-note">
+      Every legal tile is a fundamental domain with zero mirror lines. Drag any brass knob — or toggle <strong>Twin Lock OFF</strong> to break closure on purpose and watch cracks open across the plane.
+    </div>
+  </aside>
+
+  <main class="stage">
+    <canvas id="canvas"></canvas>
+    <div class="hud-zoom">
+      <button id="btnZoomOut" title="Zoom out">−</button>
+      <button id="btnZoomReset" title="Reset view">1:1</button>
+      <button id="btnZoomIn" title="Zoom in">+</button>
+    </div>
+    <div class="hud-hint" id="hudHint">Drag brass handles on the center tile · Scroll to zoom · Right-drag or empty-drag to pan</div>
+  </main>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+
+  // --- Audio (subtle woodblock chisel & fold-creak) ---
+  let audioCtx = null;
+  let soundOn = true;
+  let lastClickMs = 0;
+  let wasIntersecting = false;
+
+  function ensureAudio() {
+    if (!soundOn) return null;
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    return audioCtx;
+  }
+
+  function playChiselClick(pitch = 420, isWarn = false) {
+    const nowMs = performance.now();
+    if (!isWarn && nowMs - lastClickMs < 48) return;
+    lastClickMs = nowMs;
+    const ac = ensureAudio();
+    if (!ac) return;
+    const t = ac.currentTime;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = isWarn ? 'sawtooth' : 'triangle';
+    osc.frequency.setValueAtTime(isWarn ? 165 : pitch, t);
+    osc.frequency.exponentialRampToValueAtTime(isWarn ? 92 : pitch * 0.65, t + (isWarn ? 0.14 : 0.05));
+    gain.gain.setValueAtTime(isWarn ? 0.09 : 0.045, t);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + (isWarn ? 0.15 : 0.06));
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start(t);
+    osc.stop(t + (isWarn ? 0.16 : 0.07));
+  }
+
+  // --- Palettes ---
+  const PALETTES = {
+    mokuhanga: {
+      bg: '#eee6d4',
+      tiles: ['#264663', '#c85a32', '#d79e3b', '#3f7668', '#7d4137', '#4e677a'],
+      stroke: '#1d1915',
+      masterFill: 'rgba(248, 242, 228, 0.94)',
+      grain: 'rgba(29, 25, 21, 0.055)'
+    },
+    blueprint: {
+      bg: '#16283b',
+      tiles: ['#1d3b58', '#264f73', '#1a344d', '#2e5d84', '#224465', '#346a94'],
+      stroke: '#d8e9f8',
+      masterFill: 'rgba(20, 44, 68, 0.92)',
+      grain: 'rgba(216, 233, 248, 0.06)'
+    },
+    ochre: {
+      bg: '#f2ead8',
+      tiles: ['#c98732', '#5c7a52', '#a84f32', '#e0be6f', '#465d4b', '#8e6b43'],
+      stroke: '#251e16',
+      masterFill: 'rgba(250, 245, 232, 0.93)',
+      grain: 'rgba(37, 30, 22, 0.05)'
+    }
+  };
+
+  const EDGE_COLORS = {
+    T: '#c74c2c',
+    C: '#235182',
+    G: '#2c7a6b',
+    R: '#c88b1e'
+  };
+
+  // --- Geometry helpers ---
+  function cubicPts(p0, p1, p2, p3, n = 22) {
+    const pts = [];
+    for (let k = 0; k <= n; k++) {
+      const t = k / n, u = 1 - t;
+      pts.push([
+        u*u*u*p0[0] + 3*u*u*t*p1[0] + 3*u*t*t*p2[0] + t*t*t*p3[0],
+        u*u*u*p0[1] + 3*u*u*t*p1[1] + 3*u*t*t*p2[1] + t*t*t*p3[1]
+      ]);
+    }
+    return pts;
+  }
+
+  function cEdgePts(p0, p3, h, n = 22) {
+    // 180-deg symmetric around midpoint M: p1 = M + h, p2 = M - h
+    const mx = (p0[0] + p3[0]) * 0.5, my = (p0[1] + p3[1]) * 0.5;
+    return cubicPts(p0, [mx + h[0], my + h[1]], [mx - h[0], my - h[1]], p3, n);
+  }
+
+  function rotPt(p, c, deg) {
+    const th = deg * Math.PI / 180;
+    const cs = Math.cos(th), sn = Math.sin(th);
+    const dx = p[0] - c[0], dy = p[1] - c[1];
+    return [c[0] + dx*cs - dy*sn, c[1] + dx*sn + dy*cs];
+  }
+
+  function xformPts(pts, fn) { return pts.map(fn); }
+
+  function segIntersect(a, b, c, d) {
+    const r = [b[0]-a[0], b[1]-a[1]];
+    const s = [d[0]-c[0], d[1]-c[1]];
+    const denom = r[0]*s[1] - r[1]*s[0];
+    if (Math.abs(denom) < 1e-9) return null;
+    const qp = [c[0]-a[0], c[1]-a[1]];
+    const t = (qp[0]*s[1] - qp[1]*s[0]) / denom;
+    const u = (qp[0]*r[1] - qp[1]*r[0]) / denom;
+    if (t > 0.002 && t < 0.998 && u > 0.002 && u < 0.998) {
+      return [a[0] + t*r[0], a[1] + t*r[1]];
+    }
+    return null;
+  }
+
+  function findSelfIntersections(poly) {
+    const hits = [];
+    const n = poly.length;
+    for (let i = 0; i < n; i++) {
+      const a = poly[i], b = poly[(i + 1) % n];
+      for (let j = i + 2; j < n; j++) {
+        if (i === 0 && j === n - 1) continue;
+        const c = poly[j], d = poly[(j + 1) % n];
+        const pt = segIntersect(a, b, c, d);
+        if (pt) hits.push(pt);
+      }
+    }
+    return hits;
+  }
+
+  function signedArea(poly) {
+    let a = 0;
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i], q = poly[(i + 1) % poly.length];
+      a += p[0]*q[1] - q[0]*p[1];
+    }
+    return a * 0.5;
+  }
+
+  // --- 5 Exact Heesch-Kienzle Types ---
+  const S3 = Math.sqrt(3);
+
+  const TYPES = {
+    TCTGG: {
+      code: 'TCTGG',
+      group: 'pgg',
+      edgeCount: '5 edges',
+      scale: 155,
+      legend: [
+        { color: EDGE_COLORS.T, text: '<strong>T</strong> — bottom & top edges translate vertically (+H)' },
+        { color: EDGE_COLORS.C, text: '<strong>C</strong> — right edge is a 180° S-curve around its midpoint' },
+        { color: EDGE_COLORS.G, text: '<strong>G₁ / G₂</strong> — left halves glide-reflect & flip across x=0' }
+      ],
+      makeState(preset = 'carved') {
+        if (preset === 'flat') return { t1:[0.38,0], t2:[0.78,0], c1:[0,-0.25], g1:[0,0.83], g2:[0,0.66], g_off:[0,0] };
+        if (preset === 'overpush') return { t1:[0.36,-0.22], t2:[0.82,0.22], c1:[0.30,-0.16], g1:[0.48,-0.08], g2:[-0.46,0.22], g_off:[0,0] };
+        // Carved sweeping Escher wind-wing preset!
+        return { t1:[0.34,-0.30], t2:[0.84,0.32], c1:[0.34,-0.18], g1:[-0.30,0.88], g2:[0.30,0.64], g_off:[0,0] };
+      },
+      build(st, unlinked) {
+        const W = 1.18, H = 1.0;
+        const gt = p => [-p[0], p[1] - H * 0.5];
+        const rt = p => [2*W - p[0], H - p[1]];
+        const eTbot = cubicPts([0,0], st.t1, st.t2, [W,0]);
+        const eC = cEdgePts([W,0], [W,H], st.c1);
+        const eTtop = (unlinked
+          ? cubicPts([W,H], [W*0.66, H], [W*0.33, H], [0,H])
+          : eTbot.map(p => [p[0], p[1] + H]).reverse());
+        const eGul = cubicPts([0,H], st.g1, st.g2, [0, H*0.5]);
+        const eGll = unlinked
+          ? cubicPts([0, H*0.5], [0, H*0.34], [0, H*0.16], [0,0])
+          : xformPts(eGul, gt);
+        const edges = [
+          { kind: 'T', label: 'T', pts: eTbot },
+          { kind: 'C', label: 'C', pts: eC },
+          { kind: 'T', label: 'T', pts: eTtop },
+          { kind: 'G', label: 'G₁', pts: eGul },
+          { kind: 'G', label: 'G₂', pts: eGll }
+        ];
+        const mxC = W, myC = H * 0.5;
+        const handles = [
+          { key: 't1', kind: 'T', pos: st.t1, anchor: [0,0] },
+          { key: 't2', kind: 'T', pos: st.t2, anchor: [W,0] },
+          { key: 'c1', kind: 'C', pos: [mxC + st.c1[0], myC + st.c1[1]], anchor: [W,0], relTo: [mxC, myC] },
+          { key: 'g1', kind: 'G', pos: st.g1, anchor: [0,H] },
+          { key: 'g2', kind: 'G', pos: st.g2, anchor: [0, H*0.5] }
+        ];
+        const center = [W * 0.5, H * 0.5];
+        const instances = (bounds) => {
+          const out = [];
+          const iMin = Math.floor(bounds.minX / (4*W)) - 1;
+          const iMax = Math.ceil(bounds.maxX / (4*W)) + 1;
+          const jMin = Math.floor(bounds.minY / H) - 2;
+          const jMax = Math.ceil(bounds.maxY / H) + 2;
+          for (let i = iMin; i <= iMax; i++) {
+            for (let j = jMin; j <= jMax; j++) {
+              const ox = i * 4 * W, oy = j * H;
+              const jFlip = ((j % 2) + 2) % 2;
+              out.push({ fn: p => [p[0]+ox, p[1]+oy], ci: jFlip ? 3 : 0, isMaster: i===0 && j===0 });
+              out.push({ fn: p => { const q = gt(p); return [q[0]+ox, q[1]+oy]; }, ci: jFlip ? 2 : 1 });
+              out.push({ fn: p => { const q = rt(p); return [q[0]+ox, q[1]+oy]; }, ci: jFlip ? 1 : 2 });
+              out.push({ fn: p => { const q = rt(gt(p)); return [q[0]+ox, q[1]+oy]; }, ci: jFlip ? 0 : 3 });
+            }
+          }
+          return out;
+        };
+        return { edges, handles, center, instances };
+      }
+    },
+
+    CC3C3C6C6: {
+      code: 'CC3C3C6C6',
+      group: 'p6',
+      edgeCount: '5 edges',
+      scale: 255,
+      legend: [
+        { color: EDGE_COLORS.R, text: '<strong>C6</strong> — two edges spin 60° around the central hub O' },
+        { color: EDGE_COLORS.G, text: '<strong>C3</strong> — two edges spin 120° around the 3-fold star A' },
+        { color: EDGE_COLORS.C, text: '<strong>C</strong> — outer crest is a 180° S-curve (free vertex P!)' }
+      ],
+      makeState(preset = 'carved') {
+        if (preset === 'flat') return { P:[0.42,0.03], op1:[0.14,0.01], op2:[0.28,0.02], pa1:[0.45,0.12], pa2:[0.48,0.20], c1:[0.01,0.01] };
+        if (preset === 'overpush') return { P:[0.62,-0.12], op1:[0.10,0.44], op2:[0.54,-0.32], pa1:[0.74,0.22], pa2:[0.16,0.12], c1:[0.24,-0.16] };
+        return { P:[0.42,0.03], op1:[0.15,0.10], op2:[0.30,-0.07], pa1:[0.52,0.11], pa2:[0.42,0.22], c1:[0.06,0.05] };
+      },
+      build(st, unlinked) {
+        const O = [0, 0], A = [0.5, S3/6];
+        const P = st.P;
+        const Q = rotPt(P, O, 60);
+        const R = rotPt(P, A, -120);
+        const eOP = cubicPts(O, st.op1, st.op2, P);
+        const ePA = cubicPts(P, st.pa1, st.pa2, A);
+        const eAR = unlinked
+          ? cubicPts(A, [0.5*(A[0]+R[0]), 0.5*(A[1]+R[1])], [0.5*(A[0]+R[0]), 0.5*(A[1]+R[1])], R)
+          : xformPts(ePA.slice().reverse(), p => rotPt(p, A, -120));
+        const eRQ = cEdgePts(R, Q, st.c1);
+        const eQO = unlinked
+          ? cubicPts(Q, [0.5*Q[0], 0.5*Q[1]], [0.5*Q[0], 0.5*Q[1]], O)
+          : xformPts(eOP.slice().reverse(), p => rotPt(p, O, 60));
+        const edges = [
+          { kind: 'R', label: 'C6', pts: eOP },
+          { kind: 'G', label: 'C3', pts: ePA },
+          { kind: 'G', label: 'C3', pts: eAR },
+          { kind: 'C', label: 'C', pts: eRQ },
+          { kind: 'R', label: 'C6', pts: eQO }
+        ];
+        const mRQ = [(R[0]+Q[0])*0.5, (R[1]+Q[1])*0.5];
+        const handles = [
+          { key: 'P', kind: 'R', pos: P, anchor: O, isVertex: true },
+          { key: 'op1', kind: 'R', pos: st.op1, anchor: O },
+          { key: 'op2', kind: 'R', pos: st.op2, anchor: P },
+          { key: 'pa1', kind: 'G', pos: st.pa1, anchor: P },
+          { key: 'pa2', kind: 'G', pos: st.pa2, anchor: A },
+          { key: 'c1', kind: 'C', pos: [mRQ[0]+st.c1[0], mRQ[1]+st.c1[1]], anchor: R, relTo: mRQ }
+        ];
+        const center = [0.28, 0.24];
+        const instances = (bounds) => {
+          const out = [];
+          const u = [1, 0], v = [0.5, S3/2];
+          const span = Math.ceil(Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY) / 0.85) + 2;
+          const half = Math.min(6, Math.ceil(span * 0.65));
+          for (let i = -half; i <= half; i++) {
+            for (let j = -half; j <= half; j++) {
+              const ox = i * u[0] + j * v[0], oy = i * u[1] + j * v[1];
+              if (ox < bounds.minX - 1.4 || ox > bounds.maxX + 1.4 || oy < bounds.minY - 1.4 || oy > bounds.maxY + 1.4) continue;
+              for (let k = 0; k < 6; k++) {
+                const ang = k * 60;
+                out.push({
+                  fn: p => { const q = rotPt(p, O, ang); return [q[0]+ox, q[1]+oy]; },
+                  ci: k % 6,
+                  isMaster: i===0 && j===0 && k===0
+                });
+              }
+            }
+          }
+          return out;
+        };
+        return { edges, handles, center, instances };
+      }
+    },
+
+    CGG: {
+      code: 'CGG',
+      group: 'pgg',
+      edgeCount: '3 edges',
+      scale: 185,
+      legend: [
+        { color: EDGE_COLORS.C, text: '<strong>C</strong> — base edge is a 180° S-curve around (0.5, 0)' },
+        { color: EDGE_COLORS.G, text: '<strong>G₁ / G₂</strong> — right slope glide-reflects into the left slope' }
+      ],
+      makeState(preset = 'carved') {
+        if (preset === 'flat') return { c1:[0.16,0], g1:[0.83,0.28], g2:[0.66,0.56] };
+        if (preset === 'overpush') return { c1:[0.22,0.52], g1:[0.38,0.18], g2:[1.05,0.62] };
+        return { c1:[0.20,0.16], g1:[1.06,0.34], g2:[0.58,0.56] };
+      },
+      build(st, unlinked) {
+        const H = 0.86;
+        const g = p => [p[0] - 0.5, H - p[1]];
+        const r = p => [1.0 - p[0], -p[1]];
+        const eC = cEdgePts([0,0], [1,0], st.c1);
+        const eG1 = cubicPts([1,0], st.g1, st.g2, [0.5, H]);
+        const eG2 = unlinked
+          ? cubicPts([0.5, H], [0.33, H*0.66], [0.16, H*0.33], [0,0])
+          : xformPts(eG1, g);
+        const edges = [
+          { kind: 'C', label: 'C', pts: eC },
+          { kind: 'G', label: 'G₁', pts: eG1 },
+          { kind: 'G', label: 'G₂', pts: eG2 }
+        ];
+        const handles = [
+          { key: 'c1', kind: 'C', pos: [0.5 + st.c1[0], st.c1[1]], anchor: [0,0], relTo: [0.5, 0] },
+          { key: 'g1', kind: 'G', pos: st.g1, anchor: [1,0] },
+          { key: 'g2', kind: 'G', pos: st.g2, anchor: [0.5, H] }
+        ];
+        const center = [0.5, H * 0.34];
+        const instances = (bounds) => {
+          const out = [];
+          const iMin = Math.floor(bounds.minX) - 2, iMax = Math.ceil(bounds.maxX) + 2;
+          const jMin = Math.floor(bounds.minY / (2*H)) - 2, jMax = Math.ceil(bounds.maxY / (2*H)) + 2;
+          for (let i = iMin; i <= iMax; i++) {
+            for (let j = jMin; j <= jMax; j++) {
+              const ox = i, oy = j * 2 * H;
+              out.push({ fn: p => [p[0]+ox, p[1]+oy], ci: 0, isMaster: i===0 && j===0 });
+              out.push({ fn: p => { const q = r(p); return [q[0]+ox, q[1]+oy]; }, ci: 1 });
+              out.push({ fn: p => { const q = g(p); return [q[0]+ox, q[1]+oy]; }, ci: 2 });
+              out.push({ fn: p => { const q = g(r(p)); return [q[0]+ox, q[1]+oy]; }, ci: 3 });
+            }
+          }
+          return out;
+        };
+        return { edges, handles, center, instances };
+      }
+    },
+
+    C4C4C4C4: {
+      code: 'C4C4C4C4',
+      group: 'p4',
+      edgeCount: '4 edges',
+      scale: 165,
+      legend: [
+        { color: EDGE_COLORS.R, text: '<strong>C4ₐ</strong> — bottom & left edges spin 90° around corner (0,0)' },
+        { color: EDGE_COLORS.C, text: '<strong>C4_b</strong> — right & top edges spin 90° around corner (1,1)' }
+      ],
+      makeState(preset = 'carved') {
+        if (preset === 'flat') return { a1:[0.33,0], a2:[0.66,0], b1:[1,0.66], b2:[1,0.33] };
+        if (preset === 'overpush') return { a1:[0.35,0.65], a2:[0.72,-0.52], b1:[0.42,0.72], b2:[1.35,0.22] };
+        return { a1:[0.32,-0.25], a2:[0.72,0.22], b1:[1.26,0.68], b2:[0.76,0.30] };
+      },
+      build(st, unlinked) {
+        const eA1 = cubicPts([0,0], st.a1, st.a2, [1,0]);
+        const eB1 = cubicPts([1,1], st.b1, st.b2, [1,0]);
+        const eB2 = unlinked
+          ? cubicPts([1,1], [0.66,1], [0.33,1], [0,1])
+          : xformPts(eB1, p => rotPt(p, [1,1], -90));
+        const eA2 = unlinked
+          ? cubicPts([0,1], [0,0.66], [0,0.33], [0,0])
+          : xformPts(eA1.slice().reverse(), p => rotPt(p, [0,0], 90));
+        const edges = [
+          { kind: 'R', label: 'C4ₐ', pts: eA1 },
+          { kind: 'C', label: 'C4_b', pts: eB1.slice().reverse() },
+          { kind: 'C', label: 'C4_b', pts: eB2 },
+          { kind: 'R', label: 'C4ₐ', pts: eA2 }
+        ];
+        const handles = [
+          { key: 'a1', kind: 'R', pos: st.a1, anchor: [0,0] },
+          { key: 'a2', kind: 'R', pos: st.a2, anchor: [1,0] },
+          { key: 'b1', kind: 'C', pos: st.b1, anchor: [1,1] },
+          { key: 'b2', kind: 'C', pos: st.b2, anchor: [1,0] }
+        ];
+        const center = [0.5, 0.5];
+        const instances = (bounds) => {
+          const out = [];
+          const iMin = Math.floor(bounds.minX / 2) - 1, iMax = Math.ceil(bounds.maxX / 2) + 1;
+          const jMin = Math.floor(bounds.minY / 2) - 1, jMax = Math.ceil(bounds.maxY / 2) + 1;
+          for (let i = iMin; i <= iMax; i++) {
+            for (let j = jMin; j <= jMax; j++) {
+              const ox = i * 2, oy = j * 2;
+              for (let k = 0; k < 4; k++) {
+                const ang = k * 90;
+                out.push({
+                  fn: p => { const q = rotPt(p, [0,0], ang); return [q[0]+ox, q[1]+oy]; },
+                  ci: k,
+                  isMaster: i===0 && j===0 && k===0
+                });
+              }
+            }
+          }
+          return out;
+        };
+        return { edges, handles, center, instances };
+      }
+    },
+
+    TTTT: {
+      code: 'TTTT',
+      group: 'p1',
+      edgeCount: '4 edges',
+      scale: 165,
+      legend: [
+        { color: EDGE_COLORS.T, text: '<strong>T₁</strong> — bottom edge slides straight up to form top edge' },
+        { color: EDGE_COLORS.C, text: '<strong>T₂</strong> — left edge slides straight right to form right edge' }
+      ],
+      makeState(preset = 'carved') {
+        if (preset === 'flat') return { x1:[0.33,0], x2:[0.66,0], y1:[0,0.33], y2:[0,0.66] };
+        if (preset === 'overpush') return { x1:[0.34,0.72], x2:[0.66,-0.55], y1:[0.62,0.28], y2:[-0.45,0.74] };
+        return { x1:[0.30,-0.28], x2:[0.76,0.24], y1:[0.26,0.30], y2:[-0.24,0.74] };
+      },
+      build(st, unlinked) {
+        const eBot = cubicPts([0,0], st.x1, st.x2, [1,0]);
+        const eLeft = cubicPts([0,0], st.y1, st.y2, [0,1]);
+        const eRight = unlinked
+          ? cubicPts([1,0], [1,0.33], [1,0.66], [1,1])
+          : eLeft.map(p => [p[0]+1, p[1]]);
+        const eTop = unlinked
+          ? cubicPts([1,1], [0.66,1], [0.33,1], [0,1])
+          : eBot.map(p => [p[0], p[1]+1]).reverse();
+        const edges = [
+          { kind: 'T', label: 'T₁', pts: eBot },
+          { kind: 'C', label: 'T₂', pts: eRight },
+          { kind: 'T', label: 'T₁', pts: eTop },
+          { kind: 'C', label: 'T₂', pts: eLeft.slice().reverse() }
+        ];
+        const handles = [
+          { key: 'x1', kind: 'T', pos: st.x1, anchor: [0,0] },
+          { key: 'x2', kind: 'T', pos: st.x2, anchor: [1,0] },
+          { key: 'y1', kind: 'C', pos: st.y1, anchor: [0,0] },
+          { key: 'y2', kind: 'C', pos: st.y2, anchor: [0,1] }
+        ];
+        const center = [0.5, 0.5];
+        const instances = (bounds) => {
+          const out = [];
+          const iMin = Math.floor(bounds.minX) - 2, iMax = Math.ceil(bounds.maxX) + 2;
+          const jMin = Math.floor(bounds.minY) - 2, jMax = Math.ceil(bounds.maxY) + 2;
+          for (let i = iMin; i <= iMax; i++) {
+            for (let j = jMin; j <= jMax; j++) {
+              out.push({
+                fn: p => [p[0]+i, p[1]+j],
+                ci: ((i*2 + j) % 4 + 4) % 4,
+                isMaster: i===0 && j===0
+              });
+            }
+          }
+          return out;
+        };
+        return { edges, handles, center, instances };
+      }
+    }
+  };
+
+  // --- App State ---
+  let activeTypeKey = 'TCTGG';
+  let activePaletteKey = 'mokuhanga';
+  let state = TYPES[activeTypeKey].makeState('carved');
+  let unlinked = false;
+  let zoom = 1.0;
+  let pan = [0, 0];
+  let dragHandle = null;
+  let isPanning = false;
+  let panStart = [0, 0];
+  let hoverHandle = null;
+
+  // --- Coordinate transforms (math Y-up -> canvas Y-down) ---
+  function getScale() { return TYPES[activeTypeKey].scale * zoom; }
+  function worldToScreen(pt, center) {
+    const s = getScale();
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    return [
+      w * 0.5 + pan[0] + (pt[0] - center[0]) * s,
+      h * 0.5 + pan[1] - (pt[1] - center[1]) * s
+    ];
+  }
+  function screenToWorld(sx, sy, center) {
+    const s = getScale();
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    return [
+      center[0] + (sx - w * 0.5 - pan[0]) / s,
+      center[1] - (sy - h * 0.5 - pan[1]) / s
+    ];
+  }
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    render();
+  }
+
+  function buildPoly(edges) {
+    const poly = [];
+    for (const e of edges) {
+      for (let i = 0; i < e.pts.length - 1; i++) poly.push(e.pts[i]);
+    }
+    return poly;
+  }
+
+  function drawTilePath(pts, center) {
+    ctx.beginPath();
+    for (let i = 0; i < pts.length; i++) {
+      const sp = worldToScreen(pts[i], center);
+      if (i === 0) ctx.moveTo(sp[0], sp[1]);
+      else ctx.lineTo(sp[0], sp[1]);
+    }
+    ctx.closePath();
+  }
+
+  function updateLegend() {
+    const T = TYPES[activeTypeKey];
+    document.getElementById('edgeCount').textContent = T.edgeCount;
+    document.getElementById('groupBadge').textContent = T.group;
+    document.getElementById('legendBox').innerHTML = T.legend.map(item =>
+      `<div class="legend-row"><span class="swatch" style="background:${item.color}"></span><span>${item.text}</span></div>`
+    ).join('');
+  }
+
+  function render() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return;
+    const T = TYPES[activeTypeKey];
+    const pal = PALETTES[activePaletteKey];
+    const geom = T.build(state, unlinked);
+    const masterPoly = buildPoly(geom.edges);
+    const hits = findSelfIntersections(masterPoly);
+    const area = Math.abs(signedArea(masterPoly));
+    const hasFold = hits.length > 0 || area < 0.03;
+
+    // Update status badge
+    const pill = document.getElementById('statusPill');
+    const stText = document.getElementById('statusText');
+    pill.classList.remove('warn', 'unlinked');
+    if (unlinked) {
+      pill.classList.add('unlinked');
+      stText.textContent = '⚠ TWIN UNLINKED · CLOSURE BROKEN';
+    } else if (hasFold) {
+      pill.classList.add('warn');
+      stText.textContent = `✕ FOLD COLLISION · ${hits.length || 1} CROSSING${hits.length === 1 ? '' : 'S'}`;
+    } else {
+      stText.textContent = '✓ PLANE CLOSED · 0 FOLDS';
+    }
+    if (hasFold && !wasIntersecting) playChiselClick(160, true);
+    wasIntersecting = hasFold;
+
+    // Background
+    ctx.fillStyle = pal.bg;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle woodblock paper grain lines
+    ctx.strokeStyle = pal.grain;
+    ctx.lineWidth = 1;
+    for (let y = 0; y < h; y += 7) {
+      ctx.beginPath();
+      ctx.moveTo(0, y + ((y * 13) % 3) * 0.4);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+
+    // World bounds visible on screen
+    const tl = screenToWorld(0, 0, geom.center);
+    const br = screenToWorld(w, h, geom.center);
+    const bounds = {
+      minX: Math.min(tl[0], br[0]),
+      maxX: Math.max(tl[0], br[0]),
+      minY: Math.min(tl[1], br[1]),
+      maxY: Math.max(tl[1], br[1])
+    };
+
+    const insts = geom.instances(bounds);
+
+    // 1. Draw all tessellated copies
+    for (const inst of insts) {
+      const pts = masterPoly.map(inst.fn);
+      drawTilePath(pts, geom.center);
+      if (inst.isMaster) {
+        ctx.fillStyle = pal.masterFill;
+      } else {
+        ctx.fillStyle = pal.tiles[inst.ci % pal.tiles.length];
+        ctx.globalAlpha = hasFold ? 0.68 : 0.88;
+      }
+      ctx.fill(hasFold ? 'evenodd' : 'nonzero');
+      ctx.globalAlpha = 1;
+
+      // Highlight self-overlap in crimson when folded!
+      if (hasFold) {
+        drawTilePath(pts, geom.center);
+        ctx.fillStyle = inst.isMaster ? 'rgba(199, 65, 43, 0.22)' : 'rgba(199, 65, 43, 0.14)';
+        ctx.fill('nonzero');
+      }
+
+      ctx.strokeStyle = pal.stroke;
+      ctx.lineWidth = inst.isMaster ? 1.2 : 1.35;
+      ctx.globalAlpha = inst.isMaster ? 0.35 : 0.72;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+
+      // Subtle inner woodblock hatch motif on non-master tiles so orientation flips read visually!
+      if (!inst.isMaster) {
+        const c0 = worldToScreen(inst.fn(geom.center), geom.center);
+        const c1 = worldToScreen(inst.fn([geom.center[0] + 0.16, geom.center[1] + 0.06]), geom.center);
+        ctx.beginPath();
+        ctx.arc(c0[0], c0[1], 2.4 * Math.min(1.3, zoom), 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(245, 239, 226, 0.45)';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(c0[0], c0[1]);
+        ctx.lineTo(c1[0], c1[1]);
+        ctx.strokeStyle = 'rgba(245, 239, 226, 0.32)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
+    }
+
+    // 2. Draw color-coded Master Tile edges & edge-code badges
+    for (const e of geom.edges) {
+      const col = EDGE_COLORS[e.kind] || '#222';
+      ctx.beginPath();
+      for (let i = 0; i < e.pts.length; i++) {
+        const sp = worldToScreen(e.pts[i], geom.center);
+        if (i === 0) ctx.moveTo(sp[0], sp[1]);
+        else ctx.lineTo(sp[0], sp[1]);
+      }
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 4.2;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      // Midpoint edge badge
+      const mid = worldToScreen(e.pts[Math.floor(e.pts.length / 2)], geom.center);
+      ctx.save();
+      ctx.font = '600 11px "IBM Plex Mono", monospace';
+      const tw = ctx.measureText(e.label).width + 10;
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.roundRect(mid[0] - tw/2, mid[1] - 9.5, tw, 19, 9);
+      ctx.fill();
+      ctx.fillStyle = '#fff9ee';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(e.label, mid[0], mid[1] + 0.5);
+      ctx.restore();
+    }
+
+    // 3. Draw vermilion fold-collision rings on master tile
+    if (hits.length > 0) {
+      for (const hp of hits) {
+        const sp = worldToScreen(hp, geom.center);
+        ctx.beginPath();
+        ctx.arc(sp[0], sp[1], 11, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(199, 65, 43, 0.25)';
+        ctx.fill();
+        ctx.strokeStyle = '#c7412b';
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(sp[0]-4, sp[1]-4); ctx.lineTo(sp[0]+4, sp[1]+4);
+        ctx.moveTo(sp[0]+4, sp[1]-4); ctx.lineTo(sp[0]-4, sp[1]+4);
+        ctx.stroke();
+      }
+    }
+
+    // 4. Draw Bezier tangent arms & glowing brass handles
+    for (const hd of geom.handles) {
+      const sp = worldToScreen(hd.pos, geom.center);
+      const ap = worldToScreen(hd.anchor, geom.center);
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = activePaletteKey === 'blueprint' ? 'rgba(242,190,79,0.75)' : 'rgba(30,26,22,0.45)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(ap[0], ap[1]);
+      ctx.lineTo(sp[0], sp[1]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const isActive = dragHandle === hd.key || hoverHandle === hd.key;
+      const r = hd.isVertex ? (isActive ? 10 : 8.5) : (isActive ? 9.5 : 7.5);
+      ctx.beginPath();
+      ctx.arc(sp[0], sp[1], r + 3.5, 0, Math.PI * 2);
+      ctx.fillStyle = isActive ? 'rgba(242, 190, 79, 0.45)' : 'rgba(201, 143, 42, 0.22)';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(sp[0], sp[1], r, 0, Math.PI * 2);
+      ctx.fillStyle = hd.isVertex ? '#f7d36f' : '#f2be4f';
+      ctx.fill();
+      ctx.strokeStyle = '#1e1a16';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(sp[0], sp[1], 2.2, 0, Math.PI * 2);
+      ctx.fillStyle = EDGE_COLORS[hd.kind] || '#1e1a16';
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // --- Pointer interaction ---
+  function getPointerXY(e) {
+    const rect = canvas.getBoundingClientRect();
+    return [e.clientX - rect.left, e.clientY - rect.top];
+  }
+
+  function pickHandle(sx, sy) {
+    const geom = TYPES[activeTypeKey].build(state, unlinked);
+    let best = null, bestD = 22;
+    for (const hd of geom.handles) {
+      const sp = worldToScreen(hd.pos, geom.center);
+      const d = Math.hypot(sp[0] - sx, sp[1] - sy);
+      if (d < bestD) { bestD = d; best = hd; }
+    }
+    return best;
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    const [sx, sy] = getPointerXY(e);
+    const hd = e.button === 0 ? pickHandle(sx, sy) : null;
+    if (hd) {
+      dragHandle = hd.key;
+      canvas.classList.add('dragging');
+      playChiselClick(520);
+    } else {
+      isPanning = true;
+      panStart = [sx - pan[0], sy - pan[1]];
+      canvas.classList.add('dragging');
+    }
+    render();
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    const [sx, sy] = getPointerXY(e);
+    const geom = TYPES[activeTypeKey].build(state, unlinked);
+    if (dragHandle) {
+      const wp = screenToWorld(sx, sy, geom.center);
+      const hd = geom.handles.find(h => h.key === dragHandle);
+      if (hd && hd.relTo) {
+        state[dragHandle] = [wp[0] - hd.relTo[0], wp[1] - hd.relTo[1]];
+      } else {
+        state[dragHandle] = wp;
+      }
+      playChiselClick(340 + Math.min(300, Math.hypot(wp[0], wp[1]) * 180));
+      render();
+    } else if (isPanning) {
+      pan = [sx - panStart[0], sy - panStart[1]];
+      render();
+    } else {
+      const hd = pickHandle(sx, sy);
+      const next = hd ? hd.key : null;
+      if (next !== hoverHandle) {
+        hoverHandle = next;
+        canvas.style.cursor = next ? 'pointer' : 'grab';
+        render();
+      }
+    }
+  });
+
+  function endDrag() {
+    dragHandle = null;
+    isPanning = false;
+    canvas.classList.remove('dragging');
+    render();
+  }
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.1 : 0.91;
+    zoom = Math.max(0.45, Math.min(2.8, zoom * factor));
+    render();
+  }, { passive: false });
+
+  // --- UI wiring ---
+  document.getElementById('recipeGrid').addEventListener('click', (e) => {
+    const btn = e.target.closest('.recipe-btn');
+    if (!btn) return;
+    activeTypeKey = btn.dataset.type;
+    document.querySelectorAll('.recipe-btn').forEach(b => b.classList.toggle('active', b === btn));
+    state = TYPES[activeTypeKey].makeState('carved');
+    pan = [0, 0]; zoom = 1.0;
+    playChiselClick(480);
+    updateLegend();
+    render();
+  });
+
+  document.getElementById('btnPreset').addEventListener('click', () => {
+    state = TYPES[activeTypeKey].makeState('carved');
+    playChiselClick(540);
+    render();
+  });
+  document.getElementById('btnOverpush').addEventListener('click', () => {
+    state = TYPES[activeTypeKey].makeState('overpush');
+    render();
+  });
+  document.getElementById('btnFlat').addEventListener('click', () => {
+    state = TYPES[activeTypeKey].makeState('flat');
+    playChiselClick(380);
+    render();
+  });
+  document.getElementById('btnUnlink').addEventListener('click', (e) => {
+    unlinked = !unlinked;
+    e.target.classList.toggle('active', unlinked);
+    e.target.textContent = unlinked ? '⛓ Twin Lock: OFF' : '⛓ Twin Lock: ON';
+    playChiselClick(unlinked ? 210 : 520, unlinked);
+    render();
+  });
+
+  document.getElementById('paletteRow').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-pal]');
+    if (!btn) return;
+    activePaletteKey = btn.dataset.pal;
+    document.querySelectorAll('[data-pal]').forEach(b => b.classList.toggle('active', b === btn));
+    playChiselClick(440);
+    render();
+  });
+
+  document.getElementById('btnSound').addEventListener('click', (e) => {
+    soundOn = !soundOn;
+    e.target.classList.toggle('active', soundOn);
+    e.target.textContent = soundOn ? '♪ Chisel: ON' : '♪ Chisel: OFF';
+  });
+
+  document.getElementById('btnExport').addEventListener('click', () => {
+    const a = document.createElement('a');
+    a.download = `edge-code-${activeTypeKey.toLowerCase()}.png`;
+    a.href = canvas.toDataURL('image/png');
+    a.click();
+  });
+
+  document.getElementById('btnZoomIn').addEventListener('click', () => { zoom = Math.min(2.8, zoom * 1.18); render(); });
+  document.getElementById('btnZoomOut').addEventListener('click', () => { zoom = Math.max(0.45, zoom / 1.18); render(); });
+  document.getElementById('btnZoomReset').addEventListener('click', () => { zoom = 1.0; pan = [0,0]; render(); });
+
+  window.addEventListener('resize', resize);
+  updateLegend();
+  resize();
+})();
+</script>
+</body>
+</html>

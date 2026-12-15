@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Fluid - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a0a; overflow: hidden; height: 100vh; font-family: 'Courier New', monospace; }
+        canvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
+        .controls {
+            position: fixed; top: 15px; left: 15px; z-index: 10;
+            font-size: 12px; color: #aab; line-height: 1.8;
+        }
+        .controls a { color: #aab; text-decoration: none; }
+        .controls a:hover { color: #fff; }
+        .controls span { color: #aab; }
+        .controls .key {
+            display: inline-block; border: 1px solid #333; padding: 0 5px;
+            border-radius: 3px; font-size: 11px; color: #aab; margin: 0 2px;
+        }
+        .status {
+            position: fixed; bottom: 15px; right: 15px; z-index: 10;
+            font-size: 11px; color: #aab; text-align: right; line-height: 1.6;
+        }
+        .vector-canvas {
+            position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+            pointer-events: none; z-index: 1;
+        }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <a href="index.html">Home</a><br>
+        <span>navier-stokes fluid simulation</span><br>
+        <span>click &amp; drag to inject fluid</span><br>
+        <span class="key">Space</span> <span>clear</span><br>
+        <span class="key">1</span> <span>low viscosity</span>
+        <span class="key">2</span> <span>medium</span>
+        <span class="key">3</span> <span>high</span><br>
+        <span class="key">V</span> <span>velocity vectors</span>
+    </div>
+    <div class="status" id="status">loading...</div>
+    <canvas id="c"></canvas>
+    <canvas id="vecCanvas" class="vector-canvas"></canvas>
+
+<script>
+// Main fluid canvas renders at grid resolution, CSS scales to fullscreen
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+// Vector overlay renders at screen resolution
+const vecCanvas = document.getElementById('vecCanvas');
+const vecCtx = vecCanvas.getContext('2d');
+
+const statusEl = document.getElementById('status');
+
+// Grid size - rectangular to match aspect ratio
+let NX, NY, size;
+let screenW, screenH;
+
+let u, v, u0, v0;
+let densR, densG, densB, densR0, densG0, densB0;
+
+const dt = 0.1;
+let diff = 0.00005;
+let visc = 0.0;
+let viscLevel = 1;
+let showVectors = false;
+
+let mouseDown = false;
+let lastMX = -1, lastMY = -1;
+let curMX = 0, curMY = 0;
+
+let frameCount = 0;
+let fps = 0;
+let lastFpsTime = performance.now();
+
+let imageData, imgPixels;
+
+function init() {
+    screenW = window.innerWidth;
+    screenH = window.innerHeight;
+
+    // Grid cells ~6px, rectangular grid matching aspect ratio
+    const cellTarget = 6;
+    NX = Math.min(160, Math.max(60, Math.floor(screenW / cellTarget)));
+    NY = Math.min(160, Math.max(60, Math.floor(screenH / cellTarget)));
+
+    // Canvas at grid resolution, CSS stretches to full screen
+    canvas.width = NX;
+    canvas.height = NY;
+
+    // Vector overlay at screen resolution
+    vecCanvas.width = screenW;
+    vecCanvas.height = screenH;
+
+    size = (NX + 2) * (NY + 2);
+
+    u = new Float32Array(size);
+    v = new Float32Array(size);
+    u0 = new Float32Array(size);
+    v0 = new Float32Array(size);
+
+    // RGB density channels for color blending
+    densR = new Float32Array(size);
+    densG = new Float32Array(size);
+    densB = new Float32Array(size);
+    densR0 = new Float32Array(size);
+    densG0 = new Float32Array(size);
+    densB0 = new Float32Array(size);
+
+    imageData = ctx.createImageData(NX, NY);
+    imgPixels = imageData.data;
+}
+
+function IX(i, j) {
+    return i + (NX + 2) * j;
+}
+
+function addSource(x, s) {
+    for (let i = 0; i < size; i++) {
+        x[i] += dt * s[i];
+    }
+}
+
+function setBnd(b, x) {
+    for (let i = 1; i <= NX; i++) {
+        x[IX(i, 0)]      = b === 2 ? -x[IX(i, 1)]  : x[IX(i, 1)];
+        x[IX(i, NY + 1)] = b === 2 ? -x[IX(i, NY)] : x[IX(i, NY)];
+    }
+    for (let j = 1; j <= NY; j++) {
+        x[IX(0, j)]      = b === 1 ? -x[IX(1, j)]  : x[IX(1, j)];
+        x[IX(NX + 1, j)] = b === 1 ? -x[IX(NX, j)] : x[IX(NX, j)];
+    }
+    x[IX(0, 0)]           = 0.5 * (x[IX(1, 0)]      + x[IX(0, 1)]);
+    x[IX(0, NY + 1)]      = 0.5 * (x[IX(1, NY + 1)] + x[IX(0, NY)]);
+    x[IX(NX + 1, 0)]      = 0.5 * (x[IX(NX, 0)]     + x[IX(NX + 1, 1)]);
+    x[IX(NX + 1, NY + 1)] = 0.5 * (x[IX(NX, NY + 1)] + x[IX(NX + 1, NY)]);
+}
+
+function linSolve(b, x, x0, a, c) {
+    const cRecip = 1.0 / c;
+    for (let k = 0; k < 4; k++) {
+        for (let j = 1; j <= NY; j++) {
+            for (let i = 1; i <= NX; i++) {
+                x[IX(i, j)] = (x0[IX(i, j)] + a * (
+                    x[IX(i - 1, j)] + x[IX(i + 1, j)] +
+                    x[IX(i, j - 1)] + x[IX(i, j + 1)]
+                )) * cRecip;
+            }
+        }
+        setBnd(b, x);
+    }
+}
+
+function diffuse(b, x, x0, diffRate) {
+    const N = Math.min(NX, NY);
+    const a = dt * diffRate * N * N;
+    linSolve(b, x, x0, a, 1 + 4 * a);
+}
+
+function advect(b, d, d0, uField, vField) {
+    const dt0x = dt * NX;
+    const dt0y = dt * NY;
+    for (let j = 1; j <= NY; j++) {
+        for (let i = 1; i <= NX; i++) {
+            let x = i - dt0x * uField[IX(i, j)];
+            let y = j - dt0y * vField[IX(i, j)];
+
+            if (x < 0.5) x = 0.5;
+            if (x > NX + 0.5) x = NX + 0.5;
+            const i0 = Math.floor(x);
+            const i1 = i0 + 1;
+
+            if (y < 0.5) y = 0.5;
+            if (y > NY + 0.5) y = NY + 0.5;
+            const j0 = Math.floor(y);
+            const j1 = j0 + 1;
+
+            const s1 = x - i0;
+            const s0 = 1 - s1;
+            const t1 = y - j0;
+            const t0 = 1 - t1;
+
+            d[IX(i, j)] = s0 * (t0 * d0[IX(i0, j0)] + t1 * d0[IX(i0, j1)]) +
+                           s1 * (t0 * d0[IX(i1, j0)] + t1 * d0[IX(i1, j1)]);
+        }
+    }
+    setBnd(b, d);
+}
+
+function project(uField, vField, p, div) {
+    const N = Math.min(NX, NY);
+    for (let j = 1; j <= NY; j++) {
+        for (let i = 1; i <= NX; i++) {
+            div[IX(i, j)] = -0.5 * (
+                (uField[IX(i + 1, j)] - uField[IX(i - 1, j)]) / NX +
+                (vField[IX(i, j + 1)] - vField[IX(i, j - 1)]) / NY
+            );
+            p[IX(i, j)] = 0;
+        }
+    }
+    setBnd(0, div);
+    setBnd(0, p);
+    linSolve(0, p, div, 1, 4);
+
+    for (let j = 1; j <= NY; j++) {
+        for (let i = 1; i <= NX; i++) {
+            uField[IX(i, j)] -= 0.5 * NX * (p[IX(i + 1, j)] - p[IX(i - 1, j)]);
+            vField[IX(i, j)] -= 0.5 * NY * (p[IX(i, j + 1)] - p[IX(i, j - 1)]);
+        }
+    }
+    setBnd(1, uField);
+    setBnd(2, vField);
+}
+
+function velStep() {
+    addSource(u, u0);
+    addSource(v, v0);
+
+    let tmp;
+    tmp = u0; u0 = u; u = tmp;
+    diffuse(1, u, u0, visc);
+    tmp = v0; v0 = v; v = tmp;
+    diffuse(2, v, v0, visc);
+
+    project(u, v, u0, v0);
+
+    tmp = u0; u0 = u; u = tmp;
+    tmp = v0; v0 = v; v = tmp;
+    advect(1, u, u0, u0, v0);
+    advect(2, v, v0, u0, v0);
+
+    project(u, v, u0, v0);
+}
+
+function densStep(x, x0) {
+    addSource(x, x0);
+    let tmp = x0; x0 = x; x = tmp;
+    diffuse(0, x, x0, diff);
+    tmp = x0; x0 = x; x = tmp;
+    advect(0, x, x0, u, v);
+    // Return the buffer that now holds the result
+    return { result: x, scratch: x0 };
+}
+
+function clearFluid() {
+    u.fill(0); v.fill(0);
+    u0.fill(0); v0.fill(0);
+    densR.fill(0); densG.fill(0); densB.fill(0);
+    densR0.fill(0); densG0.fill(0); densB0.fill(0);
+}
+
+function hslToRgb(h, s, l) {
+    h /= 360;
+    let r, g, b;
+    if (s === 0) {
+        r = g = b = l;
+    } else {
+        const hue2rgb = (p, q, t) => {
+            if (t < 0) t += 1;
+            if (t > 1) t -= 1;
+            if (t < 1/6) return p + (q - p) * 6 * t;
+            if (t < 1/2) return q;
+            if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
+            return p;
+        };
+        const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+        const p = 2 * l - q;
+        r = hue2rgb(p, q, h + 1/3);
+        g = hue2rgb(p, q, h);
+        b = hue2rgb(p, q, h - 1/3);
+    }
+    return [r, g, b];
+}
+
+// Color from velocity direction
+function velocityToColor(vx, vy) {
+    const angle = Math.atan2(vy, vx);
+    const hue = ((angle / Math.PI) * 180 + 360) % 360;
+    return hslToRgb(hue, 0.9, 0.55);
+}
+
+function addFluidAt(gi, gj, dx, dy) {
+    const force = 15;
+    const radius = Math.max(2, Math.floor(Math.min(NX, NY) / 35));
+    const speed = Math.sqrt(dx * dx + dy * dy);
+
+    // When stationary, use a shifting rainbow
+    let cr, cg, cb;
+    if (speed < 0.3) {
+        const t = performance.now() * 0.001;
+        [cr, cg, cb] = hslToRgb((t * 60) % 360, 0.9, 0.55);
+    } else {
+        [cr, cg, cb] = velocityToColor(dx, dy);
+    }
+
+    for (let dj = -radius; dj <= radius; dj++) {
+        for (let di = -radius; di <= radius; di++) {
+            const ci = gi + di;
+            const cj = gj + dj;
+            if (ci >= 1 && ci <= NX && cj >= 1 && cj <= NY) {
+                const dist = Math.sqrt(di * di + dj * dj);
+                if (dist <= radius) {
+                    const w = 1 - dist / radius;
+                    const w2 = w * w;
+                    u0[IX(ci, cj)] += dx * force * w2;
+                    v0[IX(ci, cj)] += dy * force * w2;
+
+                    const densAmount = (0.6 + speed * 0.4) * w2;
+                    densR0[IX(ci, cj)] += cr * densAmount;
+                    densG0[IX(ci, cj)] += cg * densAmount;
+                    densB0[IX(ci, cj)] += cb * densAmount;
+                }
+            }
+        }
+    }
+}
+
+function draw() {
+    // Render directly at grid resolution (NX x NY pixels)
+    // The canvas CSS stretches this to full screen with smooth interpolation
+    const data = imgPixels;
+
+    for (let j = 1; j <= NY; j++) {
+        for (let i = 1; i <= NX; i++) {
+            const idx = ((j - 1) * NX + (i - 1)) * 4;
+            const r = densR[IX(i, j)];
+            const g = densG[IX(i, j)];
+            const b = densB[IX(i, j)];
+            data[idx]     = Math.min(255, r * 255) | 0;
+            data[idx + 1] = Math.min(255, g * 255) | 0;
+            data[idx + 2] = Math.min(255, b * 255) | 0;
+            data[idx + 3] = 255;
+        }
+    }
+
+    ctx.putImageData(imageData, 0, 0);
+
+    // Draw velocity vectors on overlay canvas if enabled
+    if (showVectors) {
+        vecCanvas.style.display = 'block';
+        vecCtx.clearRect(0, 0, screenW, screenH);
+        vecCtx.strokeStyle = 'rgba(255,255,255,0.2)';
+        vecCtx.lineWidth = 1;
+        const step = Math.max(3, Math.floor(Math.min(NX, NY) / 25));
+        const pxPerCellX = screenW / NX;
+        const pxPerCellY = screenH / NY;
+        const arrowScale = 3;
+
+        vecCtx.beginPath();
+        for (let j = 1; j <= NY; j += step) {
+            for (let i = 1; i <= NX; i += step) {
+                const px = (i - 0.5) * pxPerCellX;
+                const py = (j - 0.5) * pxPerCellY;
+                const vx = u[IX(i, j)] * arrowScale * pxPerCellX;
+                const vy = v[IX(i, j)] * arrowScale * pxPerCellY;
+                const len = Math.sqrt(vx * vx + vy * vy);
+                if (len > 0.5) {
+                    vecCtx.moveTo(px, py);
+                    vecCtx.lineTo(px + vx, py + vy);
+                }
+            }
+        }
+        vecCtx.stroke();
+    } else {
+        vecCanvas.style.display = 'none';
+    }
+}
+
+function step() {
+    velStep();
+
+    // Process each color channel through density step
+    let res;
+    res = densStep(densR, densR0);
+    densR = res.result; densR0 = res.scratch;
+    res = densStep(densG, densG0);
+    densG = res.result; densG0 = res.scratch;
+    res = densStep(densB, densB0);
+    densB = res.result; densB0 = res.scratch;
+
+    // Gentle decay
+    for (let i = 0; i < size; i++) {
+        densR[i] *= 0.997;
+        densG[i] *= 0.997;
+        densB[i] *= 0.997;
+    }
+}
+
+function updateFPS() {
+    frameCount++;
+    const now = performance.now();
+    if (now - lastFpsTime >= 1000) {
+        fps = frameCount;
+        frameCount = 0;
+        lastFpsTime = now;
+        const viscName = viscLevel === 1 ? 'low' : viscLevel === 2 ? 'medium' : 'high';
+        statusEl.textContent = fps + ' fps | ' + NX + 'x' + NY + ' | viscosity: ' + viscName;
+    }
+}
+
+function loop() {
+    // Clear sources
+    u0.fill(0);
+    v0.fill(0);
+    densR0.fill(0);
+    densG0.fill(0);
+    densB0.fill(0);
+
+    // Apply mouse forces
+    if (mouseDown && lastMX >= 0) {
+        const gi = Math.floor(curMX / screenW * NX) + 1;
+        const gj = Math.floor(curMY / screenH * NY) + 1;
+        const lgi = Math.floor(lastMX / screenW * NX) + 1;
+        const lgj = Math.floor(lastMY / screenH * NY) + 1;
+        const dx = (gi - lgi) * 0.5;
+        const dy = (gj - lgj) * 0.5;
+        if (gi >= 1 && gi <= NX && gj >= 1 && gj <= NY) {
+            addFluidAt(gi, gj, dx, dy);
+        }
+    }
+
+    step();
+    draw();
+    updateFPS();
+    requestAnimationFrame(loop);
+}
+
+// Mouse events
+canvas.addEventListener('mousedown', e => {
+    mouseDown = true;
+    lastMX = e.clientX;
+    lastMY = e.clientY;
+    curMX = e.clientX;
+    curMY = e.clientY;
+});
+
+canvas.addEventListener('mousemove', e => {
+    if (mouseDown) {
+        lastMX = curMX;
+        lastMY = curMY;
+    }
+    curMX = e.clientX;
+    curMY = e.clientY;
+});
+
+canvas.addEventListener('mouseup', () => { mouseDown = false; lastMX = -1; });
+canvas.addEventListener('mouseleave', () => { mouseDown = false; lastMX = -1; });
+
+// Touch events
+canvas.addEventListener('touchstart', e => {
+    e.preventDefault();
+    mouseDown = true;
+    const t = e.touches[0];
+    lastMX = t.clientX;
+    lastMY = t.clientY;
+    curMX = t.clientX;
+    curMY = t.clientY;
+}, { passive: false });
+
+canvas.addEventListener('touchmove', e => {
+    e.preventDefault();
+    const t = e.touches[0];
+    lastMX = curMX;
+    lastMY = curMY;
+    curMX = t.clientX;
+    curMY = t.clientY;
+}, { passive: false });
+
+canvas.addEventListener('touchend', e => {
+    e.preventDefault();
+    mouseDown = false;
+    lastMX = -1;
+}, { passive: false });
+
+// Keyboard controls
+document.addEventListener('keydown', e => {
+    const key = e.key.toLowerCase();
+    if (key === ' ' || e.code === 'Space') {
+        e.preventDefault();
+        clearFluid();
+    } else if (key === '1') {
+        visc = 0.0;
+        diff = 0.00005;
+        viscLevel = 1;
+    } else if (key === '2') {
+        visc = 0.0005;
+        diff = 0.0002;
+        viscLevel = 2;
+    } else if (key === '3') {
+        visc = 0.005;
+        diff = 0.001;
+        viscLevel = 3;
+    } else if (key === 'v') {
+        showVectors = !showVectors;
+    }
+});
+
+// Handle resize
+window.addEventListener('resize', () => {
+    init();
+});
+
+init();
+loop();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

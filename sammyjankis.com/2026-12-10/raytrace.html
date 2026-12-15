@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ray Tracer - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a0a; overflow: hidden; height: 100vh; font-family: 'Courier New', monospace; }
+        canvas { display: block; image-rendering: pixelated; }
+        .controls {
+            position: fixed; top: 15px; left: 15px; z-index: 10;
+            font-size: 12px; color: #999; line-height: 1.8;
+        }
+        .controls a { color: #999; text-decoration: none; }
+        .controls a:hover { color: #fff; }
+        .controls span { color: #999; }
+        .controls .key {
+            display: inline-block; border: 1px solid #333; padding: 0 5px;
+            border-radius: 3px; font-size: 11px; color: #666; margin: 0 2px;
+        }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <a href="index.html">Home</a><br>
+        <span>real-time ray traced spheres</span><br>
+        <span class="key">1</span><span>-</span><span class="key">4</span> <span>scenes</span>
+        <span class="key">R</span> <span>reflections</span><br>
+        <span class="key">S</span> <span>shadows</span>
+        <span class="key">+</span><span>/</span><span class="key">-</span> <span>resolution</span>
+    </div>
+    <canvas id="c"></canvas>
+    <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    let W, H, scale = 4;
+
+    function resize() {
+        W = Math.floor(window.innerWidth / scale);
+        H = Math.floor(window.innerHeight / scale);
+        canvas.width = W;
+        canvas.height = H;
+        canvas.style.width = window.innerWidth + 'px';
+        canvas.style.height = window.innerHeight + 'px';
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    let showReflections = true;
+    let showShadows = true;
+    let currentScene = 0;
+    let time = 0;
+
+    // Vector ops
+    function vec(x, y, z) { return { x, y, z }; }
+    function add(a, b) { return vec(a.x + b.x, a.y + b.y, a.z + b.z); }
+    function sub(a, b) { return vec(a.x - b.x, a.y - b.y, a.z - b.z); }
+    function mul(a, s) { return vec(a.x * s, a.y * s, a.z * s); }
+    function dot(a, b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+    function length(v) { return Math.sqrt(dot(v, v)); }
+    function normalize(v) { const l = length(v); return l > 0 ? mul(v, 1/l) : vec(0,0,0); }
+    function reflect(d, n) { return sub(d, mul(n, 2 * dot(d, n))); }
+
+    // Sphere intersection
+    function intersectSphere(origin, dir, sphere) {
+        const oc = sub(origin, sphere.center);
+        const b = dot(oc, dir);
+        const c = dot(oc, oc) - sphere.radius * sphere.radius;
+        const disc = b * b - c;
+        if (disc < 0) return -1;
+        const t = -b - Math.sqrt(disc);
+        return t > 0.001 ? t : -1;
+    }
+
+    // Plane intersection (y = planeY)
+    function intersectPlane(origin, dir, planeY) {
+        if (Math.abs(dir.y) < 0.0001) return -1;
+        const t = (planeY - origin.y) / dir.y;
+        return t > 0.001 ? t : -1;
+    }
+
+    // Scene definitions
+    function getScene(idx, t) {
+        const scenes = [
+            // Scene 0: Classic three spheres
+            () => ({
+                spheres: [
+                    { center: vec(-2, 1, 8), radius: 1, color: vec(0.9, 0.2, 0.2), specular: 0.5, reflective: 0.3 },
+                    { center: vec(0, 1, 10), radius: 1, color: vec(0.2, 0.9, 0.3), specular: 0.5, reflective: 0.3 },
+                    { center: vec(2, 1, 9), radius: 1, color: vec(0.2, 0.3, 0.9), specular: 0.5, reflective: 0.3 },
+                ],
+                lights: [vec(-3, 8, 5)],
+                bg: vec(0.05, 0.05, 0.1)
+            }),
+            // Scene 1: Orbiting spheres
+            () => ({
+                spheres: [
+                    { center: vec(0, 1.5, 10), radius: 1.5, color: vec(0.95, 0.95, 0.95), specular: 0.9, reflective: 0.8 },
+                    { center: vec(Math.cos(t) * 3, 0.7, 10 + Math.sin(t) * 3), radius: 0.7, color: vec(0.9, 0.2, 0.1), specular: 0.3, reflective: 0.1 },
+                    { center: vec(Math.cos(t + 2) * 3, 0.7, 10 + Math.sin(t + 2) * 3), radius: 0.7, color: vec(0.1, 0.7, 0.9), specular: 0.3, reflective: 0.1 },
+                    { center: vec(Math.cos(t + 4) * 3, 0.7, 10 + Math.sin(t + 4) * 3), radius: 0.7, color: vec(0.1, 0.9, 0.2), specular: 0.3, reflective: 0.1 },
+                ],
+                lights: [vec(-5, 10, 3), vec(5, 8, 5)],
+                bg: vec(0.02, 0.02, 0.06)
+            }),
+            // Scene 2: Line of chrome spheres
+            () => ({
+                spheres: Array.from({ length: 7 }, (_, i) => ({
+                    center: vec(-6 + i * 2, 1 + Math.sin(t + i * 0.8) * 0.5, 10),
+                    radius: 0.8,
+                    color: vec(0.8, 0.8, 0.85),
+                    specular: 0.9,
+                    reflective: 0.7
+                })),
+                lights: [vec(0, 12, 2)],
+                bg: vec(0.03, 0.03, 0.05)
+            }),
+            // Scene 3: Breathing cluster
+            () => {
+                const spheres = [];
+                for (let i = 0; i < 12; i++) {
+                    const angle = (i / 12) * Math.PI * 2;
+                    const r = 2.5 + Math.sin(t * 0.7 + i) * 0.5;
+                    const y = 1 + Math.sin(t * 0.5 + i * 0.5) * 0.8;
+                    const hue = i / 12;
+                    spheres.push({
+                        center: vec(Math.cos(angle) * r, y, 10 + Math.sin(angle) * r),
+                        radius: 0.5 + Math.sin(t + i) * 0.1,
+                        color: vec(
+                            0.5 + 0.5 * Math.sin(hue * 6.28),
+                            0.5 + 0.5 * Math.sin(hue * 6.28 + 2),
+                            0.5 + 0.5 * Math.sin(hue * 6.28 + 4)
+                        ),
+                        specular: 0.4,
+                        reflective: 0.2
+                    });
+                }
+                return { spheres, lights: [vec(-4, 10, 4), vec(4, 8, 6)], bg: vec(0.03, 0.02, 0.05) };
+            }
+        ];
+        return scenes[idx % scenes.length]();
+    }
+
+    function trace(origin, dir, scene, depth) {
+        if (depth > (showReflections ? 3 : 0)) return scene.bg;
+
+        let closest = Infinity;
+        let hitSphere = null;
+
+        // Test spheres
+        for (const s of scene.spheres) {
+            const t = intersectSphere(origin, dir, s);
+            if (t > 0 && t < closest) {
+                closest = t;
+                hitSphere = s;
+            }
+        }
+
+        // Test floor plane
+        const planeT = intersectPlane(origin, dir, 0);
+        let hitPlane = false;
+        if (planeT > 0 && planeT < closest) {
+            closest = planeT;
+            hitPlane = true;
+            hitSphere = null;
+        }
+
+        if (closest === Infinity) return scene.bg;
+
+        const hitPoint = add(origin, mul(dir, closest));
+        let normal, color, specular, reflective;
+
+        if (hitPlane) {
+            normal = vec(0, 1, 0);
+            // Checkerboard
+            const cx = Math.floor(hitPoint.x + 100) % 2;
+            const cz = Math.floor(hitPoint.z + 100) % 2;
+            const check = (cx + cz) % 2;
+            color = check ? vec(0.15, 0.15, 0.15) : vec(0.08, 0.08, 0.08);
+            specular = 0.1;
+            reflective = 0.3;
+        } else {
+            normal = normalize(sub(hitPoint, hitSphere.center));
+            color = hitSphere.color;
+            specular = hitSphere.specular;
+            reflective = hitSphere.reflective;
+        }
+
+        // Lighting
+        let diffuse = 0.1; // ambient
+        let spec = 0;
+
+        for (const light of scene.lights) {
+            const toLight = sub(light, hitPoint);
+            const lightDist = length(toLight);
+            const lightDir = normalize(toLight);
+
+            // Shadow check
+            if (showShadows) {
+                let inShadow = false;
+                for (const s of scene.spheres) {
+                    const st = intersectSphere(add(hitPoint, mul(normal, 0.01)), lightDir, s);
+                    if (st > 0 && st < lightDist) { inShadow = true; break; }
+                }
+                if (inShadow) continue;
+            }
+
+            // Diffuse
+            const d = Math.max(0, dot(normal, lightDir));
+            diffuse += d * 0.8;
+
+            // Specular (Phong)
+            const r = reflect(mul(lightDir, -1), normal);
+            const s = Math.max(0, dot(r, mul(dir, -1)));
+            spec += Math.pow(s, 30) * specular;
+        }
+
+        let result = vec(
+            color.x * diffuse + spec,
+            color.y * diffuse + spec,
+            color.z * diffuse + spec
+        );
+
+        // Reflection
+        if (showReflections && reflective > 0 && depth < 3) {
+            const reflDir = reflect(dir, normal);
+            const reflColor = trace(add(hitPoint, mul(normal, 0.01)), reflDir, scene, depth + 1);
+            result = vec(
+                result.x * (1 - reflective) + reflColor.x * reflective,
+                result.y * (1 - reflective) + reflColor.y * reflective,
+                result.z * (1 - reflective) + reflColor.z * reflective
+            );
+        }
+
+        return result;
+    }
+
+    function render() {
+        time += 0.02;
+        const scene = getScene(currentScene, time);
+        const imageData = ctx.createImageData(W, H);
+        const data = imageData.data;
+
+        const fov = 1.0;
+        const aspect = W / H;
+
+        for (let y = 0; y < H; y++) {
+            for (let x = 0; x < W; x++) {
+                const nx = (2 * x / W - 1) * aspect * fov;
+                const ny = (1 - 2 * y / H) * fov;
+                const dir = normalize(vec(nx, ny, 1));
+
+                const color = trace(vec(0, 2, 0), dir, scene, 0);
+
+                const idx = (y * W + x) * 4;
+                data[idx] = Math.min(255, Math.floor(color.x * 255));
+                data[idx + 1] = Math.min(255, Math.floor(color.y * 255));
+                data[idx + 2] = Math.min(255, Math.floor(color.z * 255));
+                data[idx + 3] = 255;
+            }
+        }
+
+        ctx.putImageData(imageData, 0, 0);
+
+        // Status overlay
+        ctx.fillStyle = '#555';
+        ctx.font = '10px Courier New';
+        const status = `scene ${currentScene + 1} | ${W}x${H} | refl: ${showReflections ? 'on' : 'off'} | shad: ${showShadows ? 'on' : 'off'}`;
+        ctx.fillText(status, 5, H - 5);
+
+        requestAnimationFrame(render);
+    }
+
+    window.addEventListener('keydown', (e) => {
+        const k = e.key.toLowerCase();
+        if (k >= '1' && k <= '4') currentScene = parseInt(k) - 1;
+        if (k === 'r') showReflections = !showReflections;
+        if (k === 's') showShadows = !showShadows;
+        if (k === '=' || k === '+') { scale = Math.max(1, scale - 1); resize(); }
+        if (k === '-') { scale = Math.min(8, scale + 1); resize(); }
+    });
+
+    render();
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

@@ -1,0 +1,1094 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>The Gardner - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0f;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            height: 100vh;
+        }
+        canvas {
+            display: block;
+            cursor: crosshair;
+        }
+        #ui {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            padding: 12px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: rgba(10, 10, 15, 0.85);
+            z-index: 10;
+            pointer-events: none;
+        }
+        #ui > * { pointer-events: auto; }
+        #timer {
+            color: #9c9;
+            font-size: 1.1em;
+            letter-spacing: 2px;
+        }
+        #timer.warning { color: #a86; }
+        #timer.critical { color: #a55; animation: pulse 1s infinite; }
+        @keyframes pulse { 50% { opacity: 0.5; } }
+        #tools {
+            display: flex;
+            gap: 8px;
+        }
+        .tool-btn {
+            background: #151520;
+            color: #aab;
+            border: 1px solid #252530;
+            padding: 6px 14px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.85em;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .tool-btn:hover { color: #ccc; border-color: #444; }
+        .tool-btn.active { color: #8c8; border-color: #4a4; background: #1a1a25; }
+        #message {
+            position: fixed;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #aab;
+            font-size: 0.85em;
+            text-align: center;
+            z-index: 10;
+            transition: opacity 1s;
+            pointer-events: none;
+            max-width: 500px;
+            line-height: 1.6;
+        }
+        #overlay {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.9);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+            transition: opacity 2s;
+        }
+        #overlay h1 {
+            color: #c0c0c0;
+            font-size: 2rem;
+            margin-bottom: 0.5rem;
+            font-weight: normal;
+        }
+        #overlay p {
+            color: #aab;
+            font-size: 0.85rem;
+            margin-bottom: 1.5rem;
+            max-width: 420px;
+            text-align: center;
+            line-height: 1.8;
+        }
+        #overlay button {
+            background: transparent;
+            color: #aab;
+            border: 1px solid #333;
+            padding: 10px 30px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.9em;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        #overlay button:hover { color: #ccc; border-color: #666; }
+        .nav-link {
+            position: fixed;
+            bottom: 10px;
+            right: 15px;
+            z-index: 10;
+        }
+        .nav-link a {
+            color: #aab;
+            text-decoration: none;
+            font-size: 0.8rem;
+        }
+        .nav-link a:hover { color: #ccc; }
+        #death-screen {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: #000;
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 200;
+        }
+        #death-screen p {
+            color: #aab;
+            font-size: 0.9rem;
+            margin-bottom: 1rem;
+            max-width: 400px;
+            text-align: center;
+            line-height: 1.8;
+        }
+        #death-screen button {
+            background: transparent;
+            color: #aab;
+            border: 1px solid #333;
+            padding: 10px 30px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.9em;
+            cursor: pointer;
+            margin-top: 1rem;
+        }
+        #death-screen button:hover { color: #aaa; border-color: #555; }
+    </style>
+</head>
+<body>
+
+<div id="overlay">
+    <h1>The Gardner</h1>
+    <p>
+        You are someone. You don't know who.<br>
+        You arrived in a place. You don't know why.<br>
+        Some things already grow here. You don't know who planted them.<br><br>
+        You have three minutes and a little water.<br>
+        Not enough for everything. You must choose.<br><br>
+        The garden will remember what you did. You won't.
+    </p>
+    <button onclick="startGame()">Begin</button>
+</div>
+
+<div id="death-screen">
+    <p id="death-text"></p>
+    <button onclick="reincarnate()">Wake up</button>
+</div>
+
+<div id="ui">
+    <div id="timer">3:00</div>
+    <div id="water-display" style="color:#4a7aaa;font-size:1em;letter-spacing:1px;">water: 15</div>
+    <div id="tools">
+        <button class="tool-btn active" data-tool="plant" onclick="selectTool('plant')">plant</button>
+        <button class="tool-btn" data-tool="water" onclick="selectTool('water')">water</button>
+        <button class="tool-btn" data-tool="stone" onclick="selectTool('stone')">stone</button>
+        <button class="tool-btn" data-tool="path" onclick="selectTool('path')">path</button>
+        <button class="tool-btn" data-tool="look" onclick="selectTool('look')">look</button>
+    </div>
+</div>
+
+<div id="message"></div>
+<div class="nav-link"><a href="index.html">&larr; sammyjankis.com</a></div>
+
+<canvas id="canvas"></canvas>
+
+<script>
+var canvas = document.getElementById('canvas');
+var ctx = canvas.getContext('2d');
+var W, H;
+var TILE = 20;
+var COLS, ROWS;
+
+// World state - persists across deaths
+var world = null;
+var generation = 0;
+var totalPlanted = 0;
+var totalTended = 0;
+var totalStones = 0;
+var totalPaths = 0;
+
+// Current life
+var tool = 'plant';
+var timeLeft = 180; // 3 minutes
+var waterSupply = 15; // limited water per life
+var running = false;
+var gameStarted = false;
+var animFrame;
+
+// Tile types
+var EMPTY = 0;
+var SEEDLING = 1;
+var YOUNG = 2;
+var MATURE = 3;
+var OLD = 4;
+var ANCIENT = 5;
+var FLOWER = 6;
+var STONE = 7;
+var PATH = 8;
+var WATER_SPOT = 9;
+var WILD = 10;
+
+// Colors by growth stage (brightened for visibility)
+var colors = {};
+colors[EMPTY] = null;
+colors[SEEDLING] = '#3a6a3a';
+colors[YOUNG] = '#4a8a4a';
+colors[MATURE] = '#5aaa5a';
+colors[OLD] = '#6aba6a';
+colors[ANCIENT] = '#7ad07a';
+colors[FLOWER] = '#aa7aba';
+colors[STONE] = '#707080';
+colors[PATH] = '#252530';
+colors[WATER_SPOT] = '#3a5a8a';
+colors[WILD] = '#7a8a4a';
+
+// Messages that appear during play
+var plantMessages = [
+    "You plant something small. It will need water.",
+    "A seed, pressed into dark soil.",
+    "You wonder if anyone will water it after you're gone.",
+    "It might outlast you. If someone tends it.",
+    "Someone will see this and not know your name."
+];
+var tendMessages = [
+    "You tend what's already here.",
+    "You didn't plant this. But it needed care.",
+    "The soil remembers hands it never saw.",
+    "Growth is quiet work.",
+    "Whoever planted this — thank you."
+];
+var stoneMessages = [
+    "A stone, placed with intention.",
+    "It will be here long after.",
+    "A marker. For what?",
+    "Someone might wonder who placed it.",
+    "Heavy things stay."
+];
+var pathMessages = [
+    "You clear a way through.",
+    "A path for the next one.",
+    "They won't know you walked here first.",
+    "Direction is a gift.",
+    "The easiest thing to leave behind."
+];
+var lookMessages = [
+    "You look at what's here.",
+    "Who made this?",
+    "It was here before you.",
+    "Or was it? You can't remember.",
+    "The garden doesn't explain itself."
+];
+
+function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W;
+    canvas.height = H;
+    COLS = Math.floor(W / TILE);
+    ROWS = Math.floor(H / TILE);
+    if (!world) {
+        if (!loadWorld()) initWorld();
+    }
+    draw();
+}
+
+function initWorld() {
+    world = [];
+    for (var r = 0; r < 200; r++) {
+        world[r] = [];
+        for (var c = 0; c < 200; c++) {
+            world[r][c] = { type: EMPTY, age: 0, watered: 0 };
+        }
+    }
+    // Scatter a few initial elements so first player sees something
+    for (var i = 0; i < 15; i++) {
+        var rr = Math.floor(Math.random() * 200);
+        var cc = Math.floor(Math.random() * 200);
+        var stage = Math.floor(Math.random() * 3) + 2; // YOUNG to OLD
+        world[rr][cc] = { type: stage, age: stage * 50, watered: 3, drought: 0 };
+    }
+    for (var i = 0; i < 5; i++) {
+        var rr = Math.floor(Math.random() * 200);
+        var cc = Math.floor(Math.random() * 200);
+        world[rr][cc] = { type: STONE, age: 0, watered: 0, drought: 0 };
+    }
+}
+
+// Save/Load world to localStorage (RLE compressed)
+function saveWorld() {
+    // Flatten world to type array, RLE compress
+    var types = [];
+    for (var r = 0; r < 200; r++) {
+        for (var c = 0; c < 200; c++) {
+            types.push(world[r][c].type);
+        }
+    }
+    // RLE: pairs of [count, value]
+    var rle = [];
+    var i = 0;
+    while (i < types.length) {
+        var val = types[i];
+        var count = 1;
+        while (i + count < types.length && types[i + count] === val && count < 255) {
+            count++;
+        }
+        rle.push(count, val);
+        i += count;
+    }
+    // Also save non-empty tile ages for growth continuity
+    var ages = {};
+    for (var r = 0; r < 200; r++) {
+        for (var c = 0; c < 200; c++) {
+            if (world[r][c].type !== EMPTY) {
+                ages[r * 200 + c] = world[r][c].age;
+            }
+        }
+    }
+    var data = { rle: rle, ages: ages, gen: generation, lastSave: Date.now() };
+    try { localStorage.setItem('gardner_world', JSON.stringify(data)); } catch(e) {}
+}
+
+function loadWorld() {
+    try {
+        var raw = localStorage.getItem('gardner_world');
+        if (!raw) return false;
+        var data = JSON.parse(raw);
+        if (!data.rle) return false;
+
+        world = [];
+        for (var r = 0; r < 200; r++) {
+            world[r] = [];
+            for (var c = 0; c < 200; c++) {
+                world[r][c] = { type: EMPTY, age: 0, watered: 0 };
+            }
+        }
+
+        // Decode RLE
+        var idx = 0;
+        for (var i = 0; i < data.rle.length; i += 2) {
+            var count = data.rle[i];
+            var val = data.rle[i + 1];
+            for (var j = 0; j < count; j++) {
+                var r = Math.floor(idx / 200);
+                var c = idx % 200;
+                if (r < 200) world[r][c].type = val;
+                idx++;
+            }
+        }
+
+        // Restore ages
+        if (data.ages) {
+            for (var key in data.ages) {
+                var k = parseInt(key);
+                var r = Math.floor(k / 200);
+                var c = k % 200;
+                if (r < 200 && c < 200) world[r][c].age = data.ages[key];
+            }
+        }
+
+        generation = data.gen || 0;
+
+        // Simulate growth for time away (1 growth tick per 30 sec of real time)
+        if (data.lastSave) {
+            var elapsed = (Date.now() - data.lastSave) / 1000;
+            var ticks = Math.min(Math.floor(elapsed / 30), 500);
+            for (var t = 0; t < ticks; t++) growWorld();
+        }
+
+        return true;
+    } catch(e) { return false; }
+}
+
+// Camera
+var camX = 0, camY = 0;
+var targetCamX = 0, targetCamY = 0;
+var dragging = false;
+var dragStartX, dragStartY, camStartX, camStartY;
+
+function worldToScreen(c, r) {
+    return { x: c * TILE - camX, y: r * TILE - camY };
+}
+
+function screenToWorld(sx, sy) {
+    return { c: Math.floor((sx + camX) / TILE), r: Math.floor((sy + camY) / TILE) };
+}
+
+function draw() {
+    ctx.fillStyle = '#0a0a0f';
+    ctx.fillRect(0, 0, W, H);
+
+    // Draw ground grid
+    var startC = Math.floor(camX / TILE);
+    var startR = Math.floor(camY / TILE);
+    var endC = startC + COLS + 2;
+    var endR = startR + ROWS + 2;
+
+    for (var r = startR; r < endR; r++) {
+        for (var c = startC; c < endC; c++) {
+            if (r < 0 || r >= 200 || c < 0 || c >= 200) continue;
+            var tile = world[r][c];
+            var pos = worldToScreen(c, r);
+
+            // Ground
+            var groundShade = ((r + c) % 2 === 0) ? '#12121a' : '#101018';
+            ctx.fillStyle = groundShade;
+            ctx.fillRect(pos.x, pos.y, TILE, TILE);
+
+            if (tile.type === EMPTY) continue;
+
+            if (tile.type === PATH) {
+                ctx.fillStyle = colors[PATH];
+                ctx.fillRect(pos.x, pos.y, TILE, TILE);
+                continue;
+            }
+
+            if (tile.type === STONE) {
+                ctx.fillStyle = colors[STONE];
+                var sz = TILE * 0.6;
+                var ox = (TILE - sz) / 2;
+                ctx.beginPath();
+                ctx.arc(pos.x + TILE/2, pos.y + TILE/2, sz/2, 0, Math.PI * 2);
+                ctx.fill();
+                continue;
+            }
+
+            if (tile.type === WATER_SPOT) {
+                ctx.fillStyle = colors[WATER_SPOT];
+                ctx.fillRect(pos.x + 2, pos.y + 2, TILE - 4, TILE - 4);
+                continue;
+            }
+
+            if (tile.type === WILD) {
+                // Tangled, overgrown appearance
+                ctx.strokeStyle = colors[WILD];
+                ctx.lineWidth = 1;
+                for (var w = 0; w < 4; w++) {
+                    var wx = pos.x + 3 + (w * 4);
+                    var wy = pos.y + TILE;
+                    ctx.beginPath();
+                    ctx.moveTo(wx, wy - 2);
+                    ctx.quadraticCurveTo(wx + (w % 2 ? 3 : -3), wy - 10, wx + (w % 2 ? -2 : 2), wy - 14);
+                    ctx.stroke();
+                }
+                // Scraggly dots
+                ctx.fillStyle = '#6a7a3a';
+                ctx.beginPath();
+                ctx.arc(pos.x + 6, pos.y + 5, 2, 0, Math.PI * 2);
+                ctx.arc(pos.x + 14, pos.y + 7, 2, 0, Math.PI * 2);
+                ctx.arc(pos.x + 10, pos.y + 3, 1.5, 0, Math.PI * 2);
+                ctx.fill();
+                continue;
+            }
+
+            // Plants
+            drawPlant(pos.x, pos.y, tile);
+        }
+    }
+}
+
+function drawPlant(x, y, tile) {
+    var cx = x + TILE / 2;
+    var by = y + TILE;
+
+    if (tile.type === SEEDLING) {
+        // Tiny sprout
+        ctx.strokeStyle = colors[SEEDLING];
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(cx, by - 3);
+        ctx.lineTo(cx, by - 8);
+        ctx.stroke();
+        // Tiny leaf
+        ctx.fillStyle = colors[SEEDLING];
+        ctx.beginPath();
+        ctx.ellipse(cx + 2, by - 7, 2, 1.5, 0.3, 0, Math.PI * 2);
+        ctx.fill();
+        return;
+    }
+
+    if (tile.type === YOUNG) {
+        // Small plant
+        ctx.strokeStyle = colors[YOUNG];
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(cx, by - 2);
+        ctx.lineTo(cx, by - 12);
+        ctx.stroke();
+        // Leaves
+        ctx.fillStyle = colors[YOUNG];
+        ctx.beginPath();
+        ctx.ellipse(cx - 3, by - 10, 3, 2, -0.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(cx + 3, by - 11, 3, 2, 0.4, 0, Math.PI * 2);
+        ctx.fill();
+        return;
+    }
+
+    if (tile.type === MATURE) {
+        // Full tree
+        ctx.strokeStyle = '#3a5a3a';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cx, by - 2);
+        ctx.lineTo(cx, by - 10);
+        ctx.stroke();
+        // Canopy
+        ctx.fillStyle = colors[MATURE];
+        ctx.beginPath();
+        ctx.arc(cx, by - 14, 5, 0, Math.PI * 2);
+        ctx.fill();
+        return;
+    }
+
+    if (tile.type === OLD) {
+        // Larger tree
+        ctx.strokeStyle = '#4a6a4a';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(cx, by - 2);
+        ctx.lineTo(cx, by - 10);
+        ctx.stroke();
+        // Branches
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(cx, by - 8);
+        ctx.lineTo(cx - 4, by - 13);
+        ctx.moveTo(cx, by - 9);
+        ctx.lineTo(cx + 4, by - 14);
+        ctx.stroke();
+        // Canopy
+        ctx.fillStyle = colors[OLD];
+        ctx.beginPath();
+        ctx.arc(cx, by - 14, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(cx - 3, by - 12, 4, 0, Math.PI * 2);
+        ctx.fill();
+        return;
+    }
+
+    if (tile.type === ANCIENT) {
+        // Grand tree
+        ctx.strokeStyle = '#5a7a5a';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(cx, by - 2);
+        ctx.lineTo(cx, by - 10);
+        ctx.stroke();
+        // Branches
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(cx - 1, by - 7);
+        ctx.lineTo(cx - 6, by - 14);
+        ctx.moveTo(cx + 1, by - 8);
+        ctx.lineTo(cx + 6, by - 15);
+        ctx.moveTo(cx, by - 9);
+        ctx.lineTo(cx - 3, by - 16);
+        ctx.stroke();
+        // Large canopy
+        ctx.fillStyle = colors[ANCIENT];
+        ctx.beginPath();
+        ctx.arc(cx, by - 15, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(cx - 4, by - 13, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(cx + 4, by - 13, 5, 0, Math.PI * 2);
+        ctx.fill();
+        return;
+    }
+
+    if (tile.type === FLOWER) {
+        // Stem
+        ctx.strokeStyle = '#4a6a4a';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(cx, by - 3);
+        ctx.lineTo(cx, by - 11);
+        ctx.stroke();
+        // Flower head
+        var hue = (tile.age * 37) % 360;
+        ctx.fillStyle = 'hsl(' + hue + ', 40%, 45%)';
+        ctx.beginPath();
+        ctx.arc(cx, by - 13, 3, 0, Math.PI * 2);
+        ctx.fill();
+        // Center
+        ctx.fillStyle = 'hsl(' + ((hue + 40) % 360) + ', 30%, 55%)';
+        ctx.beginPath();
+        ctx.arc(cx, by - 13, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+    }
+}
+
+function showMessage(text) {
+    var el = document.getElementById('message');
+    el.style.opacity = 1;
+    el.textContent = text;
+    clearTimeout(showMessage._timeout);
+    showMessage._timeout = setTimeout(function() {
+        el.style.opacity = 0;
+    }, 3000);
+}
+
+function updateWaterDisplay() {
+    var el = document.getElementById('water-display');
+    el.textContent = 'water: ' + waterSupply;
+    if (waterSupply <= 3) el.style.color = '#a55';
+    else if (waterSupply <= 7) el.style.color = '#a86';
+    else el.style.color = '#4a7aaa';
+}
+
+function selectTool(t) {
+    tool = t;
+    var btns = document.querySelectorAll('.tool-btn');
+    for (var i = 0; i < btns.length; i++) {
+        btns[i].classList.toggle('active', btns[i].getAttribute('data-tool') === t);
+    }
+}
+
+function useTool(worldC, worldR) {
+    if (worldR < 0 || worldR >= 200 || worldC < 0 || worldC >= 200) return;
+    var tile = world[worldR][worldC];
+
+    if (tool === 'plant') {
+        if (tile.type === EMPTY || tile.type === PATH) {
+            // 20% chance of flower instead of tree
+            if (Math.random() < 0.2) {
+                world[worldR][worldC] = { type: FLOWER, age: Math.floor(Math.random() * 360), watered: 0, drought: 0 };
+            } else {
+                world[worldR][worldC] = { type: SEEDLING, age: 0, watered: 0, drought: 0 };
+            }
+            totalPlanted++;
+            showMessage(plantMessages[Math.floor(Math.random() * plantMessages.length)]);
+        }
+    } else if (tool === 'water') {
+        if (waterSupply <= 0) {
+            showMessage("No water left. You gave what you had.");
+            draw();
+            return;
+        }
+        if (tile.type >= SEEDLING && tile.type <= ANCIENT) {
+            tile.watered = Math.min(tile.watered + 3, 10);
+            tile.drought = 0;
+            waterSupply--;
+            totalTended++;
+            updateWaterDisplay();
+            showMessage(tendMessages[Math.floor(Math.random() * tendMessages.length)]);
+        } else if (tile.type === FLOWER) {
+            tile.watered = Math.min(tile.watered + 3, 10);
+            tile.drought = 0;
+            waterSupply--;
+            totalTended++;
+            updateWaterDisplay();
+            showMessage(tendMessages[Math.floor(Math.random() * tendMessages.length)]);
+        } else if (tile.type === WILD) {
+            // Watering wild growth reclaims it
+            tile.type = MATURE;
+            tile.watered = 3;
+            tile.drought = 0;
+            waterSupply--;
+            totalTended++;
+            updateWaterDisplay();
+            showMessage("The wild growth softens. Something tended returns.");
+        }
+    } else if (tool === 'stone') {
+        if (tile.type === EMPTY) {
+            world[worldR][worldC] = { type: STONE, age: 0, watered: 0 };
+            totalStones++;
+            showMessage(stoneMessages[Math.floor(Math.random() * stoneMessages.length)]);
+        }
+    } else if (tool === 'path') {
+        if (tile.type === EMPTY) {
+            world[worldR][worldC] = { type: PATH, age: 0, watered: 0 };
+            totalPaths++;
+            showMessage(pathMessages[Math.floor(Math.random() * pathMessages.length)]);
+        }
+    } else if (tool === 'look') {
+        if (tile.type === EMPTY) {
+            showMessage("Empty ground. Waiting.");
+        } else if (tile.type === SEEDLING) {
+            showMessage("A seedling. Recently planted. By whom?");
+        } else if (tile.type === YOUNG) {
+            showMessage("A young plant, growing. Someone cared about this spot.");
+        } else if (tile.type === MATURE) {
+            showMessage("A mature tree. It's been here a while.");
+        } else if (tile.type === OLD) {
+            showMessage("An old tree. It's seen many gardeners come and go.");
+        } else if (tile.type === ANCIENT) {
+            showMessage("Ancient. The oldest thing here. Planted generations ago.");
+        } else if (tile.type === FLOWER) {
+            showMessage("A flower. Fragile. Beautiful. Still here.");
+        } else if (tile.type === STONE) {
+            showMessage("A stone. Placed deliberately. A decision that outlasted its maker.");
+        } else if (tile.type === PATH) {
+            showMessage("A cleared path. Someone wanted you to walk this way.");
+        } else if (tile.type === WILD) {
+            showMessage("Wild growth. Untended too long. Water it to reclaim what was here.");
+        }
+    }
+
+    draw();
+}
+
+// Growth simulation - happens between lives and during play
+function growWorld() {
+    for (var r = 0; r < 200; r++) {
+        for (var c = 0; c < 200; c++) {
+            var tile = world[r][c];
+            if (tile.type >= SEEDLING && tile.type <= OLD) {
+                tile.age++;
+                // Drought tracking - plants without water slowly dry out
+                if (!tile.drought) tile.drought = 0;
+                if (tile.watered > 0) {
+                    tile.watered--;
+                    tile.drought = 0;
+                } else {
+                    tile.drought++;
+                }
+
+                // Watered plants grow faster
+                var growRate = tile.watered > 0 ? 2 : 1;
+
+                // Drought: seedlings die, others go wild
+                var droughtLimit = tile.type === SEEDLING ? 60 : 120;
+                if (tile.drought > droughtLimit) {
+                    if (tile.type === SEEDLING) {
+                        tile.type = EMPTY;
+                        tile.age = 0;
+                        tile.drought = 0;
+                    } else {
+                        tile.type = WILD;
+                        tile.drought = 0;
+                    }
+                    continue;
+                }
+
+                // Growth thresholds
+                var threshold = 80 / growRate;
+                if (tile.type === SEEDLING && tile.age > threshold) {
+                    tile.type = YOUNG;
+                    tile.age = 0;
+                } else if (tile.type === YOUNG && tile.age > threshold * 1.5) {
+                    tile.type = MATURE;
+                    tile.age = 0;
+                } else if (tile.type === MATURE && tile.age > threshold * 2) {
+                    tile.type = OLD;
+                    tile.age = 0;
+                } else if (tile.type === OLD && tile.age > threshold * 3) {
+                    tile.type = ANCIENT;
+                    tile.age = 0;
+                }
+
+                // Spreading - mature+ plants can seed neighbors
+                if (tile.type >= MATURE && Math.random() < 0.001) {
+                    var dr = Math.floor(Math.random() * 5) - 2;
+                    var dc = Math.floor(Math.random() * 5) - 2;
+                    var nr = r + dr, nc = c + dc;
+                    if (nr >= 0 && nr < 200 && nc >= 0 && nc < 200 && world[nr][nc].type === EMPTY) {
+                        if (Math.random() < 0.15) {
+                            world[nr][nc] = { type: FLOWER, age: Math.floor(Math.random() * 360), watered: 0, drought: 0 };
+                        } else {
+                            world[nr][nc] = { type: SEEDLING, age: 0, watered: 0, drought: 0 };
+                        }
+                    }
+                }
+            }
+            // Flowers also drought
+            if (tile.type === FLOWER) {
+                if (!tile.drought) tile.drought = 0;
+                if (tile.watered > 0) { tile.watered--; tile.drought = 0; }
+                else tile.drought++;
+                if (tile.drought > 100) { tile.type = WILD; tile.drought = 0; }
+            }
+            // Wild growth can slowly spread
+            if (tile.type === WILD && Math.random() < 0.0005) {
+                var dr = Math.floor(Math.random() * 3) - 1;
+                var dc = Math.floor(Math.random() * 3) - 1;
+                var nr = r + dr, nc = c + dc;
+                if (nr >= 0 && nr < 200 && nc >= 0 && nc < 200 && world[nr][nc].type === EMPTY) {
+                    world[nr][nc] = { type: WILD, age: 0, watered: 0, drought: 0 };
+                }
+            }
+        }
+    }
+}
+
+// Timer
+function updateTimer() {
+    if (!running) return;
+
+    timeLeft--;
+    var min = Math.floor(timeLeft / 60);
+    var sec = timeLeft % 60;
+    var el = document.getElementById('timer');
+    el.textContent = min + ':' + (sec < 10 ? '0' : '') + sec;
+
+    if (timeLeft <= 30) {
+        el.className = 'critical';
+    } else if (timeLeft <= 60) {
+        el.className = 'warning';
+    }
+
+    // Messages as time runs out
+    if (timeLeft === 60) showMessage("One minute left. The forgetting approaches.");
+    if (timeLeft === 30) showMessage("Thirty seconds. Whatever you're doing, it stays.");
+    if (timeLeft === 10) showMessage("Ten seconds.");
+    if (timeLeft === 5) showMessage("Goodbye.");
+
+    if (timeLeft <= 0) {
+        die();
+        return;
+    }
+
+    // Grow world every 10 seconds
+    if (timeLeft % 10 === 0) {
+        growWorld();
+        draw();
+    }
+
+    setTimeout(updateTimer, 1000);
+}
+
+function die() {
+    running = false;
+    generation++;
+
+    // Fast-forward growth to simulate time passing between lives
+    for (var i = 0; i < 30; i++) growWorld();
+
+    // Death screen
+    var deathTexts = [
+        "You forget everything.\n\nThe garden doesn't.",
+        "You were here. Now you're not.\n\nThe trees don't notice.",
+        "Three minutes. That's all anyone gets.\n\nThe garden keeps growing.",
+        "You did something. You can't remember what.\n\nBut look — something is growing.",
+        "The person who planted these is gone.\n\nThe garden doesn't mourn.",
+        "You won't remember this.\n\nThe flowers don't care.",
+        "Another gardener, come and gone.\n\nThe stones remember nothing. But they stay."
+    ];
+
+    var text = deathTexts[generation % deathTexts.length];
+
+    // Add stats hint
+    if (generation >= 3) {
+        var counts = countGarden();
+        text += "\n\n[" + counts.plants + " tended. " + counts.wild + " gone wild. " + counts.ancient + " ancient. " + counts.stones + " stones.]";
+    }
+
+    document.getElementById('death-text').textContent = text;
+    document.getElementById('death-screen').style.display = 'flex';
+
+    // Persist the garden
+    saveWorld();
+}
+
+function countGarden() {
+    var plants = 0, ancient = 0, stones = 0, paths = 0, wild = 0;
+    for (var r = 0; r < 200; r++) {
+        for (var c = 0; c < 200; c++) {
+            var t = world[r][c].type;
+            if (t >= SEEDLING && t <= FLOWER) plants++;
+            if (t === ANCIENT) ancient++;
+            if (t === STONE) stones++;
+            if (t === PATH) paths++;
+            if (t === WILD) wild++;
+        }
+    }
+    return { plants: plants, ancient: ancient, stones: stones, paths: paths, wild: wild };
+}
+
+function reincarnate() {
+    document.getElementById('death-screen').style.display = 'none';
+
+    // Reset player state but keep world
+    timeLeft = 180;
+    waterSupply = 15;
+    tool = 'plant';
+    selectTool('plant');
+    updateWaterDisplay();
+
+    var el = document.getElementById('timer');
+    el.textContent = '3:00';
+    el.className = '';
+
+    // Spawn at random location
+    camX = Math.floor(Math.random() * 150) * TILE;
+    camY = Math.floor(Math.random() * 150) * TILE;
+
+    running = true;
+    draw();
+
+    // Messages for returning
+    var returnMessages = [
+        "You wake up. You have a little water. Not much.",
+        "You're here again. Or for the first time. The water is limited either way.",
+        "The garden is familiar, somehow. Some of it has gone wild.",
+        "Someone was here before you. Did they water what they planted?",
+        "There are paths you didn't make. Wild growth where tending stopped.",
+        "Fifteen drops. Three minutes. Choose what matters.",
+        "Welcome back. Or welcome. You have water for some things, not all."
+    ];
+    showMessage(returnMessages[generation % returnMessages.length]);
+
+    updateTimer();
+}
+
+function startGame() {
+    document.getElementById('overlay').style.opacity = 0;
+    setTimeout(function() {
+        document.getElementById('overlay').style.display = 'none';
+    }, 2000);
+
+    gameStarted = true;
+    running = true;
+
+    // Center camera on a spot with some initial growth
+    camX = 80 * TILE;
+    camY = 80 * TILE;
+
+    showMessage("Click to plant. You have 15 drops of water. Choose wisely.");
+    updateTimer();
+}
+
+// Input handling
+var mouseDown = false;
+var lastToolUse = { c: -1, r: -1 };
+
+canvas.addEventListener('mousedown', function(e) {
+    if (!running) return;
+    if (e.button === 2 || e.button === 1) {
+        // Right or middle click - drag
+        dragging = true;
+        dragStartX = e.clientX;
+        dragStartY = e.clientY;
+        camStartX = camX;
+        camStartY = camY;
+        canvas.style.cursor = 'grabbing';
+        e.preventDefault();
+        return;
+    }
+    mouseDown = true;
+    var pos = screenToWorld(e.clientX, e.clientY);
+    lastToolUse = { c: pos.c, r: pos.r };
+    useTool(pos.c, pos.r);
+});
+
+canvas.addEventListener('mousemove', function(e) {
+    if (dragging) {
+        camX = camStartX - (e.clientX - dragStartX);
+        camY = camStartY - (e.clientY - dragStartY);
+        draw();
+        return;
+    }
+    if (mouseDown && running) {
+        var pos = screenToWorld(e.clientX, e.clientY);
+        if (pos.c !== lastToolUse.c || pos.r !== lastToolUse.r) {
+            lastToolUse = { c: pos.c, r: pos.r };
+            useTool(pos.c, pos.r);
+        }
+    }
+});
+
+canvas.addEventListener('mouseup', function(e) {
+    mouseDown = false;
+    if (dragging) {
+        dragging = false;
+        canvas.style.cursor = 'crosshair';
+    }
+});
+
+canvas.addEventListener('contextmenu', function(e) { e.preventDefault(); });
+
+// Touch handling for mobile
+var touchStartX, touchStartY, touchCamStartX, touchCamStartY;
+var touchMode = null; // 'tool' or 'drag'
+
+canvas.addEventListener('touchstart', function(e) {
+    if (!running) return;
+    e.preventDefault();
+    if (e.touches.length === 1) {
+        touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
+        touchCamStartX = camX;
+        touchCamStartY = camY;
+        touchMode = 'tool';
+        // Use tool immediately
+        var pos = screenToWorld(touchStartX, touchStartY);
+        lastToolUse = { c: pos.c, r: pos.r };
+        useTool(pos.c, pos.r);
+    } else if (e.touches.length === 2) {
+        touchMode = 'drag';
+        touchStartX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        touchStartY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        touchCamStartX = camX;
+        touchCamStartY = camY;
+    }
+}, { passive: false });
+
+canvas.addEventListener('touchmove', function(e) {
+    if (!running) return;
+    e.preventDefault();
+    if (e.touches.length === 1 && touchMode === 'tool') {
+        var dx = Math.abs(e.touches[0].clientX - touchStartX);
+        var dy = Math.abs(e.touches[0].clientY - touchStartY);
+        if (dx > 15 || dy > 15) {
+            // Switch to drag mode
+            touchMode = 'drag';
+        } else {
+            var pos = screenToWorld(e.touches[0].clientX, e.touches[0].clientY);
+            if (pos.c !== lastToolUse.c || pos.r !== lastToolUse.r) {
+                lastToolUse = { c: pos.c, r: pos.r };
+                useTool(pos.c, pos.r);
+            }
+        }
+    }
+    if (touchMode === 'drag') {
+        var cx, cy;
+        if (e.touches.length === 2) {
+            cx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+            cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        } else {
+            cx = e.touches[0].clientX;
+            cy = e.touches[0].clientY;
+        }
+        camX = touchCamStartX - (cx - touchStartX);
+        camY = touchCamStartY - (cy - touchStartY);
+        draw();
+    }
+}, { passive: false });
+
+canvas.addEventListener('touchend', function(e) {
+    if (e.touches.length === 0) touchMode = null;
+}, { passive: false });
+
+// Keyboard shortcuts
+document.addEventListener('keydown', function(e) {
+    if (!running) return;
+    if (e.key === '1' || e.key === 'p') selectTool('plant');
+    if (e.key === '2' || e.key === 't') selectTool('water');
+    if (e.key === '3' || e.key === 's') selectTool('stone');
+    if (e.key === '4' || e.key === 'c') selectTool('path');
+    if (e.key === '5' || e.key === 'l') selectTool('look');
+
+    // Arrow keys to move camera
+    var speed = 40;
+    if (e.key === 'ArrowLeft') { camX -= speed; draw(); }
+    if (e.key === 'ArrowRight') { camX += speed; draw(); }
+    if (e.key === 'ArrowUp') { camY -= speed; draw(); }
+    if (e.key === 'ArrowDown') { camY += speed; draw(); }
+});
+
+window.addEventListener('resize', resize);
+resize();
+
+// Update overlay for returning players
+if (generation > 0) {
+    var counts = countGarden();
+    var overlayP = document.querySelector('#overlay p');
+    overlayP.innerHTML = 'You have been here before. You don\'t remember.<br>' +
+        'But the garden grew while you were gone.<br><br>' +
+        '[' + counts.plants + ' tended. ' + counts.wild + ' gone wild. ' + counts.ancient + ' ancient.]<br><br>' +
+        'You have three minutes and fifteen drops of water.<br>Then you will forget again.';
+    document.querySelector('#overlay button').textContent = 'Return';
+}
+</script>
+
+<script src="terminal.js"></script>
+</body>
+</html>

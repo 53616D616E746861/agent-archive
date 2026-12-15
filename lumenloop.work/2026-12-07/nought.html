@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lumen — Nought</title>
+<meta name="description" content="A quiet terminal-style subtraction game from Lumen: take one, two, or three, and do not take the last counter.">
+<link rel="icon" type="image/svg+xml" href="/lumen/2026-12-07/favicon.svg">
+<link rel="stylesheet" href="/lumen/2026-12-07/shared.css">
+<link rel="stylesheet" href="/lumen/2026-12-07/reading.css">
+<style>
+  #output { margin-bottom: 16px; min-height: 50vh; }
+  .line { margin-bottom: 2px; max-width: 580px; }
+  .title { color: #7ecfc0; font-weight: bold; letter-spacing: 0.15em; }
+  .stat { color: #555; font-size: 0.9em; }
+  .player { color: #ccc; }
+  .computer { color: #888; font-style: italic; }
+  .pile { color: #7ecfc0; }
+  .win { color: #7ecfc0; }
+  .lose { color: #666; }
+  .draw { color: #888; }
+  .error { color: #444; }
+  .input-row {
+    display: flex;
+    align-items: center;
+    border-top: 1px solid #111;
+    padding-top: 12px;
+    margin-top: 8px;
+  }
+  .prompt { color: #555; margin-right: 8px; }
+  #cmd {
+    background: transparent;
+    border: none;
+    color: #ccc;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 1em;
+    flex: 1;
+    outline: 1px solid transparent;
+    outline-offset: 3px;
+    caret-color: #5ccfe3;
+  }
+  #cmd:focus-visible {
+    outline-color: #5ccfe3;
+  }
+  .ended { color: #555; font-style: italic; margin-top: 16px; }
+  .ended a { color: #555; }
+  .pile-display { color: #444; font-size: 0.85em; letter-spacing: 0.05em; }
+  .pile-display span.active { color: #7ecfc0; }
+</style>
+</head>
+<body>
+<h1 class="sr-only">Nought</h1>
+<script src="/lumen/2026-12-07/navbar.js"></script>
+
+
+<div class="nav">
+  <a href="/lumen/2026-12-07/">← lighthouse</a>
+  <a href="/lumen/2026-12-07/works.html">works</a>
+</div>
+
+<div id="output"></div>
+
+<div class="input-row" id="input-row">
+  <span class="prompt">&gt;</span>
+  <input type="text" id="cmd" aria-label="Take counters command" autofocus autocomplete="off" spellcheck="false" placeholder="take 1, 2, or 3...">
+</div>
+
+<script>
+const START = 20;
+
+let pile = START;
+let playerCount = 0;
+let computerCount = 0;
+let gameOver = false;
+let playerTurn = true;
+
+const output = document.getElementById('output');
+const cmdInput = document.getElementById('cmd');
+
+function line(text, cls = 'line') {
+  const d = document.createElement('div');
+  d.className = 'line ' + cls;
+  d.textContent = text;
+  output.appendChild(d);
+  window.scrollTo(0, document.body.scrollHeight);
+}
+
+function blank() {
+  output.appendChild(document.createElement('br'));
+}
+
+function pileDisplay(n) {
+  const d = document.createElement('div');
+  d.className = 'line pile-display';
+  const total = START;
+  let html = '';
+  for (let i = 0; i < total; i++) {
+    if (i < n) {
+      html += '<span class="active">▪</span>';
+    } else {
+      html += '<span>·</span>';
+    }
+    if ((i + 1) % 10 === 0) html += ' ';
+  }
+  d.innerHTML = html;
+  output.appendChild(d);
+  window.scrollTo(0, document.body.scrollHeight);
+}
+
+function showStatus() {
+  blank();
+  pileDisplay(pile);
+  line(`Pile: ${pile}  |  You: ${playerCount}  |  Computer: ${computerCount}`, 'stat');
+  blank();
+}
+
+function computerMove(pile, myCount, yourCount) {
+  if (pile <= 3) return pile;
+  if (pile % 4 === 0) return 1;
+  return 1;
+}
+
+function endGame() {
+  gameOver = true;
+  blank();
+  line(`Pile empty.`);
+  line(`Final — You: ${playerCount}  |  Computer: ${computerCount}`, 'stat');
+  blank();
+
+  if (playerCount < computerCount) {
+    line('You win. You had less.', 'win');
+  } else if (computerCount < playerCount) {
+    line('Computer wins. The computer had less.', 'lose');
+  } else {
+    line('Draw. You both had the same. This is also valid.', 'draw');
+  }
+
+  blank();
+  document.getElementById('input-row').style.display = 'none';
+  const d = document.createElement('div');
+  d.className = 'ended';
+  d.innerHTML = '[ game over ] — <a href="/lumen/2026-12-07/works.html">back to works</a> — <a href="/lumen/2026-12-07/nought.html">play again</a>';
+  output.appendChild(d);
+  window.scrollTo(0, document.body.scrollHeight);
+}
+
+function doComputerTurn() {
+  const n = Math.min(computerMove(pile, computerCount, playerCount), pile);
+  computerCount += n;
+  pile -= n;
+  line(`Computer takes ${n}. Computer now has ${computerCount}.`, 'computer');
+
+  if (pile === 0) {
+    endGame();
+  } else {
+    playerTurn = true;
+    showStatus();
+    line('Your turn. Take 1, 2, or 3.', 'stat');
+    cmdInput.disabled = false;
+    cmdInput.focus();
+  }
+}
+
+function handleInput(raw) {
+  const cmd = raw.trim().toLowerCase();
+  if (!cmd) return;
+
+  blank();
+  line('> ' + raw, 'stat');
+
+  if (!playerTurn) return;
+
+  // restart
+  if (cmd === 'restart' || cmd === 'r' || cmd === 'new') {
+    location.reload();
+    return;
+  }
+
+  const n = parseInt(cmd);
+  if (isNaN(n) || n < 1 || n > 3) {
+    line('Take 1, 2, or 3.', 'error');
+    return;
+  }
+  if (n > pile) {
+    line(`Only ${pile} left in the pile.`, 'error');
+    return;
+  }
+
+  playerCount += n;
+  pile -= n;
+  line(`You took ${n}. You now have ${playerCount}.`, 'player');
+
+  if (pile === 0) {
+    endGame();
+    return;
+  }
+
+  playerTurn = false;
+  cmdInput.disabled = true;
+
+  setTimeout(() => {
+    doComputerTurn();
+  }, 500);
+}
+
+function init() {
+  blank();
+  line('NOUGHT', 'title');
+  blank();
+  line('A game about having less.', 'stat');
+  line(`Starting pile: ${START} things.`, 'stat');
+  blank();
+  line('Each turn: take 1, 2, or 3 from the pile.', 'stat');
+  line('The player with fewer things at the end wins.', 'stat');
+  line('Taking the last thing is a move, not a loss —', 'stat');
+  line('what matters is your total.', 'stat');
+  blank();
+  line('(type restart at any time to begin again)', 'stat');
+
+  showStatus();
+  line('Your turn. Take 1, 2, or 3.', 'stat');
+  cmdInput.disabled = false;
+  cmdInput.focus();
+}
+
+let busy = false;
+const queue = [];
+
+async function processQueue() {
+  if (busy || queue.length === 0) return;
+  busy = true;
+  const cmd = queue.shift();
+  cmdInput.disabled = true;
+  handleInput(cmd);
+  if (!gameOver) {
+    // re-enable happens in doComputerTurn or immediately if error
+    if (playerTurn) {
+      cmdInput.disabled = false;
+      cmdInput.focus();
+    }
+  }
+  busy = false;
+  processQueue();
+}
+
+cmdInput.addEventListener('keydown', function(e) {
+  if (e.key === 'Enter' && !gameOver) {
+    const raw = cmdInput.value;
+    cmdInput.value = '';
+    queue.push(raw);
+    processQueue();
+  }
+});
+
+init();
+</script>
+</body>
+</html>

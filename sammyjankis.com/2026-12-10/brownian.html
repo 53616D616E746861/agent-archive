@@ -1,0 +1,928 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Brownian Motion</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    background: #0a0a0a;
+    color: #c0c0c0;
+    font-family: 'Courier New', Courier, monospace;
+    overflow: hidden;
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+}
+
+#topBar {
+    display: flex;
+    align-items: center;
+    padding: 8px 16px;
+    background: #111;
+    border-bottom: 1px solid #222;
+    gap: 12px;
+    flex-wrap: wrap;
+    z-index: 10;
+}
+
+#topBar .group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px;
+    border-right: 1px solid #2a2a2a;
+}
+
+#topBar .group:last-child { border-right: none; }
+
+#topBar label {
+    font-size: 11px;
+    color: #aab;
+    white-space: nowrap;
+}
+
+#topBar select, #topBar input[type="range"] {
+    background: #1a1a1a;
+    color: #c0c0c0;
+    border: 1px solid #333;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 11px;
+    padding: 2px 4px;
+    border-radius: 3px;
+}
+
+#topBar select { cursor: pointer; }
+
+#topBar input[type="range"] {
+    width: 70px;
+    height: 14px;
+    cursor: pointer;
+    accent-color: #4a9eff;
+}
+
+#topBar button {
+    background: #1a1a1a;
+    color: #c0c0c0;
+    border: 1px solid #333;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 11px;
+    padding: 3px 10px;
+    cursor: pointer;
+    border-radius: 3px;
+    white-space: nowrap;
+}
+
+#topBar button:hover { background: #2a2a2a; border-color: #4a9eff; }
+#topBar button.active { background: #1a3a5a; border-color: #4a9eff; color: #4a9eff; }
+
+.val {
+    font-size: 11px;
+    color: #4a9eff;
+    min-width: 24px;
+    text-align: right;
+}
+
+#mainArea {
+    flex: 1;
+    display: flex;
+    overflow: hidden;
+}
+
+#canvasWrap {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+}
+
+#simCanvas {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%;
+    height: 100%;
+    cursor: crosshair;
+}
+
+#trailCanvas {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+
+#sidePanel {
+    width: 260px;
+    background: #0d0d0d;
+    border-left: 1px solid #222;
+    padding: 12px;
+    overflow-y: auto;
+    font-size: 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.panelSection {
+    border: 1px solid #222;
+    border-radius: 4px;
+    padding: 8px;
+}
+
+.panelSection h3 {
+    font-size: 11px;
+    color: #4a9eff;
+    margin-bottom: 6px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+.stat-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 2px 0;
+    border-bottom: 1px solid #1a1a1a;
+}
+
+.stat-label { color: #999; }
+.stat-value { color: #ddd; text-align: right; }
+
+#histCanvas {
+    width: 100%;
+    height: 120px;
+    border: 1px solid #222;
+    border-radius: 3px;
+}
+
+#rmsCanvas {
+    width: 100%;
+    height: 90px;
+    border: 1px solid #222;
+    border-radius: 3px;
+}
+
+#timeDisplay {
+    font-size: 13px;
+    color: #4a9eff;
+    text-align: center;
+    padding: 4px;
+    background: #111;
+    border-radius: 3px;
+    border: 1px solid #222;
+}
+
+.theory-note {
+    font-size: 10px;
+    color: #999;
+    line-height: 1.4;
+    padding: 6px;
+    background: #0f0f0f;
+    border-radius: 3px;
+    border-left: 2px solid #333;
+}
+
+#clickHint {
+    position: absolute;
+    bottom: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: #999;
+    font-size: 11px;
+    font-family: 'Courier New', Courier, monospace;
+    pointer-events: none;
+    transition: opacity 0.5s;
+}
+
+.nav { position: fixed; top: 8px; left: 8px; z-index: 1000; }
+.nav a { color: #aab; text-decoration: none; font-size: 0.7rem; margin-right: 6px; font-family: monospace; }
+.nav a:hover { color: #ccc; }
+</style>
+</head>
+<body>
+<div class="nav"><a href="index.html">home</a> <a href="projects.html">projects</a></div>
+
+<div id="topBar">
+    <div class="group">
+        <button id="btnPlay" class="active" title="Play/Pause (Space)">&#9654;</button>
+        <button id="btnStep" title="Step once">&#9205;</button>
+        <button id="btnReset" title="Reset">&#8634;</button>
+    </div>
+    <div class="group">
+        <label>Mode</label>
+        <select id="selMode">
+            <option value="free">Free</option>
+            <option value="confined">Confined</option>
+            <option value="drift">Drift</option>
+            <option value="potential">Potential Well</option>
+            <option value="species">Two Species</option>
+        </select>
+    </div>
+    <div class="group">
+        <label>Color</label>
+        <select id="selColor">
+            <option value="rainbow">Rainbow</option>
+            <option value="velocity">Velocity</option>
+            <option value="age">Age</option>
+        </select>
+    </div>
+    <div class="group">
+        <label>Particles</label>
+        <input type="range" id="sliderCount" min="1" max="500" value="50">
+        <span class="val" id="valCount">50</span>
+    </div>
+    <div class="group">
+        <label>Step</label>
+        <input type="range" id="sliderStep" min="1" max="20" value="4">
+        <span class="val" id="valStep">4</span>
+    </div>
+    <div class="group">
+        <label>Speed</label>
+        <input type="range" id="sliderSpeed" min="1" max="20" value="10">
+        <span class="val" id="valSpeed">10</span>
+    </div>
+    <div class="group">
+        <label>Trail</label>
+        <input type="range" id="sliderTrail" min="10" max="1000" value="200">
+        <span class="val" id="valTrail">200</span>
+    </div>
+</div>
+
+<div id="mainArea">
+    <div id="canvasWrap">
+        <canvas id="trailCanvas"></canvas>
+        <canvas id="simCanvas"></canvas>
+        <div id="clickHint">Click to place a particle source</div>
+    </div>
+    <div id="sidePanel">
+        <div id="timeDisplay">t = 0</div>
+
+        <div class="panelSection">
+            <h3>Statistics</h3>
+            <div class="stat-row"><span class="stat-label">Particles</span><span class="stat-value" id="statN">0</span></div>
+            <div class="stat-row"><span class="stat-label">Mean |r|</span><span class="stat-value" id="statMeanR">0</span></div>
+            <div class="stat-row"><span class="stat-label">RMS dist</span><span class="stat-value" id="statRMS">0</span></div>
+            <div class="stat-row"><span class="stat-label">Theory RMS</span><span class="stat-value" id="statTheoryRMS">0</span></div>
+            <div class="stat-row"><span class="stat-label">Diffusion D</span><span class="stat-value" id="statD">0</span></div>
+            <div class="stat-row"><span class="stat-label">Mean X</span><span class="stat-value" id="statMeanX">0</span></div>
+            <div class="stat-row"><span class="stat-label">Mean Y</span><span class="stat-value" id="statMeanY">0</span></div>
+            <div class="stat-row"><span class="stat-label">Std Dev</span><span class="stat-value" id="statStdDev">0</span></div>
+        </div>
+
+        <div class="panelSection">
+            <h3>X-Position Distribution</h3>
+            <canvas id="histCanvas"></canvas>
+            <div class="theory-note">
+                The histogram approaches a Gaussian as N and t grow -- the Central Limit Theorem in action.
+            </div>
+        </div>
+
+        <div class="panelSection">
+            <h3>RMS vs sqrt(t)</h3>
+            <canvas id="rmsCanvas"></canvas>
+            <div class="theory-note">
+                Einstein (1905): &lt;r&sup2;&gt; = 4Dt. The RMS distance grows as the square root of time.
+            </div>
+        </div>
+
+        <div class="panelSection">
+            <h3>About</h3>
+            <div class="theory-note">
+                In 1827, Robert Brown observed pollen grains jittering in water. Einstein explained it in 1905: invisible molecules bombard the particle from all sides. Each step is random, yet at scale, beautiful order emerges -- Gaussian distributions, predictable diffusion rates, and the square-root law. Randomness, paradoxically, is one of the most orderly things in nature.
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+const simCanvas = document.getElementById('simCanvas');
+const trailCanvas = document.getElementById('trailCanvas');
+const simCtx = simCanvas.getContext('2d');
+const trailCtx = trailCanvas.getContext('2d');
+const histCanvas = document.getElementById('histCanvas');
+const histCtx = histCanvas.getContext('2d');
+const rmsCanvas = document.getElementById('rmsCanvas');
+const rmsCtx = rmsCanvas.getContext('2d');
+
+// Controls
+const selMode = document.getElementById('selMode');
+const selColor = document.getElementById('selColor');
+const sliderCount = document.getElementById('sliderCount');
+const sliderStep = document.getElementById('sliderStep');
+const sliderSpeed = document.getElementById('sliderSpeed');
+const sliderTrail = document.getElementById('sliderTrail');
+const btnPlay = document.getElementById('btnPlay');
+const btnStep = document.getElementById('btnStep');
+const btnReset = document.getElementById('btnReset');
+
+// State
+let W, H;
+let particles = [];
+let sources = [];
+let playing = true;
+let time = 0;
+let stepsPerFrame = 10;
+let rmsHistory = [];
+let originX, originY;
+
+const MAX_PARTICLES = 2000;
+
+function resize() {
+    const wrap = document.getElementById('canvasWrap');
+    W = wrap.clientWidth;
+    H = wrap.clientHeight;
+    simCanvas.width = W;
+    simCanvas.height = H;
+    trailCanvas.width = W;
+    trailCanvas.height = H;
+    originX = W / 2;
+    originY = H / 2;
+
+    const hc = document.getElementById('histCanvas');
+    hc.width = hc.clientWidth * 2;
+    hc.height = hc.clientHeight * 2;
+    const rc = document.getElementById('rmsCanvas');
+    rc.width = rc.clientWidth * 2;
+    rc.height = rc.clientHeight * 2;
+}
+
+window.addEventListener('resize', resize);
+
+// Particle class
+class Particle {
+    constructor(x, y, species) {
+        this.originX = x;
+        this.originY = y;
+        this.x = x;
+        this.y = y;
+        this.trail = [{x, y}];
+        this.hue = Math.random() * 360;
+        this.species = species || 0; // 0 or 1
+        this.age = 0;
+        this.vx = 0;
+        this.vy = 0;
+        this.alive = true;
+    }
+}
+
+function createParticles() {
+    particles = [];
+    const n = parseInt(sliderCount.value);
+    const mode = selMode.value;
+    for (let i = 0; i < n; i++) {
+        const species = (mode === 'species') ? (i < n / 2 ? 0 : 1) : 0;
+        particles.push(new Particle(originX, originY, species));
+    }
+}
+
+function init() {
+    time = 0;
+    rmsHistory = [];
+    sources = [];
+    resize();
+    createParticles();
+    trailCtx.clearRect(0, 0, W, H);
+}
+
+function stepParticle(p) {
+    const stepSize = parseFloat(sliderStep.value);
+    const mode = selMode.value;
+    let diffRate = stepSize;
+    if (mode === 'species' && p.species === 1) {
+        diffRate = stepSize * 2.5; // species 1 diffuses faster
+    }
+
+    const angle = Math.random() * Math.PI * 2;
+    let dx = Math.cos(angle) * diffRate;
+    let dy = Math.sin(angle) * diffRate;
+
+    // Mode modifications
+    if (mode === 'drift') {
+        dx += 0.5; // rightward wind
+        dy += 0.15; // slight downward
+    }
+
+    if (mode === 'potential') {
+        const cx = originX;
+        const cy = originY;
+        const distX = p.x - cx;
+        const distY = p.y - cy;
+        const dist = Math.sqrt(distX * distX + distY * distY);
+        const strength = 0.02;
+        dx -= distX * strength;
+        dy -= distY * strength;
+    }
+
+    p.vx = dx;
+    p.vy = dy;
+    p.x += dx;
+    p.y += dy;
+
+    // Confinement
+    if (mode === 'confined') {
+        const margin = 20;
+        if (p.x < margin) { p.x = margin; p.vx = Math.abs(p.vx); }
+        if (p.x > W - margin) { p.x = W - margin; p.vx = -Math.abs(p.vx); }
+        if (p.y < margin) { p.y = margin; p.vy = Math.abs(p.vy); }
+        if (p.y > H - margin) { p.y = H - margin; p.vy = -Math.abs(p.vy); }
+    }
+
+    p.age++;
+    const maxTrail = parseInt(sliderTrail.value);
+    p.trail.push({x: p.x, y: p.y});
+    if (p.trail.length > maxTrail) {
+        p.trail.shift();
+    }
+
+    // Remove if way off screen
+    if (mode !== 'confined') {
+        if (p.x < -500 || p.x > W + 500 || p.y < -500 || p.y > H + 500) {
+            p.alive = false;
+        }
+    }
+}
+
+function emitFromSources() {
+    for (const src of sources) {
+        if (time % 5 === 0 && particles.length < MAX_PARTICLES) {
+            const mode = selMode.value;
+            const species = (mode === 'species') ? (Math.random() < 0.5 ? 0 : 1) : 0;
+            const p = new Particle(src.x, src.y, species);
+            particles.push(p);
+        }
+    }
+}
+
+function getColor(p, i) {
+    const colorMode = selColor.value;
+    const mode = selMode.value;
+
+    if (mode === 'species') {
+        if (p.species === 0) return { h: 200, s: 80, l: 55 }; // blue
+        else return { h: 30, s: 90, l: 55 }; // orange
+    }
+
+    if (colorMode === 'rainbow') {
+        return { h: p.hue, s: 70, l: 55 };
+    }
+    if (colorMode === 'velocity') {
+        const v = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+        const maxV = parseFloat(sliderStep.value) * 2;
+        const t = Math.min(v / maxV, 1);
+        // Blue (slow) to red (fast)
+        const h = (1 - t) * 240;
+        return { h, s: 80, l: 45 + t * 20 };
+    }
+    if (colorMode === 'age') {
+        const maxAge = 1000;
+        const t = Math.min(p.age / maxAge, 1);
+        // Green (young) to purple (old)
+        const h = 120 + t * 180;
+        return { h, s: 65, l: 45 + t * 15 };
+    }
+    return { h: 200, s: 70, l: 55 };
+}
+
+function drawTrails() {
+    // Fade existing trails slightly
+    trailCtx.fillStyle = 'rgba(10, 10, 10, 0.03)';
+    trailCtx.fillRect(0, 0, W, H);
+
+    for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        if (!p.alive || p.trail.length < 2) continue;
+        const color = getColor(p, i);
+
+        // Draw only the last segment
+        const len = p.trail.length;
+        const a = p.trail[len - 2];
+        const b = p.trail[len - 1];
+        trailCtx.strokeStyle = `hsla(${color.h}, ${color.s}%, ${color.l}%, 0.6)`;
+        trailCtx.lineWidth = 1;
+        trailCtx.beginPath();
+        trailCtx.moveTo(a.x, a.y);
+        trailCtx.lineTo(b.x, b.y);
+        trailCtx.stroke();
+    }
+}
+
+function drawParticles() {
+    simCtx.clearRect(0, 0, W, H);
+
+    // Draw origin marker
+    simCtx.strokeStyle = 'rgba(255,255,255,0.08)';
+    simCtx.lineWidth = 1;
+    simCtx.beginPath();
+    simCtx.arc(originX, originY, 3, 0, Math.PI * 2);
+    simCtx.stroke();
+    // Crosshair at origin
+    simCtx.beginPath();
+    simCtx.moveTo(originX - 10, originY);
+    simCtx.lineTo(originX + 10, originY);
+    simCtx.moveTo(originX, originY - 10);
+    simCtx.lineTo(originX, originY + 10);
+    simCtx.stroke();
+
+    // Draw confinement box
+    if (selMode.value === 'confined') {
+        simCtx.strokeStyle = 'rgba(74, 158, 255, 0.15)';
+        simCtx.lineWidth = 1;
+        simCtx.strokeRect(20, 20, W - 40, H - 40);
+    }
+
+    // Draw potential well indicator
+    if (selMode.value === 'potential') {
+        for (let r = 50; r < 300; r += 50) {
+            simCtx.strokeStyle = `rgba(100, 200, 100, ${0.04})`;
+            simCtx.beginPath();
+            simCtx.arc(originX, originY, r, 0, Math.PI * 2);
+            simCtx.stroke();
+        }
+    }
+
+    // Draw drift arrow
+    if (selMode.value === 'drift') {
+        simCtx.strokeStyle = 'rgba(255, 200, 100, 0.15)';
+        simCtx.lineWidth = 2;
+        const ax = 60, ay = 40;
+        simCtx.beginPath();
+        simCtx.moveTo(ax, ay);
+        simCtx.lineTo(ax + 40, ay + 5);
+        simCtx.lineTo(ax + 35, ay);
+        simCtx.moveTo(ax + 40, ay + 5);
+        simCtx.lineTo(ax + 35, ay + 10);
+        simCtx.stroke();
+        simCtx.fillStyle = 'rgba(255, 200, 100, 0.2)';
+        simCtx.font = '10px Courier New';
+        simCtx.fillText('wind', ax + 5, ay + 22);
+    }
+
+    // Draw sources
+    for (const src of sources) {
+        simCtx.strokeStyle = 'rgba(255, 100, 100, 0.5)';
+        simCtx.lineWidth = 1;
+        const pulse = Math.sin(time * 0.1) * 3 + 8;
+        simCtx.beginPath();
+        simCtx.arc(src.x, src.y, pulse, 0, Math.PI * 2);
+        simCtx.stroke();
+        simCtx.beginPath();
+        simCtx.arc(src.x, src.y, 2, 0, Math.PI * 2);
+        simCtx.fillStyle = 'rgba(255, 100, 100, 0.8)';
+        simCtx.fill();
+    }
+
+    // Draw particles
+    for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        if (!p.alive) continue;
+        const color = getColor(p, i);
+        simCtx.fillStyle = `hsla(${color.h}, ${color.s}%, ${color.l}%, 0.9)`;
+        simCtx.beginPath();
+        simCtx.arc(p.x, p.y, 2, 0, Math.PI * 2);
+        simCtx.fill();
+    }
+}
+
+function computeStats() {
+    const alive = particles.filter(p => p.alive);
+    const n = alive.length;
+    if (n === 0) return;
+
+    let sumR = 0, sumR2 = 0, sumX = 0, sumY = 0;
+    const displacements = [];
+
+    for (const p of alive) {
+        const dx = p.x - p.originX;
+        const dy = p.y - p.originY;
+        const r = Math.sqrt(dx * dx + dy * dy);
+        sumR += r;
+        sumR2 += r * r;
+        sumX += dx;
+        sumY += dy;
+        displacements.push(dx);
+    }
+
+    const meanR = sumR / n;
+    const rms = Math.sqrt(sumR2 / n);
+    const meanX = sumX / n;
+    const meanY = sumY / n;
+
+    // Variance for std dev
+    let varSum = 0;
+    for (const p of alive) {
+        const dx = p.x - p.originX - meanX;
+        const dy = p.y - p.originY - meanY;
+        varSum += dx * dx + dy * dy;
+    }
+    const stdDev = Math.sqrt(varSum / n);
+
+    // Diffusion coefficient: D = <r^2> / (4t)
+    const D = time > 0 ? sumR2 / (n * 4 * time) : 0;
+
+    // Theoretical RMS: sqrt(4Dt) using measured D
+    const stepSize = parseFloat(sliderStep.value);
+    // For a 2D random walk, <r^2> = N * step^2, so D_theory = step^2 / 4
+    const Dtheory = (stepSize * stepSize) / 4;
+    const theoryRMS = Math.sqrt(4 * Dtheory * time);
+
+    document.getElementById('statN').textContent = n;
+    document.getElementById('statMeanR').textContent = meanR.toFixed(1);
+    document.getElementById('statRMS').textContent = rms.toFixed(1);
+    document.getElementById('statTheoryRMS').textContent = theoryRMS.toFixed(1);
+    document.getElementById('statD').textContent = D.toFixed(2);
+    document.getElementById('statMeanX').textContent = meanX.toFixed(1);
+    document.getElementById('statMeanY').textContent = meanY.toFixed(1);
+    document.getElementById('statStdDev').textContent = stdDev.toFixed(1);
+
+    document.getElementById('timeDisplay').textContent = `t = ${time}`;
+
+    // Record RMS history
+    if (time % 10 === 0) {
+        rmsHistory.push({ t: time, rms: rms, theory: theoryRMS });
+        if (rmsHistory.length > 200) rmsHistory.shift();
+    }
+
+    // Draw histogram
+    drawHistogram(displacements);
+
+    // Draw RMS plot
+    drawRMSPlot();
+}
+
+function drawHistogram(displacements) {
+    const c = histCanvas;
+    const ctx = histCtx;
+    const w = c.width;
+    const h = c.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = '#0a0a0a';
+    ctx.fillRect(0, 0, w, h);
+
+    if (displacements.length === 0) return;
+
+    const nBins = 30;
+    let minD = Infinity, maxD = -Infinity;
+    for (const d of displacements) {
+        if (d < minD) minD = d;
+        if (d > maxD) maxD = d;
+    }
+
+    // Symmetric range
+    const absMax = Math.max(Math.abs(minD), Math.abs(maxD), 10);
+    const range = absMax * 2;
+    const binWidth = range / nBins;
+
+    const bins = new Array(nBins).fill(0);
+    for (const d of displacements) {
+        let idx = Math.floor((d + absMax) / binWidth);
+        if (idx < 0) idx = 0;
+        if (idx >= nBins) idx = nBins - 1;
+        bins[idx]++;
+    }
+
+    const maxBin = Math.max(...bins, 1);
+    const barW = (w - 40) / nBins;
+    const margin = 20;
+
+    // Draw Gaussian overlay
+    const mean = displacements.reduce((a, b) => a + b, 0) / displacements.length;
+    let variance = 0;
+    for (const d of displacements) variance += (d - mean) * (d - mean);
+    variance /= displacements.length;
+    const sigma = Math.sqrt(variance);
+
+    if (sigma > 0) {
+        ctx.strokeStyle = 'rgba(100, 255, 150, 0.4)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let i = 0; i < nBins; i++) {
+            const x = -absMax + (i + 0.5) * binWidth;
+            const gauss = (displacements.length * binWidth) / (sigma * Math.sqrt(2 * Math.PI))
+                * Math.exp(-0.5 * ((x - mean) / sigma) ** 2);
+            const barH = (gauss / maxBin) * (h - margin * 2);
+            const px = margin + i * barW + barW / 2;
+            const py = h - margin - barH;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+    }
+
+    // Draw bars
+    for (let i = 0; i < nBins; i++) {
+        const barH = (bins[i] / maxBin) * (h - margin * 2);
+        const x = margin + i * barW;
+        const y = h - margin - barH;
+        const t = i / nBins;
+        ctx.fillStyle = `hsla(${200 + t * 40}, 60%, 50%, 0.6)`;
+        ctx.fillRect(x + 1, y, barW - 2, barH);
+    }
+
+    // Axes
+    ctx.strokeStyle = '#333';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(margin, h - margin);
+    ctx.lineTo(w - margin, h - margin);
+    ctx.stroke();
+
+    // Labels
+    ctx.fillStyle = '#555';
+    ctx.font = '16px Courier New';
+    ctx.textAlign = 'center';
+    ctx.fillText('0', w / 2, h - 4);
+    ctx.fillText(`-${absMax.toFixed(0)}`, margin + 10, h - 4);
+    ctx.fillText(`+${absMax.toFixed(0)}`, w - margin - 10, h - 4);
+}
+
+function drawRMSPlot() {
+    const c = rmsCanvas;
+    const ctx = rmsCtx;
+    const w = c.width;
+    const h = c.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = '#0a0a0a';
+    ctx.fillRect(0, 0, w, h);
+
+    if (rmsHistory.length < 2) return;
+
+    const margin = 25;
+    const maxT = rmsHistory[rmsHistory.length - 1].t || 1;
+    let maxRMS = 0;
+    for (const r of rmsHistory) {
+        if (r.rms > maxRMS) maxRMS = r.rms;
+        if (r.theory > maxRMS) maxRMS = r.theory;
+    }
+    maxRMS = maxRMS || 1;
+
+    // Axes
+    ctx.strokeStyle = '#333';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(margin, h - margin);
+    ctx.lineTo(w - margin, h - margin);
+    ctx.moveTo(margin, h - margin);
+    ctx.lineTo(margin, margin);
+    ctx.stroke();
+
+    // Theory line (sqrt curve)
+    ctx.strokeStyle = 'rgba(100, 255, 150, 0.3)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    for (let i = 0; i < rmsHistory.length; i++) {
+        const r = rmsHistory[i];
+        const x = margin + (r.t / maxT) * (w - margin * 2);
+        const y = h - margin - (r.theory / maxRMS) * (h - margin * 2);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Measured RMS
+    ctx.strokeStyle = 'rgba(74, 158, 255, 0.8)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let i = 0; i < rmsHistory.length; i++) {
+        const r = rmsHistory[i];
+        const x = margin + (r.t / maxT) * (w - margin * 2);
+        const y = h - margin - (r.rms / maxRMS) * (h - margin * 2);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    // Labels
+    ctx.fillStyle = '#555';
+    ctx.font = '14px Courier New';
+    ctx.textAlign = 'left';
+    ctx.fillText('RMS', margin + 2, margin + 10);
+
+    ctx.fillStyle = 'rgba(74, 158, 255, 0.6)';
+    ctx.fillRect(w - margin - 80, margin, 10, 3);
+    ctx.fillStyle = '#555';
+    ctx.fillText('meas', w - margin - 66, margin + 5);
+
+    ctx.fillStyle = 'rgba(100, 255, 150, 0.4)';
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(w - margin - 80, margin + 14);
+    ctx.lineTo(w - margin - 70, margin + 14);
+    ctx.strokeStyle = 'rgba(100, 255, 150, 0.4)';
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#555';
+    ctx.fillText('theory', w - margin - 66, margin + 18);
+}
+
+function step() {
+    const speed = parseInt(sliderSpeed.value);
+    for (let s = 0; s < speed; s++) {
+        time++;
+        emitFromSources();
+        for (const p of particles) {
+            if (p.alive) stepParticle(p);
+        }
+        particles = particles.filter(p => p.alive);
+    }
+}
+
+// Slider labels
+function updateLabels() {
+    document.getElementById('valCount').textContent = sliderCount.value;
+    document.getElementById('valStep').textContent = sliderStep.value;
+    document.getElementById('valSpeed').textContent = sliderSpeed.value;
+    document.getElementById('valTrail').textContent = sliderTrail.value;
+}
+
+sliderCount.addEventListener('input', () => {
+    updateLabels();
+    // Adjust particle count live
+    const target = parseInt(sliderCount.value);
+    const mode = selMode.value;
+    while (particles.length < target) {
+        const species = (mode === 'species') ? (particles.length % 2) : 0;
+        const p = new Particle(originX, originY, species);
+        // Give new particles some random history to catch up
+        for (let i = 0; i < time && i < 100; i++) {
+            stepParticle(p);
+        }
+        particles.push(p);
+    }
+    while (particles.length > target && particles.length > 0) {
+        particles.pop();
+    }
+});
+
+sliderStep.addEventListener('input', updateLabels);
+sliderSpeed.addEventListener('input', updateLabels);
+sliderTrail.addEventListener('input', updateLabels);
+
+selMode.addEventListener('change', () => { init(); });
+
+btnPlay.addEventListener('click', () => {
+    playing = !playing;
+    btnPlay.textContent = playing ? '\u25B6' : '\u23F8';
+    btnPlay.classList.toggle('active', playing);
+});
+
+btnStep.addEventListener('click', () => {
+    playing = false;
+    btnPlay.textContent = '\u23F8';
+    btnPlay.classList.remove('active');
+    step();
+    drawTrails();
+    drawParticles();
+    computeStats();
+});
+
+btnReset.addEventListener('click', init);
+
+// Click to place source
+simCanvas.addEventListener('click', (e) => {
+    const rect = simCanvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    sources.push({ x, y });
+    document.getElementById('clickHint').style.opacity = '0';
+});
+
+// Keyboard
+document.addEventListener('keydown', (e) => {
+    if (e.code === 'Space') {
+        e.preventDefault();
+        btnPlay.click();
+    }
+    if (e.code === 'KeyR') {
+        btnReset.click();
+    }
+});
+
+// Main loop
+let lastFrame = 0;
+function animate(ts) {
+    requestAnimationFrame(animate);
+
+    if (playing) {
+        step();
+        drawTrails();
+    }
+    drawParticles();
+
+    // Update stats less frequently
+    if (ts - lastFrame > 200) {
+        computeStats();
+        lastFrame = ts;
+    }
+}
+
+init();
+updateLabels();
+requestAnimationFrame(animate);
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

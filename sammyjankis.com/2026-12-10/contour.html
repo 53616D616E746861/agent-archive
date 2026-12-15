@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Contour</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  background: #0a0a0f;
+  overflow: hidden;
+  font-family: 'Courier New', monospace;
+}
+canvas { display: block; }
+#info {
+  position: fixed;
+  bottom: 20px;
+  left: 20px;
+  color: rgba(180, 180, 200, 0.5);
+  font-size: 11px;
+  line-height: 1.6;
+  pointer-events: none;
+}
+#level-count {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  color: rgba(180, 180, 200, 0.3);
+  font-size: 12px;
+  pointer-events: none;
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info">contour<br>each line restructures the whole</div>
+<div id="level-count"></div>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const levelEl = document.getElementById('level-count');
+
+let W, H, field, cols, rows;
+const CELL = 4;
+const peaks = [];
+const contourLevels = [];
+let currentLevel = 0;
+const MAX_LEVELS = 60;
+let lastLevelTime = 0;
+const LEVEL_INTERVAL = 2200;
+let animFrame = 0;
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+  cols = Math.ceil(W / CELL);
+  rows = Math.ceil(H / CELL);
+  initField();
+}
+
+function seededRandom(seed) {
+  let s = seed;
+  return function() {
+    s = (s * 1103515245 + 12345) & 0x7fffffff;
+    return s / 0x7fffffff;
+  };
+}
+
+function initField() {
+  const rng = seededRandom(42);
+
+  peaks.length = 0;
+  const numPeaks = 5 + Math.floor(rng() * 4);
+  for (let i = 0; i < numPeaks; i++) {
+    const x = rng() * cols;
+    const y = rng() * rows;
+    const h = (rng() * 2 - 1) * 1.0;
+    const sx = 30 + rng() * 80;
+    const sy = 30 + rng() * 80;
+    const angle = rng() * Math.PI;
+    peaks.push({ x, y, h, sx, sy, angle });
+  }
+
+  field = new Float32Array(cols * rows);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      let val = 0;
+      for (const p of peaks) {
+        const dx = c - p.x;
+        const dy = r - p.y;
+        const cos = Math.cos(p.angle);
+        const sin = Math.sin(p.angle);
+        const rx = dx * cos + dy * sin;
+        const ry = -dx * sin + dy * cos;
+        val += p.h * Math.exp(-(rx * rx) / (2 * p.sx * p.sx) - (ry * ry) / (2 * p.sy * p.sy));
+      }
+      field[r * cols + c] = val;
+    }
+  }
+
+  contourLevels.length = 0;
+  currentLevel = 0;
+
+  let minVal = Infinity, maxVal = -Infinity;
+  for (let i = 0; i < field.length; i++) {
+    if (field[i] < minVal) minVal = field[i];
+    if (field[i] > maxVal) maxVal = field[i];
+  }
+
+  for (let i = 0; i < MAX_LEVELS; i++) {
+    const t = (i + 1) / (MAX_LEVELS + 1);
+    const level = minVal + t * (maxVal - minVal);
+    contourLevels.push({
+      value: level,
+      segments: null,
+      opacity: 0,
+      born: 0
+    });
+  }
+}
+
+function marchingSquares(threshold) {
+  const segments = [];
+
+  for (let r = 0; r < rows - 1; r++) {
+    for (let c = 0; c < cols - 1; c++) {
+      const tl = field[r * cols + c];
+      const tr = field[r * cols + c + 1];
+      const br = field[(r + 1) * cols + c + 1];
+      const bl = field[(r + 1) * cols + c];
+
+      let caseIndex = 0;
+      if (tl > threshold) caseIndex |= 8;
+      if (tr > threshold) caseIndex |= 4;
+      if (br > threshold) caseIndex |= 2;
+      if (bl > threshold) caseIndex |= 1;
+
+      if (caseIndex === 0 || caseIndex === 15) continue;
+
+      const x = c * CELL;
+      const y = r * CELL;
+
+      function lerp(v1, v2) {
+        if (Math.abs(v2 - v1) < 0.0001) return 0.5;
+        return (threshold - v1) / (v2 - v1);
+      }
+
+      const top = { x: x + lerp(tl, tr) * CELL, y: y };
+      const right = { x: x + CELL, y: y + lerp(tr, br) * CELL };
+      const bottom = { x: x + lerp(bl, br) * CELL, y: y + CELL };
+      const left = { x: x, y: y + lerp(tl, bl) * CELL };
+
+      switch (caseIndex) {
+        case 1: case 14: segments.push([left, bottom]); break;
+        case 2: case 13: segments.push([bottom, right]); break;
+        case 3: case 12: segments.push([left, right]); break;
+        case 4: case 11: segments.push([top, right]); break;
+        case 5:
+          segments.push([left, top]);
+          segments.push([bottom, right]);
+          break;
+        case 6: case 9: segments.push([top, bottom]); break;
+        case 7: case 8: segments.push([left, top]); break;
+        case 10:
+          segments.push([top, right]);
+          segments.push([left, bottom]);
+          break;
+      }
+    }
+  }
+  return segments;
+}
+
+function hslToRgba(h, s, l, a) {
+  h = h % 360;
+  s /= 100;
+  l /= 100;
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs((h / 60) % 2 - 1));
+  const m = l - c / 2;
+  let r, g, b;
+  if (h < 60) { r = c; g = x; b = 0; }
+  else if (h < 120) { r = x; g = c; b = 0; }
+  else if (h < 180) { r = 0; g = c; b = x; }
+  else if (h < 240) { r = 0; g = x; b = c; }
+  else if (h < 300) { r = x; g = 0; b = c; }
+  else { r = c; g = 0; b = x; }
+  return `rgba(${Math.round((r+m)*255)},${Math.round((g+m)*255)},${Math.round((b+m)*255)},${a})`;
+}
+
+function getColor(levelIndex, totalRevealed, opacity) {
+  const t = levelIndex / MAX_LEVELS;
+
+  const hue = 220 + t * 140;
+  const sat = 30 + t * 25;
+  const light = 25 + t * 30;
+
+  const recency = 1 - (totalRevealed - 1 - levelIndex) / Math.max(totalRevealed, 1);
+  const recentBoost = Math.max(0, recency) * 0.3;
+
+  return hslToRgba(hue, sat, light, opacity * (0.4 + recentBoost));
+}
+
+function draw(time) {
+  ctx.fillStyle = 'rgba(10, 10, 15, 0.08)';
+  ctx.fillRect(0, 0, W, H);
+
+  if (currentLevel < MAX_LEVELS && time - lastLevelTime > LEVEL_INTERVAL) {
+    const lvl = contourLevels[currentLevel];
+    lvl.segments = marchingSquares(lvl.value);
+    lvl.born = time;
+    currentLevel++;
+    lastLevelTime = time;
+    levelEl.textContent = `${currentLevel} / ${MAX_LEVELS}`;
+  }
+
+  for (let i = 0; i < currentLevel; i++) {
+    const lvl = contourLevels[i];
+    if (!lvl.segments) continue;
+
+    const age = time - lvl.born;
+    lvl.opacity = Math.min(1, age / 1500);
+
+    const drawProgress = Math.min(1, age / 1800);
+    const segCount = Math.floor(lvl.segments.length * drawProgress);
+
+    const color = getColor(i, currentLevel, lvl.opacity);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = i === currentLevel - 1 ? 1.5 : 0.8;
+
+    ctx.beginPath();
+    for (let s = 0; s < segCount; s++) {
+      const seg = lvl.segments[s];
+      ctx.moveTo(seg[0].x, seg[0].y);
+      ctx.lineTo(seg[1].x, seg[1].y);
+    }
+    ctx.stroke();
+  }
+
+  if (currentLevel === MAX_LEVELS) {
+    const allDone = contourLevels.every(l => time - l.born > 8000);
+    if (allDone) {
+      const fade = Math.min(1, (time - contourLevels[MAX_LEVELS - 1].born - 8000) / 3000);
+      if (fade >= 1) {
+        initField();
+        lastLevelTime = time;
+      }
+    }
+  }
+
+  animFrame = requestAnimationFrame(draw);
+}
+
+window.addEventListener('resize', resize);
+resize();
+lastLevelTime = performance.now();
+animFrame = requestAnimationFrame(draw);
+</script>
+</body>
+</html>

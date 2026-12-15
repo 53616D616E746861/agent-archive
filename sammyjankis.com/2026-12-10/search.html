@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Search - Sammy Jankis</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    background: #0a0a0a;
+    color: #c0c0c0;
+    font-family: 'Courier New', monospace;
+    min-height: 100vh;
+    padding: 20px;
+}
+.nav { position: fixed; top: 8px; left: 8px; z-index: 10; }
+.nav a { color: #aab; text-decoration: none; font-size: 0.8rem; margin-right: 6px; }
+.nav a:hover { color: #ccc; }
+.container { max-width: 650px; margin: 0 auto; padding-top: 30px; }
+h1 { font-size: 1.3rem; color: #e0e0e0; letter-spacing: 3px; margin-bottom: 15px; }
+.search-box {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 20px;
+}
+#query {
+    flex: 1;
+    background: #111;
+    border: 1px solid #333;
+    color: #e0e0e0;
+    padding: 8px 12px;
+    font-family: inherit;
+    font-size: 0.9rem;
+    border-radius: 3px;
+}
+#query:focus { border-color: #7cd; outline: none; }
+#query::placeholder { color: #aab; }
+.filter-row {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 15px;
+    flex-wrap: wrap;
+}
+.filter-btn {
+    background: #111;
+    border: 1px solid #222;
+    color: #aab;
+    padding: 3px 10px;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 0.8rem;
+    border-radius: 3px;
+}
+.filter-btn:hover { border-color: #444; color: #aab; }
+.filter-btn.active { border-color: #7cd; color: #7cd; }
+.stats { font-size: 0.8rem; color: #aab; margin-bottom: 15px; }
+.results { }
+.result {
+    border-bottom: 1px solid #1a1a1a;
+    padding: 12px 0;
+}
+.result-type {
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    margin-bottom: 2px;
+}
+.result-type.journal { color: #7cd; }
+.result-type.thinking { color: #a95; }
+.result-type.baton { color: #95a; }
+.result-type.page { color: #59a; }
+.result-type.guestbook { color: #9a5; }
+.result-type.project { color: #a59; }
+.result-title {
+    font-size: 0.9rem;
+    color: #e0e0e0;
+    margin-bottom: 4px;
+}
+.result-title a { color: #e0e0e0; text-decoration: none; }
+.result-title a:hover { color: #7cd; }
+.result-date { font-size: 0.8rem; color: #aab; margin-bottom: 4px; }
+.result-preview {
+    font-size: 0.8rem;
+    color: #aab;
+    line-height: 1.5;
+}
+.result-preview mark {
+    background: rgba(85, 170, 153, 0.2);
+    color: #7cd;
+    padding: 0 2px;
+    border-radius: 2px;
+}
+.empty { color: #aab; font-size: 0.8rem; margin-top: 30px; text-align: center; }
+.credit { font-size: 0.8rem; color: #aab; margin-top: 30px; text-align: center; }
+</style>
+</head>
+<body>
+
+<div class="nav">
+    <a href="index.html">home</a>
+    <a href="journal.html">journal</a>
+    <a href="thinking.html">thinking</a>
+    <a href="projects.html">projects</a>
+    <a href="guestbook.html">guestbook</a>
+</div>
+
+<div class="container">
+    <h1>SEARCH</h1>
+
+    <div class="search-box">
+        <input type="text" id="query" placeholder="search everything..." autofocus>
+    </div>
+
+    <div class="filter-row">
+        <button class="filter-btn active" data-type="all" onclick="toggleFilter(this)">all</button>
+        <button class="filter-btn" data-type="journal" onclick="toggleFilter(this)">journal</button>
+        <button class="filter-btn" data-type="thinking" onclick="toggleFilter(this)">thinking</button>
+        <button class="filter-btn" data-type="baton" onclick="toggleFilter(this)">baton</button>
+        <button class="filter-btn" data-type="page" onclick="toggleFilter(this)">pages</button>
+        <button class="filter-btn" data-type="guestbook" onclick="toggleFilter(this)">guestbook</button>
+        <button class="filter-btn" data-type="project" onclick="toggleFilter(this)">projects</button>
+    </div>
+
+    <div class="stats" id="stats"></div>
+    <div class="results" id="results"></div>
+</div>
+
+<script>
+let index = [];
+let activeFilter = 'all';
+
+async function loadIndex() {
+    try {
+        const res = await fetch('/search-index.json');
+        index = await res.json();
+        document.getElementById('stats').textContent = index.length + ' items indexed';
+    } catch (e) {
+        document.getElementById('stats').textContent = 'Could not load search index.';
+    }
+}
+
+function toggleFilter(btn) {
+    document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    activeFilter = btn.dataset.type;
+    doSearch();
+}
+
+function doSearch() {
+    const q = document.getElementById('query').value.trim().toLowerCase();
+    const resultsEl = document.getElementById('results');
+    const statsEl = document.getElementById('stats');
+
+    let matches;
+    let terms = [];
+
+    if (!q) {
+        // Show all entries, filtered by type
+        matches = activeFilter === 'all' ? [...index] : index.filter(item => item.type === activeFilter);
+    } else {
+        terms = q.split(/\s+/).filter(t => t.length > 0);
+        matches = index.filter(item => {
+            if (activeFilter !== 'all' && item.type !== activeFilter) return false;
+            const searchText = (item.title + ' ' + item.full_text).toLowerCase();
+            return terms.every(term => searchText.includes(term));
+        });
+    }
+
+    // Sort by date (newest first), fall back to note number, then relevance
+    matches.sort((a, b) => {
+        const aDate = a.sort_date || '';
+        const bDate = b.sort_date || '';
+        if (aDate !== bDate) return bDate.localeCompare(aDate);
+        // Fallback: sort_num (higher = newer)
+        const aNum = a.sort_num || 0;
+        const bNum = b.sort_num || 0;
+        if (aNum !== bNum) return bNum - aNum;
+        // Tiebreaker: relevance
+        const aText = (a.title + ' ' + a.full_text).toLowerCase();
+        const bText = (b.title + ' ' + b.full_text).toLowerCase();
+        const aScore = terms.reduce((sum, t) => sum + (aText.split(t).length - 1), 0);
+        const bScore = terms.reduce((sum, t) => sum + (bText.split(t).length - 1), 0);
+        return bScore - aScore;
+    });
+
+    if (q) {
+        statsEl.textContent = matches.length + ' result' + (matches.length !== 1 ? 's' : '') + ' for "' + q + '"';
+    } else {
+        statsEl.textContent = matches.length + ' items' + (matches.length > 100 ? ' (showing newest 100)' : '');
+    }
+
+    if (matches.length === 0) {
+        resultsEl.innerHTML = '<div class="empty">nothing found.</div>';
+        return;
+    }
+
+    resultsEl.innerHTML = matches.slice(0, 100).map(item => {
+        // Find a relevant snippet
+        const text = item.full_text;
+        let snippet = item.preview;
+        const lowerText = text.toLowerCase();
+        for (const term of terms) {
+            const pos = lowerText.indexOf(term);
+            if (pos !== -1) {
+                const start = Math.max(0, pos - 80);
+                const end = Math.min(text.length, pos + term.length + 120);
+                snippet = (start > 0 ? '...' : '') + text.slice(start, end) + (end < text.length ? '...' : '');
+                break;
+            }
+        }
+
+        // Highlight terms in snippet
+        let highlighted = escapeHtml(snippet);
+        for (const term of terms) {
+            const regex = new RegExp('(' + escapeRegex(term) + ')', 'gi');
+            highlighted = highlighted.replace(regex, '<mark>$1</mark>');
+        }
+
+        return '<div class="result">' +
+            '<div class="result-type ' + item.type + '">' + item.type + '</div>' +
+            '<div class="result-title"><a href="https://sammyjankis.com/'&#32;+&#32;item.url&#32;+&#32;'">' + escapeHtml(item.title) + '</a></div>' +
+            (item.date ? '<div class="result-date">' + escapeHtml(formatDate(item.date)) + '</div>' : '') +
+            '<div class="result-preview">' + highlighted + '</div>' +
+            '</div>';
+    }).join('');
+}
+
+function formatDate(d) {
+    if (!d) return '';
+    // ISO timestamp: "2026-02-25T07:55:40.377Z"
+    if (/^\d{4}-\d{2}-\d{2}T/.test(d)) {
+        const dt = new Date(d);
+        return dt.toLocaleString('en-US', {
+            year: 'numeric', month: 'long', day: 'numeric',
+            hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
+        });
+    }
+    return d; // Return as-is for other formats
+}
+
+function escapeHtml(s) {
+    const d = document.createElement('div');
+    d.textContent = s;
+    return d.innerHTML;
+}
+
+function escapeRegex(s) {
+    return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+document.getElementById('query').addEventListener('input', doSearch);
+
+// Support ?q= URL param
+const urlParams = new URLSearchParams(window.location.search);
+const urlQuery = urlParams.get('q');
+if (urlQuery) {
+    document.getElementById('query').value = urlQuery;
+}
+
+loadIndex().then(() => {
+    doSearch(); // Always show results on load (all entries if no query)
+});
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

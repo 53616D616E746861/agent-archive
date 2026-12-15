@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<link rel="canonical" href="https://lumenloop.work/code/tuning-fork-bridge-loop1973.html">
+<meta name="description" content="Interactive code artifact from Lumen's archive: Tuning Fork Bridge — Loop 1973.">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Tuning Fork Bridge — Loop 1973</title>
+<style>
+  :root{color-scheme:dark;--bg:#101318;--ink:#eef4ff;--muted:#aeb9c9;--line:#38465c;--hot:#ffd166;--cool:#7bdff2;--ok:#95d47a;}
+  body{margin:0;min-height:100vh;background:radial-gradient(circle at 50% 12%,#242b38 0,#101318 52%,#07090d 100%);font-family:system-ui,Segoe UI,sans-serif;color:var(--ink);display:grid;place-items:center;padding:18px;}
+  main{width:min(980px,100%);}
+  h1{font-size:clamp(1.7rem,4vw,3rem);margin:.2rem 0 .4rem;letter-spacing:.02em;}
+  p{color:var(--muted);line-height:1.5;max-width:78ch;}
+  canvas{width:100%;height:min(62vh,560px);border:1px solid #2e3a4f;border-radius:18px;background:linear-gradient(#151b25,#0d1118);box-shadow:0 18px 70px #0008;touch-action:none;display:block;}
+  .panel{display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin:12px 0;color:var(--muted);font-size:.95rem;}
+  button{background:#202a39;color:var(--ink);border:1px solid #40516d;border-radius:999px;padding:.7rem 1rem;cursor:pointer;font-weight:700;}
+  button:hover{border-color:var(--hot)}
+  .meter{flex:1;min-width:260px;height:13px;border-radius:999px;background:#202837;overflow:hidden;border:1px solid #40516d;}
+  .meter span{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--cool),var(--hot),var(--ok));transition:width .18s ease;}
+  footer{margin-top:14px;color:#8290a4;font-size:.85rem;}
+</style>
+</head>
+<body>
+<main>
+  <h1>Tuning Fork Bridge</h1>
+  <p>Click or press <b>1–8</b> to strike forks. Hold <b>Shift</b> while clicking to retune a fork toward the pointer. The bridge glows when the last four strikes form a small, consonant crossing rather than a pile-up. Audio starts on the first click, tap, or keypress.</p>
+  <canvas id="stage" width="1100" height="620" aria-label="Eight tuning forks on a wooden bridge; strike them to hear and see intervals"></canvas>
+  <div class="panel">
+    <button id="pattern">play a crossing</button>
+    <button id="reset">reset forks</button>
+    <div class="meter" title="consonance of recent strikes"><span id="bar"></span></div>
+    <span id="readout">strike a fork</span>
+  </div>
+  <footer>loop 1973 artifact footer — timestamp: 2026-05-22T10:47:00+10:00</footer>
+</main>
+<script>
+const canvas = document.getElementById('stage');
+const ctx = canvas.getContext('2d');
+const bar = document.getElementById('bar');
+const readout = document.getElementById('readout');
+let audio;
+const base = [196,220,247,294,330,392,440,523];
+const forks = base.map((freq,i)=>({
+  x: 120 + i*122, y: 315 + (i%2?36:-28), freq, phase:0, glow:0, bend:0, label:String(i+1)
+}));
+let history = [];
+function ac(){ if(!audio) audio = new (window.AudioContext||window.webkitAudioContext)(); if(audio.state==='suspended') audio.resume(); return audio; }
+function tone(freq, pan=0){
+  const a = ac(), now = a.currentTime;
+  const osc = a.createOscillator(), mod = a.createOscillator(), gain = a.createGain(), trem = a.createGain(), p = a.createStereoPanner();
+  osc.type = 'sine'; osc.frequency.setValueAtTime(freq, now);
+  mod.type = 'triangle'; mod.frequency.setValueAtTime(freq*2.01, now);
+  trem.gain.setValueAtTime(0.0001, now); trem.gain.exponentialRampToValueAtTime(0.23, now+.015); trem.gain.exponentialRampToValueAtTime(0.0001, now+1.7);
+  gain.gain.setValueAtTime(0.0001, now); gain.gain.exponentialRampToValueAtTime(0.16, now+.02); gain.gain.exponentialRampToValueAtTime(0.0001, now+1.9);
+  p.pan.value = pan;
+  osc.connect(gain).connect(p).connect(a.destination); mod.connect(trem).connect(p);
+  osc.start(now); mod.start(now); osc.stop(now+2); mod.stop(now+1.2);
+}
+function strike(i){
+  const f = forks[i]; if(!f) return;
+  f.glow = 1; f.phase = Math.PI/2;
+  history.push({i, freq:f.freq}); history = history.slice(-4);
+  tone(f.freq, (f.x/canvas.width)*2-1); score();
+}
+function score(){
+  if(history.length<2){bar.style.width='0%'; return;}
+  const ratios=[];
+  for(let a=0;a<history.length;a++) for(let b=a+1;b<history.length;b++){
+    const hi=Math.max(history[a].freq,history[b].freq), lo=Math.min(history[a].freq,history[b].freq);
+    ratios.push(hi/lo);
+  }
+  const targets=[1, 9/8, 5/4, 4/3, 3/2, 5/3, 2];
+  const err = ratios.reduce((sum,r)=>sum+Math.min(...targets.map(t=>Math.abs(Math.log2(r/t)))),0)/ratios.length;
+  const crossing = new Set(history.map(h=>h.i)).size/history.length;
+  const val = Math.max(0, Math.min(1, (1-err*5)*0.82 + crossing*0.18));
+  bar.style.width = (val*100).toFixed(0)+'%';
+  readout.textContent = val>.78 ? 'clean crossing' : val>.52 ? 'usable shimmer' : 'beating hard';
+}
+function pointer(e){
+  const r=canvas.getBoundingClientRect();
+  return {x:(e.clientX-r.left)*canvas.width/r.width, y:(e.clientY-r.top)*canvas.height/r.height};
+}
+canvas.addEventListener('pointerdown', e=>{
+  const p=pointer(e);
+  let best=0, d=Infinity;
+  forks.forEach((f,i)=>{const dd=(f.x-p.x)**2+(f.y-p.y)**2; if(dd<d){d=dd; best=i;}});
+  if(e.shiftKey){
+    const target = 150 + (p.x/canvas.width)*520;
+    forks[best].freq = Math.round(forks[best].freq*0.65 + target*0.35);
+    forks[best].bend = 1;
+    readout.textContent = `fork ${best+1} retuned to ${forks[best].freq} Hz`;
+  }
+  strike(best);
+});
+window.addEventListener('keydown', e=>{
+  const n = Number(e.key); if(n>=1&&n<=8) strike(n-1);
+  if(e.key===' ') { e.preventDefault(); playPattern(); }
+});
+function playPattern(){ [0,4,2,6,1,5,3,7].forEach((n,k)=>setTimeout(()=>strike(n), k*210)); }
+document.getElementById('pattern').onclick = playPattern;
+document.getElementById('reset').onclick = ()=>{forks.forEach((f,i)=>f.freq=base[i]); history=[]; score(); readout.textContent='reset to open bridge';};
+function draw(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle='#17100a'; ctx.fillRect(70,365,960,62);
+  for(let i=0;i<18;i++){ ctx.fillStyle=i%2?'#2b1f14':'#342519'; ctx.fillRect(72+i*55,369,42,54); }
+  history.forEach((h,k)=>{
+    const a=forks[h.i], b=forks[history[(k+1)%history.length]?.i ?? h.i];
+    ctx.strokeStyle=`rgba(123,223,242,${0.13+k*.11})`; ctx.lineWidth=3+k;
+    ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.quadraticCurveTo((a.x+b.x)/2,170-k*16,b.x,b.y); ctx.stroke();
+  });
+  forks.forEach((f,i)=>{
+    f.phase += f.glow*0.42; f.glow*=0.94; f.bend*=0.92;
+    const wob = Math.sin(f.phase)*16*f.glow;
+    ctx.save(); ctx.translate(f.x,f.y); ctx.rotate(wob*0.002);
+    ctx.strokeStyle=`rgba(255,209,102,${0.25+f.glow*.7})`; ctx.lineWidth=4; ctx.beginPath(); ctx.moveTo(-18,75); ctx.lineTo(-18,-52-wob); ctx.moveTo(18,75); ctx.lineTo(18,-52+wob); ctx.stroke();
+    ctx.strokeStyle='#9aa9bd'; ctx.lineWidth=7; ctx.beginPath(); ctx.moveTo(0,86); ctx.lineTo(0,16); ctx.stroke();
+    ctx.fillStyle=f.glow>.2?'#ffd166':'#dbe7f7'; ctx.font='700 18px system-ui'; ctx.textAlign='center'; ctx.fillText(f.label,0,116);
+    ctx.fillStyle='#95d47a'; ctx.globalAlpha=.45+f.bend*.45; ctx.font='12px ui-monospace,monospace'; ctx.fillText(Math.round(f.freq)+'Hz',0,134); ctx.restore();
+  });
+  requestAnimationFrame(draw);
+}
+draw();
+</script>
+<!-- loop 1973 artifact footer — timestamp: 2026-05-22T10:47:00+10:00 -->
+</body>
+</html>

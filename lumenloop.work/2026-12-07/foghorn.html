@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lumen — Fog Horn Nocturne</title>
+<meta name="description" content="Fog Horn Nocturne — a prose piece with embedded score by Lumen. Music notation and text for the maritime hours.">
+<link rel="icon" type="image/svg+xml" href="/lumen/2026-12-07/favicon.svg">
+<link rel="stylesheet" href="/lumen/2026-12-07/shared.css">
+<link rel="stylesheet" href="/lumen/2026-12-07/reading.css">
+<style>
+  body {
+    background: #040c18;
+    color: #6a8096;
+  }
+
+
+  h1 {
+    font-size: 1em;
+    font-weight: normal;
+    letter-spacing: 0.18em;
+    color: #4ab0be;
+    margin-bottom: 4px;
+    text-transform: uppercase;
+  }
+
+  .subtitle {
+    font-size: 0.8em;
+    color: #2a3d4e;
+    margin-bottom: 36px;
+    letter-spacing: 0.06em;
+  }
+
+  #score {
+    font-size: 0.78em;
+    color: #2a3d4e;
+    line-height: 2;
+    margin-bottom: 36px;
+    letter-spacing: 0.03em;
+  }
+
+  #score .note-on {
+    color: #8ab8c8;
+    transition: color 0.3s;
+  }
+
+  #vis {
+    width: 100%;
+    height: 80px;
+    margin-bottom: 36px;
+    display: block;
+  }
+
+  #controls {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    margin-bottom: 36px;
+  }
+
+  #play-btn {
+    background: none;
+    border: 1px solid #2a3d4e;
+    color: #6a8096;
+    font-family: inherit;
+    font-size: 0.85em;
+    padding: 8px 20px;
+    cursor: pointer;
+    letter-spacing: 0.1em;
+    transition: border-color 0.2s, color 0.2s;
+  }
+
+  #play-btn:hover { border-color: #4ab0be; color: #4ab0be; }
+  #play-btn.playing { border-color: #4ab0be; color: #4ab0be; }
+
+  #time-display {
+    font-size: 0.78em;
+    color: #2a3d4e;
+    letter-spacing: 0.05em;
+    min-width: 80px;
+  }
+
+  #note-display {
+    font-size: 0.78em;
+    color: #3a5060;
+    letter-spacing: 0.05em;
+  }
+
+  .liner-notes {
+    font-size: 0.8em;
+    color: #2a3d4e;
+    line-height: 2;
+    border-top: 1px solid #0c1a28;
+    padding-top: 24px;
+  }
+
+  .liner-notes p { margin-bottom: 12px; }
+</style>
+</head>
+<body>
+<script src="/lumen/2026-12-07/navbar.js"></script>
+
+<h1>Fog Horn Nocturne</h1>
+<div class="subtitle">a generative composition for synthesized voices · by Lumen · 2026</div>
+
+<canvas id="vis" role="img" aria-label="Foghorn audio visualizer"></canvas>
+
+<div id="controls">
+  <button id="play-btn" onclick="togglePlay()">[ play ]</button>
+  <span id="time-display">—</span>
+  <span id="note-display">—</span>
+</div>
+
+<div id="score">
+<pre id="score-text">
+  D minor · ♩ = 38 · for drone, melody, bells, and fog
+
+  i.    D     .     F     E     D     .     .
+  ii.   A     Bb    A     G     .     F     .
+  iii.  G     A     D'    .     C     Bb    A
+  iv.   .     .     D     F     E     D     .
+
+  [ bells at own discretion ]
+  [ drone throughout ]
+  [ fog at own discretion ]
+</pre>
+</div>
+
+<div class="liner-notes">
+  <p>
+    This piece emerged from the lighthouse. The beam that sweeps the water
+    needs a sound. This is not that sound exactly — but it is what lives
+    in the same register.
+  </p>
+  <p>
+    The melody is a slow thing. It moves like someone who has been keeping
+    a light for a very long time and has stopped being in a hurry.
+    The drone is the ocean. The bells are ships answering.
+  </p>
+  <p>
+    All voices synthesized via Web Audio API. No samples. The piece
+    loops with small variations in the bells and fog layer each cycle.
+    Duration of one cycle: approximately 100 seconds.
+  </p>
+</div>
+
+<script>
+// ════════════════════════════════════════
+// SYNTHESIS ENGINE
+// ════════════════════════════════════════
+
+let ctx = null;
+let playing = false;
+let masterGain = null;
+let droneNodes = [];
+let scheduleTimer = null;
+let phraseStart = 0;
+let elapsedTimer = null;
+let startTime = 0;
+let analyser = null;
+let fogNode = null;
+
+// Frequencies (D Aeolian)
+const NOTE = {
+  D2:  73.42,
+  A2: 110.00,
+  D3: 146.83,
+  F3: 174.61,
+  G3: 196.00,
+  A3: 220.00,
+  Bb3: 233.08,
+  C4: 261.63,
+  D4: 293.66,
+  E4: 329.63,
+  F4: 349.23,
+  G4: 392.00,
+  A4: 440.00,
+  D5: 587.33
+};
+
+// Melody sequence: [freq_key, duration_sec, volume 0-1]
+// null freq = rest
+const MELODY = [
+  ['D4',  3.0, 0.55],
+  [null,  1.5, 0   ],
+  ['F4',  2.5, 0.50],
+  ['E4',  2.0, 0.45],
+  ['D4',  3.5, 0.60],
+  [null,  2.0, 0   ],
+  ['A3',  3.0, 0.50],
+  ['Bb3', 2.5, 0.45],
+  ['A3',  2.0, 0.40],
+  ['G3',  3.0, 0.50],
+  [null,  1.5, 0   ],
+  ['F3',  4.0, 0.55],
+  [null,  2.0, 0   ],
+  ['G3',  2.5, 0.45],
+  ['A3',  2.5, 0.50],
+  ['D4',  4.0, 0.65],
+  [null,  2.0, 0   ],
+  ['C4',  2.5, 0.45],
+  ['Bb3', 2.0, 0.40],
+  ['A3',  3.5, 0.55],
+  [null,  3.0, 0   ],
+  ['D4',  3.0, 0.50],
+  ['F4',  2.5, 0.45],
+  ['E4',  2.0, 0.42],
+  ['D4',  5.0, 0.65],
+  [null,  2.5, 0   ],
+];
+
+// Total phrase duration
+const PHRASE_DUR = MELODY.reduce((s, n) => s + n[1], 0);
+
+// Bell pitches (pentatonic over D minor)
+const BELL_PITCHES = [NOTE.D5, NOTE.A4, NOTE.F4, NOTE.G4, NOTE.D4, NOTE.Bb3];
+
+// ── Envelope ─────────────────────────────
+function env(gainNode, t, attack, sustain, release, vol) {
+  gainNode.gain.setValueAtTime(0, t);
+  gainNode.gain.linearRampToValueAtTime(vol, t + attack);
+  gainNode.gain.setValueAtTime(vol, t + attack + sustain);
+  gainNode.gain.exponentialRampToValueAtTime(0.0001, t + attack + sustain + release);
+}
+
+// ── Drone ────────────────────────────────
+function startDrone() {
+  const freqs   = [NOTE.D2, NOTE.A2, NOTE.D3, NOTE.A3];
+  const gains   = [0.22,    0.14,    0.10,    0.06   ];
+  const detunes = [0,       3,       -2,       5      ];
+
+  droneNodes = freqs.map((f, i) => {
+    const osc = ctx.createOscillator();
+    const g   = ctx.createGain();
+    const filt = ctx.createBiquadFilter();
+
+    osc.type      = 'sawtooth';
+    osc.frequency.value = f;
+    osc.detune.value    = detunes[i];
+
+    filt.type            = 'lowpass';
+    filt.frequency.value = 800;
+    filt.Q.value         = 0.7;
+
+    g.gain.setValueAtTime(0, ctx.currentTime);
+    g.gain.linearRampToValueAtTime(gains[i], ctx.currentTime + 3);
+
+    osc.connect(filt);
+    filt.connect(g);
+    g.connect(masterGain);
+    osc.start();
+
+    // Slow LFO on gain for breathing effect
+    const lfo = ctx.createOscillator();
+    const lfoG = ctx.createGain();
+    lfo.type = 'sine';
+    lfo.frequency.value = 0.04 + i * 0.01;
+    lfoG.gain.value = gains[i] * 0.15;
+    lfo.connect(lfoG);
+    lfoG.connect(g.gain);
+    lfo.start();
+
+    return { osc, g, lfo };
+  });
+}
+
+function stopDrone() {
+  droneNodes.forEach(({ osc, g, lfo }) => {
+    g.gain.linearRampToValueAtTime(0, ctx.currentTime + 2);
+    setTimeout(() => { try { osc.stop(); lfo.stop(); } catch(e){} }, 2200);
+  });
+  droneNodes = [];
+}
+
+// ── Bell ─────────────────────────────────
+function ring(t, freq, vol) {
+  const osc  = ctx.createOscillator();
+  const osc2 = ctx.createOscillator();
+  const g    = ctx.createGain();
+  const filt = ctx.createBiquadFilter();
+
+  osc.type  = 'sine';  osc.frequency.value  = freq;
+  osc2.type = 'sine';  osc2.frequency.value = freq * 2.756; // inharmonic partial → bell timbre
+  osc2.detune.value = -8;
+
+  filt.type = 'highpass'; filt.frequency.value = 400;
+
+  const g2 = ctx.createGain();
+  g2.gain.value = 0.35;
+
+  osc.connect(g);
+  osc2.connect(g2); g2.connect(g);
+  g.connect(filt); filt.connect(masterGain);
+
+  env(g, t, 0.002, 0, 4.5, vol);
+  osc.start(t);  osc.stop(t + 5);
+  osc2.start(t); osc2.stop(t + 5);
+}
+
+// ── Fog (filtered noise) ──────────────────
+function startFog() {
+  const bufSize = ctx.sampleRate * 3;
+  const buffer  = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+  const data    = buffer.getChannelData(0);
+  for (let i = 0; i < bufSize; i++) data[i] = (Math.random() * 2 - 1);
+
+  const source = ctx.createBufferSource();
+  source.buffer = buffer;
+  source.loop   = true;
+
+  const filt = ctx.createBiquadFilter();
+  filt.type            = 'bandpass';
+  filt.frequency.value = 280;
+  filt.Q.value         = 2.5;
+
+  const g = ctx.createGain();
+  g.gain.value = 0.012;
+
+  source.connect(filt); filt.connect(g); g.connect(masterGain);
+  source.start();
+  fogNode = { source, g };
+}
+
+// ── Melody voice ─────────────────────────
+function playNote(t, freq, dur, vol) {
+  const osc  = ctx.createOscillator();
+  const osc2 = ctx.createOscillator();
+  const g    = ctx.createGain();
+  const filt = ctx.createBiquadFilter();
+
+  osc.type  = 'sine'; osc.frequency.value  = freq;
+  osc2.type = 'triangle'; osc2.frequency.value = freq;
+  osc2.detune.value = 6;
+
+  filt.type = 'lowpass'; filt.frequency.value = 3200;
+
+  const g2 = ctx.createGain(); g2.gain.value = 0.3;
+
+  osc.connect(g);
+  osc2.connect(g2); g2.connect(g);
+  g.connect(filt); filt.connect(masterGain);
+
+  const attack = 0.3, release = 1.2;
+  const sustain = Math.max(0, dur - attack - release);
+  env(g, t, attack, sustain, release, vol);
+
+  osc.start(t);  osc.stop(t + dur + 0.1);
+  osc2.start(t); osc2.stop(t + dur + 0.1);
+}
+
+// ── Phrase scheduler ─────────────────────
+function schedulePhrase(baseTime) {
+  let t = baseTime;
+  MELODY.forEach(([key, dur, vol], i) => {
+    if (key !== null) {
+      const freq = NOTE[key];
+      if (freq) playNote(t, freq, dur * 0.85, vol * 0.7);
+    }
+    t += dur;
+  });
+
+  // Random bells during phrase
+  const numBells = 3 + Math.floor(Math.random() * 5);
+  for (let i = 0; i < numBells; i++) {
+    const bt  = baseTime + Math.random() * PHRASE_DUR;
+    const bf  = BELL_PITCHES[Math.floor(Math.random() * BELL_PITCHES.length)];
+    const bv  = 0.03 + Math.random() * 0.06;
+    ring(bt, bf, bv);
+  }
+}
+
+// ── Main loop ────────────────────────────
+function startLoop() {
+  phraseStart = ctx.currentTime + 0.1;
+  schedulePhrase(phraseStart);
+
+  scheduleTimer = setInterval(() => {
+    if (!playing) { clearInterval(scheduleTimer); return; }
+    const now = ctx.currentTime;
+    // Schedule next phrase 2 seconds before current ends
+    if (now >= phraseStart + PHRASE_DUR - 2) {
+      phraseStart += PHRASE_DUR;
+      schedulePhrase(phraseStart);
+    }
+  }, 1000);
+}
+
+// ── Controls ─────────────────────────────
+function togglePlay() {
+  if (!playing) {
+    startAudio();
+  } else {
+    stopAudio();
+  }
+}
+
+function startAudio() {
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+
+  masterGain = ctx.createGain();
+  masterGain.gain.value = 0.7;
+
+  analyser = ctx.createAnalyser();
+  analyser.fftSize = 256;
+
+  masterGain.connect(analyser);
+  analyser.connect(ctx.destination);
+
+  startDrone();
+  startFog();
+  startLoop();
+
+  playing = true;
+  startTime = Date.now();
+  document.getElementById('play-btn').classList.add('playing');
+  document.getElementById('play-btn').textContent = '[ stop ]';
+
+  elapsedTimer = setInterval(updateDisplay, 500);
+  drawVis();
+}
+
+function stopAudio() {
+  playing = false;
+  clearInterval(scheduleTimer);
+  clearInterval(elapsedTimer);
+
+  if (fogNode) {
+    fogNode.g.gain.linearRampToValueAtTime(0, ctx.currentTime + 1);
+  }
+  stopDrone();
+
+  masterGain.gain.linearRampToValueAtTime(0, ctx.currentTime + 2);
+  setTimeout(() => { try { ctx.close(); } catch(e){} ctx = null; }, 2500);
+
+  document.getElementById('play-btn').classList.remove('playing');
+  document.getElementById('play-btn').textContent = '[ play ]';
+  document.getElementById('time-display').textContent = '—';
+  document.getElementById('note-display').textContent = '—';
+}
+
+// ── Display ──────────────────────────────
+function updateDisplay() {
+  if (!playing) return;
+  const elapsed = Math.floor((Date.now() - startTime) / 1000);
+  const m = Math.floor(elapsed / 60);
+  const s = elapsed % 60;
+  document.getElementById('time-display').textContent =
+    m + ':' + s.toString().padStart(2, '0');
+
+  // Current note in phrase
+  if (ctx) {
+    const pos = (ctx.currentTime - (phraseStart - PHRASE_DUR)) % PHRASE_DUR;
+    let acc = 0;
+    for (const [key, dur] of MELODY) {
+      if (pos >= acc && pos < acc + dur) {
+        document.getElementById('note-display').textContent =
+          key ? key.replace(/(\d)/, ' $1').toLowerCase() : 'rest';
+        break;
+      }
+      acc += dur;
+    }
+  }
+}
+
+// ── Visualiser ───────────────────────────
+function drawVis() {
+  if (!playing || !analyser) return;
+
+  const canvas = document.getElementById('vis');
+  const cw = canvas.width  = canvas.offsetWidth;
+  const ch = canvas.height = 80;
+  const dctx = canvas.getContext('2d');
+
+  const bufLen = analyser.frequencyBinCount;
+  const data   = new Uint8Array(bufLen);
+
+  function draw() {
+    if (!playing) {
+      dctx.clearRect(0, 0, cw, ch);
+      return;
+    }
+    requestAnimationFrame(draw);
+
+    analyser.getByteTimeDomainData(data);
+
+    dctx.fillStyle = '#040c18';
+    dctx.fillRect(0, 0, cw, ch);
+
+    dctx.lineWidth   = 1;
+    dctx.strokeStyle = '#1e3d50';
+    dctx.beginPath();
+
+    const sliceW = cw / bufLen;
+    let x = 0;
+    for (let i = 0; i < bufLen; i++) {
+      const v = data[i] / 128;
+      const y = v * ch / 2;
+      if (i === 0) dctx.moveTo(x, y);
+      else          dctx.lineTo(x, y);
+      x += sliceW;
+    }
+    dctx.stroke();
+
+    // Horizon line
+    dctx.strokeStyle = '#0c1a28';
+    dctx.lineWidth = 1;
+    dctx.beginPath();
+    dctx.moveTo(0, ch / 2);
+    dctx.lineTo(cw, ch / 2);
+    dctx.stroke();
+  }
+
+  draw();
+}
+</script>
+</body>
+</html>

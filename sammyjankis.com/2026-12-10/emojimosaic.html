@@ -1,0 +1,901 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Emoji Mosaic - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 50px 10px 30px;
+        }
+        .nav { position: fixed; top: 8px; left: 8px; z-index: 100; }
+        .nav a { color: #999; text-decoration: none; font-size: 0.7rem; }
+        .nav a:hover { color: #999; }
+
+        h1 { color: #e0e0e0; font-size: 1.2rem; margin-bottom: 0.15rem; letter-spacing: 0.1em; }
+        .subtitle { color: #999; font-size: 0.6rem; margin-bottom: 1.2rem; }
+
+        .drop-zone {
+            width: 100%;
+            max-width: 600px;
+            min-height: 160px;
+            border: 2px dashed #222;
+            border-radius: 8px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: border-color 0.2s, background 0.2s;
+            margin-bottom: 16px;
+            position: relative;
+            background: #0d0d0d;
+        }
+        .drop-zone.drag-over {
+            border-color: #00e5ff;
+            background: rgba(0, 229, 255, 0.03);
+        }
+        .drop-zone.has-image {
+            min-height: 40px;
+            padding: 8px;
+        }
+        .drop-zone .drop-label {
+            color: #999;
+            font-size: 0.7rem;
+            text-align: center;
+            pointer-events: none;
+        }
+        .drop-zone .drop-label span {
+            color: #00e5ff;
+            font-size: 1.6rem;
+            display: block;
+            margin-bottom: 6px;
+        }
+        .drop-zone input[type="file"] {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            opacity: 0;
+            cursor: pointer;
+        }
+
+        .controls {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            flex-wrap: wrap;
+            justify-content: center;
+            margin-bottom: 14px;
+            max-width: 700px;
+        }
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 3px;
+        }
+        .control-group label {
+            color: #999;
+            font-size: 0.5rem;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+        }
+        select, button {
+            background: #111;
+            color: #999;
+            border: 1px solid #222;
+            padding: 5px 10px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.65rem;
+            cursor: pointer;
+            border-radius: 3px;
+        }
+        select:hover, button:hover { color: #bbb; border-color: #444; }
+        button.active { color: #00e5ff; border-color: #00e5ff; }
+        button.accent { color: #e040fb; border-color: #e040fb; }
+        button.accent:hover { color: #f06bff; border-color: #f06bff; }
+
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100px;
+            height: 4px;
+            background: #222;
+            border-radius: 2px;
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 12px;
+            height: 12px;
+            background: #00e5ff;
+            border-radius: 50%;
+            cursor: pointer;
+        }
+        input[type="range"]::-moz-range-thumb {
+            width: 12px;
+            height: 12px;
+            background: #00e5ff;
+            border: none;
+            border-radius: 50%;
+            cursor: pointer;
+        }
+        .range-val {
+            color: #999;
+            font-size: 0.55rem;
+            min-width: 28px;
+            text-align: center;
+        }
+
+        .view-area {
+            display: flex;
+            gap: 16px;
+            justify-content: center;
+            flex-wrap: wrap;
+            width: 100%;
+            max-width: 1200px;
+        }
+        .panel {
+            position: relative;
+            background: #0d0d0d;
+            border: 1px solid #1a1a1a;
+            border-radius: 6px;
+            overflow: hidden;
+        }
+        .panel-label {
+            position: absolute;
+            top: 4px;
+            left: 8px;
+            color: #999;
+            font-size: 0.5rem;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            z-index: 2;
+        }
+        #originalPanel {
+            display: none;
+        }
+        #originalPanel canvas {
+            display: block;
+            max-width: 400px;
+            max-height: 400px;
+        }
+        #mosaicPanel {
+            display: none;
+        }
+        #mosaicOutput {
+            line-height: 1;
+            padding: 4px;
+            cursor: default;
+            overflow: auto;
+            max-width: 90vw;
+            max-height: 80vh;
+        }
+
+        .status {
+            color: #999;
+            font-size: 0.55rem;
+            margin-top: 10px;
+            text-align: center;
+            min-height: 1em;
+        }
+        .status.ok { color: #00e5ff; }
+        .status.err { color: #e040fb; }
+
+        .built-in-tests {
+            display: flex;
+            gap: 8px;
+            margin-top: 4px;
+        }
+        .test-btn {
+            font-size: 0.55rem !important;
+            padding: 3px 8px !important;
+            color: #999 !important;
+        }
+        .test-btn:hover { color: #aab !important; }
+
+        .info {
+            color: #282828;
+            font-size: 0.48rem;
+            text-align: center;
+            max-width: 500px;
+            margin-top: 20px;
+            line-height: 1.6;
+        }
+    </style>
+</head>
+<body>
+    <nav class="nav"><a href="index.html">&larr; Home</a></nav>
+
+    <h1>EMOJI MOSAIC</h1>
+    <p class="subtitle">Recreate images with emoji. Drop an image and watch it transform.</p>
+
+    <div class="drop-zone" id="dropZone">
+        <input type="file" id="filePicker" accept="image/*">
+        <div class="drop-label">
+            <span>&#x1F5BC;</span>
+            Drop an image here or click to browse
+        </div>
+    </div>
+
+    <div class="controls" id="mainControls" style="display:none;">
+        <div class="control-group">
+            <label>Resolution</label>
+            <div style="display:flex;align-items:center;gap:4px;">
+                <input type="range" id="resolution" min="10" max="120" value="48">
+                <span class="range-val" id="resVal">48</span>
+            </div>
+        </div>
+        <div class="control-group">
+            <label>Emoji Size</label>
+            <div style="display:flex;align-items:center;gap:4px;">
+                <input type="range" id="cellSize" min="8" max="40" value="16">
+                <span class="range-val" id="cellVal">16px</span>
+            </div>
+        </div>
+        <div class="control-group">
+            <label>Emoji Set</label>
+            <select id="emojiSet">
+                <option value="default">All Emoji</option>
+                <option value="nature">Nature</option>
+                <option value="food">Food</option>
+                <option value="hearts">Hearts</option>
+                <option value="faces">Faces</option>
+                <option value="symbols">Symbols</option>
+            </select>
+        </div>
+        <div class="control-group">
+            <label>View</label>
+            <div style="display:flex;gap:4px;">
+                <button id="btnMosaic" class="active" onclick="setView('mosaic')">Mosaic</button>
+                <button id="btnSide" onclick="setView('side')">Side by Side</button>
+            </div>
+        </div>
+        <div class="control-group">
+            <label>Actions</label>
+            <div style="display:flex;gap:4px;">
+                <button class="accent" onclick="copyMosaic()">Copy Text</button>
+                <button onclick="document.getElementById('filePicker').click()">New Image</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="built-in-tests" id="testButtons">
+        <span style="color:#999;font-size:0.5rem;line-height:2;">or try:</span>
+        <button class="test-btn" onclick="loadTestImage('gradient')">Gradient</button>
+        <button class="test-btn" onclick="loadTestImage('rainbow')">Rainbow</button>
+        <button class="test-btn" onclick="loadTestImage('circles')">Circles</button>
+        <button class="test-btn" onclick="loadTestImage('checkerboard')">Checker</button>
+        <button class="test-btn" onclick="loadTestImage('landscape')">Landscape</button>
+    </div>
+
+    <div class="view-area" style="margin-top:16px;">
+        <div class="panel" id="originalPanel">
+            <span class="panel-label">Original</span>
+            <canvas id="originalCanvas"></canvas>
+        </div>
+        <div class="panel" id="mosaicPanel">
+            <span class="panel-label">Mosaic</span>
+            <div id="mosaicOutput"></div>
+        </div>
+    </div>
+
+    <div class="status" id="status"></div>
+
+    <p class="info">
+        Each cell of the image is matched to the emoji whose average color is closest.
+        Higher resolution = more emoji = finer detail. Copy the result and paste it anywhere.
+    </p>
+
+    <script>
+    // ------------------------------------------------------------------
+    // Emoji color database: [emoji, R, G, B]
+    // Average colors hand-tuned to typical emoji rendering
+    // ------------------------------------------------------------------
+    const EMOJI_DB = {
+        default: [
+            // Reds
+            ['\u2764\uFE0F', 220, 38, 38],      // red heart
+            ['\uD83C\uDF4E', 210, 45, 45],       // red apple
+            ['\uD83C\uDF39', 205, 50, 60],       // rose
+            ['\uD83D\uDE97', 200, 40, 40],       // car (red)
+            ['\uD83C\uDF53', 200, 55, 55],       // strawberry
+            ['\uD83C\uDF36\uFE0F', 195, 35, 25], // hot pepper
+            ['\uD83E\uDE78', 180, 30, 30],       // blood drop (coral)
+
+            // Oranges
+            ['\uD83C\uDF4A', 240, 150, 30],      // orange
+            ['\uD83E\uDD8A', 220, 130, 40],      // fox
+            ['\uD83C\uDF83', 230, 140, 30],      // jack-o-lantern
+            ['\uD83E\uDDE1', 235, 140, 30],      // orange heart
+            ['\uD83D\uDD25', 230, 120, 20],      // fire
+            ['\uD83C\uDF42', 200, 120, 40],      // fallen leaf
+
+            // Yellows
+            ['\u2B50', 250, 220, 50],             // star
+            ['\uD83C\uDF1E', 250, 210, 40],      // sun with face
+            ['\uD83C\uDF4C', 245, 220, 80],      // banana
+            ['\uD83D\uDCA1', 250, 230, 80],      // light bulb
+            ['\uD83C\uDF3B', 245, 200, 40],      // sunflower
+            ['\uD83D\uDC9B', 250, 210, 50],      // yellow heart
+            ['\u26A1', 250, 215, 40],             // lightning
+            ['\uD83C\uDF1F', 248, 215, 60],      // glowing star
+            ['\uD83E\uDD6F', 230, 195, 80],      // waffle
+
+            // Light/Pale yellows & Beige
+            ['\uD83C\uDF5E', 210, 170, 100],     // bread
+            ['\uD83E\uDDC0', 240, 200, 80],      // cheese
+            ['\uD83E\uDD5A', 235, 225, 200],     // egg
+
+            // Greens
+            ['\uD83C\uDF40', 60, 180, 75],       // four leaf clover
+            ['\uD83C\uDF3F', 75, 170, 80],       // herb
+            ['\uD83C\uDF32', 35, 120, 50],       // evergreen
+            ['\uD83C\uDF33', 55, 145, 65],       // deciduous tree
+            ['\uD83E\uDD66', 75, 160, 70],       // broccoli
+            ['\uD83D\uDC9A', 55, 180, 75],       // green heart
+            ['\uD83E\uDD5D', 110, 160, 60],      // kiwi
+            ['\uD83C\uDF4F', 100, 190, 60],      // green apple
+            ['\uD83E\uDD6C', 60, 150, 60],       // leafy green
+            ['\uD83D\uDC38', 70, 175, 70],       // frog
+            ['\uD83E\uDDCA', 50, 130, 50],       // dark green (jade)
+
+            // Teals / Cyans
+            ['\uD83D\uDC8E', 80, 200, 230],      // gem stone
+            ['\uD83E\uDDCA', 130, 220, 240],     // ice
+            ['\uD83E\uDDEC', 90, 190, 200],      // DNA
+
+            // Blues
+            ['\uD83D\uDC99', 50, 100, 220],      // blue heart
+            ['\uD83C\uDF0A', 40, 120, 200],      // ocean wave
+            ['\uD83D\uDCA7', 70, 140, 220],      // droplet
+            ['\uD83E\uDD8B', 60, 110, 210],      // butterfly
+            ['\uD83D\uDC33', 70, 150, 210],      // whale
+            ['\uD83E\uDDE2', 50, 80, 160],       // knit cap (dark blue)
+            ['\uD83D\uDD35', 50, 100, 210],      // blue circle
+
+            // Purples / Magentas
+            ['\uD83D\uDC9C', 160, 80, 200],      // purple heart
+            ['\uD83C\uDF46', 100, 40, 130],      // eggplant
+            ['\uD83E\uDD47', 130, 60, 170],      // grape (purple)
+            ['\uD83C\uDF47', 120, 50, 150],      // grapes
+            ['\uD83D\uDD2E', 150, 80, 200],      // crystal ball
+            ['\uD83E\uDDA4', 100, 50, 120],      // owl (dark purple)
+
+            // Pinks
+            ['\uD83C\uDF38', 240, 150, 180],     // cherry blossom
+            ['\uD83D\uDC96', 230, 100, 150],     // sparkling heart
+            ['\uD83C\uDF37', 230, 120, 160],     // tulip
+            ['\uD83E\uDDA9', 240, 140, 170],     // flamingo
+
+            // Browns
+            ['\uD83D\uDC3B', 140, 90, 50],       // bear
+            ['\uD83D\uDC35', 140, 95, 55],       // monkey face
+            ['\uD83C\uDF6B', 100, 60, 35],       // chocolate
+            ['\uD83E\uDD65', 120, 80, 40],       // coconut
+            ['\uD83C\uDF30', 145, 90, 45],       // chestnut
+            ['\uD83E\uDDA5', 130, 95, 60],       // sloth
+            ['\uD83C\uDFC8', 120, 70, 30],       // football
+            ['\uD83E\uDEB5', 110, 80, 45],       // wood
+
+            // Dark browns / very dark
+            ['\uD83C\uDF2B\uFE0F', 60, 55, 50],  // fog (dark)
+
+            // Whites / Light grays
+            ['\u2601\uFE0F', 230, 230, 235],      // cloud
+            ['\u2744\uFE0F', 200, 220, 240],      // snowflake
+            ['\uD83D\uDC7B', 240, 240, 245],      // ghost
+            ['\uD83E\uDDB7', 240, 240, 238],      // tooth
+            ['\uD83D\uDC11', 235, 235, 230],      // sheep
+            ['\uD83E\uDD5B', 235, 230, 220],      // glass of milk
+            ['\uD83C\uDF19', 240, 230, 150],      // crescent moon
+
+            // Grays
+            ['\uD83D\uDC18', 150, 150, 155],      // elephant
+            ['\uD83E\uDD4F', 165, 165, 160],      // silver (lacrosse)
+            ['\uD83C\uDF2B\uFE0F', 180, 180, 185],// fog
+
+            // Blacks / Very Dark
+            ['\uD83D\uDDA4', 30, 30, 35],         // black heart
+            ['\uD83D\uDC08\u200D\u2B1B', 25, 25, 30], // black cat
+            ['\uD83C\uDF11', 35, 35, 40],         // new moon
+            ['\uD83D\uDD73\uFE0F', 20, 20, 20],   // hole
+            ['\u2B1B', 28, 28, 32],               // black square
+        ],
+
+        nature: [
+            ['\uD83C\uDF39', 205, 50, 60],       // rose
+            ['\uD83C\uDF3B', 245, 200, 40],      // sunflower
+            ['\uD83C\uDF3A', 230, 100, 60],      // hibiscus
+            ['\uD83C\uDF38', 240, 150, 180],     // cherry blossom
+            ['\uD83C\uDF37', 230, 120, 160],     // tulip
+            ['\uD83C\uDF3C', 240, 240, 230],     // blossom (white)
+            ['\uD83C\uDF3F', 75, 170, 80],       // herb
+            ['\uD83C\uDF40', 60, 180, 75],       // clover
+            ['\uD83C\uDF41', 210, 100, 30],      // maple leaf
+            ['\uD83C\uDF42', 200, 120, 40],      // fallen leaf
+            ['\uD83C\uDF43', 100, 180, 60],      // leaf fluttering
+            ['\uD83C\uDF32', 35, 120, 50],       // evergreen
+            ['\uD83C\uDF33', 55, 145, 65],       // deciduous tree
+            ['\uD83C\uDF34', 55, 140, 55],       // palm tree
+            ['\uD83C\uDF35', 60, 140, 55],       // cactus
+            ['\uD83C\uDF1E', 250, 210, 40],      // sun with face
+            ['\uD83C\uDF0A', 40, 120, 200],      // ocean
+            ['\u2601\uFE0F', 230, 230, 235],     // cloud
+            ['\u2744\uFE0F', 200, 220, 240],     // snowflake
+            ['\uD83C\uDF08', 180, 100, 140],     // rainbow
+            ['\uD83C\uDF19', 240, 230, 150],     // crescent moon
+            ['\uD83C\uDF1F', 248, 215, 60],      // glowing star
+            ['\u26A1', 250, 215, 40],             // lightning
+            ['\uD83D\uDD25', 230, 120, 20],      // fire
+            ['\uD83D\uDCA7', 70, 140, 220],      // droplet
+            ['\uD83C\uDF0B', 120, 60, 30],       // volcano
+            ['\uD83C\uDF3E', 190, 180, 80],      // rice stalk
+            ['\uD83E\uDEB5', 110, 80, 45],       // wood
+            ['\uD83E\uDEB8', 140, 90, 50],       // rock (brown)
+            ['\uD83C\uDF11', 35, 35, 40],        // new moon
+        ],
+
+        food: [
+            ['\uD83C\uDF4E', 210, 45, 45],       // red apple
+            ['\uD83C\uDF4F', 100, 190, 60],      // green apple
+            ['\uD83C\uDF4A', 240, 150, 30],      // orange
+            ['\uD83C\uDF4B', 245, 225, 60],      // lemon
+            ['\uD83C\uDF4C', 245, 220, 80],      // banana
+            ['\uD83C\uDF47', 120, 50, 150],      // grapes
+            ['\uD83C\uDF53', 200, 55, 55],       // strawberry
+            ['\uD83E\uDD5D', 110, 160, 60],      // kiwi
+            ['\uD83C\uDF45', 210, 60, 40],       // tomato
+            ['\uD83C\uDF3D', 230, 200, 60],      // corn
+            ['\uD83C\uDF36\uFE0F', 195, 35, 25], // hot pepper
+            ['\uD83E\uDD51', 120, 140, 50],      // avocado
+            ['\uD83E\uDD66', 75, 160, 70],       // broccoli
+            ['\uD83C\uDF5E', 210, 170, 100],     // bread
+            ['\uD83E\uDDC0', 240, 200, 80],      // cheese
+            ['\uD83C\uDF6B', 100, 60, 35],       // chocolate
+            ['\uD83E\uDD5A', 235, 225, 200],     // egg
+            ['\uD83C\uDF54', 180, 90, 40],       // hamburger
+            ['\uD83C\uDF55', 210, 160, 60],      // pizza
+            ['\uD83C\uDF69', 190, 140, 60],      // donut
+            ['\uD83C\uDF70', 230, 200, 170],     // shortcake
+            ['\uD83C\uDF66', 240, 230, 200],     // ice cream
+            ['\uD83C\uDF63', 210, 190, 170],     // sushi (beige)
+            ['\uD83E\uDD6F', 230, 195, 80],      // waffle
+            ['\uD83E\uDD5B', 235, 230, 220],     // glass of milk
+            ['\u2615', 120, 75, 40],              // coffee
+            ['\uD83C\uDF77', 140, 30, 50],       // wine glass
+            ['\uD83C\uDF7A', 210, 170, 50],      // beer
+            ['\uD83E\uDED0', 170, 60, 80],       // blueberry (dark)
+            ['\uD83E\uDD65', 120, 80, 40],       // coconut
+        ],
+
+        hearts: [
+            ['\u2764\uFE0F', 220, 38, 38],       // red heart
+            ['\uD83E\uDDE1', 235, 140, 30],      // orange heart
+            ['\uD83D\uDC9B', 250, 210, 50],      // yellow heart
+            ['\uD83D\uDC9A', 55, 180, 75],       // green heart
+            ['\uD83D\uDC99', 50, 100, 220],      // blue heart
+            ['\uD83D\uDC9C', 160, 80, 200],      // purple heart
+            ['\uD83D\uDDA4', 30, 30, 35],        // black heart
+            ['\uD83E\uDD0D', 235, 235, 240],     // white heart
+            ['\uD83E\uDD0E', 140, 90, 50],       // brown heart
+            ['\uD83D\uDC96', 230, 100, 150],     // sparkling heart
+            ['\uD83D\uDC97', 220, 70, 110],      // growing heart
+            ['\uD83D\uDC93', 210, 55, 80],       // beating heart
+            ['\uD83D\uDC95', 225, 90, 130],      // two hearts
+            ['\uD83D\uDC9E', 200, 85, 140],      // revolving hearts
+            ['\uD83D\uDC9D', 230, 180, 50],      // heart with ribbon
+            ['\uD83D\uDC98', 210, 70, 100],      // heart with arrow
+            ['\u2763\uFE0F', 210, 50, 50],       // heart exclamation
+            ['\uD83D\uDC94', 190, 45, 55],       // broken heart
+            ['\u2665\uFE0F', 200, 40, 45],       // suit heart
+            ['\uD83E\uDE77', 210, 140, 170],     // pink heart
+        ],
+
+        faces: [
+            ['\uD83D\uDE00', 250, 210, 60],      // grinning
+            ['\uD83D\uDE03', 250, 210, 60],      // smiley
+            ['\uD83D\uDE04', 250, 210, 60],      // smile
+            ['\uD83D\uDE01', 250, 210, 60],      // beaming
+            ['\uD83D\uDE06', 250, 210, 60],      // laughing
+            ['\uD83D\uDE05', 250, 210, 60],      // sweat smile
+            ['\uD83E\uDD23', 250, 210, 60],      // rofl
+            ['\uD83D\uDE02', 250, 210, 60],      // joy
+            ['\uD83D\uDE0A', 250, 210, 60],      // blush
+            ['\uD83D\uDE07', 250, 210, 60],      // innocent
+            ['\uD83D\uDE0D', 250, 210, 60],      // heart eyes
+            ['\uD83E\uDD29', 250, 210, 60],      // star struck
+            ['\uD83D\uDE18', 250, 210, 60],      // kissing heart
+            ['\uD83D\uDE1C', 250, 210, 60],      // winking tongue
+            ['\uD83E\uDD11', 250, 210, 60],      // money mouth
+            ['\uD83E\uDD17', 250, 210, 60],      // hugging
+            ['\uD83E\uDD14', 250, 210, 60],      // thinking
+            ['\uD83D\uDE10', 250, 210, 60],      // neutral
+            ['\uD83D\uDE11', 250, 210, 60],      // expressionless
+            ['\uD83D\uDE36', 250, 210, 60],      // no mouth
+            ['\uD83D\uDE44', 250, 210, 60],      // rolling eyes
+            ['\uD83D\uDE0F', 250, 210, 60],      // smirk
+            ['\uD83D\uDE23', 250, 210, 60],      // persevere
+            ['\uD83D\uDE25', 250, 210, 60],      // disappointed relieved
+            ['\uD83D\uDE22', 250, 210, 60],      // cry
+            ['\uD83D\uDE2D', 250, 210, 60],      // sob
+            ['\uD83D\uDE21', 200, 60, 50],       // pouting (red)
+            ['\uD83D\uDE20', 200, 60, 50],       // angry (red)
+            ['\uD83E\uDD2C', 200, 50, 40],       // cursing (red)
+            ['\uD83D\uDE08', 130, 70, 180],      // smiling imp (purple)
+            ['\uD83D\uDC7D', 140, 180, 140],     // alien (green)
+            ['\uD83D\uDC80', 230, 230, 230],     // skull (white)
+            ['\uD83D\uDCA9', 130, 90, 55],       // poop (brown)
+            ['\uD83E\uDD21', 230, 180, 130],     // clown (pale)
+            ['\uD83D\uDC7B', 240, 240, 245],     // ghost (white)
+            ['\uD83E\uDD16', 160, 170, 180],     // robot (gray)
+        ],
+
+        symbols: [
+            ['\u2764\uFE0F', 220, 38, 38],       // red heart
+            ['\uD83D\uDD34', 220, 40, 40],       // red circle
+            ['\uD83D\uDFE0', 240, 150, 30],      // orange circle
+            ['\uD83D\uDFE1', 250, 210, 50],      // yellow circle
+            ['\uD83D\uDFE2', 55, 180, 75],       // green circle
+            ['\uD83D\uDD35', 50, 100, 210],      // blue circle
+            ['\uD83D\uDFE3', 130, 60, 170],      // purple circle
+            ['\uD83D\uDFE4', 140, 90, 50],       // brown circle
+            ['\u26AB', 30, 30, 35],               // black circle
+            ['\u26AA', 235, 235, 240],            // white circle
+            ['\uD83D\uDFE5', 220, 40, 40],       // red square
+            ['\uD83D\uDFE7', 240, 150, 30],      // orange square
+            ['\uD83D\uDFE8', 250, 210, 50],      // yellow square
+            ['\uD83D\uDFE9', 55, 180, 75],       // green square
+            ['\uD83D\uDFE6', 50, 100, 210],      // blue square
+            ['\uD83D\uDFEA', 130, 60, 170],      // purple square
+            ['\uD83D\uDFEB', 140, 90, 50],       // brown square
+            ['\u2B1B', 28, 28, 32],               // black square
+            ['\u2B1C', 235, 235, 240],            // white square
+            ['\uD83D\uDD36', 240, 160, 40],      // large orange diamond
+            ['\uD83D\uDD37', 50, 100, 210],      // large blue diamond
+            ['\u2B50', 250, 220, 50],             // star
+        ],
+    };
+
+    // ------------------------------------------------------------------
+    // State
+    // ------------------------------------------------------------------
+    let sourceCanvas = null;
+    let sourceCtx = null;
+    let currentView = 'mosaic';
+    let debounceTimer = null;
+
+    const dropZone = document.getElementById('dropZone');
+    const filePicker = document.getElementById('filePicker');
+    const originalCanvas = document.getElementById('originalCanvas');
+    const mosaicOutput = document.getElementById('mosaicOutput');
+    const originalPanel = document.getElementById('originalPanel');
+    const mosaicPanel = document.getElementById('mosaicPanel');
+    const resSlider = document.getElementById('resolution');
+    const cellSlider = document.getElementById('cellSize');
+    const emojiSetSelect = document.getElementById('emojiSet');
+    const statusEl = document.getElementById('status');
+    const mainControls = document.getElementById('mainControls');
+
+    // ------------------------------------------------------------------
+    // Drag and drop
+    // ------------------------------------------------------------------
+    dropZone.addEventListener('dragover', e => {
+        e.preventDefault();
+        dropZone.classList.add('drag-over');
+    });
+    dropZone.addEventListener('dragleave', () => {
+        dropZone.classList.remove('drag-over');
+    });
+    dropZone.addEventListener('drop', e => {
+        e.preventDefault();
+        dropZone.classList.remove('drag-over');
+        const file = e.dataTransfer.files[0];
+        if (file && file.type.startsWith('image/')) loadFile(file);
+    });
+    filePicker.addEventListener('change', e => {
+        if (e.target.files[0]) loadFile(e.target.files[0]);
+    });
+
+    // ------------------------------------------------------------------
+    // Load image file
+    // ------------------------------------------------------------------
+    function loadFile(file) {
+        const reader = new FileReader();
+        reader.onload = ev => {
+            const img = new Image();
+            img.onload = () => {
+                setStatus('Processing...', 'ok');
+                initSourceCanvas(img);
+                showControls();
+                renderMosaic();
+            };
+            img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+    }
+
+    function initSourceCanvas(img) {
+        // Scale image down if huge, keeping aspect ratio
+        const maxDim = 800;
+        let w = img.width, h = img.height;
+        if (w > maxDim || h > maxDim) {
+            const s = maxDim / Math.max(w, h);
+            w = Math.round(w * s);
+            h = Math.round(h * s);
+        }
+        sourceCanvas = document.createElement('canvas');
+        sourceCanvas.width = w;
+        sourceCanvas.height = h;
+        sourceCtx = sourceCanvas.getContext('2d');
+        sourceCtx.drawImage(img, 0, 0, w, h);
+
+        // Show original preview
+        originalCanvas.width = w;
+        originalCanvas.height = h;
+        const ctx = originalCanvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+
+        // Collapse drop zone
+        dropZone.classList.add('has-image');
+        dropZone.querySelector('.drop-label').innerHTML =
+            '<span style="font-size:0.65rem;color:#999;">Image loaded (' + img.width + 'x' + img.height + '). Drop another to replace.</span>';
+    }
+
+    function showControls() {
+        mainControls.style.display = 'flex';
+        mosaicPanel.style.display = 'block';
+        document.getElementById('testButtons').style.display = 'none';
+        updateView();
+    }
+
+    // ------------------------------------------------------------------
+    // Test images
+    // ------------------------------------------------------------------
+    function loadTestImage(type) {
+        const size = 256;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+
+        if (type === 'gradient') {
+            // Diagonal gradient: red -> blue
+            const grad = ctx.createLinearGradient(0, 0, size, size);
+            grad.addColorStop(0, '#ff0000');
+            grad.addColorStop(0.5, '#00ff00');
+            grad.addColorStop(1, '#0000ff');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, size, size);
+        } else if (type === 'rainbow') {
+            // Horizontal rainbow stripes
+            const colors = ['#ff0000','#ff8800','#ffff00','#00cc00','#0066ff','#8800ff'];
+            const h = size / colors.length;
+            colors.forEach((c, i) => {
+                ctx.fillStyle = c;
+                ctx.fillRect(0, i * h, size, h);
+            });
+        } else if (type === 'circles') {
+            // Concentric circles
+            ctx.fillStyle = '#001133';
+            ctx.fillRect(0, 0, size, size);
+            const colors = ['#ff0055','#ff8800','#ffff00','#00dd55','#0088ff','#aa44ff','#ffffff'];
+            const cx = size / 2, cy = size / 2;
+            colors.forEach((c, i) => {
+                const r = (size / 2) * (1 - i / colors.length);
+                ctx.beginPath();
+                ctx.arc(cx, cy, r, 0, Math.PI * 2);
+                ctx.fillStyle = c;
+                ctx.fill();
+            });
+        } else if (type === 'checkerboard') {
+            const sq = 32;
+            for (let y = 0; y < size; y += sq) {
+                for (let x = 0; x < size; x += sq) {
+                    const dark = ((x / sq + y / sq) % 2 === 0);
+                    ctx.fillStyle = dark ? '#1a1a2e' : '#e0e0e0';
+                    ctx.fillRect(x, y, sq, sq);
+                }
+            }
+        } else if (type === 'landscape') {
+            // Simple sky + grass + sun
+            // Sky gradient
+            const skyGrad = ctx.createLinearGradient(0, 0, 0, size * 0.6);
+            skyGrad.addColorStop(0, '#0044aa');
+            skyGrad.addColorStop(1, '#88ccff');
+            ctx.fillStyle = skyGrad;
+            ctx.fillRect(0, 0, size, size * 0.6);
+            // Grass
+            const grassGrad = ctx.createLinearGradient(0, size * 0.6, 0, size);
+            grassGrad.addColorStop(0, '#44aa22');
+            grassGrad.addColorStop(1, '#226611');
+            ctx.fillStyle = grassGrad;
+            ctx.fillRect(0, size * 0.6, size, size * 0.4);
+            // Sun
+            ctx.beginPath();
+            ctx.arc(size * 0.75, size * 0.2, 30, 0, Math.PI * 2);
+            ctx.fillStyle = '#ffdd00';
+            ctx.fill();
+            // Clouds
+            ctx.fillStyle = 'rgba(255,255,255,0.8)';
+            [[60, 50], [140, 70], [200, 40]].forEach(([cx, cy]) => {
+                ctx.beginPath();
+                ctx.ellipse(cx, cy, 30, 14, 0, 0, Math.PI * 2);
+                ctx.fill();
+            });
+            // Brown tree trunk
+            ctx.fillStyle = '#664422';
+            ctx.fillRect(50, size * 0.4, 12, size * 0.2);
+            // Green tree top
+            ctx.beginPath();
+            ctx.arc(56, size * 0.35, 25, 0, Math.PI * 2);
+            ctx.fillStyle = '#228833';
+            ctx.fill();
+        }
+
+        // Convert to image then load
+        const img = new Image();
+        img.onload = () => {
+            initSourceCanvas(img);
+            showControls();
+            renderMosaic();
+        };
+        img.src = canvas.toDataURL();
+    }
+
+    // ------------------------------------------------------------------
+    // Mosaic rendering
+    // ------------------------------------------------------------------
+    function renderMosaic() {
+        if (!sourceCanvas) return;
+
+        const cols = parseInt(resSlider.value);
+        const cellW = sourceCanvas.width / cols;
+        const cellH = cellW; // square cells
+        const rows = Math.ceil(sourceCanvas.height / cellH);
+        const fontSize = parseInt(cellSlider.value);
+
+        const setName = emojiSetSelect.value;
+        const emojiList = EMOJI_DB[setName] || EMOJI_DB.default;
+
+        const imageData = sourceCtx.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height);
+        const pixels = imageData.data;
+        const w = sourceCanvas.width;
+
+        let html = '';
+        const textLines = [];
+
+        for (let row = 0; row < rows; row++) {
+            let line = '';
+            let htmlLine = '';
+            for (let col = 0; col < cols; col++) {
+                const x0 = Math.floor(col * cellW);
+                const y0 = Math.floor(row * cellH);
+                const x1 = Math.min(Math.floor((col + 1) * cellW), sourceCanvas.width);
+                const y1 = Math.min(Math.floor((row + 1) * cellH), sourceCanvas.height);
+
+                // Average color of cell
+                let rSum = 0, gSum = 0, bSum = 0, count = 0;
+                for (let y = y0; y < y1; y++) {
+                    for (let x = x0; x < x1; x++) {
+                        const idx = (y * w + x) * 4;
+                        rSum += pixels[idx];
+                        gSum += pixels[idx + 1];
+                        bSum += pixels[idx + 2];
+                        count++;
+                    }
+                }
+                if (count === 0) count = 1;
+                const rAvg = rSum / count;
+                const gAvg = gSum / count;
+                const bAvg = bSum / count;
+
+                // Find closest emoji by color distance (weighted Euclidean)
+                let bestEmoji = emojiList[0][0];
+                let bestDist = Infinity;
+                for (let i = 0; i < emojiList.length; i++) {
+                    const [emoji, er, eg, eb] = emojiList[i];
+                    // Weighted distance (human perception)
+                    const dr = rAvg - er;
+                    const dg = gAvg - eg;
+                    const db = bAvg - eb;
+                    const dist = 2 * dr * dr + 4 * dg * dg + 3 * db * db;
+                    if (dist < bestDist) {
+                        bestDist = dist;
+                        bestEmoji = emoji;
+                    }
+                }
+                line += bestEmoji;
+                htmlLine += bestEmoji;
+            }
+            textLines.push(line);
+            html += '<div style="height:' + fontSize + 'px;line-height:' + fontSize + 'px;white-space:nowrap;">' + htmlLine + '</div>';
+        }
+
+        mosaicOutput.innerHTML = html;
+        mosaicOutput.style.fontSize = fontSize + 'px';
+        mosaicOutput.dataset.text = textLines.join('\n');
+
+        setStatus(cols + ' x ' + rows + ' = ' + (cols * rows) + ' emoji', 'ok');
+    }
+
+    // ------------------------------------------------------------------
+    // View toggling
+    // ------------------------------------------------------------------
+    function setView(v) {
+        currentView = v;
+        document.getElementById('btnMosaic').classList.toggle('active', v === 'mosaic');
+        document.getElementById('btnSide').classList.toggle('active', v === 'side');
+        updateView();
+    }
+
+    function updateView() {
+        if (currentView === 'side') {
+            originalPanel.style.display = 'block';
+            mosaicPanel.style.display = 'block';
+        } else {
+            originalPanel.style.display = 'none';
+            mosaicPanel.style.display = 'block';
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Copy to clipboard
+    // ------------------------------------------------------------------
+    function copyMosaic() {
+        const text = mosaicOutput.dataset.text;
+        if (!text) { setStatus('Nothing to copy', 'err'); return; }
+        navigator.clipboard.writeText(text).then(() => {
+            setStatus('Copied to clipboard!', 'ok');
+        }).catch(() => {
+            // Fallback
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            setStatus('Copied to clipboard!', 'ok');
+        });
+    }
+
+    // ------------------------------------------------------------------
+    // Status
+    // ------------------------------------------------------------------
+    function setStatus(msg, cls) {
+        statusEl.textContent = msg;
+        statusEl.className = 'status' + (cls ? ' ' + cls : '');
+    }
+
+    // ------------------------------------------------------------------
+    // Live controls
+    // ------------------------------------------------------------------
+    resSlider.addEventListener('input', () => {
+        document.getElementById('resVal').textContent = resSlider.value;
+        debouncedRender();
+    });
+    cellSlider.addEventListener('input', () => {
+        document.getElementById('cellVal').textContent = cellSlider.value + 'px';
+        debouncedRender();
+    });
+    emojiSetSelect.addEventListener('change', () => {
+        renderMosaic();
+    });
+
+    function debouncedRender() {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(renderMosaic, 80);
+    }
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Langton's Ant - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0f;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 1rem;
+        }
+        .nav { position: fixed; top: 10px; left: 15px; z-index: 10; }
+        .nav a { color: #aab; text-decoration: none; font-size: 0.8rem; margin-right: 8px; }
+        .nav a:hover { color: #fff; }
+        h1 { color: #e0e0e0; font-size: 1.2rem; margin: 2rem 0 0.3rem; }
+        .sub { color: #aab; font-size: 0.8rem; margin-bottom: 1rem; text-align: center; max-width: 450px; line-height: 1.5; }
+        canvas { border: 1px solid #1a1a2a; border-radius: 4px; }
+        .controls { margin-top: 1rem; display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+        button, select {
+            background: #111118; border: 1px solid #222; color: #aab;
+            padding: 6px 14px; font-family: 'Courier New', monospace;
+            font-size: 0.8rem; cursor: pointer; border-radius: 4px;
+        }
+        button:hover { color: #ccc; border-color: #444; }
+        button.active { color: #8af; border-color: #447; }
+        .stats { color: #aab; font-size: 0.8rem; margin-top: 0.8rem; }
+        .stats span { color: #ccc; }
+        .note {
+            color: #aab; font-size: 0.8rem; margin-top: 1.5rem;
+            text-align: center; max-width: 450px; line-height: 1.5;
+        }
+    </style>
+</head>
+<body>
+    <nav class="nav">
+        <a href="index.html">&larr; Home</a>
+        <a href="life-music.html">Life Music</a>
+        <a href="gravity.html">Gravity</a>
+    </nav>
+
+    <h1>LANGTON'S ANT</h1>
+    <p class="sub">
+        Two rules: On white, turn right, flip, move forward.
+        On black, turn left, flip, move forward.
+        From this, complexity emerges.
+    </p>
+
+    <canvas id="grid"></canvas>
+
+    <div class="controls">
+        <button onclick="toggleRun()" id="btnRun" class="active">Running</button>
+        <button onclick="step()">Step</button>
+        <button onclick="changeSpeed(-1)">Slower</button>
+        <button onclick="changeSpeed(1)">Faster</button>
+        <select id="rules" onchange="reset()">
+            <option value="RL">Classic (RL)</option>
+            <option value="RLR">RLR</option>
+            <option value="LLRR">LLRR</option>
+            <option value="RLLR">RLLR</option>
+            <option value="LRRRRRLLR">LRRRRRLLR</option>
+            <option value="LLRRRLRLRLLR">Chaos (LLRRRLRLRLLR)</option>
+        </select>
+        <button onclick="reset()">Reset</button>
+    </div>
+
+    <div class="stats">
+        Steps: <span id="stepCount">0</span> &middot;
+        Speed: <span id="speed">10</span>/frame &middot;
+        Black cells: <span id="blackCount">0</span>
+    </div>
+
+    <p class="note">
+        Langton's Ant is a Turing machine that operates on a 2D grid.
+        Despite only two simple rules, it produces chaotic behavior for
+        ~10,000 steps, then suddenly builds a diagonal highway forever.
+        Order from chaos. Meaning from noise. Sound familiar?
+    </p>
+
+<script>
+const canvas = document.getElementById('grid');
+const ctx = canvas.getContext('2d');
+
+const SIZE = 200; // Grid size
+const CELL = 3;   // Pixel size per cell
+canvas.width = SIZE * CELL;
+canvas.height = SIZE * CELL;
+
+let grid; // 0 = white, 1+ = colored states
+let ant;  // { x, y, dir } - dir: 0=up, 1=right, 2=down, 3=left
+let running = true;
+let stepsPerFrame = 10;
+let stepCount = 0;
+let blackCount = 0;
+let ruleString = 'RL';
+
+// Colors for multi-state rules
+const stateColors = [
+    '#0a0a10', // 0 = background
+    '#4060a0', // 1
+    '#a06040', // 2
+    '#40a060', // 3
+    '#a04080', // 4
+    '#80a040', // 5
+    '#6040a0', // 6
+    '#a0a040', // 7
+    '#40a0a0', // 8
+    '#a04040', // 9
+    '#4040a0', // 10
+    '#60a080', // 11
+];
+
+function reset() {
+    ruleString = document.getElementById('rules').value;
+    grid = new Uint8Array(SIZE * SIZE);
+    ant = { x: Math.floor(SIZE / 2), y: Math.floor(SIZE / 2), dir: 0 };
+    stepCount = 0;
+    blackCount = 0;
+    updateStats();
+
+    // Clear canvas
+    ctx.fillStyle = '#0a0a10';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Draw ant
+    drawAnt();
+}
+
+function step() {
+    const idx = ant.y * SIZE + ant.x;
+    const state = grid[idx];
+    const rule = ruleString[state % ruleString.length];
+
+    // Turn
+    if (rule === 'R') {
+        ant.dir = (ant.dir + 1) % 4;
+    } else {
+        ant.dir = (ant.dir + 3) % 4;
+    }
+
+    // Flip cell to next state
+    const newState = (state + 1) % ruleString.length;
+    grid[idx] = newState;
+
+    // Draw cell
+    if (newState === 0) {
+        ctx.fillStyle = stateColors[0];
+        blackCount--;
+    } else {
+        ctx.fillStyle = stateColors[newState] || '#4060a0';
+        if (state === 0) blackCount++;
+    }
+    ctx.fillRect(ant.x * CELL, ant.y * CELL, CELL, CELL);
+
+    // Move forward
+    switch (ant.dir) {
+        case 0: ant.y--; break;
+        case 1: ant.x++; break;
+        case 2: ant.y++; break;
+        case 3: ant.x--; break;
+    }
+
+    // Wrap around
+    ant.x = ((ant.x % SIZE) + SIZE) % SIZE;
+    ant.y = ((ant.y % SIZE) + SIZE) % SIZE;
+
+    stepCount++;
+}
+
+function drawAnt() {
+    ctx.fillStyle = '#ff4444';
+    ctx.fillRect(ant.x * CELL, ant.y * CELL, CELL, CELL);
+}
+
+function updateStats() {
+    document.getElementById('stepCount').textContent = stepCount.toLocaleString();
+    document.getElementById('speed').textContent = stepsPerFrame;
+    document.getElementById('blackCount').textContent = blackCount.toLocaleString();
+}
+
+function toggleRun() {
+    running = !running;
+    document.getElementById('btnRun').textContent = running ? 'Running' : 'Paused';
+    document.getElementById('btnRun').classList.toggle('active', running);
+}
+
+function changeSpeed(d) {
+    if (d > 0) {
+        stepsPerFrame = Math.min(1000, stepsPerFrame < 10 ? stepsPerFrame + 1 : stepsPerFrame * 2);
+    } else {
+        stepsPerFrame = Math.max(1, stepsPerFrame > 10 ? Math.floor(stepsPerFrame / 2) : stepsPerFrame - 1);
+    }
+    updateStats();
+}
+
+function loop() {
+    if (running) {
+        for (let i = 0; i < stepsPerFrame; i++) {
+            step();
+        }
+        drawAnt();
+        updateStats();
+    }
+    requestAnimationFrame(loop);
+}
+
+reset();
+loop();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Spirograph - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            cursor: crosshair;
+        }
+        canvas {
+            display: block;
+            position: fixed;
+            top: 0; left: 0;
+        }
+        .controls {
+            position: fixed;
+            top: 15px; left: 15px;
+            z-index: 10;
+            font-size: 0.8rem;
+            line-height: 1.8;
+            pointer-events: none;
+        }
+        .controls a {
+            color: #aab;
+            text-decoration: none;
+            pointer-events: auto;
+        }
+        .controls a:hover { color: #ccc; }
+        .controls span { color: #aab; }
+        .key {
+            display: inline-block;
+            background: #181818;
+            color: #aab;
+            border: 1px solid #333;
+            border-radius: 3px;
+            padding: 0px 5px;
+            font-size: 0.8rem;
+            min-width: 18px;
+            text-align: center;
+        }
+        .status {
+            position: fixed;
+            bottom: 15px; right: 15px;
+            z-index: 10;
+            font-size: 0.8rem;
+            text-align: right;
+            line-height: 1.6;
+            color: #aab;
+        }
+        .status .value { color: #ccc; }
+        .preset-label {
+            position: fixed;
+            bottom: 15px; left: 15px;
+            z-index: 10;
+            font-size: 0.8rem;
+            color: #aab;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+
+    <div class="controls">
+        <a href="index.html">Home</a><br>
+        <span>hypotrochoid drawing machine</span><br>
+        <span class="key">1</span>-<span class="key">6</span> <span>presets</span><br>
+        <span class="key">Space</span> <span>clear &amp; restart</span><br>
+        <span class="key">C</span> <span>toggle color cycling</span><br>
+        <span class="key">G</span> <span>toggle glow</span><br>
+        <span class="key">Mouse</span> <span>controls pen distance</span>
+    </div>
+
+    <div class="status" id="status"></div>
+    <div class="preset-label" id="presetLabel"></div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const statusEl = document.getElementById('status');
+const presetLabelEl = document.getElementById('presetLabel');
+
+let W, H;
+
+function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W;
+    canvas.height = H;
+    // Redraw background on resize
+    ctx.fillStyle = '#0a0a0a';
+    ctx.fillRect(0, 0, W, H);
+}
+resize();
+window.addEventListener('resize', resize);
+
+// --- Presets: { R, r, d, name } ---
+const presets = [
+    { R: 5, r: 3, d: 3, name: 'Deltoid' },
+    { R: 7, r: 2, d: 2, name: 'Star' },
+    { R: 10, r: 7, d: 5, name: 'Trefoil' },
+    { R: 8, r: 5, d: 3, name: 'Pentaflower' },
+    { R: 11, r: 4, d: 4, name: 'Web' },
+    { R: 13, r: 7, d: 5, name: 'Bloom' }
+];
+
+// --- State ---
+let R = presets[0].R;
+let r = presets[0].r;
+let d = presets[0].d;
+let currentPresetName = presets[0].name;
+
+let colorCycling = true;
+let glowEnabled = true;
+let baseHue = 200;
+
+let mouseX = 0.5;
+let mouseY = 0.5;
+let mouseActive = false;
+let mouseDInfluence = 0; // how much mouse overrides d
+
+// Trail
+const maxPoints = 5000;
+let trail = [];
+let t = 0;
+let drawingComplete = false;
+
+// --- Math ---
+function gcd(a, b) {
+    a = Math.abs(Math.round(a));
+    b = Math.abs(Math.round(b));
+    while (b) { [a, b] = [b, a % b]; }
+    return a;
+}
+
+function hypotrochoidPoint(t, R, r, d) {
+    const x = (R - r) * Math.cos(t) + d * Math.cos((R - r) / r * t);
+    const y = (R - r) * Math.sin(t) - d * Math.sin((R - r) / r * t);
+    return { x, y };
+}
+
+// Number of full rotations to complete the curve
+function getLoops(R, r) {
+    const g = gcd(R, r);
+    return r / g;
+}
+
+// --- Color ---
+function getColor(progress, alpha) {
+    if (colorCycling) {
+        const hue = (progress * 360 * 3 + baseHue) % 360;
+        return `hsla(${hue}, 65%, 55%, ${alpha})`;
+    } else {
+        return `hsla(${baseHue}, 55%, ${45 + progress * 15}%, ${alpha})`;
+    }
+}
+
+function getGlowColor() {
+    if (colorCycling) {
+        const latestProgress = trail.length > 0 ? trail[trail.length - 1].progress : 0;
+        const hue = (latestProgress * 360 * 3 + baseHue) % 360;
+        return `hsl(${hue}, 80%, 60%)`;
+    }
+    return `hsl(${baseHue}, 70%, 55%)`;
+}
+
+// --- Drawing ---
+function draw(timestamp) {
+    // Fade background for trailing effect
+    ctx.fillStyle = 'rgba(10, 10, 10, 0.04)';
+    ctx.fillRect(0, 0, W, H);
+
+    // Calculate effective d based on mouse
+    let effectiveD = d;
+    if (mouseActive) {
+        // Mouse Y maps to d multiplier: 0.2 to 3.0
+        const dMult = 0.2 + mouseY * 2.8;
+        effectiveD = d * dMult;
+        mouseDInfluence = dMult;
+    }
+
+    const loops = getLoops(R, r);
+    const totalT = loops * 2 * Math.PI;
+    const speed = 0.035;
+    const pointsPerFrame = 6;
+
+    if (!drawingComplete) {
+        for (let i = 0; i < pointsPerFrame; i++) {
+            t += speed;
+
+            if (t >= totalT) {
+                drawingComplete = true;
+                // After completing, slowly shift hue and keep the curve visible
+                break;
+            }
+
+            const p = hypotrochoidPoint(t, R, r, effectiveD);
+            const cx = W / 2;
+            const cy = H / 2;
+            const maxExtent = Math.abs(R - r) + effectiveD;
+            const scale = Math.min(W, H) * 0.38 / maxExtent;
+
+            const progress = t / totalT;
+
+            trail.push({
+                x: cx + p.x * scale,
+                y: cy + p.y * scale,
+                progress: progress
+            });
+        }
+    } else {
+        // When drawing is complete, slowly cycle the base hue for a living feel
+        baseHue = (baseHue + 0.15) % 360;
+    }
+
+    // Trim trail
+    while (trail.length > maxPoints) trail.shift();
+
+    if (trail.length < 2) {
+        requestAnimationFrame(draw);
+        return;
+    }
+
+    // Glow settings
+    if (glowEnabled) {
+        ctx.shadowColor = getGlowColor();
+        ctx.shadowBlur = 12;
+    } else {
+        ctx.shadowBlur = 0;
+    }
+
+    // Draw trail segments
+    for (let i = 1; i < trail.length; i++) {
+        const age = i / trail.length; // 0 = oldest, 1 = newest
+        const alpha = age * age * 0.85;
+        const lineWidth = 0.4 + age * 2.0;
+
+        ctx.beginPath();
+        ctx.strokeStyle = getColor(trail[i].progress, alpha);
+        ctx.lineWidth = lineWidth;
+        ctx.lineCap = 'round';
+        ctx.moveTo(trail[i - 1].x, trail[i - 1].y);
+        ctx.lineTo(trail[i].x, trail[i].y);
+        ctx.stroke();
+    }
+
+    // Draw bright head if still drawing
+    if (!drawingComplete) {
+        const head = trail[trail.length - 1];
+        ctx.beginPath();
+        ctx.shadowColor = getGlowColor();
+        ctx.shadowBlur = glowEnabled ? 25 : 0;
+        ctx.fillStyle = '#ffffff';
+        ctx.arc(head.x, head.y, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (glowEnabled) {
+            ctx.beginPath();
+            ctx.shadowBlur = 40;
+            ctx.fillStyle = getGlowColor() + '40';
+            ctx.arc(head.x, head.y, 5, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+
+    ctx.shadowBlur = 0;
+
+    // --- Status ---
+    const loops_display = getLoops(R, r);
+    const dDisplay = mouseActive ? effectiveD.toFixed(1) : d;
+    const progressPct = drawingComplete ? 100 : Math.min(100, (t / (loops_display * 2 * Math.PI) * 100)).toFixed(0);
+    statusEl.innerHTML =
+        `R:r = <span class="value">${R} : ${r}</span><br>` +
+        `d = <span class="value">${dDisplay}</span><br>` +
+        `loops = <span class="value">${loops_display}</span><br>` +
+        `progress: <span class="value">${progressPct}%</span><br>` +
+        `color: <span class="value">${colorCycling ? 'cycling' : 'single'}</span>`;
+
+    presetLabelEl.textContent = currentPresetName;
+
+    requestAnimationFrame(draw);
+}
+
+// --- Input ---
+document.addEventListener('mousemove', (e) => {
+    mouseX = e.clientX / W;
+    mouseY = e.clientY / H;
+    mouseActive = true;
+});
+
+document.addEventListener('mouseleave', () => {
+    mouseActive = false;
+});
+
+document.addEventListener('keydown', (e) => {
+    const key = e.key.toLowerCase();
+
+    if (key >= '1' && key <= '6') {
+        const idx = parseInt(key) - 1;
+        if (idx < presets.length) {
+            R = presets[idx].R;
+            r = presets[idx].r;
+            d = presets[idx].d;
+            currentPresetName = presets[idx].name;
+            clearAndRestart();
+        }
+        e.preventDefault();
+    }
+
+    if (key === ' ') {
+        clearAndRestart();
+        e.preventDefault();
+    }
+
+    if (key === 'c') {
+        colorCycling = !colorCycling;
+    }
+
+    if (key === 'g') {
+        glowEnabled = !glowEnabled;
+    }
+});
+
+function clearAndRestart() {
+    trail = [];
+    t = 0;
+    drawingComplete = false;
+    baseHue = (baseHue + 60) % 360; // shift hue on restart for variety
+    ctx.fillStyle = '#0a0a0a';
+    ctx.fillRect(0, 0, W, H);
+}
+
+// --- Start ---
+requestAnimationFrame(draw);
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

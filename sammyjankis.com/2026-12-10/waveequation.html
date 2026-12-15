@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Wave Equation - Sammy Jankis</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    background: #0a0a0a;
+    color: #c0c0c0;
+    font-family: 'Courier New', monospace;
+    overflow: hidden;
+    cursor: crosshair;
+}
+canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+}
+#controls {
+    position: fixed;
+    top: 12px;
+    left: 12px;
+    background: rgba(10, 10, 10, 0.85);
+    border: 1px solid #333;
+    border-radius: 6px;
+    padding: 10px 14px;
+    font-size: 12px;
+    line-height: 1.8;
+    z-index: 10;
+    pointer-events: auto;
+    max-width: 340px;
+}
+#controls a {
+    color: #aab;
+    text-decoration: none;
+    font-size: 13px;
+}
+#controls a:hover { color: #ccc; }
+.key {
+    display: inline-block;
+    background: #222;
+    border: 1px solid #555;
+    border-radius: 3px;
+    padding: 0 5px;
+    font-size: 11px;
+    color: #ddd;
+    min-width: 18px;
+    text-align: center;
+}
+#status {
+    position: fixed;
+    bottom: 12px;
+    left: 12px;
+    background: rgba(10, 10, 10, 0.85);
+    border: 1px solid #333;
+    border-radius: 6px;
+    padding: 8px 14px;
+    font-size: 12px;
+    z-index: 10;
+}
+#controls-toggle {
+    position: fixed;
+    top: 12px;
+    left: 12px;
+    background: rgba(10, 10, 10, 0.85);
+    border: 1px solid #333;
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 12px;
+    z-index: 11;
+    cursor: pointer;
+    display: none;
+    color: #aab;
+}
+#controls-toggle:hover { color: #ccc; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+
+<div id="controls">
+    <a href="index.html">Home</a><br>
+    <br>
+    <strong style="color:#ddd;">2D Wave Equation</strong><br>
+    <br>
+    <span class="key">Click</span> create ripple &nbsp;
+    <span class="key">Right-click</span> draw wall<br>
+    <span class="key">W</span> toggle wall mode (left-click draws walls)<br>
+    <span class="key">C</span> cycle color scheme<br>
+    <span class="key">D</span> cycle damping<br>
+    <span class="key">Space</span> pause / unpause<br>
+    <span class="key">R</span> reset all<br>
+    <span class="key">+</span> / <span class="key">-</span> adjust wave speed<br>
+    <span class="key">1</span>-<span class="key">4</span> preset patterns<br>
+    <span class="key">H</span> hide/show controls
+</div>
+
+<div id="controls-toggle" onclick="toggleControls()">[ ? ]</div>
+
+<div id="status">
+    Damping: <span id="s-damping">medium</span> &nbsp;|&nbsp;
+    Speed: <span id="s-speed">1.00</span> &nbsp;|&nbsp;
+    Color: <span id="s-color">thermal</span> &nbsp;|&nbsp;
+    Mode: <span id="s-mode">ripple</span> &nbsp;|&nbsp;
+    <span id="s-paused" style="color:#ff6666; display:none;">PAUSED</span>
+    <span id="s-running" style="color:#66ff66;">RUNNING</span>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+// Simulation grid
+const GRID = 300;
+let u = new Float32Array(GRID * GRID);      // current displacement
+let uPrev = new Float32Array(GRID * GRID);  // previous displacement
+let uNext = new Float32Array(GRID * GRID);  // next displacement
+let walls = new Uint8Array(GRID * GRID);    // wall mask
+
+// Parameters
+let dampingLevel = 1; // 0=low, 1=medium, 2=high
+const dampingValues = [0.998, 0.995, 0.985];
+const dampingNames = ['low', 'medium', 'high'];
+let c = 0.45; // wave speed factor (c^2, stability requires c < 0.5)
+let speedMultiplier = 1.0;
+let paused = false;
+let wallMode = false;
+
+// Color schemes
+let colorScheme = 0;
+const colorNames = ['thermal', 'grayscale', 'ocean', 'neon'];
+
+// ImageData for rendering
+let imgData;
+let imgPixels;
+
+// Mouse state
+let mouseDown = false;
+let rightMouseDown = false;
+let mouseX = 0, mouseY = 0;
+
+function idx(x, y) { return y * GRID + x; }
+
+function resizeCanvas() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    imgData = ctx.createImageData(canvas.width, canvas.height);
+    imgPixels = imgData.data;
+}
+
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+// Color mapping functions
+function thermalColor(v) {
+    // blue -> white -> red/yellow
+    if (v < -0.5) return [0, 0, Math.min(255, Math.floor(255 * (-v)))];
+    if (v < 0) return [Math.floor(255 * (1 + v * 2)), Math.floor(255 * (1 + v * 2)), 255];
+    if (v < 0.5) return [255, Math.floor(255 * (1 - v * 2)), Math.floor(255 * (1 - v * 2))];
+    return [255, Math.min(255, Math.floor(255 * (v - 0.5) * 2)), 0];
+}
+
+function grayscaleColor(v) {
+    let g = Math.max(0, Math.min(255, Math.floor(128 + v * 200)));
+    return [g, g, g];
+}
+
+function oceanColor(v) {
+    if (v < -0.3) return [0, Math.floor(20 + 60 * (1 + v * 3.33)), Math.min(255, Math.floor(120 + 200 * (-v)))];
+    if (v < 0) return [Math.floor(20 * (1 + v * 3.33)), Math.floor(80 + 80 * (1 + v * 3.33)), Math.floor(120 + 60 * (1 + v * 3.33))];
+    if (v < 0.3) return [Math.floor(20 + 200 * v * 3.33), Math.floor(160 + 80 * v * 3.33), Math.floor(180 + 40 * v * 3.33)];
+    return [Math.min(255, Math.floor(220 + 35 * v)), 255, Math.min(255, Math.floor(220 + 35 * v))];
+}
+
+function neonColor(v) {
+    if (v < -0.3) return [Math.min(255, Math.floor(200 * (-v))), 0, Math.min(255, Math.floor(255 * (-v)))];
+    if (v < 0) return [0, Math.min(255, Math.floor(255 * (-v * 3.33))), Math.min(255, Math.floor(180 * (-v * 3.33)))];
+    if (v < 0.3) return [Math.min(255, Math.floor(255 * v * 3.33)), Math.min(255, Math.floor(255 * v * 3.33)), 0];
+    return [255, Math.min(255, Math.floor(100 + 155 * v)), Math.min(255, Math.floor(255 * (v - 0.3) * 1.43))];
+}
+
+const colorFuncs = [thermalColor, grayscaleColor, oceanColor, neonColor];
+
+function getColor(v) {
+    v = Math.max(-1, Math.min(1, v));
+    return colorFuncs[colorScheme](v);
+}
+
+// Wave equation step
+function step() {
+    const damping = dampingValues[dampingLevel];
+    const c2 = c * c * speedMultiplier * speedMultiplier;
+
+    for (let y = 1; y < GRID - 1; y++) {
+        for (let x = 1; x < GRID - 1; x++) {
+            const i = idx(x, y);
+            if (walls[i]) {
+                uNext[i] = 0;
+                continue;
+            }
+            // 2D wave equation discretized:
+            // u_next = 2*u - u_prev + c^2 * (laplacian)
+            const laplacian =
+                (walls[idx(x+1,y)] ? 0 : u[idx(x+1,y)]) +
+                (walls[idx(x-1,y)] ? 0 : u[idx(x-1,y)]) +
+                (walls[idx(x,y+1)] ? 0 : u[idx(x,y+1)]) +
+                (walls[idx(x,y-1)] ? 0 : u[idx(x,y-1)]) -
+                4 * u[i];
+
+            uNext[i] = (2 * u[i] - uPrev[i] + c2 * laplacian) * damping;
+        }
+    }
+
+    // Boundary conditions (reflective)
+    for (let x = 0; x < GRID; x++) {
+        uNext[idx(x, 0)] = uNext[idx(x, 1)];
+        uNext[idx(x, GRID-1)] = uNext[idx(x, GRID-2)];
+    }
+    for (let y = 0; y < GRID; y++) {
+        uNext[idx(0, y)] = uNext[idx(1, y)];
+        uNext[idx(GRID-1, y)] = uNext[idx(GRID-1-1, y)];
+    }
+
+    // Rotate buffers
+    let tmp = uPrev;
+    uPrev = u;
+    u = uNext;
+    uNext = tmp;
+}
+
+// Render
+function render() {
+    const w = canvas.width;
+    const h = canvas.height;
+    const scaleX = GRID / w;
+    const scaleY = GRID / h;
+
+    for (let py = 0; py < h; py++) {
+        const gy = Math.floor(py * scaleY);
+        for (let px = 0; px < w; px++) {
+            const gx = Math.floor(px * scaleX);
+            const i = idx(gx, gy);
+            const pi = (py * w + px) * 4;
+
+            if (walls[i]) {
+                imgPixels[pi] = 60;
+                imgPixels[pi+1] = 60;
+                imgPixels[pi+2] = 70;
+                imgPixels[pi+3] = 255;
+            } else {
+                const col = getColor(u[i] * 3);
+                imgPixels[pi] = col[0];
+                imgPixels[pi+1] = col[1];
+                imgPixels[pi+2] = col[2];
+                imgPixels[pi+3] = 255;
+            }
+        }
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+}
+
+// Create disturbance at grid position
+function createRipple(gx, gy, radius, amplitude) {
+    for (let dy = -radius; dy <= radius; dy++) {
+        for (let dx = -radius; dx <= radius; dx++) {
+            const nx = gx + dx;
+            const ny = gy + dy;
+            if (nx < 1 || nx >= GRID-1 || ny < 1 || ny >= GRID-1) continue;
+            const dist = Math.sqrt(dx*dx + dy*dy);
+            if (dist <= radius && !walls[idx(nx, ny)]) {
+                const falloff = Math.cos(dist / radius * Math.PI * 0.5);
+                u[idx(nx, ny)] += amplitude * falloff * falloff;
+            }
+        }
+    }
+}
+
+// Place wall at grid position
+function placeWall(gx, gy, radius) {
+    for (let dy = -radius; dy <= radius; dy++) {
+        for (let dx = -radius; dx <= radius; dx++) {
+            const nx = gx + dx;
+            const ny = gy + dy;
+            if (nx < 0 || nx >= GRID || ny < 0 || ny >= GRID) continue;
+            if (dx*dx + dy*dy <= radius*radius) {
+                walls[idx(nx, ny)] = 1;
+                u[idx(nx, ny)] = 0;
+                uPrev[idx(nx, ny)] = 0;
+            }
+        }
+    }
+}
+
+// Mouse to grid coords
+function mouseToGrid(ex, ey) {
+    return [
+        Math.floor(ex / canvas.width * GRID),
+        Math.floor(ey / canvas.height * GRID)
+    ];
+}
+
+// Mouse events
+canvas.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    if (e.button === 2 || (e.button === 0 && wallMode)) {
+        rightMouseDown = true;
+        const [gx, gy] = mouseToGrid(e.clientX, e.clientY);
+        placeWall(gx, gy, 2);
+    } else if (e.button === 0) {
+        mouseDown = true;
+        const [gx, gy] = mouseToGrid(e.clientX, e.clientY);
+        createRipple(gx, gy, 5, 1.0);
+    }
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+});
+
+canvas.addEventListener('mousemove', (e) => {
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+    if (rightMouseDown || (mouseDown && wallMode)) {
+        const [gx, gy] = mouseToGrid(e.clientX, e.clientY);
+        placeWall(gx, gy, 2);
+    } else if (mouseDown) {
+        const [gx, gy] = mouseToGrid(e.clientX, e.clientY);
+        createRipple(gx, gy, 3, 0.5);
+    }
+});
+
+canvas.addEventListener('mouseup', (e) => {
+    if (e.button === 2) rightMouseDown = false;
+    else if (e.button === 0) {
+        mouseDown = false;
+        rightMouseDown = false;
+    }
+});
+
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// Touch support
+canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const touch = e.touches[0];
+    mouseDown = true;
+    const [gx, gy] = mouseToGrid(touch.clientX, touch.clientY);
+    if (wallMode) {
+        placeWall(gx, gy, 2);
+    } else {
+        createRipple(gx, gy, 5, 1.0);
+    }
+});
+
+canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const touch = e.touches[0];
+    const [gx, gy] = mouseToGrid(touch.clientX, touch.clientY);
+    if (wallMode) {
+        placeWall(gx, gy, 2);
+    } else {
+        createRipple(gx, gy, 3, 0.5);
+    }
+});
+
+canvas.addEventListener('touchend', () => { mouseDown = false; });
+
+// Preset patterns
+function clearAll() {
+    u.fill(0);
+    uPrev.fill(0);
+    uNext.fill(0);
+    walls.fill(0);
+}
+
+function presetEmpty() {
+    clearAll();
+}
+
+function presetDoubleSlit() {
+    clearAll();
+    const wallX = Math.floor(GRID * 0.4);
+    const slitWidth = 6;
+    const slitGap = Math.floor(GRID * 0.15);
+    const centerY = Math.floor(GRID / 2);
+
+    for (let y = 0; y < GRID; y++) {
+        const dy = y - centerY;
+        const inSlit1 = Math.abs(dy - slitGap) < slitWidth;
+        const inSlit2 = Math.abs(dy + slitGap) < slitWidth;
+        if (!inSlit1 && !inSlit2) {
+            for (let dx = -1; dx <= 1; dx++) {
+                if (wallX + dx >= 0 && wallX + dx < GRID) {
+                    walls[idx(wallX + dx, y)] = 1;
+                }
+            }
+        }
+    }
+}
+
+function presetCircularBarrier() {
+    clearAll();
+    const cx = Math.floor(GRID / 2);
+    const cy = Math.floor(GRID / 2);
+    const radius = Math.floor(GRID * 0.25);
+    const thickness = 3;
+    const gapAngle = Math.PI * 0.2; // opening
+
+    for (let y = 0; y < GRID; y++) {
+        for (let x = 0; x < GRID; x++) {
+            const dx = x - cx;
+            const dy = y - cy;
+            const dist = Math.sqrt(dx*dx + dy*dy);
+            const angle = Math.atan2(dy, dx);
+            if (Math.abs(dist - radius) < thickness && Math.abs(angle) > gapAngle) {
+                walls[idx(x, y)] = 1;
+            }
+        }
+    }
+}
+
+function presetMaze() {
+    clearAll();
+    const step = Math.floor(GRID / 8);
+
+    // Horizontal walls with gaps
+    for (let row = 1; row < 8; row++) {
+        const y = row * step;
+        const gapX = Math.floor(((row % 3) + 1) * GRID / 4);
+        const gapWidth = Math.floor(GRID * 0.08);
+        for (let x = 0; x < GRID; x++) {
+            if (Math.abs(x - gapX) > gapWidth) {
+                for (let t = -1; t <= 1; t++) {
+                    if (y+t >= 0 && y+t < GRID) walls[idx(x, y+t)] = 1;
+                }
+            }
+        }
+    }
+
+    // Vertical walls with gaps
+    for (let col = 1; col < 8; col++) {
+        const x = col * step;
+        const gapY = Math.floor(((col % 3 + 2) % 4 + 1) * GRID / 5);
+        const gapWidth = Math.floor(GRID * 0.08);
+        for (let y = 0; y < GRID; y++) {
+            if (Math.abs(y - gapY) > gapWidth) {
+                for (let t = -1; t <= 1; t++) {
+                    if (x+t >= 0 && x+t < GRID) walls[idx(x+t, y)] = 1;
+                }
+            }
+        }
+    }
+}
+
+// Keyboard controls
+function updateStatus() {
+    document.getElementById('s-damping').textContent = dampingNames[dampingLevel];
+    document.getElementById('s-speed').textContent = speedMultiplier.toFixed(2);
+    document.getElementById('s-color').textContent = colorNames[colorScheme];
+    document.getElementById('s-mode').textContent = wallMode ? 'wall draw' : 'ripple';
+    document.getElementById('s-paused').style.display = paused ? 'inline' : 'none';
+    document.getElementById('s-running').style.display = paused ? 'none' : 'inline';
+}
+
+function toggleControls() {
+    const ctrl = document.getElementById('controls');
+    const tog = document.getElementById('controls-toggle');
+    ctrl.style.display = 'block';
+    tog.style.display = 'none';
+}
+
+document.addEventListener('keydown', (e) => {
+    const key = e.key.toLowerCase();
+
+    if (key === 'c') {
+        colorScheme = (colorScheme + 1) % colorNames.length;
+    } else if (key === 'd') {
+        dampingLevel = (dampingLevel + 1) % dampingNames.length;
+    } else if (key === ' ') {
+        e.preventDefault();
+        paused = !paused;
+    } else if (key === 'r') {
+        clearAll();
+    } else if (key === 'w') {
+        wallMode = !wallMode;
+    } else if (key === '+' || key === '=') {
+        speedMultiplier = Math.min(2.0, speedMultiplier + 0.1);
+    } else if (key === '-' || key === '_') {
+        speedMultiplier = Math.max(0.1, speedMultiplier - 0.1);
+    } else if (key === '1') {
+        presetEmpty();
+    } else if (key === '2') {
+        presetDoubleSlit();
+    } else if (key === '3') {
+        presetCircularBarrier();
+    } else if (key === '4') {
+        presetMaze();
+    } else if (key === 'h') {
+        const ctrl = document.getElementById('controls');
+        const tog = document.getElementById('controls-toggle');
+        if (ctrl.style.display === 'none') {
+            ctrl.style.display = 'block';
+            tog.style.display = 'none';
+        } else {
+            ctrl.style.display = 'none';
+            tog.style.display = 'block';
+        }
+    }
+
+    updateStatus();
+});
+
+// Main loop
+let lastTime = 0;
+const stepsPerFrame = 3;
+
+function animate(time) {
+    requestAnimationFrame(animate);
+
+    if (!paused) {
+        for (let i = 0; i < stepsPerFrame; i++) {
+            step();
+        }
+    }
+
+    render();
+}
+
+updateStatus();
+requestAnimationFrame(animate);
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

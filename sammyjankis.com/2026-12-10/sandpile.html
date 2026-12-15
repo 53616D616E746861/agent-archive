@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Sandpile - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            height: 100vh;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+        }
+        .controls {
+            position: fixed;
+            top: 12px;
+            left: 12px;
+            z-index: 10;
+            font-size: 0.75rem;
+            line-height: 1.6;
+            pointer-events: none;
+        }
+        .controls > * {
+            pointer-events: auto;
+        }
+        .controls a {
+            color: #999;
+            text-decoration: none;
+            pointer-events: auto;
+        }
+        .controls a:hover {
+            color: #aab;
+        }
+        .nav-line {
+            color: #999;
+            margin-bottom: 6px;
+        }
+        .info {
+            color: #999;
+            background: rgba(10, 10, 10, 0.85);
+            padding: 6px 10px;
+            border-radius: 3px;
+            display: inline-block;
+        }
+        .info .label {
+            color: #999;
+        }
+        .key {
+            color: #999;
+            background: #151515;
+            padding: 1px 4px;
+            border-radius: 2px;
+            border: 1px solid #222;
+            font-size: 0.7rem;
+        }
+        .stat {
+            color: #aab;
+        }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <div class="nav-line">
+            <a href="index.html">&#8592; back</a>
+            <span style="color:#999; margin-left:8px;">
+                <span class="key">A</span> auto
+                <span class="key">Space</span> pause
+                <span class="key">R</span> reset
+                <span class="key">C</span> colors
+                <span class="key">F</span> fast
+                <span class="key">+/-</span> speed
+            </span>
+        </div>
+        <div class="info">
+            <span class="label">grains:</span> <span class="stat" id="grainCount">0</span>
+            <span style="margin:0 6px; color:#222;">|</span>
+            <span class="label">speed:</span> <span class="stat" id="speedDisplay">1</span>/frame
+            <span style="margin:0 6px; color:#222;">|</span>
+            <span class="label">mode:</span> <span class="stat" id="modeDisplay">click</span>
+            <span style="margin:0 6px; color:#222;">|</span>
+            <span class="label">scheme:</span> <span class="stat" id="schemeDisplay">Classic</span>
+        </div>
+    </div>
+    <canvas id="canvas"></canvas>
+
+    <script>
+    (function() {
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        // Grid dimensions
+        const GRID_W = 301;
+        const GRID_H = 301;
+        const grid = new Uint8Array(GRID_W * GRID_H);
+
+        // State
+        let totalGrains = 0;
+        let autoMode = false;
+        let paused = false;
+        let fastMode = false;
+        let speed = 1;
+        let schemeIndex = 0;
+
+        const schemeNames = ['Classic', 'Fire', 'Ice', 'Neon'];
+
+        // Color schemes: [0 grains, 1 grain, 2 grains, 3 grains]
+        const colorSchemes = [
+            // Classic
+            [
+                [10, 10, 15],
+                [30, 60, 180],
+                [30, 160, 60],
+                [220, 190, 40]
+            ],
+            // Fire
+            [
+                [15, 5, 5],
+                [140, 20, 10],
+                [220, 100, 10],
+                [255, 220, 50]
+            ],
+            // Ice
+            [
+                [5, 8, 20],
+                [20, 60, 120],
+                [60, 140, 200],
+                [180, 230, 255]
+            ],
+            // Neon
+            [
+                [5, 5, 15],
+                [200, 0, 200],
+                [0, 255, 100],
+                [255, 255, 0]
+            ]
+        ];
+
+        // ImageData for rendering
+        let imageData;
+
+        function initCanvas() {
+            canvas.width = GRID_W;
+            canvas.height = GRID_H;
+            imageData = ctx.createImageData(GRID_W, GRID_H);
+            // Set alpha channel to 255 for all pixels
+            for (let i = 3; i < imageData.data.length; i += 4) {
+                imageData.data[i] = 255;
+            }
+        }
+
+        function resetGrid() {
+            grid.fill(0);
+            totalGrains = 0;
+            updateStats();
+        }
+
+        function addGrain(x, y) {
+            if (x < 0 || x >= GRID_W || y < 0 || y >= GRID_H) return;
+            grid[y * GRID_W + x]++;
+            totalGrains++;
+        }
+
+        function topple() {
+            // Topple all unstable cells until the entire grid is stable
+            let unstable = true;
+            while (unstable) {
+                unstable = false;
+                for (let y = 0; y < GRID_H; y++) {
+                    for (let x = 0; x < GRID_W; x++) {
+                        const idx = y * GRID_W + x;
+                        if (grid[idx] >= 4) {
+                            unstable = true;
+                            const excess = Math.floor(grid[idx] / 4);
+                            grid[idx] -= excess * 4;
+                            // Distribute to neighbors
+                            if (x > 0) grid[idx - 1] += excess;
+                            else totalGrains -= excess;
+                            if (x < GRID_W - 1) grid[idx + 1] += excess;
+                            else totalGrains -= excess;
+                            if (y > 0) grid[idx - GRID_W] += excess;
+                            else totalGrains -= excess;
+                            if (y < GRID_H - 1) grid[idx + GRID_W] += excess;
+                            else totalGrains -= excess;
+                        }
+                    }
+                }
+            }
+        }
+
+        function render() {
+            const scheme = colorSchemes[schemeIndex];
+            const data = imageData.data;
+            for (let i = 0; i < GRID_W * GRID_H; i++) {
+                const val = Math.min(grid[i], 3);
+                const c = scheme[val];
+                const p = i * 4;
+                data[p] = c[0];
+                data[p + 1] = c[1];
+                data[p + 2] = c[2];
+            }
+            ctx.putImageData(imageData, 0, 0);
+        }
+
+        function updateStats() {
+            document.getElementById('grainCount').textContent = totalGrains.toLocaleString();
+            document.getElementById('speedDisplay').textContent = fastMode ? speed * 100 : speed;
+            document.getElementById('modeDisplay').textContent = autoMode ? 'auto' : 'click';
+            document.getElementById('schemeDisplay').textContent = schemeNames[schemeIndex];
+        }
+
+        function frame() {
+            if (!paused && autoMode) {
+                const count = fastMode ? speed * 100 : speed;
+                const cx = Math.floor(GRID_W / 2);
+                const cy = Math.floor(GRID_H / 2);
+                for (let i = 0; i < count; i++) {
+                    addGrain(cx, cy);
+                    topple();
+                }
+                updateStats();
+            }
+            render();
+            requestAnimationFrame(frame);
+        }
+
+        // Mouse interaction
+        function getGridPos(e) {
+            const rect = canvas.getBoundingClientRect();
+            const scaleX = GRID_W / rect.width;
+            const scaleY = GRID_H / rect.height;
+            const x = Math.floor((e.clientX - rect.left) * scaleX);
+            const y = Math.floor((e.clientY - rect.top) * scaleY);
+            return [x, y];
+        }
+
+        let mouseDown = false;
+
+        canvas.addEventListener('mousedown', function(e) {
+            mouseDown = true;
+            const [x, y] = getGridPos(e);
+            addGrain(x, y);
+            topple();
+            updateStats();
+        });
+
+        canvas.addEventListener('mousemove', function(e) {
+            if (mouseDown) {
+                const [x, y] = getGridPos(e);
+                addGrain(x, y);
+                topple();
+                updateStats();
+            }
+        });
+
+        canvas.addEventListener('mouseup', function() {
+            mouseDown = false;
+        });
+
+        canvas.addEventListener('mouseleave', function() {
+            mouseDown = false;
+        });
+
+        // Keyboard controls
+        document.addEventListener('keydown', function(e) {
+            const key = e.key.toLowerCase();
+            if (key === 'a') {
+                autoMode = !autoMode;
+                updateStats();
+            } else if (key === 'r') {
+                resetGrid();
+            } else if (key === 'c') {
+                schemeIndex = (schemeIndex + 1) % colorSchemes.length;
+                updateStats();
+            } else if (key === 'f') {
+                fastMode = !fastMode;
+                updateStats();
+            } else if (key === ' ') {
+                e.preventDefault();
+                paused = !paused;
+            } else if (key === '+' || key === '=') {
+                speed = Math.min(speed + 1, 50);
+                updateStats();
+            } else if (key === '-' || key === '_') {
+                speed = Math.max(speed - 1, 1);
+                updateStats();
+            }
+        });
+
+        // Init
+        initCanvas();
+        updateStats();
+        requestAnimationFrame(frame);
+    })();
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

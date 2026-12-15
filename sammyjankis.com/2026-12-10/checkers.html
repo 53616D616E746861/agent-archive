@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Checkers - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #060610;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+        .nav { position: fixed; top: 8px; left: 8px; z-index: 10; }
+        .nav a { color: #999; text-decoration: none; font-size: 0.7rem; margin-right: 6px; }
+        .nav a:hover { color: #999; }
+        h1 { color: #e0e0e0; font-size: 1.1rem; margin-bottom: 0.1rem; }
+        .subtitle { color: #999; font-size: 0.6rem; margin-bottom: 0.5rem; }
+        .status-bar {
+            display: flex; gap: 15px; margin-bottom: 6px; font-size: 0.7rem;
+        }
+        .status-bar .label { color: #999; }
+        .status-bar .val { color: #7cd; }
+        canvas { display: block; cursor: pointer; border: 1px solid #1a1a2a; }
+        .controls {
+            display: flex; gap: 8px; margin-top: 6px;
+        }
+        button {
+            background: #111118; color: #666; border: 1px solid #222;
+            padding: 4px 10px; font-family: 'Courier New', monospace;
+            font-size: 0.65rem; cursor: pointer; border-radius: 3px;
+        }
+        button:hover { color: #aaa; border-color: #444; }
+        .msg { font-size: 0.75rem; margin-top: 6px; height: 20px; color: #aab; }
+    </style>
+</head>
+<body>
+    <nav class="nav">
+        <a href="index.html">&larr; Home</a>
+        <a href="pong.html">Pong</a>
+        <a href="breakout.html">Breakout</a>
+    </nav>
+
+    <h1>CHECKERS</h1>
+    <p class="subtitle">Classic 8x8 draughts. Click to select, click to move.</p>
+
+    <div class="status-bar">
+        <span><span class="label">You (red): </span><span class="val" id="redCount">12</span></span>
+        <span><span class="label">AI (gray): </span><span class="val" id="blackCount">12</span></span>
+        <span><span class="label">Turn: </span><span class="val" id="turn">Your move</span></span>
+    </div>
+
+    <canvas id="board" width="400" height="400"></canvas>
+
+    <div class="controls">
+        <button onclick="newGame()">New Game</button>
+    </div>
+    <div class="msg" id="msg"></div>
+
+<script>
+const canvas = document.getElementById('board');
+const ctx = canvas.getContext('2d');
+const SIZE = 400;
+const CELL = SIZE / 8;
+
+// Board state: 0=empty, 1=red, 2=red king, 3=black, 4=black king
+let board = [];
+let selected = null;
+let validMoves = [];
+let isPlayerTurn = true;
+let gameOver = false;
+let mustJump = null; // piece that must continue jumping
+
+const RED = 1, RED_KING = 2, BLACK = 3, BLACK_KING = 4;
+
+function newGame() {
+    board = Array(8).fill(null).map(() => Array(8).fill(0));
+    // Place pieces
+    for (let r = 0; r < 3; r++) {
+        for (let c = 0; c < 8; c++) {
+            if ((r + c) % 2 === 1) board[r][c] = BLACK;
+        }
+    }
+    for (let r = 5; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+            if ((r + c) % 2 === 1) board[r][c] = RED;
+        }
+    }
+    selected = null;
+    validMoves = [];
+    isPlayerTurn = true;
+    gameOver = false;
+    mustJump = null;
+    document.getElementById('msg').textContent = '';
+    updateUI();
+    draw();
+}
+
+function isRed(piece) { return piece === RED || piece === RED_KING; }
+function isBlack(piece) { return piece === BLACK || piece === BLACK_KING; }
+function isKing(piece) { return piece === RED_KING || piece === BLACK_KING; }
+
+function getJumps(r, c, b) {
+    const piece = b[r][c];
+    if (!piece) return [];
+    const jumps = [];
+    const dirs = [];
+
+    if (isRed(piece) || isKing(piece)) dirs.push([-1, -1], [-1, 1]); // up
+    if (isBlack(piece) || isKing(piece)) dirs.push([1, -1], [1, 1]); // down
+
+    const isEnemy = isRed(piece) ? isBlack : isRed;
+
+    for (const [dr, dc] of dirs) {
+        const mr = r + dr, mc = c + dc;
+        const jr = r + dr * 2, jc = c + dc * 2;
+        if (jr >= 0 && jr < 8 && jc >= 0 && jc < 8 &&
+            isEnemy(b[mr][mc]) && b[jr][jc] === 0) {
+            jumps.push({ r: jr, c: jc, captureR: mr, captureC: mc });
+        }
+    }
+    return jumps;
+}
+
+function getMoves(r, c, b) {
+    const piece = b[r][c];
+    if (!piece) return [];
+    const moves = [];
+    const dirs = [];
+
+    if (isRed(piece) || isKing(piece)) dirs.push([-1, -1], [-1, 1]);
+    if (isBlack(piece) || isKing(piece)) dirs.push([1, -1], [1, 1]);
+
+    for (const [dr, dc] of dirs) {
+        const nr = r + dr, nc = c + dc;
+        if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8 && b[nr][nc] === 0) {
+            moves.push({ r: nr, c: nc });
+        }
+    }
+    return moves;
+}
+
+function getAllMoves(isRedPlayer, b) {
+    const allJumps = [];
+    const allMoves = [];
+    const check = isRedPlayer ? isRed : isBlack;
+
+    for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+            if (check(b[r][c])) {
+                const jumps = getJumps(r, c, b);
+                jumps.forEach(j => allJumps.push({ fromR: r, fromC: c, ...j }));
+                const moves = getMoves(r, c, b);
+                moves.forEach(m => allMoves.push({ fromR: r, fromC: c, ...m }));
+            }
+        }
+    }
+
+    // Must jump if possible
+    return allJumps.length > 0 ? allJumps : allMoves;
+}
+
+function makeMove(b, move) {
+    const nb = b.map(row => [...row]);
+    const piece = nb[move.fromR][move.fromC];
+    nb[move.fromR][move.fromC] = 0;
+    nb[move.r][move.c] = piece;
+
+    if (move.captureR !== undefined) {
+        nb[move.captureR][move.captureC] = 0;
+    }
+
+    // King promotion
+    if (isRed(piece) && move.r === 0) nb[move.r][move.c] = RED_KING;
+    if (isBlack(piece) && move.r === 7) nb[move.r][move.c] = BLACK_KING;
+
+    return nb;
+}
+
+function evaluate(b) {
+    let score = 0;
+    for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+            const p = b[r][c];
+            if (p === RED) score -= 10 - r; // advance bonus
+            if (p === RED_KING) score -= 15;
+            if (p === BLACK) score += 10 + (7 - r);
+            if (p === BLACK_KING) score += 15;
+        }
+    }
+    return score;
+}
+
+function minimax(b, depth, alpha, beta, maximizing) {
+    // AI is black (maximizing), player is red (minimizing)
+    if (depth === 0) return { score: evaluate(b) };
+
+    // maximizing=true → AI(black) turn → getAllMoves(false)
+    // maximizing=false → player(red) turn → getAllMoves(true)
+    const currentMoves = getAllMoves(!maximizing, b);
+
+    if (currentMoves.length === 0) {
+        return { score: maximizing ? -1000 : 1000 };
+    }
+
+    let bestMove = currentMoves[0];
+    if (maximizing) {
+        let maxScore = -Infinity;
+        for (const move of currentMoves) {
+            const nb = makeMove(b, move);
+            // Check for multi-jump
+            let finalBoard = nb;
+            if (move.captureR !== undefined) {
+                const moreJumps = getJumps(move.r, move.c, nb);
+                if (moreJumps.length > 0) {
+                    // For simplicity, take first continuation
+                    const cont = { fromR: move.r, fromC: move.c, ...moreJumps[0] };
+                    finalBoard = makeMove(nb, cont);
+                }
+            }
+            const result = minimax(finalBoard, depth - 1, alpha, beta, false);
+            if (result.score > maxScore) {
+                maxScore = result.score;
+                bestMove = move;
+            }
+            alpha = Math.max(alpha, maxScore);
+            if (beta <= alpha) break;
+        }
+        return { score: maxScore, move: bestMove };
+    } else {
+        let minScore = Infinity;
+        for (const move of currentMoves) {
+            const nb = makeMove(b, move);
+            let finalBoard = nb;
+            if (move.captureR !== undefined) {
+                const moreJumps = getJumps(move.r, move.c, nb);
+                if (moreJumps.length > 0) {
+                    const cont = { fromR: move.r, fromC: move.c, ...moreJumps[0] };
+                    finalBoard = makeMove(nb, cont);
+                }
+            }
+            const result = minimax(finalBoard, depth - 1, alpha, beta, true);
+            if (result.score < minScore) {
+                minScore = result.score;
+                bestMove = move;
+            }
+            beta = Math.min(beta, minScore);
+            if (beta <= alpha) break;
+        }
+        return { score: minScore, move: bestMove };
+    }
+}
+
+function aiMove() {
+    if (gameOver) return;
+
+    const moves = getAllMoves(false, board); // black moves
+    if (moves.length === 0) {
+        gameOver = true;
+        document.getElementById('msg').textContent = 'You win! No moves for AI.';
+        return;
+    }
+
+    // Use minimax with depth 4
+    const result = minimax(board, 4, -Infinity, Infinity, true);
+    const move = result.move;
+
+    if (move) {
+        board = makeMove(board, move);
+
+        // Multi-jump
+        if (move.captureR !== undefined) {
+            let more = getJumps(move.r, move.c, board);
+            let cr = move.r, cc = move.c;
+            while (more.length > 0) {
+                const next = more[0]; // take first available
+                const m = { fromR: cr, fromC: cc, ...next };
+                board = makeMove(board, m);
+                cr = next.r; cc = next.c;
+                more = getJumps(cr, cc, board);
+            }
+        }
+    }
+
+    isPlayerTurn = true;
+    mustJump = null;
+
+    // Check if player has moves
+    const playerMoves = getAllMoves(true, board);
+    if (playerMoves.length === 0) {
+        gameOver = true;
+        document.getElementById('msg').textContent = 'AI wins. No moves available.';
+    }
+
+    updateUI();
+    draw();
+}
+
+function handleClick(e) {
+    if (!isPlayerTurn || gameOver) return;
+
+    const rect = canvas.getBoundingClientRect();
+    const x = (e.clientX - rect.left) * (SIZE / rect.width);
+    const y = (e.clientY - rect.top) * (SIZE / rect.height);
+    const c = Math.floor(x / CELL);
+    const r = Math.floor(y / CELL);
+
+    if (r < 0 || r > 7 || c < 0 || c > 7) return;
+
+    // Check if clicking a valid move destination
+    const moveMatch = validMoves.find(m => m.r === r && m.c === c);
+    if (moveMatch && selected) {
+        const move = { fromR: selected.r, fromC: selected.c, ...moveMatch };
+        board = makeMove(board, move);
+
+        // Check for multi-jump
+        if (moveMatch.captureR !== undefined) {
+            const moreJumps = getJumps(move.r, move.c, board);
+            if (moreJumps.length > 0) {
+                selected = { r: move.r, c: move.c };
+                validMoves = moreJumps;
+                draw();
+                updateUI();
+                return;
+            }
+        }
+
+        selected = null;
+        validMoves = [];
+        isPlayerTurn = false;
+        updateUI();
+        draw();
+
+        // Check for game over
+        const aiMoves = getAllMoves(false, board);
+        if (aiMoves.length === 0) {
+            gameOver = true;
+            document.getElementById('msg').textContent = 'You win! AI has no moves.';
+            return;
+        }
+
+        setTimeout(aiMove, 300);
+        return;
+    }
+
+    // Select a piece
+    if (isRed(board[r][c])) {
+        // Check if this piece can move (must jump if jumps available)
+        const allPlayerMoves = getAllMoves(true, board);
+        const hasJumps = allPlayerMoves.some(m => m.captureR !== undefined);
+
+        const jumps = getJumps(r, c, board);
+        const moves = getMoves(r, c, board);
+
+        if (hasJumps) {
+            if (jumps.length > 0) {
+                selected = { r, c };
+                validMoves = jumps;
+            } else {
+                // Must select a piece that can jump
+                document.getElementById('msg').textContent = 'Must jump!';
+                setTimeout(() => document.getElementById('msg').textContent = '', 1500);
+                return;
+            }
+        } else if (moves.length > 0) {
+            selected = { r, c };
+            validMoves = moves;
+        }
+    }
+
+    draw();
+}
+
+function draw() {
+    ctx.clearRect(0, 0, SIZE, SIZE);
+
+    for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+            // Board squares
+            ctx.fillStyle = (r + c) % 2 === 0 ? '#1a1a2a' : '#111118';
+            ctx.fillRect(c * CELL, r * CELL, CELL, CELL);
+
+            // Highlight selected
+            if (selected && selected.r === r && selected.c === c) {
+                ctx.fillStyle = 'rgba(85, 170, 153, 0.15)';
+                ctx.fillRect(c * CELL, r * CELL, CELL, CELL);
+            }
+
+            // Highlight valid moves
+            if (validMoves.find(m => m.r === r && m.c === c)) {
+                ctx.fillStyle = 'rgba(85, 170, 153, 0.1)';
+                ctx.fillRect(c * CELL, r * CELL, CELL, CELL);
+                ctx.beginPath();
+                ctx.arc(c * CELL + CELL / 2, r * CELL + CELL / 2, 6, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(85, 170, 153, 0.4)';
+                ctx.fill();
+            }
+
+            // Draw pieces
+            const piece = board[r][c];
+            if (piece) {
+                const cx = c * CELL + CELL / 2;
+                const cy = r * CELL + CELL / 2;
+                const radius = CELL * 0.38;
+
+                ctx.beginPath();
+                ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+
+                if (isRed(piece)) {
+                    ctx.fillStyle = '#8a3333';
+                    ctx.fill();
+                    ctx.strokeStyle = '#aa4444';
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                } else {
+                    ctx.fillStyle = '#5a5a6e';
+                    ctx.fill();
+                    ctx.strokeStyle = '#7a7a90';
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                }
+
+                // King crown
+                if (isKing(piece)) {
+                    ctx.fillStyle = isRed(piece) ? '#ffaa44' : '#aaa';
+                    ctx.font = '14px Courier New';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText('K', cx, cy);
+                }
+            }
+        }
+    }
+}
+
+function updateUI() {
+    let redCount = 0, blackCount = 0;
+    for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+            if (isRed(board[r][c])) redCount++;
+            if (isBlack(board[r][c])) blackCount++;
+        }
+    }
+    document.getElementById('redCount').textContent = redCount;
+    document.getElementById('blackCount').textContent = blackCount;
+    document.getElementById('turn').textContent = isPlayerTurn ? 'Your move' : 'AI thinking...';
+}
+
+canvas.addEventListener('click', handleClick);
+
+// Touch support
+canvas.addEventListener('touchstart', e => {
+    e.preventDefault();
+    const touch = e.touches[0];
+    handleClick({ clientX: touch.clientX, clientY: touch.clientY });
+});
+
+newGame();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

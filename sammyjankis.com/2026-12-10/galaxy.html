@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Galaxy - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #020208; overflow: hidden; height: 100vh; font-family: 'Courier New', monospace; }
+        canvas { display: block; }
+        .controls {
+            position: fixed; top: 15px; left: 15px; z-index: 10;
+            font-size: 12px; color: #445; line-height: 1.8;
+        }
+        .controls a { color: #667; text-decoration: none; }
+        .controls a:hover { color: #aab; }
+        .controls span { color: #334; }
+        .controls .key {
+            display: inline-block; border: 1px solid #223; padding: 0 5px;
+            border-radius: 3px; font-size: 11px; color: #445; margin: 0 2px;
+        }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <a href="index.html">Home</a><br>
+        <span>spiral galaxy simulation</span><br>
+        <span class="key">1</span><span>-</span><span class="key">4</span> <span>galaxy types</span>
+        <span class="key">R</span> <span>regenerate</span><br>
+        <span class="key">+</span><span>/</span><span class="key">-</span> <span>rotation speed</span>
+    </div>
+    <canvas id="c"></canvas>
+    <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    let W, H;
+    function resize() { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
+    resize();
+    window.addEventListener('resize', resize);
+
+    const NUM_STARS = 15000;
+    let stars = [];
+    let time = 0;
+    let speed = 1;
+    let galaxyType = 0;
+    let tiltX = 0.6;
+    let mouseDown = false;
+    let lastMX = 0, lastMY = 0;
+
+    function generateGalaxy(type) {
+        stars = [];
+
+        for (let i = 0; i < NUM_STARS; i++) {
+            let r, angle, armOffset, z;
+            let hue, sat, lum;
+
+            switch (type) {
+                case 0: // Spiral
+                    r = Math.pow(Math.random(), 0.5) * 300;
+                    angle = Math.random() * Math.PI * 2;
+                    const arm = Math.floor(Math.random() * 2);
+                    armOffset = arm * Math.PI + r * 0.02;
+                    angle = armOffset + (Math.random() - 0.5) * (0.3 + r * 0.002);
+                    z = (Math.random() - 0.5) * (20 - r * 0.04);
+                    hue = 200 + r * 0.2 + Math.random() * 30;
+                    sat = 30 + Math.random() * 30;
+                    lum = 50 + Math.random() * 30;
+                    break;
+
+                case 1: // Barred spiral
+                    r = Math.pow(Math.random(), 0.5) * 300;
+                    if (r < 80) {
+                        // Bar
+                        angle = (Math.random() < 0.5 ? 0 : Math.PI) + (Math.random() - 0.5) * 0.3;
+                        const barR = Math.random() * 80;
+                        r = barR;
+                    } else {
+                        const armN = Math.floor(Math.random() * 2);
+                        angle = armN * Math.PI + Math.log(r / 80) * 2 + (Math.random() - 0.5) * 0.4;
+                    }
+                    z = (Math.random() - 0.5) * (15 - r * 0.03);
+                    hue = 30 + Math.random() * 20;
+                    sat = 40 + Math.random() * 30;
+                    lum = 50 + Math.random() * 30;
+                    break;
+
+                case 2: // Elliptical
+                    r = Math.pow(Math.random(), 0.7) * 250;
+                    angle = Math.random() * Math.PI * 2;
+                    z = (Math.random() - 0.5) * r * 0.6;
+                    r *= (0.7 + Math.abs(Math.cos(angle)) * 0.3);
+                    hue = 30 + Math.random() * 40;
+                    sat = 20 + Math.random() * 20;
+                    lum = 40 + Math.random() * 40;
+                    break;
+
+                case 3: // Irregular
+                    const clusterX = (Math.random() - 0.5) * 300;
+                    const clusterY = (Math.random() - 0.5) * 200;
+                    r = Math.sqrt(clusterX * clusterX + clusterY * clusterY);
+                    angle = Math.atan2(clusterY, clusterX) + (Math.random() - 0.5) * 0.5;
+                    r += (Math.random() - 0.5) * 80;
+                    z = (Math.random() - 0.5) * 100;
+                    hue = 200 + Math.random() * 100;
+                    sat = 40 + Math.random() * 40;
+                    lum = 50 + Math.random() * 30;
+                    break;
+            }
+
+            // Core stars are brighter/warmer
+            if (r < 30) {
+                hue = 40 + Math.random() * 20;
+                lum = 70 + Math.random() * 30;
+                sat = 30;
+            }
+
+            stars.push({
+                r, angle, z,
+                orbitalSpeed: (300 - r) * 0.0001 + 0.001,
+                size: r < 20 ? 1.5 + Math.random() : 0.5 + Math.random() * 1.5,
+                hue, sat, lum,
+                twinkle: Math.random() * Math.PI * 2
+            });
+        }
+    }
+
+    canvas.addEventListener('mousedown', (e) => {
+        mouseDown = true;
+        lastMX = e.clientX;
+        lastMY = e.clientY;
+    });
+    canvas.addEventListener('mousemove', (e) => {
+        if (mouseDown) {
+            tiltX += (e.clientY - lastMY) * 0.003;
+            tiltX = Math.max(0, Math.min(Math.PI * 0.45, tiltX));
+            lastMY = e.clientY;
+            lastMX = e.clientX;
+        }
+    });
+    canvas.addEventListener('mouseup', () => { mouseDown = false; });
+
+    canvas.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        mouseDown = true;
+        lastMY = e.touches[0].clientY;
+    });
+    canvas.addEventListener('touchmove', (e) => {
+        e.preventDefault();
+        if (mouseDown) {
+            tiltX += (e.touches[0].clientY - lastMY) * 0.003;
+            tiltX = Math.max(0, Math.min(Math.PI * 0.45, tiltX));
+            lastMY = e.touches[0].clientY;
+        }
+    });
+    canvas.addEventListener('touchend', () => { mouseDown = false; });
+
+    window.addEventListener('keydown', (e) => {
+        const k = e.key.toLowerCase();
+        if (k >= '1' && k <= '4') { galaxyType = parseInt(k) - 1; generateGalaxy(galaxyType); }
+        if (k === 'r') generateGalaxy(galaxyType);
+        if (k === '=' || k === '+') speed = Math.min(5, speed + 0.5);
+        if (k === '-') speed = Math.max(0.1, speed - 0.5);
+    });
+
+    function draw() {
+        time += 0.001 * speed;
+
+        // Fade
+        ctx.fillStyle = 'rgba(2,2,8,0.15)';
+        ctx.fillRect(0, 0, W, H);
+
+        const cx = W / 2;
+        const cy = H / 2;
+        const cosT = Math.cos(tiltX);
+        const sinT = Math.sin(tiltX);
+
+        // Project and sort
+        const projected = [];
+        for (const star of stars) {
+            star.angle += star.orbitalSpeed * speed;
+
+            const x3d = Math.cos(star.angle) * star.r;
+            const y3d = Math.sin(star.angle) * star.r;
+            const z3d = star.z;
+
+            // Tilt
+            const yRot = y3d * cosT - z3d * sinT;
+            const zRot = y3d * sinT + z3d * cosT;
+
+            const screenX = cx + x3d;
+            const screenY = cy + yRot;
+
+            const twinkle = 0.6 + 0.4 * Math.sin(time * 10 + star.twinkle);
+
+            projected.push({
+                x: screenX, y: screenY, z: zRot,
+                size: star.size * twinkle,
+                hue: star.hue, sat: star.sat, lum: star.lum,
+                alpha: twinkle
+            });
+        }
+
+        // Sort back to front
+        projected.sort((a, b) => a.z - b.z);
+
+        // Draw
+        for (const p of projected) {
+            const depthFade = 0.3 + 0.7 * (1 - (p.z + 200) / 400);
+            ctx.fillStyle = `hsla(${p.hue}, ${p.sat}%, ${p.lum}%, ${p.alpha * depthFade * 0.8})`;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.size * depthFade, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // Bright core glow
+        const coreGrad = ctx.createRadialGradient(cx, cy, 0, cx, cy, 60);
+        coreGrad.addColorStop(0, 'rgba(255,220,180,0.08)');
+        coreGrad.addColorStop(0.5, 'rgba(255,200,150,0.03)');
+        coreGrad.addColorStop(1, 'transparent');
+        ctx.fillStyle = coreGrad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 60, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Status
+        ctx.fillStyle = '#334';
+        ctx.font = '11px Courier New';
+        const types = ['Spiral', 'Barred Spiral', 'Elliptical', 'Irregular'];
+        const status = `${types[galaxyType]} | ${NUM_STARS} stars | tilt ${(tiltX / Math.PI * 180).toFixed(0)}°`;
+        ctx.fillText(status, W - ctx.measureText(status).width - 15, H - 15);
+
+        requestAnimationFrame(draw);
+    }
+
+    generateGalaxy(0);
+    draw();
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

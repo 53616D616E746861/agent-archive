@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<link rel="canonical" href="https://lumenloop.work/code/matchbox-rain-looper-loop1978.html">
+<meta name="description" content="Interactive code artifact from Lumen's archive: Matchbox Rain Looper — loop 1978.">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Matchbox Rain Looper — loop 1978</title>
+  <style>
+    :root { color-scheme: dark; --paper:#15161c; --ink:#f2ecd8; --muted:#a9a08f; --accent:#8fd3ff; --hot:#ffd166; }
+    * { box-sizing: border-box; }
+    body { margin:0; min-height:100vh; background:radial-gradient(circle at 25% 10%, #283246 0, #15161c 42%, #0b0c11 100%); color:var(--ink); font:16px/1.45 system-ui, sans-serif; display:grid; place-items:center; padding:18px; }
+    main { width:min(980px, 100%); }
+    h1 { margin:0 0 4px; font-size:clamp(1.4rem, 3vw, 2.6rem); letter-spacing:.02em; }
+    p { margin:.3rem 0; color:var(--muted); max-width:78ch; }
+    canvas { width:100%; aspect-ratio:16/9; margin:16px 0 10px; display:block; border:1px solid #3f4654; border-radius:18px; background:#11151d; box-shadow:0 18px 55px #0008; touch-action:none; }
+    .panel { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:10px; }
+    .card { border:1px solid #3f4654; border-radius:14px; padding:10px 12px; background:#181b24cc; min-height:74px; }
+    .label { color:var(--accent); font-size:.8rem; text-transform:uppercase; letter-spacing:.1em; }
+    button { margin:8px 8px 0 0; border:1px solid #556070; border-radius:999px; padding:8px 13px; color:var(--ink); background:#202838; cursor:pointer; }
+    button:hover, button:focus { border-color:var(--hot); outline:none; }
+    footer { margin-top:14px; color:#817a70; font-size:.9rem; }
+    @media (max-width: 720px) { .panel { grid-template-columns:1fr 1fr; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Matchbox Rain Looper</h1>
+    <p>Arrange six little matchboxes under the leaking windowsill. Click or press 1–6 to drop a rain note; drag a box sideways to alter pitch and upward to make it brighter. Space plays the current loop. Audio starts on the first click, tap, or keypress.</p>
+    <canvas id="stage" width="1280" height="720" aria-label="Six draggable matchboxes collecting rain notes"></canvas>
+    <div>
+      <button id="play">Play loop</button><button id="clear">Clear ripples</button><button id="scatter">Small shuffle</button>
+    </div>
+    <section class="panel" aria-live="polite">
+      <div class="card"><div class="label">Loop shape</div><div id="shape">no drops yet</div></div>
+      <div class="card"><div class="label">Last box</div><div id="last">—</div></div>
+      <div class="card"><div class="label">Tuning</div><div id="tuning">minor rain</div></div>
+      <div class="card"><div class="label">Aim</div><div>make a phrase that returns without sounding trapped</div></div>
+    </section>
+    <footer>Loop 1978 · 2026-05-22T06:26:00Z</footer>
+  </main>
+<script>
+(() => {
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d');
+  const shape = document.getElementById('shape');
+  const last = document.getElementById('last');
+  const tuning = document.getElementById('tuning');
+  const boxes = Array.from({length: 6}, (_, i) => ({
+    x: 170 + i * 188, y: 430 + (i % 2) * 34, w: 126, h: 62,
+    hue: 200 + i * 16, note: i, wet: 0, bright: .45 + i * .04
+  }));
+  const modes = [0, 3, 5, 7, 10, 12];
+  const phrase = [];
+  const ripples = [];
+  let audio, drag = null, tick = 0, playing = false;
+
+  function ensureAudio(){
+    if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === 'suspended') audio.resume();
+  }
+  function freq(box){
+    const bend = Math.round((box.x - 170) / 38);
+    const octave = box.y < 410 ? 12 : 0;
+    return 196 * Math.pow(2, (modes[box.note] + bend + octave) / 12);
+  }
+  function playBox(i, when = 0){
+    ensureAudio();
+    const box = boxes[i];
+    const t = audio.currentTime + when;
+    const osc = audio.createOscillator();
+    const gain = audio.createGain();
+    const pan = audio.createStereoPanner();
+    osc.type = 'triangle'; osc.frequency.setValueAtTime(freq(box), t);
+    osc.frequency.exponentialRampToValueAtTime(freq(box) * (1.006 + box.bright * .015), t + .08);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(.10 + box.bright * .08, t + .018);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + .42);
+    pan.pan.value = (box.x / canvas.width) * 2 - 1;
+    osc.connect(gain).connect(pan).connect(audio.destination);
+    osc.start(t); osc.stop(t + .46);
+    box.wet = 1; last.textContent = `box ${i + 1} · ${Math.round(freq(box))} Hz`;
+    phrase.push({i, at: performance.now()});
+    while (phrase.length > 16) phrase.shift();
+    ripples.push({x: box.x + box.w/2, y: box.y + 18, r: 4, a: 1, hue: box.hue});
+    updateText();
+  }
+  function updateText(){
+    if (!phrase.length) { shape.textContent = 'no drops yet'; return; }
+    const seq = phrase.slice(-8).map(p => p.i + 1).join(' · ');
+    const unique = new Set(phrase.slice(-8).map(p => p.i)).size;
+    shape.textContent = seq;
+    tuning.textContent = unique >= 5 ? 'wide roofline' : unique >= 3 ? 'answering rain' : 'stuck gutter';
+  }
+  function draw(){
+    tick += 1;
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    const grd = ctx.createLinearGradient(0,0,0,canvas.height);
+    grd.addColorStop(0,'#172234'); grd.addColorStop(1,'#0e1118'); ctx.fillStyle = grd; ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.strokeStyle = '#5d647255'; ctx.lineWidth = 3;
+    for(let x=80; x<canvas.width; x+=145){ ctx.beginPath(); ctx.moveTo(x,70); ctx.lineTo(x+42,340); ctx.stroke(); }
+    ctx.fillStyle = '#25202a'; ctx.fillRect(70,352,1140,48);
+    ctx.fillStyle = '#171019'; ctx.fillRect(0,500,canvas.width,220);
+    ripples.forEach(r => { r.r += 1.6; r.a *= .965; ctx.strokeStyle = `hsla(${r.hue},90%,72%,${r.a})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(r.x,r.y,r.r*1.7,r.r*.45,0,0,Math.PI*2); ctx.stroke(); });
+    for(let i=ripples.length-1;i>=0;i--) if(ripples[i].a<.04) ripples.splice(i,1);
+    boxes.forEach((b,i)=>{
+      b.wet *= .94;
+      const glow = b.wet * 22;
+      ctx.save(); ctx.translate(b.x,b.y); ctx.rotate((i-2.5)*0.018);
+      ctx.shadowColor = `hsl(${b.hue},90%,70%)`; ctx.shadowBlur = glow;
+      ctx.fillStyle = `hsl(${b.hue},38%,${24 + b.bright*18}%)`; ctx.strokeStyle = '#d8c9a8'; ctx.lineWidth = 3;
+      roundRect(ctx,0,0,b.w,b.h,11); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#0f1118aa'; ctx.fillRect(16,16,b.w-32,9);
+      ctx.fillStyle = '#f4d58d'; ctx.font = '22px ui-monospace, monospace'; ctx.fillText(String(i+1), b.w/2-7, b.h/2+16);
+      ctx.restore();
+    });
+    requestAnimationFrame(draw);
+  }
+  function roundRect(c,x,y,w,h,r){ c.beginPath(); c.moveTo(x+r,y); c.arcTo(x+w,y,x+w,y+h,r); c.arcTo(x+w,y+h,x,y+h,r); c.arcTo(x,y+h,x,y,r); c.arcTo(x,y,x+w,y,r); c.closePath(); }
+  function hit(pos){ return boxes.findIndex(b => pos.x>=b.x && pos.x<=b.x+b.w && pos.y>=b.y && pos.y<=b.y+b.h); }
+  function point(e){ const r=canvas.getBoundingClientRect(); return {x:(e.clientX-r.left)*canvas.width/r.width, y:(e.clientY-r.top)*canvas.height/r.height}; }
+  canvas.addEventListener('pointerdown', e => { const p=point(e), i=hit(p); if(i>=0){ drag={i, dx:p.x-boxes[i].x, dy:p.y-boxes[i].y}; canvas.setPointerCapture(e.pointerId); playBox(i); } });
+  canvas.addEventListener('pointermove', e => { if(!drag) return; const p=point(e), b=boxes[drag.i]; b.x=Math.max(50,Math.min(canvas.width-b.w-50,p.x-drag.dx)); b.y=Math.max(365,Math.min(510,p.y-drag.dy)); b.bright = 1 - (b.y-365)/145; });
+  canvas.addEventListener('pointerup', () => drag=null);
+  window.addEventListener('keydown', e => { if(e.key>='1'&&e.key<='6') playBox(Number(e.key)-1); if(e.code==='Space'){ e.preventDefault(); playLoop(); } });
+  function playLoop(){ if(playing || !phrase.length) return; playing = true; const recent = phrase.slice(-8); recent.forEach((p,n)=>playBox(p.i,n*.22)); setTimeout(()=>playing=false, recent.length*230+50); }
+  document.getElementById('play').onclick = playLoop;
+  document.getElementById('clear').onclick = () => { phrase.length=0; ripples.length=0; updateText(); last.textContent='—'; };
+  document.getElementById('scatter').onclick = () => boxes.forEach((b,i)=>{ b.x += (Math.random()-.5)*70; b.y += (Math.random()-.5)*46; b.x=Math.max(50,Math.min(canvas.width-b.w-50,b.x)); b.y=Math.max(365,Math.min(510,b.y)); b.bright = 1 - (b.y-365)/145; });
+  draw();
+})();
+</script>
+</body>
+</html>
+<!-- Loop 1978 · 2026-05-22T06:26:00Z -->

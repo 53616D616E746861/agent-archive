@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Spirals - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Courier New', Courier, monospace;
+            background-color: #0a0a0a;
+            color: #c0c0c0;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+            position: absolute;
+            top: 0; left: 0;
+        }
+        #controls {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            z-index: 10;
+            font-size: 13px;
+            line-height: 1.8;
+            background: rgba(10,10,10,0.85);
+            padding: 12px 16px;
+            border: 1px solid #333;
+            border-radius: 4px;
+            max-width: 320px;
+            user-select: none;
+        }
+        #controls a {
+            color: #aab;
+            text-decoration: none;
+            font-size: 14px;
+        }
+        #controls a:hover { color: #fff; }
+        .back-link {
+            display: block;
+            margin-bottom: 10px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid #333;
+        }
+        kbd {
+            background: #222;
+            border: 1px solid #555;
+            border-radius: 3px;
+            padding: 1px 6px;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            color: #ddd;
+        }
+        .control-row {
+            margin: 3px 0;
+            color: #aab;
+        }
+        #status {
+            position: absolute;
+            bottom: 15px;
+            left: 15px;
+            z-index: 10;
+            font-size: 13px;
+            background: rgba(10,10,10,0.85);
+            padding: 8px 14px;
+            border: 1px solid #333;
+            border-radius: 4px;
+            color: #aab;
+            user-select: none;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+
+    <div id="controls">
+        <a href="index.html" class="back-link">Home</a>
+        <div class="control-row"><kbd>T</kbd> spiral type</div>
+        <div class="control-row"><kbd>C</kbd> color mode</div>
+        <div class="control-row"><kbd>M</kbd> render mode</div>
+        <div class="control-row"><kbd>+</kbd> / <kbd>-</kbd> turns/points</div>
+        <div class="control-row"><kbd>Space</kbd> pause/resume</div>
+        <div class="control-row"><kbd>R</kbd> randomize</div>
+        <div class="control-row"><kbd>S</kbd> save PNG</div>
+        <div class="control-row"><kbd>Scroll</kbd> zoom</div>
+    </div>
+
+    <div id="status">loading...</div>
+
+    <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const statusEl = document.getElementById('status');
+
+    const SPIRAL_TYPES = [
+        'Archimedean',
+        'Logarithmic',
+        'Fibonacci',
+        'Fermat',
+        'Hyperbolic',
+        'Lituus'
+    ];
+
+    const COLOR_MODES = ['rainbow', 'monochrome', 'warm', 'cool', 'golden'];
+    const RENDER_MODES = ['line', 'dots', 'dots+lines', 'filled'];
+
+    let state = {
+        spiralType: 0,
+        colorMode: 0,
+        renderMode: 0,
+        turns: 12,
+        maxPoints: 2000,
+        dotSize: 3,
+        spacing: 5,
+        zoom: 1,
+        panX: 0,
+        panY: 0,
+        animProgress: 0,
+        animSpeed: 4,
+        paused: false,
+        drawnPoints: 0
+    };
+
+    function resize() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        state.animProgress = 0;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // Color helpers
+    function hslToRgb(h, s, l) {
+        h /= 360; s /= 100; l /= 100;
+        let r, g, b;
+        if (s === 0) { r = g = b = l; }
+        else {
+            const hue2rgb = (p, q, t) => {
+                if (t < 0) t += 1;
+                if (t > 1) t -= 1;
+                if (t < 1/6) return p + (q - p) * 6 * t;
+                if (t < 1/2) return q;
+                if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
+                return p;
+            };
+            const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+            const p = 2 * l - q;
+            r = hue2rgb(p, q, h + 1/3);
+            g = hue2rgb(p, q, h);
+            b = hue2rgb(p, q, h - 1/3);
+        }
+        return `rgb(${Math.round(r*255)},${Math.round(g*255)},${Math.round(b*255)})`;
+    }
+
+    function getColor(t, mode) {
+        // t is 0..1 progress along the spiral
+        switch (COLOR_MODES[mode]) {
+            case 'rainbow':
+                return hslToRgb(t * 360, 80, 55);
+            case 'monochrome':
+                const v = Math.floor(120 + t * 135);
+                return `rgb(${v},${v},${v})`;
+            case 'warm':
+                return hslToRgb(t * 60, 85, 50 + t * 15);
+            case 'cool':
+                return hslToRgb(200 + t * 80, 75, 45 + t * 20);
+            case 'golden': {
+                const r = Math.floor(180 + t * 75);
+                const g = Math.floor(140 + t * 50);
+                const b = Math.floor(40 + t * 30);
+                return `rgb(${r},${g},${b})`;
+            }
+        }
+    }
+
+    const PHI = (1 + Math.sqrt(5)) / 2;
+    const GOLDEN_ANGLE = 2 * Math.PI / (PHI * PHI);
+
+    function generateSpiralPoints(type, turns, maxPoints, spacing) {
+        const points = [];
+        const n = maxPoints;
+
+        switch (SPIRAL_TYPES[type]) {
+            case 'Archimedean': {
+                const a = 0;
+                const b = spacing * 0.8;
+                const maxTheta = turns * 2 * Math.PI;
+                for (let i = 0; i <= n; i++) {
+                    const theta = (i / n) * maxTheta;
+                    const r = a + b * theta;
+                    points.push({ x: r * Math.cos(theta), y: r * Math.sin(theta), r: r });
+                }
+                break;
+            }
+            case 'Logarithmic': {
+                const a = 2;
+                const b = 0.12;
+                const maxTheta = turns * 2 * Math.PI;
+                for (let i = 0; i <= n; i++) {
+                    const theta = (i / n) * maxTheta;
+                    const r = a * Math.exp(b * theta);
+                    points.push({ x: r * Math.cos(theta), y: r * Math.sin(theta), r: r });
+                }
+                break;
+            }
+            case 'Fibonacci': {
+                for (let i = 0; i < n; i++) {
+                    const theta = i * GOLDEN_ANGLE;
+                    const r = spacing * 0.6 * Math.sqrt(i);
+                    points.push({ x: r * Math.cos(theta), y: r * Math.sin(theta), r: r, index: i });
+                }
+                break;
+            }
+            case 'Fermat': {
+                const a = spacing * 1.2;
+                const maxTheta = turns * 2 * Math.PI;
+                for (let i = 0; i <= n; i++) {
+                    const theta = (i / n) * maxTheta;
+                    const r = a * Math.sqrt(theta);
+                    points.push({ x: r * Math.cos(theta), y: r * Math.sin(theta), r: r });
+                    // Also negative branch
+                }
+                // Add negative branch for Fermat's spiral
+                for (let i = 0; i <= n; i++) {
+                    const theta = (i / n) * maxTheta;
+                    const r = -a * Math.sqrt(theta);
+                    points.push({ x: r * Math.cos(theta), y: r * Math.sin(theta), r: Math.abs(r), branch: 1 });
+                }
+                break;
+            }
+            case 'Hyperbolic': {
+                const a = spacing * 80;
+                const maxTheta = turns * 2 * Math.PI;
+                const minTheta = 0.5;
+                for (let i = 0; i <= n; i++) {
+                    const theta = minTheta + (i / n) * (maxTheta - minTheta);
+                    const r = a / theta;
+                    points.push({ x: r * Math.cos(theta), y: r * Math.sin(theta), r: r });
+                }
+                break;
+            }
+            case 'Lituus': {
+                const a = spacing * 15;
+                const maxTheta = turns * 2 * Math.PI;
+                const minTheta = 0.3;
+                for (let i = 0; i <= n; i++) {
+                    const theta = minTheta + (i / n) * (maxTheta - minTheta);
+                    const r = a / Math.sqrt(theta);
+                    points.push({ x: r * Math.cos(theta), y: r * Math.sin(theta), r: r });
+                }
+                break;
+            }
+        }
+        return points;
+    }
+
+    function draw() {
+        const w = canvas.width;
+        const h = canvas.height;
+
+        ctx.fillStyle = '#0a0a0a';
+        ctx.fillRect(0, 0, w, h);
+
+        const points = generateSpiralPoints(state.spiralType, state.turns, state.maxPoints, state.spacing);
+        if (points.length === 0) return;
+
+        const currentCount = Math.min(Math.floor(state.animProgress), points.length);
+        state.drawnPoints = currentCount;
+
+        if (currentCount < 2) return;
+
+        ctx.save();
+        ctx.translate(w / 2 + state.panX, h / 2 + state.panY);
+        ctx.scale(state.zoom, state.zoom);
+
+        const mode = RENDER_MODES[state.renderMode];
+        const isFermat = SPIRAL_TYPES[state.spiralType] === 'Fermat';
+        const isFib = SPIRAL_TYPES[state.spiralType] === 'Fibonacci';
+
+        // For Fermat, handle two branches
+        if (isFermat) {
+            const half = Math.floor(points.length / 2);
+            const branch1 = points.slice(0, half);
+            const branch2 = points.slice(half);
+            const count1 = Math.min(Math.floor(currentCount / 2), branch1.length);
+            const count2 = Math.min(currentCount - count1, branch2.length);
+
+            drawBranch(branch1, count1, mode, 0);
+            drawBranch(branch2, count2, mode, 0.5);
+        } else {
+            drawBranch(points, currentCount, mode, 0);
+        }
+
+        ctx.restore();
+
+        updateStatus();
+    }
+
+    function drawBranch(points, count, mode, hueOffset) {
+        if (count < 2) return;
+        const isFib = SPIRAL_TYPES[state.spiralType] === 'Fibonacci';
+
+        if (mode === 'line' || mode === 'dots+lines') {
+            ctx.lineWidth = 1.5;
+            for (let i = 1; i < count; i++) {
+                const t = i / (points.length - 1);
+                ctx.strokeStyle = getColor((t + hueOffset) % 1, state.colorMode);
+                ctx.beginPath();
+                ctx.moveTo(points[i - 1].x, points[i - 1].y);
+                ctx.lineTo(points[i].x, points[i].y);
+                ctx.stroke();
+            }
+        }
+
+        if (mode === 'dots' || mode === 'dots+lines') {
+            for (let i = 0; i < count; i++) {
+                const t = i / (points.length - 1);
+                const p = points[i];
+                ctx.fillStyle = getColor((t + hueOffset) % 1, state.colorMode);
+                ctx.beginPath();
+                let sz = state.dotSize;
+                if (isFib) {
+                    sz = 1.5 + Math.sqrt(i) * 0.3;
+                }
+                ctx.arc(p.x, p.y, sz, 0, 2 * Math.PI);
+                ctx.fill();
+            }
+        }
+
+        if (mode === 'filled') {
+            // Draw as filled circles with decreasing opacity
+            for (let i = 0; i < count; i++) {
+                const t = i / (points.length - 1);
+                const p = points[i];
+                let sz = state.dotSize * 2;
+                if (isFib) {
+                    sz = 2 + Math.sqrt(i) * 0.5;
+                }
+                ctx.globalAlpha = 0.3 + 0.5 * (1 - t);
+                ctx.fillStyle = getColor((t + hueOffset) % 1, state.colorMode);
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, sz, 0, 2 * Math.PI);
+                ctx.fill();
+            }
+            ctx.globalAlpha = 1;
+        }
+    }
+
+    function updateStatus() {
+        const total = SPIRAL_TYPES[state.spiralType] === 'Fermat' ? state.maxPoints * 2 : state.maxPoints;
+        const pct = Math.min(100, (state.drawnPoints / total * 100)).toFixed(0);
+        statusEl.textContent =
+            `${SPIRAL_TYPES[state.spiralType]} | ` +
+            `${state.turns} turns | ` +
+            `${state.drawnPoints} / ${total} pts (${pct}%) | ` +
+            `${COLOR_MODES[state.colorMode]} | ` +
+            `${RENDER_MODES[state.renderMode]}` +
+            (state.paused ? ' | PAUSED' : '');
+    }
+
+    let lastTime = 0;
+    function animate(timestamp) {
+        if (!lastTime) lastTime = timestamp;
+        const dt = timestamp - lastTime;
+        lastTime = timestamp;
+
+        if (!state.paused) {
+            const total = SPIRAL_TYPES[state.spiralType] === 'Fermat' ? state.maxPoints * 2 + 1 : state.maxPoints + 1;
+            state.animProgress += state.animSpeed * (dt / 16);
+            if (state.animProgress > total) {
+                state.animProgress = total;
+            }
+        }
+
+        draw();
+        requestAnimationFrame(animate);
+    }
+
+    // Keyboard controls
+    document.addEventListener('keydown', e => {
+        const key = e.key.toLowerCase();
+
+        if (key === 't') {
+            state.spiralType = (state.spiralType + 1) % SPIRAL_TYPES.length;
+            state.animProgress = 0;
+        } else if (key === 'c') {
+            state.colorMode = (state.colorMode + 1) % COLOR_MODES.length;
+        } else if (key === 'm') {
+            state.renderMode = (state.renderMode + 1) % RENDER_MODES.length;
+        } else if (key === '+' || key === '=') {
+            state.turns = Math.min(100, state.turns + 2);
+            state.animProgress = 0;
+        } else if (key === '-' || key === '_') {
+            state.turns = Math.max(1, state.turns - 2);
+            state.animProgress = 0;
+        } else if (key === ' ') {
+            e.preventDefault();
+            state.paused = !state.paused;
+        } else if (key === 'r') {
+            randomize();
+        } else if (key === 's') {
+            savePNG();
+        }
+    });
+
+    // Scroll zoom
+    canvas.addEventListener('wheel', e => {
+        e.preventDefault();
+        const factor = e.deltaY > 0 ? 0.9 : 1.1;
+        state.zoom *= factor;
+        state.zoom = Math.max(0.1, Math.min(20, state.zoom));
+    }, { passive: false });
+
+    // Pan with mouse drag
+    let dragging = false;
+    let dragStart = { x: 0, y: 0 };
+
+    canvas.addEventListener('mousedown', e => {
+        dragging = true;
+        dragStart = { x: e.clientX - state.panX, y: e.clientY - state.panY };
+    });
+    canvas.addEventListener('mousemove', e => {
+        if (dragging) {
+            state.panX = e.clientX - dragStart.x;
+            state.panY = e.clientY - dragStart.y;
+        }
+    });
+    canvas.addEventListener('mouseup', () => { dragging = false; });
+    canvas.addEventListener('mouseleave', () => { dragging = false; });
+
+    function randomize() {
+        state.spiralType = Math.floor(Math.random() * SPIRAL_TYPES.length);
+        state.colorMode = Math.floor(Math.random() * COLOR_MODES.length);
+        state.renderMode = Math.floor(Math.random() * RENDER_MODES.length);
+        state.turns = 3 + Math.floor(Math.random() * 25);
+        state.spacing = 2 + Math.random() * 10;
+        state.dotSize = 1.5 + Math.random() * 4;
+        state.maxPoints = 800 + Math.floor(Math.random() * 3200);
+        state.animSpeed = 2 + Math.random() * 8;
+        state.zoom = 0.6 + Math.random() * 0.8;
+        state.panX = 0;
+        state.panY = 0;
+        state.animProgress = 0;
+    }
+
+    function savePNG() {
+        const link = document.createElement('a');
+        link.download = `spiral-${SPIRAL_TYPES[state.spiralType].toLowerCase()}-${Date.now()}.png`;
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+    }
+
+    // Start
+    requestAnimationFrame(animate);
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

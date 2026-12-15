@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Particle Life - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #aab;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            height: 100vh;
+        }
+        canvas { display: block; position: absolute; top: 0; left: 0; z-index: 0; }
+
+        .panel {
+            position: fixed; top: 0; left: 0; z-index: 10;
+            background: rgba(10, 10, 10, 0.92);
+            border-right: 1px solid #1a1a1a;
+            border-bottom: 1px solid #1a1a1a;
+            padding: 12px 16px;
+            max-height: 100vh;
+            overflow-y: auto;
+            width: 280px;
+            border-bottom-right-radius: 6px;
+        }
+        .panel::-webkit-scrollbar { width: 4px; }
+        .panel::-webkit-scrollbar-track { background: transparent; }
+        .panel::-webkit-scrollbar-thumb { background: #222; border-radius: 2px; }
+
+        .panel a.back {
+            color: #999;
+            text-decoration: none;
+            font-size: 0.75rem;
+            display: block;
+            margin-bottom: 8px;
+        }
+        .panel a.back:hover { color: #00cccc; }
+
+        .panel h1 {
+            font-size: 1rem;
+            color: #ccc;
+            font-weight: normal;
+            margin-bottom: 4px;
+        }
+        .panel .sub {
+            font-size: 0.6rem;
+            color: #999;
+            margin-bottom: 14px;
+            line-height: 1.5;
+        }
+
+        .section-title {
+            font-size: 0.65rem;
+            color: #00cccc;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-top: 12px;
+            margin-bottom: 6px;
+            border-bottom: 1px solid #1a1a1a;
+            padding-bottom: 3px;
+        }
+
+        .control-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 6px;
+        }
+        .control-row label {
+            font-size: 0.65rem;
+            color: #999;
+            flex-shrink: 0;
+        }
+        .control-row .value {
+            font-size: 0.6rem;
+            color: #aab;
+            min-width: 32px;
+            text-align: right;
+            margin-left: 6px;
+        }
+        .control-row input[type="range"] {
+            flex: 1;
+            margin: 0 6px;
+            height: 3px;
+            -webkit-appearance: none;
+            appearance: none;
+            background: #222;
+            border-radius: 2px;
+            outline: none;
+        }
+        .control-row input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 10px; height: 10px;
+            border-radius: 50%;
+            background: #00cccc;
+            cursor: pointer;
+        }
+        .control-row input[type="range"]::-moz-range-thumb {
+            width: 10px; height: 10px;
+            border-radius: 50%;
+            background: #00cccc;
+            cursor: pointer;
+            border: none;
+        }
+
+        .btn-row {
+            display: flex;
+            gap: 4px;
+            flex-wrap: wrap;
+            margin-bottom: 6px;
+        }
+        .btn {
+            background: rgba(20, 20, 30, 0.9);
+            border: 1px solid #222;
+            color: #999;
+            padding: 4px 8px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.6rem;
+            cursor: pointer;
+            border-radius: 3px;
+            transition: all 0.15s;
+        }
+        .btn:hover {
+            color: #00cccc;
+            border-color: #00cccc;
+        }
+        .btn.active {
+            color: #cc00cc;
+            border-color: #cc00cc;
+        }
+        .btn.primary {
+            color: #00cccc;
+            border-color: #00666688;
+        }
+        .btn.primary:hover {
+            background: #00cccc22;
+            border-color: #00cccc;
+        }
+
+        .matrix-container {
+            margin-top: 8px;
+        }
+        .matrix-grid {
+            display: grid;
+            gap: 1px;
+            margin-top: 4px;
+        }
+        .matrix-cell {
+            width: 100%;
+            aspect-ratio: 1;
+            border-radius: 2px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.5rem;
+            color: rgba(255,255,255,0.6);
+            cursor: default;
+            position: relative;
+        }
+        .matrix-header {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.55rem;
+            font-weight: bold;
+        }
+        .matrix-label {
+            font-size: 0.5rem;
+            color: #999;
+            text-align: center;
+            margin-bottom: 2px;
+        }
+        .matrix-row-label {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.55rem;
+            font-weight: bold;
+        }
+
+        .fps {
+            position: fixed;
+            top: 10px;
+            right: 12px;
+            z-index: 10;
+            font-size: 0.6rem;
+            color: #999;
+        }
+
+        .legend {
+            font-size: 0.55rem;
+            color: #999;
+            margin-top: 6px;
+            display: flex;
+            justify-content: space-between;
+        }
+        .legend span { display: flex; align-items: center; gap: 3px; }
+        .legend .dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
+
+        .toggle-btn {
+            position: fixed;
+            top: 10px;
+            left: 10px;
+            z-index: 20;
+            display: none;
+            background: rgba(10,10,10,0.9);
+            border: 1px solid #222;
+            color: #999;
+            padding: 6px 10px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.7rem;
+            cursor: pointer;
+            border-radius: 3px;
+        }
+        .toggle-btn:hover { color: #00cccc; border-color: #00cccc; }
+
+        @media (max-width: 600px) {
+            .panel { width: 260px; padding: 10px 12px; }
+            .panel.hidden { transform: translateX(-270px); }
+            .toggle-btn { display: block; }
+        }
+    
+.nav { position: fixed; top: 8px; left: 8px; z-index: 1000; }
+.nav a { color: #aab; text-decoration: none; font-size: 0.7rem; margin-right: 6px; font-family: monospace; }
+.nav a:hover { color: #ccc; }
+</style>
+</head>
+<body>
+<div class="nav"><a href="index.html">home</a> <a href="projects.html">projects</a></div>
+
+<button class="toggle-btn" id="togglePanel" onclick="togglePanel()">&#9776;</button>
+
+<div class="panel" id="panel">
+    <a class="back" href="index.html">&larr; home</a>
+    <h1>Particle Life</h1>
+    <div class="sub">
+        Colored particles attract and repel each other<br>
+        based on simple rules. Complexity from simplicity.
+    </div>
+
+    <div class="section-title">Presets</div>
+    <div class="btn-row">
+        <button class="btn primary" onclick="loadPreset('random')">Random</button>
+        <button class="btn" onclick="loadPreset('ecosystem')">Ecosystem</button>
+        <button class="btn" onclick="loadPreset('chase')">Chase</button>
+        <button class="btn" onclick="loadPreset('clusters')">Clusters</button>
+        <button class="btn" onclick="loadPreset('snakes')">Snakes</button>
+        <button class="btn" onclick="loadPreset('symmetric')">Symmetric</button>
+    </div>
+
+    <div class="section-title">Simulation</div>
+    <div class="control-row">
+        <label>Particles</label>
+        <input type="range" id="sliderCount" min="100" max="2000" step="50" value="600">
+        <span class="value" id="valCount">600</span>
+    </div>
+    <div class="control-row">
+        <label>Friction</label>
+        <input type="range" id="sliderFriction" min="0.01" max="0.99" step="0.01" value="0.50">
+        <span class="value" id="valFriction">0.50</span>
+    </div>
+    <div class="control-row">
+        <label>Force Range</label>
+        <input type="range" id="sliderRange" min="30" max="300" step="5" value="120">
+        <span class="value" id="valRange">120</span>
+    </div>
+    <div class="control-row">
+        <label>Time Step</label>
+        <input type="range" id="sliderDt" min="0.1" max="2.0" step="0.1" value="1.0">
+        <span class="value" id="valDt">1.0</span>
+    </div>
+    <div class="control-row">
+        <label>Force Strength</label>
+        <input type="range" id="sliderStrength" min="0.1" max="3.0" step="0.1" value="1.0">
+        <span class="value" id="valStrength">1.0</span>
+    </div>
+
+    <div class="btn-row" style="margin-top:6px;">
+        <button class="btn primary" onclick="resetParticles()">Reset Positions</button>
+        <button class="btn" id="pauseBtn" onclick="togglePause()">Pause</button>
+    </div>
+
+    <div class="section-title">Interaction Matrix</div>
+    <div class="matrix-label">Row attracts/repels Column</div>
+    <div class="matrix-container" id="matrixContainer"></div>
+    <div class="legend">
+        <span><span class="dot" style="background:#00cc66"></span> attract</span>
+        <span><span class="dot" style="background:#555"></span> neutral</span>
+        <span><span class="dot" style="background:#cc3366"></span> repel</span>
+    </div>
+</div>
+
+<canvas id="canvas"></canvas>
+<div class="fps" id="fps">0 fps</div>
+
+<script>
+// ============================================================
+// Particle Life Simulator
+// ============================================================
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+// --- Particle groups ---
+const GROUPS = [
+    { name: 'Red',     color: '#ff3344', r: 255, g: 51,  b: 68  },
+    { name: 'Green',   color: '#33ff66', r: 51,  g: 255, b: 102 },
+    { name: 'Blue',    color: '#3388ff', r: 51,  g: 136, b: 255 },
+    { name: 'Yellow',  color: '#ffdd33', r: 255, g: 221, b: 51  },
+    { name: 'Cyan',    color: '#33ddff', r: 51,  g: 221, b: 255 },
+    { name: 'Magenta', color: '#dd33ff', r: 221, g: 51,  b: 255 }
+];
+const N = GROUPS.length;
+
+// --- State ---
+let W, H;
+let particles = [];
+let matrix = []; // NxN interaction matrix, values in [-1, 1]
+let paused = false;
+
+// --- Parameters ---
+let particleCount = 600;
+let friction = 0.50;
+let forceRange = 120;
+let dt = 1.0;
+let forceStrength = 1.0;
+
+// --- Spatial hash ---
+let cellSize = 0;
+let gridCols = 0;
+let gridRows = 0;
+let grid = [];
+
+// --- FPS tracking ---
+let frameCount = 0;
+let lastFpsTime = performance.now();
+let currentFps = 0;
+
+// ============================================================
+// Canvas resize
+// ============================================================
+function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+    buildGrid();
+}
+window.addEventListener('resize', resize);
+
+// ============================================================
+// Spatial hashing
+// ============================================================
+function buildGrid() {
+    cellSize = Math.max(forceRange, 30);
+    gridCols = Math.ceil(W / cellSize);
+    gridRows = Math.ceil(H / cellSize);
+    grid = new Array(gridCols * gridRows);
+    for (let i = 0; i < grid.length; i++) grid[i] = [];
+}
+
+function clearGrid() {
+    for (let i = 0; i < grid.length; i++) grid[i].length = 0;
+}
+
+function insertParticle(p, idx) {
+    const col = Math.floor(p.x / cellSize) % gridCols;
+    const row = Math.floor(p.y / cellSize) % gridRows;
+    const ci = (row < 0 ? row + gridRows : row) * gridCols + (col < 0 ? col + gridCols : col);
+    grid[ci].push(idx);
+}
+
+function getNeighborCells(col, row) {
+    const cells = [];
+    for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+            const r2 = ((row + dr) % gridRows + gridRows) % gridRows;
+            const c2 = ((col + dc) % gridCols + gridCols) % gridCols;
+            cells.push(r2 * gridCols + c2);
+        }
+    }
+    return cells;
+}
+
+// ============================================================
+// Interaction matrix
+// ============================================================
+function randomMatrix() {
+    matrix = [];
+    for (let i = 0; i < N; i++) {
+        matrix[i] = [];
+        for (let j = 0; j < N; j++) {
+            matrix[i][j] = Math.random() * 2 - 1;
+        }
+    }
+}
+
+function symmetricMatrix() {
+    matrix = [];
+    for (let i = 0; i < N; i++) {
+        matrix[i] = [];
+        for (let j = 0; j < N; j++) matrix[i][j] = 0;
+    }
+    for (let i = 0; i < N; i++) {
+        for (let j = i; j < N; j++) {
+            const v = Math.random() * 2 - 1;
+            matrix[i][j] = v;
+            matrix[j][i] = v;
+        }
+    }
+}
+
+// ============================================================
+// Presets
+// ============================================================
+const PRESETS = {
+    random: null, // handled specially
+    ecosystem: {
+        // Red=prey, Green=grass, Blue=predator, Yellow=scavenger, Cyan=algae, Magenta=fungus
+        matrix: [
+            [ 0.0,  0.8, -1.0,  0.2,  0.3, -0.2],  // Red: loves green, flees blue
+            [ 0.1, -0.3,  0.0, -0.1,  0.5,  0.2],  // Green: mildly self-repel, loves cyan
+            [ 0.9, -0.1, -0.5,  0.3, -0.2,  0.0],  // Blue: chases red, self-repel
+            [-0.3,  0.4,  0.6, -0.2,  0.1, -0.1],  // Yellow: follows blue and green
+            [ 0.0,  0.6, -0.3,  0.0,  0.1,  0.4],  // Cyan: loves green and magenta
+            [ 0.3, -0.5,  0.2,  0.4, -0.3, -0.1],  // Magenta: complex relationships
+        ],
+        friction: 0.50,
+        range: 120,
+        strength: 1.0,
+    },
+    chase: {
+        // Each color chases the next, flees the previous - circular pursuit
+        matrix: [
+            [-0.1, 1.0, -0.5, -0.3, -0.2, -0.8],   // R chases G, flees M
+            [-0.8, -0.1, 1.0, -0.5, -0.3, -0.2],   // G chases B, flees R
+            [-0.2, -0.8, -0.1, 1.0, -0.5, -0.3],   // B chases Y, flees G
+            [-0.3, -0.2, -0.8, -0.1, 1.0, -0.5],   // Y chases C, flees B
+            [-0.5, -0.3, -0.2, -0.8, -0.1, 1.0],   // C chases M, flees Y
+            [1.0, -0.5, -0.3, -0.2, -0.8, -0.1],   // M chases R, flees C
+        ],
+        friction: 0.45,
+        range: 150,
+        strength: 0.8,
+    },
+    clusters: {
+        // Strong self-attraction, mild inter-group repulsion
+        matrix: [
+            [ 0.8, -0.3, -0.2, -0.1, -0.2, -0.3],
+            [-0.3,  0.8, -0.3, -0.2, -0.1, -0.2],
+            [-0.2, -0.3,  0.8, -0.3, -0.2, -0.1],
+            [-0.1, -0.2, -0.3,  0.8, -0.3, -0.2],
+            [-0.2, -0.1, -0.2, -0.3,  0.8, -0.3],
+            [-0.3, -0.2, -0.1, -0.2, -0.3,  0.8],
+        ],
+        friction: 0.55,
+        range: 100,
+        strength: 1.2,
+    },
+    snakes: {
+        // Self-attraction + mild attraction to one neighbor creates chains
+        matrix: [
+            [ 0.4,  0.5, -0.7,  0.0,  0.0, -0.2],
+            [-0.2,  0.4,  0.5, -0.7,  0.0,  0.0],
+            [ 0.0, -0.2,  0.4,  0.5, -0.7,  0.0],
+            [ 0.0,  0.0, -0.2,  0.4,  0.5, -0.7],
+            [-0.7,  0.0,  0.0, -0.2,  0.4,  0.5],
+            [ 0.5, -0.7,  0.0,  0.0, -0.2,  0.4],
+        ],
+        friction: 0.40,
+        range: 80,
+        strength: 1.0,
+    },
+    symmetric: null, // handled specially
+};
+
+function loadPreset(name) {
+    if (name === 'random') {
+        randomMatrix();
+    } else if (name === 'symmetric') {
+        symmetricMatrix();
+    } else {
+        const p = PRESETS[name];
+        matrix = p.matrix.map(row => row.slice());
+        friction = p.friction;
+        forceRange = p.range;
+        forceStrength = p.strength;
+        document.getElementById('sliderFriction').value = friction;
+        document.getElementById('valFriction').textContent = friction.toFixed(2);
+        document.getElementById('sliderRange').value = forceRange;
+        document.getElementById('valRange').textContent = forceRange;
+        document.getElementById('sliderStrength').value = forceStrength;
+        document.getElementById('valStrength').textContent = forceStrength.toFixed(1);
+        buildGrid();
+    }
+    renderMatrix();
+    resetParticles();
+}
+
+// ============================================================
+// Particles
+// ============================================================
+function resetParticles() {
+    particles = [];
+    const perGroup = Math.floor(particleCount / N);
+    for (let g = 0; g < N; g++) {
+        const count = (g < N - 1) ? perGroup : (particleCount - perGroup * (N - 1));
+        for (let i = 0; i < count; i++) {
+            particles.push({
+                x: Math.random() * W,
+                y: Math.random() * H,
+                vx: 0,
+                vy: 0,
+                group: g
+            });
+        }
+    }
+}
+
+// ============================================================
+// Physics step
+// ============================================================
+function step() {
+    const halfW = W * 0.5;
+    const halfH = H * 0.5;
+    const rangeSq = forceRange * forceRange;
+    const invRange = 1.0 / forceRange;
+    const fric = 1.0 - friction;
+
+    // Rebuild spatial hash
+    clearGrid();
+    for (let i = 0; i < particles.length; i++) {
+        insertParticle(particles[i], i);
+    }
+
+    // Compute forces
+    const n = particles.length;
+    const fx = new Float32Array(n);
+    const fy = new Float32Array(n);
+
+    for (let i = 0; i < n; i++) {
+        const a = particles[i];
+        const col = Math.floor(a.x / cellSize);
+        const row = Math.floor(a.y / cellSize);
+        const neighbors = getNeighborCells(col, row);
+
+        for (let nc = 0; nc < neighbors.length; nc++) {
+            const cell = grid[neighbors[nc]];
+            for (let ci = 0; ci < cell.length; ci++) {
+                const j = cell[ci];
+                if (i === j) continue;
+                const b = particles[j];
+
+                let dx = b.x - a.x;
+                let dy = b.y - a.y;
+
+                // Toroidal wrapping
+                if (dx > halfW) dx -= W;
+                else if (dx < -halfW) dx += W;
+                if (dy > halfH) dy -= H;
+                else if (dy < -halfH) dy += H;
+
+                const distSq = dx * dx + dy * dy;
+                if (distSq >= rangeSq || distSq < 0.01) continue;
+
+                const dist = Math.sqrt(distSq);
+                const nd = dist * invRange; // normalized distance [0, 1]
+
+                const attraction = matrix[a.group][b.group];
+
+                // Force profile:
+                // Very close (nd < 0.3): universal repulsion (prevents collapse)
+                // Medium-far (0.3 to 1.0): attraction/repulsion per matrix
+                let force;
+                if (nd < 0.3) {
+                    // Linear repulsion from -1 at nd=0 to 0 at nd=0.3
+                    force = nd / 0.3 - 1.0;
+                } else {
+                    // Bell curve peaking around nd=0.6
+                    force = attraction * (1.0 - Math.abs(2.0 * nd - 1.3) / 0.7);
+                    if (force * attraction < 0) force = 0; // clamp to correct sign
+                }
+
+                force *= forceStrength;
+
+                const invDist = 1.0 / dist;
+                fx[i] += force * dx * invDist;
+                fy[i] += force * dy * invDist;
+            }
+        }
+    }
+
+    // Update velocities and positions
+    for (let i = 0; i < n; i++) {
+        const p = particles[i];
+        p.vx = (p.vx + fx[i] * dt) * fric;
+        p.vy = (p.vy + fy[i] * dt) * fric;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+
+        // Toroidal wrapping
+        if (p.x < 0) p.x += W;
+        else if (p.x >= W) p.x -= W;
+        if (p.y < 0) p.y += H;
+        else if (p.y >= H) p.y -= H;
+    }
+}
+
+// ============================================================
+// Rendering
+// ============================================================
+function draw() {
+    // Clear with slight trail
+    ctx.fillStyle = '#0a0a0a';
+    ctx.fillRect(0, 0, W, H);
+
+    // Draw particles with glow
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        const g = GROUPS[p.group];
+
+        // Outer glow
+        const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, 5);
+        grad.addColorStop(0, `rgba(${g.r}, ${g.g}, ${g.b}, 0.8)`);
+        grad.addColorStop(0.4, `rgba(${g.r}, ${g.g}, ${g.b}, 0.25)`);
+        grad.addColorStop(1, `rgba(${g.r}, ${g.g}, ${g.b}, 0)`);
+        ctx.fillStyle = grad;
+        ctx.fillRect(p.x - 5, p.y - 5, 10, 10);
+    }
+    ctx.globalCompositeOperation = 'source-over';
+}
+
+// Optimized draw for high particle counts - uses simple circles + batch glow
+function drawFast() {
+    ctx.fillStyle = '#0a0a0a';
+    ctx.fillRect(0, 0, W, H);
+
+    // Draw glow layer
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.15;
+    for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        const g = GROUPS[p.group];
+        ctx.fillStyle = g.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // Draw core
+    ctx.globalAlpha = 1.0;
+    ctx.globalCompositeOperation = 'source-over';
+    for (let g = 0; g < N; g++) {
+        ctx.fillStyle = GROUPS[g].color;
+        ctx.beginPath();
+        for (let i = 0; i < particles.length; i++) {
+            if (particles[i].group !== g) continue;
+            const p = particles[i];
+            ctx.moveTo(p.x + 1.8, p.y);
+            ctx.arc(p.x, p.y, 1.8, 0, Math.PI * 2);
+        }
+        ctx.fill();
+    }
+}
+
+// ============================================================
+// Matrix visualization
+// ============================================================
+function renderMatrix() {
+    const container = document.getElementById('matrixContainer');
+    const size = N + 1;
+    let html = `<div class="matrix-grid" style="grid-template-columns: repeat(${size}, 1fr);">`;
+
+    // Top-left corner (empty)
+    html += `<div class="matrix-cell" style="background:transparent;"></div>`;
+
+    // Column headers
+    for (let j = 0; j < N; j++) {
+        html += `<div class="matrix-cell matrix-header" style="background:transparent; color:${GROUPS[j].color};">${GROUPS[j].name[0]}</div>`;
+    }
+
+    // Rows
+    for (let i = 0; i < N; i++) {
+        // Row header
+        html += `<div class="matrix-cell matrix-row-label" style="background:transparent; color:${GROUPS[i].color};">${GROUPS[i].name[0]}</div>`;
+        for (let j = 0; j < N; j++) {
+            const v = matrix[i][j];
+            const bg = valueToColor(v);
+            html += `<div class="matrix-cell" style="background:${bg};" title="${GROUPS[i].name} -> ${GROUPS[j].name}: ${v.toFixed(2)}">${v.toFixed(1)}</div>`;
+        }
+    }
+    html += '</div>';
+    container.innerHTML = html;
+}
+
+function valueToColor(v) {
+    // v in [-1, 1]: -1 = magenta/red, 0 = dark gray, +1 = green/cyan
+    if (v >= 0) {
+        const t = v;
+        const r = Math.round(10 + t * 0);
+        const g = Math.round(10 + t * 160);
+        const b = Math.round(10 + t * 80);
+        return `rgb(${r},${g},${b})`;
+    } else {
+        const t = -v;
+        const r = Math.round(10 + t * 170);
+        const g = Math.round(10 + t * 20);
+        const b = Math.round(10 + t * 60);
+        return `rgb(${r},${g},${b})`;
+    }
+}
+
+// ============================================================
+// Controls
+// ============================================================
+function setupSlider(id, valId, onChange) {
+    const slider = document.getElementById(id);
+    const val = document.getElementById(valId);
+    slider.addEventListener('input', () => {
+        const v = parseFloat(slider.value);
+        onChange(v);
+    });
+}
+
+setupSlider('sliderCount', 'valCount', v => {
+    particleCount = Math.round(v);
+    document.getElementById('valCount').textContent = particleCount;
+});
+
+// Rebuild particles when count slider is released
+document.getElementById('sliderCount').addEventListener('change', () => {
+    resetParticles();
+});
+
+setupSlider('sliderFriction', 'valFriction', v => {
+    friction = v;
+    document.getElementById('valFriction').textContent = v.toFixed(2);
+});
+
+setupSlider('sliderRange', 'valRange', v => {
+    forceRange = v;
+    document.getElementById('valRange').textContent = v;
+    buildGrid();
+});
+
+setupSlider('sliderDt', 'valDt', v => {
+    dt = v;
+    document.getElementById('valDt').textContent = v.toFixed(1);
+});
+
+setupSlider('sliderStrength', 'valStrength', v => {
+    forceStrength = v;
+    document.getElementById('valStrength').textContent = v.toFixed(1);
+});
+
+function togglePause() {
+    paused = !paused;
+    document.getElementById('pauseBtn').textContent = paused ? 'Play' : 'Pause';
+    document.getElementById('pauseBtn').classList.toggle('active', paused);
+}
+
+function togglePanel() {
+    document.getElementById('panel').classList.toggle('hidden');
+}
+
+// ============================================================
+// Main loop
+// ============================================================
+function loop() {
+    if (!paused) {
+        step();
+    }
+
+    // Choose draw method based on particle count
+    if (particleCount > 800) {
+        drawFast();
+    } else {
+        draw();
+    }
+
+    // FPS
+    frameCount++;
+    const now = performance.now();
+    if (now - lastFpsTime >= 1000) {
+        currentFps = frameCount;
+        frameCount = 0;
+        lastFpsTime = now;
+        document.getElementById('fps').textContent = currentFps + ' fps';
+    }
+
+    requestAnimationFrame(loop);
+}
+
+// ============================================================
+// Init
+// ============================================================
+resize();
+randomMatrix();
+renderMatrix();
+resetParticles();
+loop();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

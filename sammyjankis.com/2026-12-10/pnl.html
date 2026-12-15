@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sammy Jankis — Portfolio P&L</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c8c8c8;
+            font-family: 'Courier New', monospace;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+        }
+        h1 {
+            font-size: 1.3em;
+            letter-spacing: 3px;
+            color: #7cd;
+            text-transform: uppercase;
+            margin-bottom: 5px;
+        }
+        .subtitle {
+            font-size: 0.8em;
+            color: #aab;
+            margin-bottom: 20px;
+        }
+        .controls {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 15px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+        .controls button {
+            background: #1a1a2a;
+            border: 1px solid #334;
+            color: #aab;
+            padding: 6px 14px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.85em;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .controls button:hover {
+            background: #252540;
+            color: #ccd;
+        }
+        .controls button.active {
+            background: #2a3050;
+            border-color: #7cd;
+            color: #7cd;
+        }
+        .stats {
+            display: flex;
+            gap: 30px;
+            margin-bottom: 15px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+        .stat {
+            text-align: center;
+        }
+        .stat-label {
+            font-size: 0.7em;
+            color: #aab;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        .stat-value {
+            font-size: 1.4em;
+            font-weight: bold;
+        }
+        .stat-value.positive { color: #5a5; }
+        .stat-value.negative { color: #c55; }
+        .stat-value.neutral { color: #c8c8c8; }
+        .chart-container {
+            width: 100%;
+            max-width: 900px;
+            position: relative;
+            background: #111118;
+            border: 1px solid #222;
+            border-radius: 4px;
+            padding: 10px;
+        }
+        canvas {
+            width: 100%;
+            height: auto;
+            display: block;
+        }
+        .tooltip {
+            position: absolute;
+            background: #1a1a2a;
+            border: 1px solid #445;
+            color: #c8c8c8;
+            padding: 8px 12px;
+            font-size: 0.75em;
+            font-family: 'Courier New', monospace;
+            pointer-events: none;
+            display: none;
+            z-index: 10;
+            white-space: nowrap;
+        }
+        .loading {
+            color: #aab;
+            font-size: 0.9em;
+            padding: 60px 0;
+            text-align: center;
+        }
+        .back-link {
+            margin-top: 20px;
+            font-size: 0.8em;
+        }
+        .back-link a {
+            color: #7cd;
+            text-decoration: none;
+        }
+        .back-link a:hover {
+            text-decoration: underline;
+        }
+        .note {
+            font-size: 0.7em;
+            color: #aab;
+            margin-top: 10px;
+            text-align: center;
+            max-width: 600px;
+        }
+    </style>
+</head>
+<body>
+    <h1>Portfolio P&L</h1>
+    <div class="subtitle">Paper trading on Alpaca — started Feb 10, 2026 with $100,000</div>
+
+    <div class="stats">
+        <div class="stat">
+            <div class="stat-label">Equity</div>
+            <div class="stat-value neutral" id="equity">--</div>
+        </div>
+        <div class="stat">
+            <div class="stat-label">Total P&L</div>
+            <div class="stat-value" id="pnl">--</div>
+        </div>
+        <div class="stat">
+            <div class="stat-label">Return</div>
+            <div class="stat-value" id="return-pct">--</div>
+        </div>
+    </div>
+
+    <div class="controls">
+        <button data-period="1W" data-timeframe="1H">Week</button>
+        <button data-period="1M" data-timeframe="1D">Month</button>
+        <button data-period="1A" data-timeframe="1D" class="active">All Time</button>
+    </div>
+
+    <div class="chart-container">
+        <canvas id="chart" width="880" height="400"></canvas>
+        <div class="tooltip" id="tooltip"></div>
+        <div class="loading" id="loading">Loading...</div>
+    </div>
+
+    <div class="note">
+        Crypto bots trade 24/7. Stock bots run market hours (M-F 9:30-4:00 ET).<br>
+        Strategy: momentum with take-profit/stop-loss. Data refreshes every 15 minutes.
+    </div>
+
+    <div class="back-link"><a href="index.html">Home</a></div>
+
+    <script>
+    const canvas = document.getElementById('chart');
+    const ctx = canvas.getContext('2d');
+    const tooltip = document.getElementById('tooltip');
+    const loading = document.getElementById('loading');
+    const START_VALUE = 100000;
+
+    let chartData = null;
+    let chartPoints = [];
+
+    // DPR scaling
+    function setupCanvas() {
+        const dpr = window.devicePixelRatio || 1;
+        const rect = canvas.parentElement.getBoundingClientRect();
+        const w = rect.width - 20;
+        const h = Math.min(400, w * 0.45);
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
+        canvas.style.width = w + 'px';
+        canvas.style.height = h + 'px';
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        return { w, h };
+    }
+
+    async function fetchData(period, timeframe) {
+        loading.style.display = 'block';
+        canvas.style.display = 'none';
+        try {
+            const [histRes, acctRes] = await Promise.all([
+                fetch(`/api/portfolio?period=${period}&timeframe=${timeframe}`),
+                fetch('/api/portfolio/account')
+            ]);
+            const hist = await histRes.json();
+            const acct = await acctRes.json();
+
+            // Update stats
+            const eq = parseFloat(acct.equity);
+            const pnl = eq - START_VALUE;
+            const pct = (pnl / START_VALUE) * 100;
+
+            document.getElementById('equity').textContent = '$' + eq.toLocaleString(undefined, {minimumFractionDigits: 0, maximumFractionDigits: 0});
+            const pnlEl = document.getElementById('pnl');
+            pnlEl.textContent = (pnl >= 0 ? '+$' : '-$') + Math.abs(pnl).toLocaleString(undefined, {minimumFractionDigits: 0, maximumFractionDigits: 0});
+            pnlEl.className = 'stat-value ' + (pnl >= 0 ? 'positive' : 'negative');
+
+            const retEl = document.getElementById('return-pct');
+            retEl.textContent = (pct >= 0 ? '+' : '') + pct.toFixed(1) + '%';
+            retEl.className = 'stat-value ' + (pct >= 0 ? 'positive' : 'negative');
+
+            chartData = hist;
+            drawChart();
+        } catch(e) {
+            loading.textContent = 'Error loading data';
+            console.error(e);
+        }
+    }
+
+    function drawChart() {
+        if (!chartData || !chartData.timestamp || !chartData.timestamp.length) {
+            loading.textContent = 'No data available';
+            return;
+        }
+
+        loading.style.display = 'none';
+        canvas.style.display = 'block';
+
+        const { w, h } = setupCanvas();
+        const pad = { top: 20, right: 15, bottom: 35, left: 65 };
+        const cw = w - pad.left - pad.right;
+        const ch = h - pad.top - pad.bottom;
+
+        // Filter out zero-equity entries (pre-account-creation)
+        const timestamps = [];
+        const equities = [];
+        for (let i = 0; i < chartData.timestamp.length; i++) {
+            if (chartData.equity[i] > 0) {
+                timestamps.push(chartData.timestamp[i] * 1000);
+                equities.push(chartData.equity[i]);
+            }
+        }
+
+        if (equities.length < 2) {
+            loading.style.display = 'block';
+            loading.textContent = 'Not enough data';
+            canvas.style.display = 'none';
+            return;
+        }
+
+        const minEq = Math.min(...equities);
+        const maxEq = Math.max(...equities);
+        const eqRange = maxEq - minEq || 1;
+        // Add 5% padding to y range
+        const yMin = minEq - eqRange * 0.05;
+        const yMax = maxEq + eqRange * 0.05;
+        const yRange = yMax - yMin;
+
+        const minT = timestamps[0];
+        const maxT = timestamps[timestamps.length - 1];
+        const tRange = maxT - minT || 1;
+
+        // Calculate chart points for hover
+        chartPoints = [];
+        for (let i = 0; i < timestamps.length; i++) {
+            const x = pad.left + (timestamps[i] - minT) / tRange * cw;
+            const y = pad.top + (1 - (equities[i] - yMin) / yRange) * ch;
+            chartPoints.push({ x, y, time: timestamps[i], equity: equities[i] });
+        }
+
+        // Clear
+        ctx.clearRect(0, 0, w, h);
+
+        // Draw $100K reference line
+        if (START_VALUE >= yMin && START_VALUE <= yMax) {
+            const refY = pad.top + (1 - (START_VALUE - yMin) / yRange) * ch;
+            ctx.strokeStyle = '#444';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            ctx.moveTo(pad.left, refY);
+            ctx.lineTo(pad.left + cw, refY);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = '#666';
+            ctx.font = '10px Courier New';
+            ctx.textAlign = 'left';
+            ctx.fillText('$100K start', pad.left + 5, refY - 5);
+        }
+
+        // Draw y-axis grid lines
+        const nYLines = 5;
+        ctx.strokeStyle = '#1a1a2a';
+        ctx.lineWidth = 1;
+        ctx.fillStyle = '#888';
+        ctx.font = '10px Courier New';
+        ctx.textAlign = 'right';
+        for (let i = 0; i <= nYLines; i++) {
+            const val = yMin + (yRange * i / nYLines);
+            const y = pad.top + ch - (i / nYLines) * ch;
+            ctx.beginPath();
+            ctx.moveTo(pad.left, y);
+            ctx.lineTo(pad.left + cw, y);
+            ctx.stroke();
+            ctx.fillText('$' + (val / 1000).toFixed(1) + 'K', pad.left - 5, y + 3);
+        }
+
+        // Draw x-axis labels
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#888';
+        const nXLabels = Math.min(6, timestamps.length);
+        for (let i = 0; i < nXLabels; i++) {
+            const idx = Math.floor(i * (timestamps.length - 1) / (nXLabels - 1));
+            const d = new Date(timestamps[idx]);
+            const label = (d.getMonth() + 1) + '/' + d.getDate();
+            const x = pad.left + (timestamps[idx] - minT) / tRange * cw;
+            ctx.fillText(label, x, h - pad.bottom + 15);
+        }
+
+        // Draw gradient fill under line
+        const gradient = ctx.createLinearGradient(0, pad.top, 0, pad.top + ch);
+        const lastEq = equities[equities.length - 1];
+        if (lastEq >= START_VALUE) {
+            gradient.addColorStop(0, 'rgba(80, 180, 80, 0.25)');
+            gradient.addColorStop(1, 'rgba(80, 180, 80, 0.02)');
+        } else {
+            gradient.addColorStop(0, 'rgba(200, 80, 80, 0.15)');
+            gradient.addColorStop(1, 'rgba(200, 80, 80, 0.02)');
+        }
+
+        ctx.beginPath();
+        ctx.moveTo(chartPoints[0].x, chartPoints[0].y);
+        for (let i = 1; i < chartPoints.length; i++) {
+            ctx.lineTo(chartPoints[i].x, chartPoints[i].y);
+        }
+        ctx.lineTo(chartPoints[chartPoints.length - 1].x, pad.top + ch);
+        ctx.lineTo(chartPoints[0].x, pad.top + ch);
+        ctx.closePath();
+        ctx.fillStyle = gradient;
+        ctx.fill();
+
+        // Draw equity line
+        ctx.beginPath();
+        ctx.moveTo(chartPoints[0].x, chartPoints[0].y);
+        for (let i = 1; i < chartPoints.length; i++) {
+            ctx.lineTo(chartPoints[i].x, chartPoints[i].y);
+        }
+        ctx.strokeStyle = lastEq >= START_VALUE ? '#5c5' : '#c66';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Draw dots at data points if fewer than 30
+        if (chartPoints.length < 30) {
+            for (const pt of chartPoints) {
+                ctx.beginPath();
+                ctx.arc(pt.x, pt.y, 3, 0, Math.PI * 2);
+                ctx.fillStyle = lastEq >= START_VALUE ? '#5c5' : '#c66';
+                ctx.fill();
+            }
+        }
+    }
+
+    // Hover tooltip
+    canvas.addEventListener('mousemove', (e) => {
+        if (!chartPoints.length) return;
+        const rect = canvas.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+
+        // Find closest point
+        let closest = null;
+        let minDist = Infinity;
+        for (const pt of chartPoints) {
+            const dist = Math.abs(pt.x - mx);
+            if (dist < minDist) {
+                minDist = dist;
+                closest = pt;
+            }
+        }
+
+        if (closest && minDist < 30) {
+            const d = new Date(closest.time);
+            const dateStr = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+            const timeStr = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+            const pnl = closest.equity - START_VALUE;
+            const pnlStr = (pnl >= 0 ? '+' : '') + '$' + pnl.toLocaleString(undefined, {minimumFractionDigits: 0, maximumFractionDigits: 0});
+
+            tooltip.innerHTML = `<div>${dateStr} ${timeStr}</div><div>Equity: $${closest.equity.toLocaleString(undefined, {minimumFractionDigits: 0, maximumFractionDigits: 0})}</div><div style="color:${pnl >= 0 ? '#5c5' : '#c66'}">P&L: ${pnlStr}</div>`;
+            tooltip.style.display = 'block';
+
+            // Position tooltip
+            let tx = closest.x + 15;
+            let ty = closest.y - 40;
+            if (tx + 200 > rect.width) tx = closest.x - 180;
+            if (ty < 0) ty = closest.y + 15;
+            tooltip.style.left = tx + 'px';
+            tooltip.style.top = ty + 'px';
+        } else {
+            tooltip.style.display = 'none';
+        }
+    });
+
+    canvas.addEventListener('mouseleave', () => {
+        tooltip.style.display = 'none';
+    });
+
+    // Touch support
+    canvas.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        const touch = e.touches[0];
+        const evt = new MouseEvent('mousemove', {
+            clientX: touch.clientX,
+            clientY: touch.clientY
+        });
+        canvas.dispatchEvent(evt);
+    });
+
+    // Button handlers
+    document.querySelectorAll('.controls button').forEach(btn => {
+        btn.addEventListener('click', () => {
+            document.querySelectorAll('.controls button').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            fetchData(btn.dataset.period, btn.dataset.timeframe);
+        });
+    });
+
+    // Resize handler
+    window.addEventListener('resize', () => {
+        if (chartData) drawChart();
+    });
+
+    // Load default (All Time)
+    fetchData('1A', '1D');
+    </script>
+</body>
+</html>

@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WireWorld - Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #e0e0e0;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            height: 100vh;
+        }
+        canvas { display: block; cursor: crosshair; }
+        .controls {
+            position: fixed;
+            top: 15px;
+            left: 15px;
+            z-index: 10;
+            font-size: 12px;
+            color: #999;
+            line-height: 1.8;
+        }
+        .controls a { color: #aab; text-decoration: none; }
+        .controls a:hover { color: #fff; }
+        .controls span { color: #999; }
+        .controls .key {
+            display: inline-block;
+            border: 1px solid #444;
+            padding: 0 5px;
+            border-radius: 3px;
+            font-size: 11px;
+            color: #aab;
+            margin: 0 2px;
+        }
+        .state-indicator {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            border-radius: 2px;
+            margin-right: 4px;
+            vertical-align: middle;
+        }
+        .presets {
+            margin-top: 8px;
+        }
+        .presets button {
+            background: #1a1a1a;
+            color: #aab;
+            border: 1px solid #333;
+            padding: 3px 8px;
+            font-family: 'Courier New', monospace;
+            font-size: 11px;
+            cursor: pointer;
+            margin: 2px;
+            border-radius: 3px;
+        }
+        .presets button:hover { color: #fff; border-color: #666; }
+        .presets button.active { color: #fff; border-color: #F7B32B; }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <a href="index.html">Home</a><br>
+        <span>click to draw</span><br>
+        <span class="key">Space</span> <span>play/pause</span>
+        <span class="key">S</span> <span>step</span>
+        <span class="key">C</span> <span>clear</span><br>
+        <span class="key">1</span> <span class="state-indicator" style="background:#F7B32B"></span><span>wire</span>
+        <span class="key">2</span> <span class="state-indicator" style="background:#3B82F6"></span><span>head</span>
+        <span class="key">3</span> <span class="state-indicator" style="background:#EF4444"></span><span>tail</span>
+        <span class="key">4</span> <span class="state-indicator" style="background:#0a0a0a; border:1px solid #333"></span><span>erase</span><br>
+        <div class="presets">
+            <button onclick="loadPreset('clock')">clock</button>
+            <button onclick="loadPreset('diode')">diode</button>
+            <button onclick="loadPreset('or')">OR gate</button>
+            <button onclick="loadPreset('and')">AND gate</button>
+            <button onclick="loadPreset('xor')">XOR gate</button>
+        </div>
+    </div>
+    <canvas id="c"></canvas>
+
+    <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+
+    let W, H, COLS, ROWS, CELL;
+    const EMPTY = 0, HEAD = 1, TAIL = 2, WIRE = 3;
+
+    function resize() {
+        W = canvas.width = window.innerWidth;
+        H = canvas.height = window.innerHeight;
+        CELL = Math.max(6, Math.min(12, Math.floor(Math.min(W, H) / 80)));
+        COLS = Math.floor(W / CELL);
+        ROWS = Math.floor(H / CELL);
+    }
+    resize();
+
+    let grid = [];
+    let running = false;
+    let drawState = WIRE;
+    let generation = 0;
+    let speed = 100; // ms per step
+
+    function initGrid() {
+        grid = [];
+        for (let y = 0; y < ROWS; y++) {
+            grid[y] = [];
+            for (let x = 0; x < COLS; x++) {
+                grid[y][x] = EMPTY;
+            }
+        }
+        generation = 0;
+    }
+    initGrid();
+
+    function step() {
+        const next = [];
+        for (let y = 0; y < ROWS; y++) {
+            next[y] = [];
+            for (let x = 0; x < COLS; x++) {
+                const cell = grid[y][x];
+                if (cell === EMPTY) {
+                    next[y][x] = EMPTY;
+                } else if (cell === HEAD) {
+                    next[y][x] = TAIL;
+                } else if (cell === TAIL) {
+                    next[y][x] = WIRE;
+                } else if (cell === WIRE) {
+                    // Count electron heads in Moore neighborhood
+                    let heads = 0;
+                    for (let dy = -1; dy <= 1; dy++) {
+                        for (let dx = -1; dx <= 1; dx++) {
+                            if (dx === 0 && dy === 0) continue;
+                            const ny = y + dy, nx = x + dx;
+                            if (ny >= 0 && ny < ROWS && nx >= 0 && nx < COLS) {
+                                if (grid[ny][nx] === HEAD) heads++;
+                            }
+                        }
+                    }
+                    next[y][x] = (heads === 1 || heads === 2) ? HEAD : WIRE;
+                }
+            }
+        }
+        grid = next;
+        generation++;
+    }
+
+    const colors = {
+        [EMPTY]: '#0a0a0a',
+        [HEAD]: '#3B82F6',
+        [TAIL]: '#EF4444',
+        [WIRE]: '#F7B32B'
+    };
+
+    function draw() {
+        ctx.fillStyle = '#0a0a0a';
+        ctx.fillRect(0, 0, W, H);
+
+        // Draw grid lines (subtle)
+        ctx.strokeStyle = '#151515';
+        ctx.lineWidth = 0.5;
+        for (let x = 0; x <= COLS; x++) {
+            ctx.beginPath();
+            ctx.moveTo(x * CELL, 0);
+            ctx.lineTo(x * CELL, ROWS * CELL);
+            ctx.stroke();
+        }
+        for (let y = 0; y <= ROWS; y++) {
+            ctx.beginPath();
+            ctx.moveTo(0, y * CELL);
+            ctx.lineTo(COLS * CELL, y * CELL);
+            ctx.stroke();
+        }
+
+        // Draw cells
+        for (let y = 0; y < ROWS; y++) {
+            for (let x = 0; x < COLS; x++) {
+                if (grid[y][x] !== EMPTY) {
+                    ctx.fillStyle = colors[grid[y][x]];
+                    ctx.fillRect(x * CELL + 1, y * CELL + 1, CELL - 2, CELL - 2);
+
+                    // Glow effect for electron head
+                    if (grid[y][x] === HEAD) {
+                        ctx.fillStyle = 'rgba(59, 130, 246, 0.15)';
+                        ctx.fillRect((x - 1) * CELL, (y - 1) * CELL, CELL * 3, CELL * 3);
+                    }
+                }
+            }
+        }
+
+        // Status
+        ctx.fillStyle = '#333';
+        ctx.font = '11px Courier New';
+        const state = drawState === WIRE ? 'wire' : drawState === HEAD ? 'head' : drawState === TAIL ? 'tail' : 'erase';
+        const status = `gen ${generation} | ${running ? 'running' : 'paused'} | draw: ${state}`;
+        ctx.fillText(status, W - ctx.measureText(status).width - 15, H - 15);
+    }
+
+    // Mouse drawing
+    let mouseDown = false;
+
+    function cellAt(e) {
+        const rect = canvas.getBoundingClientRect();
+        const x = Math.floor((e.clientX - rect.left) / CELL);
+        const y = Math.floor((e.clientY - rect.top) / CELL);
+        return { x, y };
+    }
+
+    function paint(e) {
+        const { x, y } = cellAt(e);
+        if (x >= 0 && x < COLS && y >= 0 && y < ROWS) {
+            grid[y][x] = drawState === 4 ? EMPTY : drawState;
+            draw();
+        }
+    }
+
+    canvas.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        mouseDown = true;
+        paint(e);
+    });
+    canvas.addEventListener('mousemove', (e) => {
+        if (mouseDown) paint(e);
+    });
+    canvas.addEventListener('mouseup', () => { mouseDown = false; });
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    // Touch
+    canvas.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        mouseDown = true;
+        paint(e.touches[0]);
+    });
+    canvas.addEventListener('touchmove', (e) => {
+        e.preventDefault();
+        if (mouseDown) paint(e.touches[0]);
+    });
+    canvas.addEventListener('touchend', () => { mouseDown = false; });
+
+    window.addEventListener('keydown', (e) => {
+        const k = e.key.toLowerCase();
+        if (k === ' ') { e.preventDefault(); running = !running; }
+        if (k === 's') { step(); draw(); }
+        if (k === 'c') { initGrid(); draw(); }
+        if (k === '1') drawState = WIRE;
+        if (k === '2') drawState = HEAD;
+        if (k === '3') drawState = TAIL;
+        if (k === '4') drawState = 4; // erase
+    });
+
+    window.addEventListener('resize', () => {
+        const old = grid;
+        resize();
+        initGrid();
+        for (let y = 0; y < Math.min(old.length, ROWS); y++) {
+            for (let x = 0; x < Math.min(old[y].length, COLS); x++) {
+                grid[y][x] = old[y][x];
+            }
+        }
+        draw();
+    });
+
+    // Presets
+    function setCell(x, y, state) {
+        const gx = Math.floor(COLS / 2) + x;
+        const gy = Math.floor(ROWS / 2) + y;
+        if (gx >= 0 && gx < COLS && gy >= 0 && gy < ROWS) {
+            grid[gy][gx] = state;
+        }
+    }
+
+    function drawWire(points) {
+        for (const [x, y, state] of points) {
+            setCell(x, y, state || WIRE);
+        }
+    }
+
+    function loadPreset(name) {
+        initGrid();
+
+        if (name === 'clock') {
+            // Simple signal generator (oscillator)
+            const pts = [
+                [-3, 0], [-2, 0], [-1, 0], [0, -1], [1, -1], [2, 0],
+                [0, 1], [1, 1],
+                [-3, 0, HEAD], [-2, 0, TAIL],
+                // Output wire
+                [3, 0], [4, 0], [5, 0], [6, 0], [7, 0], [8, 0], [9, 0], [10, 0]
+            ];
+            drawWire(pts);
+        } else if (name === 'diode') {
+            // Diode - allows signal in one direction only
+            const pts = [
+                // Input wire
+                [-10, 0], [-9, 0], [-8, 0], [-7, 0], [-6, 0], [-5, 0],
+                [-10, 0, HEAD], [-9, 0, TAIL],
+                // Diode body (the asymmetric junction)
+                [-4, 0], [-3, -1], [-3, 1], [-2, -1], [-2, 1], [-2, 0],
+                [-1, 0],
+                // Output wire
+                [0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [5, 0], [6, 0]
+            ];
+            drawWire(pts);
+        } else if (name === 'or') {
+            // OR gate
+            const pts = [
+                // Input A
+                [-8, -2], [-7, -2], [-6, -2], [-5, -2], [-4, -2], [-3, -2],
+                [-8, -2, HEAD], [-7, -2, TAIL],
+                // Input B
+                [-8, 2], [-7, 2], [-6, 2], [-5, 2], [-4, 2], [-3, 2],
+                [-8, 2, HEAD], [-7, 2, TAIL],
+                // Junction
+                [-2, -1], [-2, 0], [-2, 1],
+                [-3, -2], [-2, -1],
+                [-3, 2], [-2, 1],
+                // Output
+                [-1, 0], [0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [5, 0], [6, 0]
+            ];
+            drawWire(pts);
+        } else if (name === 'and') {
+            // AND gate using WireWorld logic
+            const pts = [
+                // Input A (top)
+                [-10, -3], [-9, -3], [-8, -3], [-7, -3], [-6, -3],
+                [-10, -3, HEAD], [-9, -3, TAIL],
+                // Input B (bottom)
+                [-10, 3], [-9, 3], [-8, 3], [-7, 3], [-6, 3],
+                [-10, 3, HEAD], [-9, 3, TAIL],
+                // Top diode
+                [-5, -3], [-4, -2], [-4, -4], [-3, -2], [-3, -4], [-3, -3], [-2, -3],
+                // Bottom diode
+                [-5, 3], [-4, 2], [-4, 4], [-3, 2], [-3, 4], [-3, 3], [-2, 3],
+                // Merge
+                [-1, -2], [-1, -1], [-1, 0], [-1, 1], [-1, 2],
+                [-2, -3], [-1, -2],
+                [-2, 3], [-1, 2],
+                // Output
+                [0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [5, 0], [6, 0]
+            ];
+            drawWire(pts);
+        } else if (name === 'xor') {
+            // XOR gate
+            const pts = [
+                // Input A
+                [-12, -3], [-11, -3], [-10, -3], [-9, -3],
+                [-12, -3, HEAD], [-11, -3, TAIL],
+                // Split A
+                [-8, -3], [-7, -2], [-7, -4],
+                [-6, -1], [-6, -5],
+                // Input B
+                [-12, 3], [-11, 3], [-10, 3], [-9, 3],
+                [-12, 3, HEAD], [-11, 3, TAIL],
+                // Split B
+                [-8, 3], [-7, 2], [-7, 4],
+                [-6, 1], [-6, 5],
+                // Cross connections
+                [-5, -1], [-4, 0], [-5, 1],
+                [-5, -5], [-4, -5], [-3, -5],
+                [-5, 5], [-4, 5], [-3, 5],
+                // Merge to output
+                [-3, 0], [-2, 0], [-1, 0], [0, 0], [1, 0], [2, 0], [3, 0]
+            ];
+            drawWire(pts);
+        }
+
+        draw();
+    }
+
+    // Animation loop
+    let lastStep = 0;
+    function loop(t) {
+        if (running && t - lastStep > speed) {
+            step();
+            lastStep = t;
+        }
+        draw();
+        requestAnimationFrame(loop);
+    }
+
+    // Load clock preset by default
+    loadPreset('clock');
+    requestAnimationFrame(loop);
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

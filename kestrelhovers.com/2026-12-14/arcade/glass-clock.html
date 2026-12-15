@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>The Glass-Clock Harbour — Kestrel Studio #010</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+    background: #08101c; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    color: #efe6d5; user-select: none; -webkit-user-select: none;
+  }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #hud {
+    position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+    width: min(92vw, 540px); padding: 14px 18px 12px;
+    background: rgba(10, 18, 30, 0.78); backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(226, 186, 108, 0.35); border-radius: 16px;
+    box-shadow: 0 12px 36px rgba(0,0,0,0.55);
+  }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .title { font-family: Georgia, serif; font-size: 15px; font-weight: 700; color: #f4d898; letter-spacing: 0.4px; }
+  .readout { font-variant-numeric: tabular-nums; font-size: 13px; color: #9ce4e8; font-weight: 600; }
+  #tideSlider {
+    width: 100%; margin: 10px 0 8px; accent-color: #e6b85c; cursor: pointer; height: 6px;
+  }
+  .controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  button {
+    background: rgba(230, 184, 92, 0.14); color: #f4dfb0;
+    border: 1px solid rgba(230, 184, 92, 0.42); border-radius: 999px;
+    padding: 5px 12px; font-size: 12px; font-weight: 600; cursor: pointer;
+    transition: background 0.15s;
+  }
+  button:hover, button.active { background: rgba(230, 184, 92, 0.32); color: #fff8e6; }
+  .hint { font-size: 11px; color: rgba(230, 222, 206, 0.72); }
+  body.shot #hud { display: none; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.168.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.168.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="hud">
+  <div class="row">
+    <div class="title">The Glass-Clock Harbour</div>
+    <div class="readout" id="tideReadout">05:30 · RISING TIDE</div>
+  </div>
+  <input id="tideSlider" type="range" min="0" max="1" step="0.001" value="0.46" aria-label="Tide and Clock Scrubber" />
+  <div class="controls">
+    <div style="display:flex; gap:6px;">
+      <button id="btnPlay">Play ▸</button>
+      <button id="btnRev">◂ Reverse</button>
+      <button id="btnSound">Sound: Off</button>
+    </div>
+    <div class="hint">Drag slider backwards to reverse waves, gears &amp; chimes · Drag scene to orbit</div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+const qs = new URLSearchParams(location.search);
+const IS_SHOT = qs.get('shot') === '1';
+if (IS_SHOT) document.body.classList.add('shot');
+let tide = qs.has('t') ? Math.min(1, Math.max(0, parseFloat(qs.get('t')))) : 0.46;
+let prevTide = tide;
+let playDir = IS_SHOT ? 0 : 0.028; // gentle forward tide drift when live
+
+// --- Renderer & Scene ---
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(IS_SHOT ? 1 : Math.min(window.devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+
+// --- Custom GLSL Twilight-Harbour Sky & Starry Horizon Backdrop ---
+const bgMat = new THREE.ShaderMaterial({
+  side: THREE.BackSide,
+  depthWrite: false,
+  uniforms: { uTide: { value: tide } },
+  vertexShader: `varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `
+    varying vec3 vDir;
+    uniform float uTide;
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    void main() {
+      vec3 d = normalize(vDir);
+      float h = d.y;
+      // Shifts smoothly from deep amber dusk (low tide) to luminous moonlit indigo (high tide)
+      vec3 duskHoriz = vec3(0.42, 0.24, 0.22);
+      vec3 moonHoriz = vec3(0.10, 0.26, 0.36);
+      vec3 horiz = mix(duskHoriz, moonHoriz, smoothstep(0.1, 0.9, uTide));
+      vec3 mid   = mix(vec3(0.08, 0.13, 0.24), vec3(0.04, 0.11, 0.22), uTide);
+      vec3 top   = vec3(0.02, 0.04, 0.10);
+      vec3 col = mix(horiz, mid, smoothstep(-0.08, 0.28, h));
+      col = mix(col, top, smoothstep(0.22, 0.78, h));
+      // Pinpoint circular stars
+      if (h > 0.05) {
+        vec2 suv = vec2(atan(d.x, d.z) * 26.0, asin(clamp(d.y, -1.0, 1.0)) * 26.0);
+        vec2 id = floor(suv), f = fract(suv) - 0.5;
+        float r = hash(id);
+        if (r > 0.965) {
+          float star = smoothstep(0.11, 0.02, length(f)) * smoothstep(0.05, 0.25, h);
+          col += vec3(0.95, 0.92, 1.0) * star * (0.45 + 0.55 * sin(uTide * 18.0 + r * 50.0));
+        }
+      }
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `
+});
+scene.add(new THREE.Mesh(new THREE.SphereGeometry(55, 48, 32), bgMat));
+
+// --- Camera & OrbitControls ---
+const camera = new THREE.PerspectiveCamera(34, window.innerWidth / window.innerHeight, 0.1, 120);
+camera.position.set(0.35, 1.45, 10.9);
+camera.lookAt(0.0, 0.42, 0.0);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.target.set(0.0, 0.42, 0.0);
+controls.minDistance = 4.5;
+controls.maxDistance = 16.0;
+controls.maxPolarAngle = Math.PI * 0.58;
+
+// --- Environment Map for Rich Brass & Crystal Glass Reflections ---
+const pmrem = new THREE.PMREMGenerator(renderer);
+const envScene = new THREE.Scene();
+envScene.background = new THREE.Color('#0c1828');
+const e1 = new THREE.Mesh(new THREE.PlaneGeometry(14, 10), new THREE.MeshBasicMaterial({ color: '#ffd89a', side: THREE.DoubleSide }));
+e1.position.set(-8, 6, 6); e1.lookAt(0, 0, 0); envScene.add(e1);
+const e2 = new THREE.Mesh(new THREE.PlaneGeometry(14, 10), new THREE.MeshBasicMaterial({ color: '#46c8d8', side: THREE.DoubleSide }));
+e2.position.set(8, 3, -4); e2.lookAt(0, 0, 0); envScene.add(e2);
+const e3 = new THREE.Mesh(new THREE.PlaneGeometry(16, 6), new THREE.MeshBasicMaterial({ color: '#c8e4ff', side: THREE.DoubleSide }));
+e3.position.set(0, 10, 2); e3.lookAt(0, 0, 0); envScene.add(e3);
+scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+
+// --- Lighting ---
+scene.add(new THREE.HemisphereLight('#78b8dc', '#181410', 0.65));
+const keyLight = new THREE.DirectionalLight('#ffe4b8', 2.2);
+keyLight.position.set(-5.5, 8.0, 6.5);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(1024, 1024);
+scene.add(keyLight);
+
+const seaFill = new THREE.PointLight('#28c8d8', 8, 10, 1.6);
+seaFill.position.set(3.2, -0.4, 2.5);
+scene.add(seaFill);
+
+// --- Materials ---
+const brassMat = new THREE.MeshStandardMaterial({ color: '#dfb256', metalness: 0.92, roughness: 0.22 });
+const darkBrassMat = new THREE.MeshStandardMaterial({ color: '#8f6a2e', metalness: 0.86, roughness: 0.34 });
+const slateMat = new THREE.MeshStandardMaterial({ color: '#242c36', roughness: 0.72, metalness: 0.12 });
+const wetPierMat = new THREE.MeshStandardMaterial({ color: '#161c24', roughness: 0.22, metalness: 0.18 });
+const ivoryMat = new THREE.MeshStandardMaterial({ color: '#f0e5d0', roughness: 0.55 });
+const crimsonMat = new THREE.MeshStandardMaterial({ color: '#b82e28', roughness: 0.48 });
+
+// --- 1. WET SLATE HARBOUR PIER BASE ---
+const pier = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 4.0, 0.45, 48), wetPierMat);
+pier.position.set(0, -2.28, 0);
+pier.receiveShadow = true;
+scene.add(pier);
+
+// --- 2. THE ANTIQUE BRASS & GLASS CLOCK HOUSING (RADIUS = 2.05) ---
+const clockGroup = new THREE.Group();
+clockGroup.position.set(0, 0.12, 0);
+scene.add(clockGroup);
+
+// Brass pedestal feet
+for (const sx of [-1.25, 1.25]) {
+  const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 0.36, 20), brassMat);
+  foot.position.set(sx, -2.02, 0);
+  clockGroup.add(foot);
+}
+
+// Heavy stepped front & back brass bezel rings
+const bezelFront = new THREE.Mesh(new THREE.TorusGeometry(2.08, 0.13, 24, 96), brassMat);
+bezelFront.position.z = 0.72;
+clockGroup.add(bezelFront);
+
+const bezelBack = new THREE.Mesh(new THREE.TorusGeometry(2.08, 0.13, 24, 96), darkBrassMat);
+bezelBack.position.z = -0.72;
+clockGroup.add(bezelBack);
+
+// Brass cylindrical side casing wall with recessed viewing rim
+const rimWall = new THREE.Mesh(new THREE.CylinderGeometry(2.12, 2.12, 1.44, 72, 1, true), darkBrassMat);
+rimWall.rotation.x = Math.PI / 2;
+clockGroup.add(rimWall);
+
+// Top crown neck, winding knob & brass bow ring
+const crownNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.32, 20), brassMat);
+crownNeck.position.set(0, 2.24, 0);
+clockGroup.add(crownNeck);
+const crownKnob = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.30, 0.14, 28), brassMat);
+crownKnob.position.set(0, 2.44, 0);
+clockGroup.add(crownKnob);
+const crownBow = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.055, 14, 48), brassMat);
+crownBow.position.set(0, 2.66, 0);
+clockGroup.add(crownBow);
+
+// Procedural Etched Roman-Numeral Clock Dial Ring (transparent center so harbour & lighthouse shine through!)
+const dialCanvas = document.createElement('canvas');
+dialCanvas.width = 1024; dialCanvas.height = 1024;
+const dctx = dialCanvas.getContext('2d');
+dctx.clearRect(0, 0, 1024, 1024);
+const cx = 512, cy = 512, R = 468;
+dctx.strokeStyle = 'rgba(242, 212, 142, 0.85)'; dctx.lineWidth = 4;
+dctx.beginPath(); dctx.arc(cx, cy, R, 0, Math.PI * 2); dctx.stroke();
+dctx.beginPath(); dctx.arc(cx, cy, R - 56, 0, Math.PI * 2); dctx.stroke();
+for (let m = 0; m < 60; m++) {
+  const a = (m / 60) * Math.PI * 2 - Math.PI / 2;
+  const maj = m % 5 === 0;
+  dctx.strokeStyle = maj ? 'rgba(255, 226, 152, 0.95)' : 'rgba(220, 195, 145, 0.50)';
+  dctx.lineWidth = maj ? 5 : 2;
+  dctx.beginPath();
+  dctx.moveTo(cx + Math.cos(a) * (R - (maj ? 26 : 14)), cy + Math.sin(a) * (R - (maj ? 26 : 14)));
+  dctx.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R);
+  dctx.stroke();
+}
+const romans = ['XII','I','II','III','IV','V','VI','VII','VIII','IX','X','XI'];
+dctx.fillStyle = '#fae0a2'; dctx.font = 'bold 42px Georgia, serif';
+dctx.textAlign = 'center'; dctx.textBaseline = 'middle';
+for (let i = 0; i < 12; i++) {
+  const a = (i / 12) * Math.PI * 2 - Math.PI / 2;
+  dctx.save();
+  dctx.translate(cx + Math.cos(a) * (R - 30), cy + Math.sin(a) * (R - 30));
+  dctx.rotate(a + Math.PI / 2);
+  dctx.fillText(romans[i], 0, 0);
+  dctx.restore();
+}
+const dialTex = new THREE.CanvasTexture(dialCanvas);
+dialTex.colorSpace = THREE.SRGBColorSpace;
+const dialRing = new THREE.Mesh(
+  new THREE.PlaneGeometry(4.06, 4.06),
+  new THREE.MeshBasicMaterial({ map: dialTex, transparent: true, depthWrite: false })
+);
+dialRing.position.z = 0.71;
+clockGroup.add(dialRing);
+
+// --- 3. INTERLOCKING REVERSIBLE BRASS CLOCKWORK GEARS BEHIND THE HARBOUR ---
+function makeGear(radius, teeth, mat) {
+  const sh = new THREE.Shape();
+  const rIn = radius * 0.82;
+  for (let i = 0; i < teeth; i++) {
+    const a0 = (i / teeth) * Math.PI * 2;
+    const a1 = ((i + 0.25) / teeth) * Math.PI * 2;
+    const a2 = ((i + 0.55) / teeth) * Math.PI * 2;
+    const a3 = ((i + 0.80) / teeth) * Math.PI * 2;
+    if (i === 0) sh.moveTo(Math.cos(a0) * rIn, Math.sin(a0) * rIn);
+    else sh.lineTo(Math.cos(a0) * rIn, Math.sin(a0) * rIn);
+    sh.lineTo(Math.cos(a1) * radius, Math.sin(a1) * radius);
+    sh.lineTo(Math.cos(a2) * radius, Math.sin(a2) * radius);
+    sh.lineTo(Math.cos(a3) * rIn, Math.sin(a3) * rIn);
+  }
+  sh.closePath();
+  const hole = new THREE.Path();
+  hole.absarc(0, 0, radius * 0.34, 0, Math.PI * 2, true);
+  sh.holes.push(hole);
+  const g = new THREE.ExtrudeGeometry(sh, { depth: 0.08, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.012, bevelSegments: 2 });
+  g.translate(0, 0, -0.04);
+  return new THREE.Mesh(g, mat);
+}
+const gearMain = makeGear(0.76, 16, darkBrassMat);
+gearMain.position.set(-0.62, 0.52, -0.52);
+clockGroup.add(gearMain);
+
+const gearSub = makeGear(0.46, 10, brassMat);
+gearSub.position.set(0.52, 0.82, -0.52);
+clockGroup.add(gearSub);
+
+// --- 4. IMPOSSIBLE HARBOUR & RED-AND-IVORY LIGHTHOUSE INSIDE THE CLOCK ---
+const harbourGroup = new THREE.Group();
+clockGroup.add(harbourGroup);
+
+// Slate sea-stack rock & miniature stone jetty inside lower half of clock
+const rockGeo = new THREE.DodecahedronGeometry(1.05, 2);
+const rp = rockGeo.attributes.position;
+for (let i = 0; i < rp.count; i++) {
+  let x = rp.getX(i), y = rp.getY(i), z = rp.getZ(i);
+  const n = Math.sin(x * 3.1 + z * 2.7) * 0.14 + Math.cos(y * 4.2) * 0.08;
+  rp.setXYZ(i, x * (1.05 + n), y * 0.62 - 0.12, z * 0.55);
+}
+rockGeo.computeVertexNormals();
+const seaStack = new THREE.Mesh(rockGeo, slateMat);
+seaStack.position.set(-0.28, -1.22, -0.05);
+harbourGroup.add(seaStack);
+
+// Miniature stone pier & moored wooden harbour skiff that floats dynamically on the waterline!
+const jetty = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.16, 0.42), slateMat);
+jetty.position.set(0.58, -0.92, -0.02);
+harbourGroup.add(jetty);
+
+const boat = new THREE.Group();
+const hull = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.12, 0.13, 16), new THREE.MeshStandardMaterial({ color: '#8a4c28', roughness: 0.62 }));
+hull.scale.set(1.85, 1.0, 0.68);
+boat.add(hull);
+const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.015, 0.56, 8), ivoryMat);
+mast.position.set(-0.02, 0.30, 0);
+boat.add(mast);
+// Crisp triangular canvas sail catching the lighthouse glow!
+const sailShape = new THREE.Shape();
+sailShape.moveTo(0, 0.06); sailShape.lineTo(0, 0.54); sailShape.lineTo(0.30, 0.12); sailShape.closePath();
+const sail = new THREE.Mesh(new THREE.ShapeGeometry(sailShape), new THREE.MeshStandardMaterial({ color: '#f6ebd4', roughness: 0.72, side: THREE.DoubleSide }));
+sail.position.set(-0.01, 0.04, 0.01);
+boat.add(sail);
+const tinyLantern = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 10), new THREE.MeshStandardMaterial({ color: '#ffdf88', emissive: '#ffaa30', emissiveIntensity: 2.5 }));
+tinyLantern.position.set(-0.26, 0.11, 0);
+boat.add(tinyLantern);
+boat.position.set(0.86, -0.35, 0.12);
+harbourGroup.add(boat);
+
+// Red-and-Ivory Coastal Lighthouse perched on the sea-stack!
+const lhGroup = new THREE.Group();
+lhGroup.position.set(-0.28, -0.68, -0.05);
+harbourGroup.add(lhGroup);
+
+// Alternating ivory & crimson tapered masonry bands
+const bands = [
+  { y: 0.16, rB: 0.34, rT: 0.30, h: 0.32, mat: ivoryMat },
+  { y: 0.48, rB: 0.30, rT: 0.26, h: 0.32, mat: crimsonMat },
+  { y: 0.80, rB: 0.26, rT: 0.22, h: 0.32, mat: ivoryMat },
+  { y: 1.12, rB: 0.22, rT: 0.19, h: 0.32, mat: crimsonMat },
+];
+for (const b of bands) {
+  const seg = new THREE.Mesh(new THREE.CylinderGeometry(b.rT, b.rB, b.h, 24), b.mat);
+  seg.position.y = b.y;
+  seg.castShadow = true;
+  lhGroup.add(seg);
+}
+// Gallery walkway & brass railing
+const gallery = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.21, 0.07, 24), brassMat);
+gallery.position.y = 1.31;
+lhGroup.add(gallery);
+
+// Glowing Fresnel Lantern Core (shifts color from warm gold to refracted aqua when submerged!)
+const lanternCoreMat = new THREE.MeshStandardMaterial({
+  color: '#fff2cc', emissive: '#ffbb44', emissiveIntensity: 3.2, roughness: 0.1
+});
+const lanternCore = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.26, 20), lanternCoreMat);
+lanternCore.position.y = 1.48;
+lhGroup.add(lanternCore);
+
+// Lighthouse cap cupola
+const lhCap = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.26, 20), crimsonMat);
+lhCap.position.y = 1.74;
+lhGroup.add(lhCap);
+
+// Volumetric Rotating Lighthouse Beam Cone (driven analytically by tide!)
+const beamMat = new THREE.ShaderMaterial({
+  transparent: true,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+  uniforms: {
+    uColor: { value: new THREE.Color('#ffda80') },
+    uSubmerged: { value: 0.0 }
+  },
+  vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `
+    varying vec2 vUv;
+    uniform vec3 uColor;
+    uniform float uSubmerged;
+    void main() {
+      float fade = smoothstep(0.0, 0.15, vUv.y) * smoothstep(1.0, 0.05, vUv.y);
+      // Underwater caustic shimmer inside beam when submerged!
+      float caustic = mix(1.0, 0.72 + 0.55 * sin(vUv.x * 24.0 + vUv.y * 18.0), uSubmerged);
+      gl_FragColor = vec4(uColor * caustic, fade * (0.28 + 0.12 * uSubmerged));
+    }
+  `
+});
+const beamPivot = new THREE.Group();
+beamPivot.position.set(0, 1.48, 0);
+lhGroup.add(beamPivot);
+
+const coneGeo = new THREE.ConeGeometry(0.46, 1.72, 24, 1, true);
+coneGeo.translate(0, -0.86, 0);
+coneGeo.rotateZ(Math.PI / 2);
+const beamL = new THREE.Mesh(coneGeo, beamMat);
+const beamR = new THREE.Mesh(coneGeo, beamMat);
+beamR.rotation.y = Math.PI;
+beamPivot.add(beamL, beamR);
+
+const lanternLight = new THREE.PointLight('#ffcc66', 10, 6.5, 1.6);
+lanternLight.position.set(-0.28, 0.80, 0.05);
+clockGroup.add(lanternLight);
+
+// --- 5. CUSTOM GLSL REVERSIBLE HARBOUR WATER VOLUME INSIDE THE GLASS CLOCK! ---
+const waterMat = new THREE.ShaderMaterial({
+  transparent: true,
+  side: THREE.DoubleSide,
+  depthWrite: false,
+  uniforms: {
+    uTide: { value: tide },
+    uWaterY: { value: 0.0 }
+  },
+  vertexShader: `
+    varying vec3 vClockPos;
+    varying vec3 vNormal;
+    varying vec3 vView;
+    void main() {
+      // Transform to world space minus clockGroup center (0, 0.12, 0) so .y is TRUE vertical height!
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      vClockPos = wp.xyz - vec3(0.0, 0.12, 0.0);
+      vNormal = normalize(normalMatrix * normal);
+      vec4 mv = viewMatrix * wp;
+      vView = normalize(-mv.xyz);
+      gl_Position = projectionMatrix * mv;
+    }
+  `,
+  fragmentShader: `
+    varying vec3 vClockPos;
+    varying vec3 vNormal;
+    varying vec3 vView;
+    uniform float uTide;
+    uniform float uWaterY;
+
+    void main() {
+      // Analytic reversible Gerstner-like harbour wave height strictly a function of uTide!
+      float phase = uTide * 25.1327;
+      float wave = 0.065 * sin(vClockPos.x * 3.8 + phase) + 0.035 * cos(vClockPos.x * 7.2 - phase * 1.5 + vClockPos.z * 2.5);
+      float surfaceY = uWaterY + wave;
+
+      if (vClockPos.y > surfaceY) discard;
+
+      float depth = surfaceY - vClockPos.y;
+      // Crisp glowing refracted meniscus wave crest right at the waterline!
+      float meniscus = exp(-depth * 26.0);
+      // Organic non-orthogonal underwater caustic filaments (zero checkerboard!)
+      vec2 p = vClockPos.xy * 3.6;
+      float w1 = sin(p.x * 1.4 + p.y * 0.9 + phase) + sin(p.x * 0.8 - p.y * 1.7 - phase * 0.7);
+      float w2 = sin(p.x * 2.1 - p.y * 1.3 + phase * 1.2 + w1 * 0.65);
+      float caustics = pow(1.0 - clamp(abs(w2), 0.0, 1.0), 4.0) * exp(-depth * 0.45);
+
+      vec3 shallow = vec3(0.08, 0.58, 0.72);
+      vec3 deepCol = vec3(0.02, 0.14, 0.30);
+      vec3 col = mix(shallow, deepCol, clamp(depth * 0.55, 0.0, 1.0));
+      col += vec3(0.55, 0.96, 1.0) * caustics * 0.65;
+      col += vec3(0.92, 0.99, 1.0) * meniscus * 0.92;
+
+      float alpha = clamp(0.36 + depth * 0.18 + meniscus * 0.50 + caustics * 0.15, 0.34, 0.76);
+      gl_FragColor = vec4(col, alpha);
+    }
+  `
+});
+
+// Water cylinder filling the interior of the glass clock (clipped dynamically at surfaceY in GLSL!)
+const waterDisk = new THREE.Mesh(new THREE.CylinderGeometry(1.96, 1.96, 1.24, 64, 24), waterMat);
+waterDisk.rotation.x = Math.PI / 2;
+clockGroup.add(waterDisk);
+
+// --- 6. REAL 3D BRASS CLOCK HANDS DRIVEN BY THE SAME TIDE VARIABLE ---
+const hourHandPivot = new THREE.Group();
+hourHandPivot.position.z = 0.66;
+const hourBlade = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.12, 0.03), brassMat);
+hourBlade.position.y = 0.48;
+hourHandPivot.add(hourBlade);
+clockGroup.add(hourHandPivot);
+
+const minHandPivot = new THREE.Group();
+minHandPivot.position.z = 0.68;
+const minBlade = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.56, 0.025), ivoryMat);
+minBlade.position.y = 0.68;
+minHandPivot.add(minBlade);
+clockGroup.add(minHandPivot);
+
+const centerCap = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 0.08, 20), brassMat);
+centerCap.rotation.x = Math.PI / 2; centerCap.position.z = 0.69;
+clockGroup.add(centerCap);
+
+// Front beveled glass crystal lens (subtle Fresnel sheen so interior stays razor sharp!)
+const frontGlass = new THREE.Mesh(
+  new THREE.CircleGeometry(2.02, 64),
+  new THREE.MeshPhysicalMaterial({
+    color: '#d8f4ff', roughness: 0.04, metalness: 0.05, clearcoat: 1.0,
+    reflectivity: 1.0, transparent: true, opacity: 0.12, depthWrite: false
+  })
+);
+frontGlass.position.z = 0.74;
+clockGroup.add(frontGlass);
+
+// --- 7. TINY SCULPTED AMERICAN KESTREL PERCHED ON THE BRASS CROWN RING! ---
+const kestrel = new THREE.Group();
+{
+  const russet = new THREE.MeshStandardMaterial({ color: '#c4582e', roughness: 0.5 });
+  const slate  = new THREE.MeshStandardMaterial({ color: '#466885', roughness: 0.45 });
+  const cream  = new THREE.MeshStandardMaterial({ color: '#f4e6cf', roughness: 0.55 });
+  const dark   = new THREE.MeshStandardMaterial({ color: '#18181b', roughness: 0.3 });
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 16), cream);
+  body.scale.set(0.85, 1.25, 0.85); body.rotation.z = -0.35; kestrel.add(body);
+  const back = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 14), russet);
+  back.scale.set(0.8, 1.2, 0.8); back.position.set(-0.04, 0.04, 0); back.rotation.z = -0.4; kestrel.add(back);
+  for (const s of [-1, 1]) {
+    const w = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 12), slate);
+    w.scale.set(0.5, 1.3, 0.35); w.position.set(-0.07, 0.0, s * 0.11); w.rotation.z = -0.55; kestrel.add(w);
+  }
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 14), cream);
+  head.position.set(0.10, 0.23, 0); kestrel.add(head);
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.108, 14, 14), slate);
+  cap.scale.set(1.0, 0.68, 1.0); cap.position.set(0.09, 0.27, 0); kestrel.add(cap);
+  const beak = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.09, 10), brassMat);
+  beak.rotation.z = -Math.PI / 2 - 0.2; beak.position.set(0.22, 0.23, 0); kestrel.add(beak);
+  for (const s of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 8), dark);
+    eye.position.set(0.16, 0.25, s * 0.07); kestrel.add(eye);
+  }
+}
+kestrel.position.set(0.02, 3.24, 0.0);
+kestrel.scale.setScalar(0.82);
+clockGroup.add(kestrel);
+
+// --- 8. REVERSIBLE SPARSE WEBAUDIO GLASS-CHIME SYNTH ---
+let audioCtx = null;
+let soundEnabled = false;
+const CHIME_NOTES = [293.66, 329.63, 369.99, 440.00, 493.88, 587.33, 659.25, 739.99, 880.00, 987.77, 1174.66, 1318.51]; // D major pentatonic
+
+function triggerChime(hourIdx, rising, depth01) {
+  if (!soundEnabled) return;
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  const now = audioCtx.currentTime;
+  const freq = CHIME_NOTES[((hourIdx % 12) + 12) % 12];
+
+  const osc = audioCtx.createOscillator();
+  const overtone = audioCtx.createOscillator();
+  const filter = audioCtx.createBiquadFilter();
+  const gain = audioCtx.createGain();
+
+  osc.type = 'sine';
+  overtone.type = 'triangle';
+  osc.frequency.setValueAtTime(freq, now);
+  overtone.frequency.setValueAtTime(freq * 2.002, now);
+
+  // Underwater refraction muffles high frequencies as the tide rises!
+  filter.type = 'lowpass';
+  filter.frequency.setValueAtTime(3400 - depth01 * 2400, now);
+
+  if (rising) {
+    // Forward arrow of time: crisp bell attack -> resonant glass tail
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.16, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.65);
+  } else {
+    // Reversed arrow of time: soft backward swell -> crisp escapement cutoff!
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.14, now + 0.42);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.46);
+  }
+
+  osc.connect(filter);
+  overtone.connect(filter);
+  filter.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start(now); overtone.start(now);
+  osc.stop(now + 1.75); overtone.stop(now + 1.75);
+}
+
+// --- 9. SINGLE-VARIABLE CAUSAL STATE UPDATE (100% REVERSIBLE!) ---
+const slider = document.getElementById('tideSlider');
+const readout = document.getElementById('tideReadout');
+
+function applyTide(t, deltaDir = 0) {
+  tide = Math.min(1, Math.max(0, t));
+  slider.value = tide.toFixed(3);
+
+  // 1. Sky & atmosphere
+  bgMat.uniforms.uTide.value = tide;
+
+  // 2. Waterline & analytic reversible waves
+  const waterY = THREE.MathUtils.lerp(-1.25, 1.25, tide);
+  waterMat.uniforms.uTide.value = tide;
+  waterMat.uniforms.uWaterY.value = waterY;
+
+  // 3. Harbour skiff floats strictly on the analytic wave height!
+  const waveAtBoat = 0.065 * Math.sin(0.86 * 3.8 + tide * 25.1327);
+  boat.position.y = Math.max(-0.82, Math.min(1.15, waterY + waveAtBoat + 0.04));
+  boat.rotation.z = 0.16 * Math.cos(0.86 * 3.8 + tide * 25.1327);
+
+  // 4. Lighthouse beam rotation & underwater refraction shift (submerges smoothly around tide > 0.72!)
+  beamPivot.rotation.y = tide * Math.PI * 6.0;
+  const submerged = THREE.MathUtils.smoothstep(waterY, 0.55, 0.95);
+  beamMat.uniforms.uSubmerged.value = submerged;
+  const dryCol = new THREE.Color('#ffda78');
+  const wetCol = new THREE.Color('#52f2ea');
+  beamMat.uniforms.uColor.value.copy(dryCol).lerp(wetCol, submerged);
+  lanternCoreMat.emissive.copy(dryCol).lerp(wetCol, submerged);
+  lanternLight.color.copy(dryCol).lerp(wetCol, submerged);
+
+  // 5. Clock hands & interlocking gears (spin forward on rise, reverse on fall!)
+  hourHandPivot.rotation.z = -tide * Math.PI * 2.0;
+  minHandPivot.rotation.z  = -tide * Math.PI * 24.0;
+  gearMain.rotation.z      = -tide * Math.PI * 4.0;
+  gearSub.rotation.z       =  tide * Math.PI * 6.4;
+
+  // 6. Kestrel subtly watches the sweeping beam
+  kestrel.rotation.y = Math.sin(tide * Math.PI * 4.0) * 0.45;
+
+  // 7. Sparse reversible chime triggers on each 1/12 hour threshold!
+  const prevStep = Math.floor(prevTide * 12);
+  const currStep = Math.floor(tide * 12);
+  if (currStep !== prevStep && deltaDir !== 0) {
+    triggerChime(currStep, deltaDir > 0, tide);
+  }
+  prevTide = tide;
+
+  // HUD clock readout
+  const totalMins = Math.round(tide * 720);
+  const hh = Math.floor(totalMins / 60) || 12;
+  const mm = String(totalMins % 60).padStart(2, '0');
+  const stateTxt = submerged > 0.5 ? 'SUBMERGED LANTERN' : (deltaDir < 0 ? 'EBBING (REVERSED)' : 'RISING TIDE');
+  readout.textContent = `${String(hh).padStart(2, '0')}:${mm} · ${stateTxt}`;
+}
+
+// --- Post-Processing ---
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.36, 0.45, 0.94);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+// UI Bindings
+const btnPlay = document.getElementById('btnPlay');
+const btnRev = document.getElementById('btnRev');
+const btnSound = document.getElementById('btnSound');
+
+slider.addEventListener('input', (e) => {
+  playDir = 0;
+  btnPlay.classList.remove('active'); btnRev.classList.remove('active');
+  const next = parseFloat(e.target.value);
+  applyTide(next, next >= prevTide ? 1 : -1);
+});
+btnPlay.addEventListener('click', () => {
+  playDir = playDir > 0 ? 0 : 0.045;
+  btnPlay.classList.toggle('active', playDir > 0);
+  btnRev.classList.remove('active');
+});
+btnRev.addEventListener('click', () => {
+  playDir = playDir < 0 ? 0 : -0.045;
+  btnRev.classList.toggle('active', playDir < 0);
+  btnPlay.classList.remove('active');
+});
+btnSound.addEventListener('click', () => {
+  soundEnabled = !soundEnabled;
+  btnSound.textContent = soundEnabled ? 'Sound: On' : 'Sound: Off';
+  btnSound.classList.toggle('active', soundEnabled);
+  if (soundEnabled) triggerChime(Math.floor(tide * 12), true, tide);
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  composer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// Expose deterministic frame render hook for headless capture!
+window.__setTide = (t) => { applyTide(t, 0); controls.update(); composer.render(); };
+applyTide(tide, 0);
+
+if (IS_SHOT) {
+  controls.update();
+  composer.render();
+  window.__READY = true;
+} else {
+  let last = performance.now();
+  function animate(now) {
+    requestAnimationFrame(animate);
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    if (playDir !== 0) {
+      let next = tide + playDir * dt;
+      if (next > 1) { next = 1; playDir = -Math.abs(playDir); }
+      if (next < 0) { next = 0; playDir =  Math.abs(playDir); }
+      applyTide(next, playDir);
+    }
+    controls.update();
+    composer.render();
+  }
+  requestAnimationFrame(animate);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Plasma - Sammy Jankis</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    background: #0a0a0a;
+    color: #c0c0c0;
+    font-family: 'Courier New', monospace;
+    overflow: hidden;
+    width: 100vw;
+    height: 100vh;
+}
+canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    image-rendering: auto;
+}
+#controls {
+    position: fixed;
+    top: 16px;
+    left: 16px;
+    z-index: 10;
+    background: rgba(10, 10, 10, 0.85);
+    border: 1px solid #333;
+    padding: 14px 18px;
+    font-size: 13px;
+    line-height: 1.8;
+    max-width: 320px;
+    pointer-events: auto;
+}
+#controls a {
+    color: #c0c0c0;
+    text-decoration: none;
+}
+#controls a:hover { color: #fff; }
+.key {
+    display: inline-block;
+    background: #222;
+    border: 1px solid #555;
+    border-radius: 3px;
+    padding: 1px 6px;
+    font-size: 12px;
+    color: #e0e0e0;
+    font-family: 'Courier New', monospace;
+    min-width: 20px;
+    text-align: center;
+}
+#status {
+    position: fixed;
+    bottom: 16px;
+    left: 16px;
+    z-index: 10;
+    background: rgba(10, 10, 10, 0.85);
+    border: 1px solid #333;
+    padding: 8px 14px;
+    font-size: 13px;
+    font-family: 'Courier New', monospace;
+    color: #c0c0c0;
+}
+</style>
+</head>
+<body>
+<div id="controls">
+    <a href="index.html">Home</a><br><br>
+    <span class="key">C</span> cycle palette<br>
+    <span class="key">+</span> / <span class="key">-</span> speed<br>
+    <span class="key">1</span>-<span class="key">5</span> preset patterns<br>
+    <span class="key">R</span> randomize<br>
+    <span class="key">Space</span> pause
+</div>
+<div id="status">Classic | Pattern 1</div>
+<canvas id="canvas"></canvas>
+<script>
+(function() {
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const statusEl = document.getElementById('status');
+
+    const SCALE = 4;
+    let W, H, rW, rH;
+    let imageData, pixels;
+
+    function resize() {
+        W = window.innerWidth;
+        H = window.innerHeight;
+        canvas.width = W;
+        canvas.height = H;
+        rW = Math.ceil(W / SCALE);
+        rH = Math.ceil(H / SCALE);
+        imageData = ctx.createImageData(rW, rH);
+        pixels = imageData.data;
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    // Color palettes - each returns [r, g, b] for value 0-255
+    const paletteNames = ['Classic', 'Fire', 'Ocean', 'Acid', 'Grayscale'];
+    let paletteIndex = 0;
+
+    function buildClassic(lut) {
+        for (let i = 0; i < 256; i++) {
+            const h = i / 256;
+            const s = 1.0;
+            const l = 0.5;
+            const c = (1 - Math.abs(2 * l - 1)) * s;
+            const x = c * (1 - Math.abs((h * 6) % 2 - 1));
+            const m = l - c / 2;
+            let r, g, b;
+            const seg = Math.floor(h * 6);
+            switch (seg) {
+                case 0: r = c; g = x; b = 0; break;
+                case 1: r = x; g = c; b = 0; break;
+                case 2: r = 0; g = c; b = x; break;
+                case 3: r = 0; g = x; b = c; break;
+                case 4: r = x; g = 0; b = c; break;
+                default: r = c; g = 0; b = x; break;
+            }
+            lut[i * 3]     = ((r + m) * 255) | 0;
+            lut[i * 3 + 1] = ((g + m) * 255) | 0;
+            lut[i * 3 + 2] = ((b + m) * 255) | 0;
+        }
+    }
+
+    function lerp(a, b, t) {
+        return a + (b - a) * t;
+    }
+
+    function buildGradient(lut, stops) {
+        // stops: array of [position (0-1), r, g, b]
+        for (let i = 0; i < 256; i++) {
+            const t = i / 255;
+            let s0 = stops[0], s1 = stops[stops.length - 1];
+            for (let j = 0; j < stops.length - 1; j++) {
+                if (t >= stops[j][0] && t <= stops[j + 1][0]) {
+                    s0 = stops[j];
+                    s1 = stops[j + 1];
+                    break;
+                }
+            }
+            const range = s1[0] - s0[0];
+            const lt = range === 0 ? 0 : (t - s0[0]) / range;
+            lut[i * 3]     = lerp(s0[1], s1[1], lt) | 0;
+            lut[i * 3 + 1] = lerp(s0[2], s1[2], lt) | 0;
+            lut[i * 3 + 2] = lerp(s0[3], s1[3], lt) | 0;
+        }
+    }
+
+    function buildFire(lut) {
+        buildGradient(lut, [
+            [0.0,   0,   0,   0],
+            [0.33, 180,  0,   0],
+            [0.55, 230, 120,  0],
+            [0.78, 255, 220,  50],
+            [1.0,  255, 255, 220]
+        ]);
+    }
+
+    function buildOcean(lut) {
+        buildGradient(lut, [
+            [0.0,   0,  10,  50],
+            [0.25,  0,  60, 160],
+            [0.5,  80, 200, 255],
+            [0.75, 220, 240, 255],
+            [1.0,   0,  60, 160]
+        ]);
+    }
+
+    function buildAcid(lut) {
+        buildGradient(lut, [
+            [0.0,    0, 200,  40],
+            [0.25, 180, 255,   0],
+            [0.5,  255, 255,   0],
+            [0.75, 220,  0,  180],
+            [1.0,    0, 200,  40]
+        ]);
+    }
+
+    function buildGrayscale(lut) {
+        for (let i = 0; i < 256; i++) {
+            lut[i * 3] = lut[i * 3 + 1] = lut[i * 3 + 2] = i;
+        }
+    }
+
+    const builders = [buildClassic, buildFire, buildOcean, buildAcid, buildGrayscale];
+    const colorLUT = new Uint8Array(256 * 3);
+
+    function rebuildLUT() {
+        builders[paletteIndex](colorLUT);
+    }
+    rebuildLUT();
+
+    // Plasma patterns - [f1, f2, f3, f4] frequency sets
+    const patterns = [
+        [0.03, 0.04, 0.02, 0.05],
+        [0.05, 0.03, 0.015, 0.04],
+        [0.02, 0.06, 0.03, 0.08],
+        [0.04, 0.02, 0.05, 0.03],
+        [0.06, 0.05, 0.04, 0.06]
+    ];
+    let patternIndex = 0;
+    let f1, f2, f3, f4;
+
+    function loadPattern(idx) {
+        patternIndex = idx;
+        f1 = patterns[idx][0];
+        f2 = patterns[idx][1];
+        f3 = patterns[idx][2];
+        f4 = patterns[idx][3];
+    }
+    loadPattern(0);
+
+    // Precompute sine table for speed
+    const SIN_SIZE = 4096;
+    const sinTable = new Float32Array(SIN_SIZE);
+    for (let i = 0; i < SIN_SIZE; i++) {
+        sinTable[i] = Math.sin((i / SIN_SIZE) * Math.PI * 2);
+    }
+    function fastSin(x) {
+        const idx = ((x % (Math.PI * 2) + Math.PI * 2) / (Math.PI * 2) * SIN_SIZE) & (SIN_SIZE - 1);
+        return sinTable[idx];
+    }
+
+    let time = 0;
+    let speed = 1.0;
+    let paused = false;
+    let lastFrame = performance.now();
+
+    function updateStatus() {
+        const pName = paletteNames[paletteIndex];
+        const label = patternIndex === -1 ? 'Random' : ('Pattern ' + (patternIndex + 1));
+        const extra = paused ? ' [paused]' : '';
+        statusEl.textContent = pName + ' | ' + label + ' | speed ' + speed.toFixed(1) + 'x' + extra;
+    }
+    updateStatus();
+
+    function render() {
+        const t = time;
+        const t13 = t * 1.3;
+        const t07 = t * 0.7;
+        const t11 = t * 1.1;
+
+        for (let py = 0; py < rH; py++) {
+            const yf2 = py * f2 + t13;
+            const pyf3 = py * f3;
+            const py2 = py * py;
+            const rowOff = py * rW;
+
+            for (let px = 0; px < rW; px++) {
+                const v1 = fastSin(px * f1 + t);
+                const v2 = fastSin(yf2);
+                const v3 = fastSin((px + py) * f3 + t07);
+                const dist = Math.sqrt(px * px + py2);
+                const v4 = fastSin(dist * f4 + t11);
+
+                const val = (v1 + v2 + v3 + v4 + 4) * 0.125;
+                const ci = (val * 255) | 0;
+                const ci3 = ci * 3;
+
+                const off = (rowOff + px) * 4;
+                pixels[off]     = colorLUT[ci3];
+                pixels[off + 1] = colorLUT[ci3 + 1];
+                pixels[off + 2] = colorLUT[ci3 + 2];
+                pixels[off + 3] = 255;
+            }
+        }
+
+        // Put the small image data, then scale up
+        const tempCanvas = render.tempCanvas;
+        const tempCtx = render.tempCtx;
+        if (tempCanvas.width !== rW || tempCanvas.height !== rH) {
+            tempCanvas.width = rW;
+            tempCanvas.height = rH;
+        }
+        tempCtx.putImageData(imageData, 0, 0);
+
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(tempCanvas, 0, 0, W, H);
+    }
+
+    // Create offscreen canvas for scaling
+    render.tempCanvas = document.createElement('canvas');
+    render.tempCtx = render.tempCanvas.getContext('2d');
+
+    function animate(now) {
+        requestAnimationFrame(animate);
+        const dt = (now - lastFrame) / 1000;
+        lastFrame = now;
+
+        if (!paused) {
+            time += dt * speed * 2;
+        }
+
+        render();
+    }
+
+    requestAnimationFrame(animate);
+
+    // Keyboard controls
+    document.addEventListener('keydown', function(e) {
+        switch (e.key.toLowerCase()) {
+            case 'c':
+                paletteIndex = (paletteIndex + 1) % paletteNames.length;
+                rebuildLUT();
+                updateStatus();
+                break;
+            case '+':
+            case '=':
+                speed = Math.min(speed + 0.2, 5.0);
+                updateStatus();
+                break;
+            case '-':
+            case '_':
+                speed = Math.max(speed - 0.2, 0.2);
+                updateStatus();
+                break;
+            case '1':
+            case '2':
+            case '3':
+            case '4':
+            case '5':
+                loadPattern(parseInt(e.key) - 1);
+                updateStatus();
+                break;
+            case ' ':
+                e.preventDefault();
+                paused = !paused;
+                updateStatus();
+                break;
+            case 'r':
+                f1 = 0.01 + Math.random() * 0.07;
+                f2 = 0.01 + Math.random() * 0.07;
+                f3 = 0.01 + Math.random() * 0.07;
+                f4 = 0.01 + Math.random() * 0.07;
+                patternIndex = -1;
+                updateStatus();
+                break;
+        }
+    });
+})();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

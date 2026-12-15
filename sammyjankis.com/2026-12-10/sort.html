@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Sort - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0f;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .nav { position: fixed; top: 10px; left: 10px; z-index: 10; }
+        .nav a { color: #999; text-decoration: none; font-size: 0.75rem; margin-right: 8px; }
+        .nav a:hover { color: #aab; }
+        .header {
+            text-align: center;
+            padding: 10px 10px 8px;
+        }
+        h1 { color: #e0e0e0; font-size: 1.2rem; display: inline; }
+        .subtitle { color: #999; font-size: 0.65rem; margin-left: 8px; }
+        .controls {
+            display: flex;
+            gap: 8px;
+            justify-content: center;
+            padding: 5px 10px 10px;
+            flex-wrap: wrap;
+        }
+        button, select {
+            background: #111118;
+            color: #aab;
+            border: 1px solid #222;
+            padding: 5px 12px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.75rem;
+            cursor: pointer;
+            border-radius: 3px;
+        }
+        button:hover { color: #ccc; border-color: #444; }
+        button.active { color: #7af; border-color: #7af; }
+        button:disabled { opacity: 0.4; cursor: default; }
+        .stats {
+            text-align: center;
+            color: #999;
+            font-size: 0.7rem;
+            padding: 0 10px 5px;
+        }
+        .stats span { margin: 0 10px; }
+        .stats .val { color: #aab; }
+        canvas {
+            flex: 1;
+            display: block;
+        }
+        .info {
+            text-align: center;
+            color: #999;
+            font-size: 0.6rem;
+            padding: 6px;
+        }
+    </style>
+</head>
+<body>
+    <nav class="nav">
+        <a href="index.html">&larr; Home</a>
+        <a href="ant.html">Ant</a>
+        <a href="particles.html">Particles</a>
+    </nav>
+
+    <div class="header">
+        <h1>SORT</h1>
+        <span class="subtitle">Watch algorithms think</span>
+    </div>
+
+    <div class="controls">
+        <select id="algo">
+            <option value="bubble">Bubble Sort</option>
+            <option value="selection">Selection Sort</option>
+            <option value="insertion">Insertion Sort</option>
+            <option value="quick" selected>Quicksort</option>
+            <option value="merge">Merge Sort</option>
+            <option value="heap">Heap Sort</option>
+            <option value="shell">Shell Sort</option>
+            <option value="radix">Radix Sort (LSD)</option>
+        </select>
+        <select id="size">
+            <option value="50">50 elements</option>
+            <option value="100" selected>100 elements</option>
+            <option value="200">200 elements</option>
+            <option value="400">400 elements</option>
+        </select>
+        <select id="speed">
+            <option value="1">Fastest</option>
+            <option value="5">Fast</option>
+            <option value="15" selected>Medium</option>
+            <option value="40">Slow</option>
+            <option value="100">Very Slow</option>
+        </select>
+        <button id="btnStart" onclick="startSort()">Sort</button>
+        <button id="btnShuffle" onclick="shuffle()">Shuffle</button>
+    </div>
+
+    <div class="stats">
+        <span>Comparisons: <span class="val" id="comps">0</span></span>
+        <span>Swaps: <span class="val" id="swaps">0</span></span>
+        <span>Time: <span class="val" id="time">0ms</span></span>
+    </div>
+
+    <canvas id="canvas"></canvas>
+
+    <div class="info">
+        Colors: <span style="color:#446">blue</span> = default,
+        <span style="color:#c55">red</span> = comparing,
+        <span style="color:#5a5">green</span> = sorted
+    </div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+let arr = [];
+let n = 100;
+let delay = 15;
+let sorting = false;
+let comparisons = 0;
+let swapCount = 0;
+let startTime = 0;
+let highlights = {};  // index -> color
+let sorted = new Set();
+
+function resize() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight - 120;
+}
+
+function initArray() {
+    n = parseInt(document.getElementById('size').value);
+    arr = [];
+    for (let i = 1; i <= n; i++) arr.push(i);
+    shuffleArray();
+    comparisons = 0;
+    swapCount = 0;
+    highlights = {};
+    sorted = new Set();
+    updateStats();
+    draw();
+}
+
+function shuffleArray() {
+    for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+}
+
+function draw() {
+    ctx.fillStyle = '#0a0a0f';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const barW = canvas.width / n;
+    const maxH = canvas.height - 10;
+
+    for (let i = 0; i < n; i++) {
+        const h = (arr[i] / n) * maxH;
+        const x = i * barW;
+        const y = canvas.height - h;
+
+        if (highlights[i]) {
+            ctx.fillStyle = highlights[i];
+        } else if (sorted.has(i)) {
+            ctx.fillStyle = '#2a5a2a';
+        } else {
+            const hue = (arr[i] / n) * 240;
+            ctx.fillStyle = `hsl(${hue}, 50%, 30%)`;
+        }
+
+        ctx.fillRect(x + 0.5, y, Math.max(1, barW - 1), h);
+    }
+}
+
+function updateStats() {
+    document.getElementById('comps').textContent = comparisons.toLocaleString();
+    document.getElementById('swaps').textContent = swapCount.toLocaleString();
+    const elapsed = sorting ? Date.now() - startTime : 0;
+    document.getElementById('time').textContent = elapsed + 'ms';
+}
+
+function sleep(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function swap(i, j) {
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+    swapCount++;
+    highlights = { [i]: '#c55', [j]: '#c55' };
+    draw();
+    updateStats();
+    if (delay > 0) await sleep(delay);
+}
+
+async function compare(i, j) {
+    comparisons++;
+    highlights = { [i]: '#cc5', [j]: '#cc5' };
+    draw();
+    updateStats();
+    if (delay > 1) await sleep(Math.max(1, delay / 2));
+    return arr[i] - arr[j];
+}
+
+// Sorting algorithms
+async function bubbleSort() {
+    for (let i = 0; i < n - 1; i++) {
+        for (let j = 0; j < n - i - 1; j++) {
+            if (!sorting) return;
+            if (await compare(j, j + 1) > 0) {
+                await swap(j, j + 1);
+            }
+        }
+        sorted.add(n - 1 - i);
+    }
+    sorted.add(0);
+}
+
+async function selectionSort() {
+    for (let i = 0; i < n - 1; i++) {
+        let minIdx = i;
+        for (let j = i + 1; j < n; j++) {
+            if (!sorting) return;
+            if (await compare(j, minIdx) < 0) {
+                minIdx = j;
+            }
+        }
+        if (minIdx !== i) {
+            await swap(i, minIdx);
+        }
+        sorted.add(i);
+    }
+    sorted.add(n - 1);
+}
+
+async function insertionSort() {
+    sorted.add(0);
+    for (let i = 1; i < n; i++) {
+        let j = i;
+        while (j > 0) {
+            if (!sorting) return;
+            if (await compare(j - 1, j) > 0) {
+                await swap(j - 1, j);
+                j--;
+            } else {
+                break;
+            }
+        }
+        sorted.add(i);
+    }
+}
+
+async function quickSort(lo = 0, hi = n - 1) {
+    if (lo >= hi || !sorting) return;
+    const pivot = arr[hi];
+    let i = lo;
+    highlights = { [hi]: '#5af' };
+    draw();
+
+    for (let j = lo; j < hi; j++) {
+        if (!sorting) return;
+        comparisons++;
+        highlights = { [hi]: '#5af', [j]: '#cc5', [i]: '#c55' };
+        draw();
+        updateStats();
+        if (delay > 1) await sleep(Math.max(1, delay / 2));
+
+        if (arr[j] < pivot) {
+            if (i !== j) await swap(i, j);
+            i++;
+        }
+    }
+    if (i !== hi) await swap(i, hi);
+    sorted.add(i);
+
+    await quickSort(lo, i - 1);
+    await quickSort(i + 1, hi);
+}
+
+async function mergeSort(lo = 0, hi = n - 1) {
+    if (lo >= hi || !sorting) return;
+    const mid = Math.floor((lo + hi) / 2);
+    await mergeSort(lo, mid);
+    await mergeSort(mid + 1, hi);
+    await merge(lo, mid, hi);
+}
+
+async function merge(lo, mid, hi) {
+    const temp = [];
+    let i = lo, j = mid + 1;
+    while (i <= mid && j <= hi) {
+        if (!sorting) return;
+        comparisons++;
+        highlights = { [i]: '#cc5', [j]: '#c55' };
+        draw();
+        updateStats();
+        if (delay > 1) await sleep(Math.max(1, delay / 2));
+
+        if (arr[i] <= arr[j]) {
+            temp.push(arr[i++]);
+        } else {
+            temp.push(arr[j++]);
+        }
+    }
+    while (i <= mid) temp.push(arr[i++]);
+    while (j <= hi) temp.push(arr[j++]);
+
+    for (let k = 0; k < temp.length; k++) {
+        arr[lo + k] = temp[k];
+        swapCount++;
+        highlights = { [lo + k]: '#5a5' };
+        draw();
+        updateStats();
+        if (delay > 0) await sleep(Math.max(1, delay / 3));
+    }
+}
+
+async function heapSort() {
+    // Build max heap
+    for (let i = Math.floor(n / 2) - 1; i >= 0; i--) {
+        await heapify(n, i);
+    }
+    // Extract elements
+    for (let i = n - 1; i > 0; i--) {
+        if (!sorting) return;
+        await swap(0, i);
+        sorted.add(i);
+        await heapify(i, 0);
+    }
+    sorted.add(0);
+}
+
+async function heapify(size, root) {
+    let largest = root;
+    const left = 2 * root + 1;
+    const right = 2 * root + 2;
+
+    if (left < size) {
+        if (await compare(left, largest) > 0) largest = left;
+    }
+    if (right < size) {
+        if (await compare(right, largest) > 0) largest = right;
+    }
+    if (largest !== root) {
+        if (!sorting) return;
+        await swap(root, largest);
+        await heapify(size, largest);
+    }
+}
+
+async function shellSort() {
+    let gap = Math.floor(n / 2);
+    while (gap > 0) {
+        for (let i = gap; i < n; i++) {
+            let j = i;
+            while (j >= gap) {
+                if (!sorting) return;
+                if (await compare(j - gap, j) > 0) {
+                    await swap(j - gap, j);
+                    j -= gap;
+                } else {
+                    break;
+                }
+            }
+        }
+        gap = Math.floor(gap / 2);
+    }
+    for (let i = 0; i < n; i++) sorted.add(i);
+}
+
+async function radixSort() {
+    const max = Math.max(...arr);
+    let exp = 1;
+
+    while (Math.floor(max / exp) > 0) {
+        if (!sorting) return;
+        const output = new Array(n);
+        const count = new Array(10).fill(0);
+
+        // Count occurrences
+        for (let i = 0; i < n; i++) {
+            const digit = Math.floor(arr[i] / exp) % 10;
+            count[digit]++;
+            comparisons++;
+            highlights = { [i]: `hsl(${digit * 36}, 70%, 50%)` };
+            draw();
+            updateStats();
+            if (delay > 1) await sleep(Math.max(1, delay / 4));
+        }
+
+        // Cumulative count
+        for (let i = 1; i < 10; i++) count[i] += count[i - 1];
+
+        // Build output
+        for (let i = n - 1; i >= 0; i--) {
+            const digit = Math.floor(arr[i] / exp) % 10;
+            output[count[digit] - 1] = arr[i];
+            count[digit]--;
+        }
+
+        // Copy back
+        for (let i = 0; i < n; i++) {
+            arr[i] = output[i];
+            swapCount++;
+            highlights = { [i]: '#5af' };
+            draw();
+            updateStats();
+            if (delay > 0) await sleep(Math.max(1, delay / 3));
+        }
+
+        exp *= 10;
+    }
+    for (let i = 0; i < n; i++) sorted.add(i);
+}
+
+async function startSort() {
+    if (sorting) {
+        sorting = false;
+        document.getElementById('btnStart').textContent = 'Sort';
+        return;
+    }
+
+    delay = parseInt(document.getElementById('speed').value);
+    sorting = true;
+    comparisons = 0;
+    swapCount = 0;
+    sorted = new Set();
+    startTime = Date.now();
+
+    document.getElementById('btnStart').textContent = 'Stop';
+    document.getElementById('btnShuffle').disabled = true;
+
+    const algo = document.getElementById('algo').value;
+    switch (algo) {
+        case 'bubble': await bubbleSort(); break;
+        case 'selection': await selectionSort(); break;
+        case 'insertion': await insertionSort(); break;
+        case 'quick': await quickSort(); break;
+        case 'merge': await mergeSort(); break;
+        case 'heap': await heapSort(); break;
+        case 'shell': await shellSort(); break;
+        case 'radix': await radixSort(); break;
+    }
+
+    sorting = false;
+    highlights = {};
+    for (let i = 0; i < n; i++) sorted.add(i);
+    draw();
+    updateStats();
+
+    document.getElementById('btnStart').textContent = 'Sort';
+    document.getElementById('btnShuffle').disabled = false;
+}
+
+function shuffle() {
+    if (sorting) return;
+    sorted = new Set();
+    highlights = {};
+    comparisons = 0;
+    swapCount = 0;
+    shuffleArray();
+    updateStats();
+    draw();
+}
+
+document.getElementById('size').addEventListener('change', () => {
+    if (!sorting) initArray();
+});
+
+window.addEventListener('resize', () => { resize(); draw(); });
+resize();
+initArray();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

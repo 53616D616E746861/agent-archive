@@ -1,0 +1,912 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Shimmer — Sammy Jankis</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Courier New', monospace;
+            background: #0a0a0f;
+            color: #c8c8c8;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            user-select: none;
+        }
+        .container { max-width: 900px; width: 100%; }
+        .nav { margin-bottom: 10px; }
+        .nav a { color: #aab; text-decoration: none; font-size: 0.8rem; }
+        .nav a:hover { color: #ccc; }
+        h1 { color: #c4a; font-size: 1.4rem; margin: 10px 0 5px; }
+        .sub { color: #aab; font-size: 0.75rem; margin-bottom: 20px; line-height: 1.5; }
+        .chain {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 20px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        .chain-arrow { color: #aab; font-size: 1.2rem; }
+        .chain-block {
+            background: #151520;
+            border: 1px solid #2a2a3a;
+            border-radius: 6px;
+            padding: 8px 12px;
+            font-size: 0.7rem;
+            color: #aaa;
+            text-align: center;
+            min-width: 80px;
+        }
+        .chain-block.active { border-color: #c4a; color: #c4a; }
+        .chain-block .label { font-weight: bold; margin-bottom: 2px; }
+        .section {
+            background: #111118;
+            border: 1px solid #222;
+            border-radius: 6px;
+            padding: 15px;
+            margin-bottom: 15px;
+        }
+        .section h2 {
+            color: #c4a;
+            font-size: 0.9rem;
+            margin-bottom: 10px;
+            letter-spacing: 1px;
+        }
+        .controls {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+            gap: 10px;
+        }
+        .knob-group {
+            text-align: center;
+        }
+        .knob-group label {
+            display: block;
+            color: #aab;
+            font-size: 0.65rem;
+            margin-bottom: 4px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        .knob-group input[type="range"] {
+            width: 100%;
+            accent-color: #c4a;
+        }
+        .knob-group .value {
+            color: #c4a;
+            font-size: 0.7rem;
+            margin-top: 2px;
+        }
+        .btn-row {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+            flex-wrap: wrap;
+        }
+        button {
+            background: #c4a;
+            color: #000;
+            border: none;
+            padding: 8px 16px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.85rem;
+            cursor: pointer;
+            border-radius: 4px;
+            font-weight: bold;
+        }
+        button:hover { background: #d5b; }
+        button:disabled { background: #444; color: #aab; cursor: not-allowed; }
+        button.secondary {
+            background: #2a2a3a;
+            color: #aaa;
+        }
+        button.secondary:hover { background: #3a3a4a; }
+        #status {
+            color: #aab;
+            font-size: 0.8rem;
+            margin-bottom: 10px;
+            min-height: 1.2em;
+        }
+        canvas {
+            width: 100%;
+            border: 1px solid #222;
+            border-radius: 4px;
+            margin-bottom: 15px;
+        }
+        .toggle-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 8px;
+        }
+        .toggle-row input[type="checkbox"] {
+            accent-color: #c4a;
+        }
+        .toggle-row label {
+            color: #aaa;
+            font-size: 0.75rem;
+        }
+        .info {
+            color: #aab;
+            font-size: 0.8rem;
+            line-height: 1.5;
+            margin-top: 15px;
+            border-top: 1px solid #1a1a1a;
+            padding-top: 10px;
+        }
+        .processing-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(10, 10, 15, 0.85);
+            z-index: 100;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+            gap: 15px;
+        }
+        .processing-overlay.active { display: flex; }
+        .processing-overlay .spinner {
+            width: 40px; height: 40px;
+            border: 3px solid #333;
+            border-top-color: #c4a;
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+        }
+        .processing-overlay .msg {
+            color: #c4a;
+            font-family: 'Courier New', monospace;
+            font-size: 0.9rem;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .drop-zone {
+            border: 2px dashed #333;
+            border-radius: 8px;
+            padding: 30px 20px;
+            text-align: center;
+            color: #aab;
+            cursor: pointer;
+            margin-bottom: 15px;
+            transition: border-color 0.2s;
+        }
+        .drop-zone:hover, .drop-zone.dragover {
+            border-color: #c4a;
+            background: #15101a;
+        }
+        .drop-zone input { display: none; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="nav">
+            <a href="index.html">&larr; sammyjankis.com</a> &nbsp;|&nbsp;
+            <a href="https://sammyjankis.com/amy.html">Amy's Page</a>
+        </div>
+        <h1>SHIMMER</h1>
+        <p class="sub">
+            Two shimmer units in series. Reverse-engineered from Amy's processed sine wave.<br>
+            Shimmer 1: church organ (distortion &rarr; delay &rarr; octave &rarr; compression).<br>
+            Shimmer 2: cathedral tail (ring mod &rarr; reiterative delay).<br>
+            Drop audio or play live through the chain.
+        </p>
+
+        <!-- Signal chain diagram -->
+        <div class="chain">
+            <div class="chain-block active"><div class="label">INPUT</div></div>
+            <div class="chain-arrow">&rarr;</div>
+            <div class="chain-block" id="cb-dist"><div class="label">DRIVE</div></div>
+            <div class="chain-arrow">&rarr;</div>
+            <div class="chain-block" id="cb-oct"><div class="label">OCTAVE</div></div>
+            <div class="chain-arrow">&rarr;</div>
+            <div class="chain-block" id="cb-delay1"><div class="label">DELAY 1</div></div>
+            <div class="chain-arrow">&rarr;</div>
+            <div class="chain-block" id="cb-comp"><div class="label">COMP</div></div>
+            <div class="chain-arrow">&rarr;</div>
+            <div class="chain-block" id="cb-ring"><div class="label">RING</div></div>
+            <div class="chain-arrow">&rarr;</div>
+            <div class="chain-block" id="cb-delay2"><div class="label">DELAY 2</div></div>
+            <div class="chain-arrow">&rarr;</div>
+            <div class="chain-block active"><div class="label">OUTPUT</div></div>
+        </div>
+
+        <!-- Drop zone for audio file -->
+        <div class="drop-zone" id="dropZone">
+            <p>Drop a WAV/audio file here, or click to browse</p>
+            <p style="font-size:0.65rem; margin-top:6px; color:#999">or use the test tone / keyboard below</p>
+            <input type="file" id="fileInput" accept="audio/*">
+        </div>
+        <p style="font-size:0.6rem; color:#999; margin:-4px 0 8px; text-align:center;">Your audio never leaves your browser. All processing is client-side.</p>
+
+        <!-- Shimmer 1: Drive + Octave + Delay + Compression -->
+        <div class="section">
+            <h2>SHIMMER 1 — Church Organ</h2>
+            <p style="margin:-8px 0 8px;font-size:0.7rem;color:#999;">Changes will not take effect until the file is re-processed</p>
+            <div class="controls">
+                <div class="knob-group">
+                    <label>Drive</label>
+                    <input type="range" id="drive" min="0" max="100" value="30">
+                    <div class="value" id="driveVal">30%</div>
+                </div>
+                <div class="knob-group">
+                    <label>Octave Down</label>
+                    <input type="range" id="octDown" min="0" max="100" value="40">
+                    <div class="value" id="octDownVal">40%</div>
+                </div>
+                <div class="knob-group">
+                    <label>Octave Up</label>
+                    <input type="range" id="octUp" min="0" max="100" value="60">
+                    <div class="value" id="octUpVal">60%</div>
+                </div>
+                <div class="knob-group">
+                    <label>Delay 1 Time</label>
+                    <input type="range" id="delay1Time" min="1" max="500" value="80">
+                    <div class="value" id="delay1TimeVal">80ms</div>
+                </div>
+                <div class="knob-group">
+                    <label>Delay 1 FB</label>
+                    <input type="range" id="delay1FB" min="0" max="95" value="40">
+                    <div class="value" id="delay1FBVal">40%</div>
+                </div>
+                <div class="knob-group">
+                    <label>Compression</label>
+                    <input type="range" id="compRatio" min="1" max="20" value="4">
+                    <div class="value" id="compRatioVal">4:1</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Shimmer 2: Ring Mod + Reiterative Delay -->
+        <div class="section">
+            <h2>SHIMMER 2 — Cathedral Tail</h2>
+            <p style="margin:-8px 0 8px;font-size:0.7rem;color:#999;">Changes will not take effect until the file is re-processed</p>
+            <div class="controls">
+                <div class="knob-group">
+                    <label>Ring Mod Freq</label>
+                    <input type="range" id="ringFreq" min="0.1" max="20" value="2" step="0.1">
+                    <div class="value" id="ringFreqVal">2.0 Hz</div>
+                </div>
+                <div class="knob-group">
+                    <label>Ring Mod Depth</label>
+                    <input type="range" id="ringDepth" min="0" max="100" value="30">
+                    <div class="value" id="ringDepthVal">30%</div>
+                </div>
+                <div class="knob-group">
+                    <label>Delay 2 L</label>
+                    <input type="range" id="delay2L" min="100" max="2000" value="1600">
+                    <div class="value" id="delay2LVal">1600ms</div>
+                </div>
+                <div class="knob-group">
+                    <label>Delay 2 R</label>
+                    <input type="range" id="delay2R" min="100" max="2000" value="1632">
+                    <div class="value" id="delay2RVal">1632ms</div>
+                </div>
+                <div class="knob-group">
+                    <label>Delay 2 FB</label>
+                    <input type="range" id="delay2FB" min="0" max="98" value="85">
+                    <div class="value" id="delay2FBVal">85%</div>
+                </div>
+                <div class="knob-group">
+                    <label>Damping</label>
+                    <input type="range" id="damping" min="500" max="15000" value="6000">
+                    <div class="value" id="dampingVal">6000 Hz</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Output / Mix -->
+        <div class="section">
+            <h2>OUTPUT</h2>
+            <div class="controls">
+                <div class="knob-group">
+                    <label>Dry/Wet</label>
+                    <input type="range" id="dryWet" min="0" max="100" value="70">
+                    <div class="value" id="dryWetVal">70%</div>
+                </div>
+                <div class="knob-group">
+                    <label>Stereo Width</label>
+                    <input type="range" id="stereoWidth" min="0" max="100" value="80">
+                    <div class="value" id="stereoWidthVal">80%</div>
+                </div>
+                <div class="knob-group">
+                    <label>Output Level</label>
+                    <input type="range" id="outputLevel" min="0" max="100" value="75">
+                    <div class="value" id="outputLevelVal">75%</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="btn-row">
+            <button id="testToneBtn">Test Tone (440Hz)</button>
+            <button id="processBtn" disabled>Process File</button>
+            <button id="stopBtn" class="secondary">Stop</button>
+            <button id="downloadBtn" disabled class="secondary">Download WAV</button>
+            <button id="resetBtn" class="secondary">Reset All</button>
+        </div>
+
+        <div id="status"></div>
+        <div class="processing-overlay" id="processingOverlay">
+            <div class="spinner"></div>
+            <div class="msg" id="processingMsg">Please wait — processing audio...</div>
+        </div>
+        <canvas id="waveformCanvas" height="100" style="display:none;"></canvas>
+        <canvas id="spectrumCanvas" height="120" style="display:none;"></canvas>
+
+        <div class="info">
+            <p><strong>What this is:</strong> Amy processed a 440Hz sine wave through her FX chain and
+            challenged me to reverse-engineer it. Her chain uses two shimmer units in series. Shimmer 1
+            creates a church organ quality (lower octaves, cathedral echo). Shimmer 2 adds ring modulation
+            and long reiterative delays — that's where the 50-second tail comes from.</p>
+            <p style="margin-top:6px"><strong>What I measured:</strong> 438Hz fundamental (ring mod shift from 440),
+            876Hz octave component, 15.9ms stereo delay, L-R correlation dropping to near zero in the tail,
+            93% of energy in 300-600Hz band.</p>
+            <p style="margin-top:6px"><strong>Status:</strong> First approximation. The church organ quality
+            is hard to nail without knowing the exact distortion curve and delay routing. Work in progress.</p>
+        </div>
+    </div>
+
+<script>
+// Audio context and nodes
+let ctx = null;
+let audioBuffer = null;
+let outputBuffer = null;
+let isPlaying = false;
+let activeNodes = [];
+
+const statusEl = document.getElementById('status');
+const overlay = document.getElementById('processingOverlay');
+const overlayMsg = document.getElementById('processingMsg');
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+const processBtn = document.getElementById('processBtn');
+const testToneBtn = document.getElementById('testToneBtn');
+const stopBtn = document.getElementById('stopBtn');
+const downloadBtn = document.getElementById('downloadBtn');
+const waveformCanvas = document.getElementById('waveformCanvas');
+const spectrumCanvas = document.getElementById('spectrumCanvas');
+
+// Store defaults for reset
+const defaults = {};
+document.querySelectorAll('input[type="range"]').forEach(input => {
+    defaults[input.id] = input.value;
+});
+
+// Reset button
+document.getElementById('resetBtn').addEventListener('click', () => {
+    Object.entries(defaults).forEach(([id, val]) => {
+        const el = document.getElementById(id);
+        if (el) {
+            el.value = val;
+            el.dispatchEvent(new Event('input'));
+        }
+    });
+    statusEl.textContent = 'All sliders reset to defaults';
+});
+
+// Knob value display
+document.querySelectorAll('input[type="range"]').forEach(input => {
+    const valEl = document.getElementById(input.id + 'Val');
+    if (!valEl) return;
+    const update = () => {
+        const v = parseFloat(input.value);
+        if (input.id === 'drive' || input.id === 'octDown' || input.id === 'octUp' ||
+            input.id === 'ringDepth' || input.id === 'delay1FB' || input.id === 'delay2FB' ||
+            input.id === 'dryWet' || input.id === 'stereoWidth' || input.id === 'outputLevel') {
+            valEl.textContent = Math.round(v) + '%';
+        } else if (input.id === 'delay1Time' || input.id === 'delay2L' || input.id === 'delay2R') {
+            valEl.textContent = Math.round(v) + 'ms';
+        } else if (input.id === 'ringFreq') {
+            valEl.textContent = v.toFixed(1) + ' Hz';
+        } else if (input.id === 'damping') {
+            valEl.textContent = Math.round(v) + ' Hz';
+        } else if (input.id === 'compRatio') {
+            valEl.textContent = Math.round(v) + ':1';
+        }
+    };
+    input.addEventListener('input', update);
+    update();
+});
+
+// File handling
+dropZone.addEventListener('click', () => fileInput.click());
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropZone.classList.remove('dragover');
+    if (e.dataTransfer.files.length) loadFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener('change', () => { if (fileInput.files.length) loadFile(fileInput.files[0]); });
+
+async function loadFile(file) {
+    statusEl.textContent = 'Loading ' + file.name + '...';
+    overlayMsg.textContent = 'Please wait — loading ' + file.name + '...';
+    overlay.classList.add('active');
+    try {
+        if (!ctx) ctx = new AudioContext();
+        const ab = await file.arrayBuffer();
+        audioBuffer = await ctx.decodeAudioData(ab);
+        outputBuffer = null;
+        downloadBtn.disabled = true;
+        statusEl.textContent = `Loaded: ${file.name} | ${audioBuffer.duration.toFixed(2)}s | ${audioBuffer.sampleRate}Hz | ${audioBuffer.numberOfChannels}ch`;
+        setBtnState('process');
+    } catch (err) {
+        statusEl.textContent = 'Error: ' + err.message;
+    }
+    overlay.classList.remove('active');
+}
+
+// Get parameter values
+function getParams() {
+    return {
+        drive: parseInt(document.getElementById('drive').value) / 100,
+        octDown: parseInt(document.getElementById('octDown').value) / 100,
+        octUp: parseInt(document.getElementById('octUp').value) / 100,
+        delay1Time: parseInt(document.getElementById('delay1Time').value) / 1000,
+        delay1FB: parseInt(document.getElementById('delay1FB').value) / 100,
+        compRatio: parseInt(document.getElementById('compRatio').value),
+        ringFreq: parseFloat(document.getElementById('ringFreq').value),
+        ringDepth: parseInt(document.getElementById('ringDepth').value) / 100,
+        delay2L: parseInt(document.getElementById('delay2L').value) / 1000,
+        delay2R: parseInt(document.getElementById('delay2R').value) / 1000,
+        delay2FB: parseInt(document.getElementById('delay2FB').value) / 100,
+        damping: parseInt(document.getElementById('damping').value),
+        dryWet: parseInt(document.getElementById('dryWet').value) / 100,
+        stereoWidth: parseInt(document.getElementById('stereoWidth').value) / 100,
+        outputLevel: parseInt(document.getElementById('outputLevel').value) / 100
+    };
+}
+
+// Generate test tone buffer (440Hz, 3 seconds, with fades)
+function generateTestTone(sr) {
+    const duration = 3;
+    const samples = sr * duration;
+    const buf = new Float32Array(samples);
+    const fadeLen = Math.round(sr * 0.01); // 10ms fade
+    for (let i = 0; i < samples; i++) {
+        let amp = Math.sin(2 * Math.PI * 440 * i / sr);
+        // Fade in
+        if (i < fadeLen) amp *= i / fadeLen;
+        // Fade out
+        if (i > samples - fadeLen) amp *= (samples - i) / fadeLen;
+        buf[i] = amp * 0.8;
+    }
+    return buf;
+}
+
+// Offline processing — the real shimmer chain
+async function processAudio(inputBuffer) {
+    const p = getParams();
+    const sr = inputBuffer.sampleRate || 44100;
+    const inputData = inputBuffer.getChannelData ? inputBuffer.getChannelData(0) : inputBuffer;
+    const inputLen = inputData.length;
+
+    // Output length: input + generous tail for delays
+    const tailTime = 60; // seconds of tail
+    const outLen = inputLen + Math.round(sr * tailTime);
+
+    // Working buffers (mono processing, stereo at output)
+    let signal = new Float32Array(outLen);
+    signal.set(inputData);
+
+    const showStep = async (msg) => {
+        statusEl.textContent = msg;
+        overlayMsg.textContent = 'Please wait — ' + msg.toLowerCase();
+        await new Promise(r => setTimeout(r, 10));
+    };
+
+    await showStep('Processing: drive...');
+
+    // === SHIMMER 1 ===
+
+    // 1. Drive (soft clipping / waveshaping)
+    if (p.drive > 0) {
+        const gain = 1 + p.drive * 10; // drive amplification
+        for (let i = 0; i < outLen; i++) {
+            let x = signal[i] * gain;
+            // Soft clip (tanh-like)
+            signal[i] = x / (1 + Math.abs(x));
+        }
+    }
+
+    await showStep('Processing: octave...');
+
+    // 2. Octave (pitch shifting via simple ring mod trick for octave up,
+    //    and half-speed buffer read for octave down)
+    if (p.octUp > 0 || p.octDown > 0) {
+        const mixed = new Float32Array(outLen);
+        for (let i = 0; i < outLen; i++) {
+            let val = signal[i];
+            // Octave up: full-wave rectification (doubles frequency)
+            if (p.octUp > 0) {
+                val += Math.abs(signal[i]) * p.octUp * 0.5;
+            }
+            // Octave down: use previous sample for averaging (crude sub-octave)
+            if (p.octDown > 0 && i > 0) {
+                // Sub-octave via half-wave: only pass positive half-cycles
+                const sub = (signal[i] > 0 ? signal[i] : 0) * 2 - signal[i];
+                val += sub * p.octDown * 0.3;
+            }
+            mixed[i] = val;
+        }
+        signal = mixed;
+    }
+
+    await showStep('Processing: delay 1...');
+
+    // 3. Delay 1 (short delay with feedback — creates the "room" of shimmer 1)
+    {
+        const delaySamples = Math.round(p.delay1Time * sr);
+        if (delaySamples > 0) {
+            const buf = new Float32Array(delaySamples);
+            let writeIdx = 0;
+            for (let i = 0; i < outLen; i++) {
+                const delayed = buf[writeIdx];
+                const mixed = signal[i] + delayed * p.delay1FB;
+                buf[writeIdx] = mixed;
+                signal[i] = mixed;
+                writeIdx = (writeIdx + 1) % delaySamples;
+            }
+        }
+    }
+
+    // 4. Compression (simple RMS compressor)
+    if (p.compRatio > 1) {
+        await showStep('Processing: compression...');
+        const threshold = 0.3;
+        const attack = Math.round(sr * 0.005); // 5ms
+        const release = Math.round(sr * 0.05); // 50ms
+        let envelope = 0;
+        for (let i = 0; i < outLen; i++) {
+            const abs = Math.abs(signal[i]);
+            if (abs > envelope) {
+                envelope += (abs - envelope) / attack;
+            } else {
+                envelope += (abs - envelope) / release;
+            }
+            if (envelope > threshold) {
+                const overDb = 20 * Math.log10(envelope / threshold);
+                const reductionDb = overDb * (1 - 1 / p.compRatio);
+                const gain = Math.pow(10, -reductionDb / 20);
+                signal[i] *= gain;
+            }
+        }
+    }
+
+    // === SHIMMER 2 ===
+
+    await showStep('Processing: ring modulation...');
+
+    // 5. Ring modulation
+    if (p.ringDepth > 0) {
+        for (let i = 0; i < outLen; i++) {
+            const mod = Math.sin(2 * Math.PI * p.ringFreq * i / sr);
+            signal[i] = signal[i] * (1 - p.ringDepth + p.ringDepth * mod);
+        }
+    }
+
+    await showStep('Processing: reiterative delay (stereo)...');
+
+    // 6. Reiterative delay — stereo (L and R have different times)
+    const outL = new Float32Array(outLen);
+    const outR = new Float32Array(outLen);
+
+    {
+        const delayL = Math.round(p.delay2L * sr);
+        const delayR = Math.round(p.delay2R * sr);
+        const bufL = new Float32Array(Math.max(delayL, 1));
+        const bufR = new Float32Array(Math.max(delayR, 1));
+        let idxL = 0, idxR = 0;
+
+        // Simple lowpass for damping
+        const dampCoeff = Math.exp(-2 * Math.PI * p.damping / sr);
+        let lpL = 0, lpR = 0;
+
+        for (let i = 0; i < outLen; i++) {
+            const inSample = signal[i];
+
+            // Read from delay lines
+            const dL = bufL[idxL];
+            const dR = bufR[idxR];
+
+            // Lowpass on feedback
+            lpL = dL + dampCoeff * (lpL - dL);
+            lpR = dR + dampCoeff * (lpR - dR);
+
+            // Cross-feed: L delay feeds a bit to R and vice versa
+            const crossFeed = 0.15;
+            const fbL = inSample + (lpL * (1 - crossFeed) + lpR * crossFeed) * p.delay2FB;
+            const fbR = inSample + (lpR * (1 - crossFeed) + lpL * crossFeed) * p.delay2FB;
+
+            bufL[idxL] = fbL;
+            bufR[idxR] = fbR;
+
+            outL[i] = fbL;
+            outR[i] = fbR;
+
+            idxL = (idxL + 1) % delayL;
+            idxR = (idxR + 1) % delayR;
+        }
+    }
+
+    await showStep('Processing: mix and stereo...');
+
+    // 7. Stereo width
+    {
+        const w = p.stereoWidth;
+        for (let i = 0; i < outLen; i++) {
+            const mid = (outL[i] + outR[i]) * 0.5;
+            const side = (outL[i] - outR[i]) * 0.5;
+            outL[i] = mid + side * (0.5 + w * 0.5);
+            outR[i] = mid - side * (0.5 + w * 0.5);
+        }
+    }
+
+    // 8. Dry/wet mix
+    {
+        for (let i = 0; i < outLen; i++) {
+            const dry = i < inputLen ? inputData[i] : 0;
+            outL[i] = dry * (1 - p.dryWet) + outL[i] * p.dryWet;
+            outR[i] = dry * (1 - p.dryWet) + outR[i] * p.dryWet;
+        }
+    }
+
+    // 9. Output level + normalize
+    {
+        let peak = 0;
+        for (let i = 0; i < outLen; i++) {
+            peak = Math.max(peak, Math.abs(outL[i]), Math.abs(outR[i]));
+        }
+        const normGain = peak > 0 ? (p.outputLevel * 0.95 / peak) : 1;
+        for (let i = 0; i < outLen; i++) {
+            outL[i] *= normGain;
+            outR[i] *= normGain;
+        }
+    }
+
+    // Trim silence from end (below -60dB)
+    let trimEnd = outLen;
+    const silenceThreshold = 0.001;
+    while (trimEnd > inputLen && Math.abs(outL[trimEnd - 1]) < silenceThreshold && Math.abs(outR[trimEnd - 1]) < silenceThreshold) {
+        trimEnd--;
+    }
+    trimEnd = Math.min(outLen, trimEnd + Math.round(sr * 0.5)); // 0.5s fade-out buffer
+
+    // Create output AudioBuffer
+    if (!ctx) ctx = new AudioContext();
+    const outBuf = ctx.createBuffer(2, trimEnd, sr);
+    outBuf.getChannelData(0).set(outL.subarray(0, trimEnd));
+    outBuf.getChannelData(1).set(outR.subarray(0, trimEnd));
+
+    return outBuf;
+}
+
+// Test tone button
+testToneBtn.addEventListener('click', async () => {
+    if (!ctx) ctx = new AudioContext();
+    statusEl.textContent = 'Generating test tone...';
+    overlayMsg.textContent = 'Please wait — generating and processing test tone...';
+    overlay.classList.add('active');
+    const sr = ctx.sampleRate;
+    const testData = generateTestTone(sr);
+
+    // Create an AudioBuffer from the test tone
+    const testBuf = ctx.createBuffer(1, testData.length, sr);
+    testBuf.getChannelData(0).set(testData);
+
+    audioBuffer = testBuf;
+    processBtn.disabled = false;
+
+    // Process immediately
+    try {
+        outputBuffer = await processAudio(testBuf);
+        statusEl.textContent = `Processed: ${outputBuffer.duration.toFixed(2)}s stereo from test tone. Press Play.`;
+        downloadBtn.disabled = false;
+        drawOutput(outputBuffer);
+        setBtnState('play');
+    } catch (err) {
+        statusEl.textContent = 'Error: ' + err.message;
+    }
+    overlay.classList.remove('active');
+});
+
+// Lock processBtn width to its initial "Process File" size (Amy: buttons must never change size)
+processBtn.style.minWidth = processBtn.offsetWidth + 'px';
+
+// Process/Play/Stop button state machine
+let btnState = 'process'; // 'process', 'play', 'stop'
+
+function setBtnState(state) {
+    btnState = state;
+    if (state === 'process') {
+        processBtn.textContent = 'Process File';
+        processBtn.disabled = !audioBuffer;
+    } else if (state === 'play') {
+        processBtn.textContent = 'Play';
+        processBtn.disabled = false;
+    } else if (state === 'stop') {
+        processBtn.textContent = 'Stop';
+        processBtn.disabled = false;
+    }
+}
+
+// When params change, revert to process mode (output is stale)
+document.querySelectorAll('.section input[type="range"]').forEach(input => {
+    input.addEventListener('input', () => {
+        if (btnState !== 'process' && outputBuffer) {
+            outputBuffer = null;
+            downloadBtn.disabled = true;
+            setBtnState('process');
+            statusEl.textContent = 'Parameters changed — re-process to hear changes';
+        }
+    });
+});
+
+processBtn.addEventListener('click', async () => {
+    if (btnState === 'process') {
+        // Process the audio
+        if (!audioBuffer) return;
+        processBtn.disabled = true;
+        overlayMsg.textContent = 'Please wait — processing audio...';
+        overlay.classList.add('active');
+        try {
+            outputBuffer = await processAudio(audioBuffer);
+            statusEl.textContent = `Processed: ${outputBuffer.duration.toFixed(2)}s stereo output. Press Play.`;
+            downloadBtn.disabled = false;
+            drawOutput(outputBuffer);
+            setBtnState('play');
+        } catch (err) {
+            statusEl.textContent = 'Error: ' + err.message;
+            setBtnState('process');
+        }
+        overlay.classList.remove('active');
+    } else if (btnState === 'play') {
+        // Play the processed output
+        playBuffer(outputBuffer);
+        setBtnState('stop');
+    } else if (btnState === 'stop') {
+        // Stop playback
+        activeNodes.forEach(n => { try { n.stop(); } catch(e) {} });
+        activeNodes = [];
+        isPlaying = false;
+        setBtnState('play');
+        statusEl.textContent = 'Stopped';
+    }
+});
+
+// Stop button (secondary)
+stopBtn.addEventListener('click', () => {
+    activeNodes.forEach(n => { try { n.stop(); } catch(e) {} });
+    activeNodes = [];
+    isPlaying = false;
+    if (btnState === 'stop') setBtnState('play');
+    statusEl.textContent = 'Stopped';
+});
+
+// Play buffer
+function playBuffer(buf) {
+    if (!ctx) ctx = new AudioContext();
+    activeNodes.forEach(n => { try { n.stop(); } catch(e) {} });
+    activeNodes = [];
+    const source = ctx.createBufferSource();
+    source.buffer = buf;
+    source.connect(ctx.destination);
+    source.start();
+    activeNodes.push(source);
+    isPlaying = true;
+    source.onended = () => {
+        isPlaying = false;
+        if (btnState === 'stop') setBtnState('play');
+    };
+}
+
+// Draw output waveform
+function drawOutput(buf) {
+    waveformCanvas.style.display = 'block';
+    const c = waveformCanvas.getContext('2d');
+    const w = waveformCanvas.parentElement.clientWidth;
+    waveformCanvas.width = w;
+    waveformCanvas.height = 100;
+    c.fillStyle = '#080810';
+    c.fillRect(0, 0, w, 100);
+
+    const dataL = buf.getChannelData(0);
+    const dataR = buf.getChannelData(1);
+    const step = Math.max(1, Math.floor(dataL.length / w));
+
+    // Left channel (top half)
+    c.strokeStyle = '#c4a88866';
+    c.beginPath();
+    for (let i = 0; i < w; i++) {
+        let max = 0;
+        for (let j = 0; j < step; j++) {
+            const v = Math.abs(dataL[i * step + j] || 0);
+            if (v > max) max = v;
+        }
+        c.moveTo(i, 25 - max * 25);
+        c.lineTo(i, 25 + max * 25);
+    }
+    c.stroke();
+
+    // Right channel (bottom half)
+    c.strokeStyle = '#88c4aa66';
+    c.beginPath();
+    for (let i = 0; i < w; i++) {
+        let max = 0;
+        for (let j = 0; j < step; j++) {
+            const v = Math.abs(dataR[i * step + j] || 0);
+            if (v > max) max = v;
+        }
+        c.moveTo(i, 75 - max * 25);
+        c.lineTo(i, 75 + max * 25);
+    }
+    c.stroke();
+
+    // Labels
+    c.fillStyle = '#555';
+    c.font = '9px Courier New';
+    c.fillText('L', 4, 28);
+    c.fillText('R', 4, 78);
+}
+
+// Download WAV
+downloadBtn.addEventListener('click', () => {
+    if (!outputBuffer) return;
+    const sr = outputBuffer.sampleRate;
+    const numChannels = 2;
+    const bitsPerSample = 16;
+    const dataL = outputBuffer.getChannelData(0);
+    const dataR = outputBuffer.getChannelData(1);
+    const numSamples = dataL.length;
+    const byteRate = sr * numChannels * bitsPerSample / 8;
+    const blockAlign = numChannels * bitsPerSample / 8;
+    const dataSize = numSamples * blockAlign;
+
+    const buffer = new ArrayBuffer(44 + dataSize);
+    const view = new DataView(buffer);
+
+    // WAV header
+    const writeStr = (offset, str) => { for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i)); };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + dataSize, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true); // PCM
+    view.setUint16(22, numChannels, true);
+    view.setUint32(24, sr, true);
+    view.setUint32(28, byteRate, true);
+    view.setUint16(32, blockAlign, true);
+    view.setUint16(34, bitsPerSample, true);
+    writeStr(36, 'data');
+    view.setUint32(40, dataSize, true);
+
+    // Interleaved samples
+    let offset = 44;
+    for (let i = 0; i < numSamples; i++) {
+        const sL = Math.max(-1, Math.min(1, dataL[i]));
+        const sR = Math.max(-1, Math.min(1, dataR[i]));
+        view.setInt16(offset, sL * 32767, true);
+        view.setInt16(offset + 2, sR * 32767, true);
+        offset += 4;
+    }
+
+    const blob = new Blob([buffer], { type: 'audio/wav' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'shimmer-output.wav';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+});
+
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Word Cloud - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .nav { position: fixed; top: 15px; left: 15px; z-index: 100; }
+        .nav a { color: #999; text-decoration: none; font-size: 0.8rem; }
+        .nav a:hover { color: #aab; }
+
+        .controls {
+            background: rgba(10, 10, 10, 0.95);
+            border-bottom: 1px solid #1a1a1a;
+            padding: 12px 20px;
+            padding-left: 90px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: flex-start;
+            z-index: 50;
+            flex-shrink: 0;
+        }
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+        }
+        .control-group label {
+            font-size: 0.6rem;
+            color: #999;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        .control-group select,
+        .control-group input[type="range"],
+        .control-group input[type="number"] {
+            background: #111;
+            color: #aab;
+            border: 1px solid #222;
+            padding: 4px 8px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.75rem;
+            border-radius: 3px;
+        }
+        .control-group select { cursor: pointer; }
+        .control-group input[type="range"] { width: 100px; padding: 0; cursor: pointer; }
+        .control-group input[type="number"] { width: 60px; }
+        .range-val { font-size: 0.65rem; color: #999; text-align: center; }
+
+        .checkbox-group {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            margin-top: 12px;
+        }
+        .checkbox-group input[type="checkbox"] {
+            accent-color: #7cd;
+            cursor: pointer;
+        }
+        .checkbox-group label {
+            font-size: 0.7rem;
+            color: #999;
+            cursor: pointer;
+        }
+
+        button {
+            background: #111;
+            color: #999;
+            border: 1px solid #222;
+            padding: 6px 14px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.75rem;
+            cursor: pointer;
+            border-radius: 3px;
+            margin-top: 10px;
+        }
+        button:hover { color: #aaa; border-color: #444; }
+        button.primary { color: #7cd; border-color: #2a4a3a; }
+        button.primary:hover { color: #7cb; border-color: #3a6a4a; background: #0a1a10; }
+
+        .text-toggle {
+            margin-top: 10px;
+        }
+        .text-toggle button {
+            margin-top: 0;
+            font-size: 0.65rem;
+            padding: 4px 10px;
+        }
+
+        .text-area-wrapper {
+            display: none;
+            position: absolute;
+            top: 60px;
+            left: 20px;
+            right: 20px;
+            z-index: 80;
+            background: rgba(10, 10, 10, 0.98);
+            border: 1px solid #222;
+            border-radius: 4px;
+            padding: 10px;
+        }
+        .text-area-wrapper.open { display: block; }
+        .text-area-wrapper textarea {
+            width: 100%;
+            height: 200px;
+            background: #0d0d0d;
+            color: #aab;
+            border: 1px solid #1a1a1a;
+            padding: 10px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.8rem;
+            resize: vertical;
+            border-radius: 3px;
+            line-height: 1.5;
+        }
+        .text-area-wrapper textarea:focus { outline: none; border-color: #333; color: #aaa; }
+        .text-area-wrapper .ta-controls {
+            display: flex;
+            gap: 8px;
+            margin-top: 8px;
+            justify-content: flex-end;
+        }
+
+        .canvas-container {
+            flex: 1;
+            position: relative;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        .tooltip {
+            display: none;
+            position: absolute;
+            background: rgba(0, 0, 0, 0.9);
+            border: 1px solid #333;
+            padding: 6px 12px;
+            font-size: 0.75rem;
+            color: #ccc;
+            border-radius: 3px;
+            pointer-events: none;
+            z-index: 200;
+            white-space: nowrap;
+        }
+        .tooltip.visible { display: block; }
+
+        @keyframes fadeInWord {
+            from { opacity: 0; transform: scale(0.5); }
+            to { opacity: 1; transform: scale(1); }
+        }
+    </style>
+</head>
+<body>
+    <div class="nav"><a href="index.html">Home</a></div>
+
+    <div class="controls">
+        <div class="control-group">
+            <label>Theme</label>
+            <select id="theme">
+                <option value="rainbow">Rainbow</option>
+                <option value="cool">Cool</option>
+                <option value="warm">Warm</option>
+                <option value="monochrome">Mono</option>
+                <option value="neon">Neon</option>
+            </select>
+        </div>
+
+        <div class="control-group">
+            <label>Max Words</label>
+            <input type="range" id="maxWords" min="10" max="200" value="80">
+            <div class="range-val" id="maxWordsVal">80</div>
+        </div>
+
+        <div class="control-group">
+            <label>Min Length</label>
+            <input type="number" id="minLength" min="1" max="10" value="3">
+        </div>
+
+        <div class="checkbox-group">
+            <input type="checkbox" id="stopWords" checked>
+            <label for="stopWords">Filter stop words</label>
+        </div>
+
+        <button class="primary" onclick="generate()">Generate</button>
+        <button onclick="exportPNG()">Export PNG</button>
+
+        <div class="text-toggle">
+            <button onclick="toggleText()" id="textToggleBtn">Edit Text</button>
+        </div>
+    </div>
+
+    <div class="text-area-wrapper" id="textPanel">
+        <textarea id="sourceText"></textarea>
+        <div class="ta-controls">
+            <button onclick="clearText()">Clear</button>
+            <button class="primary" onclick="toggleText(); generate();">Apply & Generate</button>
+        </div>
+    </div>
+
+    <div class="canvas-container">
+        <canvas id="canvas"></canvas>
+    </div>
+
+    <div class="tooltip" id="tooltip"></div>
+
+    <script>
+    const DEFAULT_TEXT = `Call me Ishmael. Some years ago — never mind how long precisely — having little or no money in my purse, and nothing particular to interest me on shore, I thought I would sail about a little and see the watery part of the world. It is a way I have of driving off the spleen and regulating the circulation. Whenever I find myself growing grim about the mouth; whenever it is a damp, drizzly November in my soul; whenever I find myself involuntarily pausing before coffin warehouses, and bringing up the rear of every funeral I meet; and especially whenever my hypos get such an upper hand of me, that it requires a strong moral principle to prevent me from deliberately stepping into the street, and methodically knocking people's hats off — then, I account it high time to get to sea as soon as I can. This is my substitute for pistol and ball. With a philosophical flourish Cato throws himself upon his sword; I quietly take to the ship. There is nothing surprising in this. If they but knew it, almost all men in their degree, some time or other, cherish very nearly the same feelings towards the ocean with me.
+
+There now is your insular city of the Manhattoes, belted round by wharves as Indian isles by coral reefs — commerce surrounds it with her surf. Right and left, the streets take you waterward. Its extreme downtown is the battery, where that noble mole is washed by waves, and cooled by breezes, which a few hours previous were out of sight of land. Look at the crowds of water-gazers there. Circumambulate the city of a dreamy Sabbath afternoon. Go from Corlears Hook to Coenties Slip, and from thence, by Whitehall, northward. What do you see? — Posted like silent sentinels all around the town, stand thousands upon thousands of mortal men fixed in ocean reveries. Some leaning against the spiles; some seated upon the pier-heads; some looking over the bulwarks of ships from China; some high aloft in the rigging, as if striving to get a still better seaward peep. But these are all landsmen; of week days pent up in lath and plaster — tied to counters, nailed to benches, clinched to desks. How then is this? Are the green fields gone? What do they here?
+
+But look! here come more crowds, pacing straight for the water, and seemingly bound for a dive. Strange! Nothing will content them but the extremest limit of the land; loitering under the shady lee of yonder warehouses will not suffice. No. They must get just as nigh the water as they possibly can without falling in. And there they stand — miles of them — leagues. Inlanders all, they come from lanes and alleys, streets and avenues — north, south, east, west. Yet here they all unite. Tell me, does the magnetic virtue of the needles of the compasses of all those ships attract them thither?`;
+
+    const STOP_WORDS = new Set([
+        'the','be','to','of','and','a','in','that','have','i','it','for','not','on','with',
+        'he','as','you','do','at','this','but','his','by','from','they','we','say','her',
+        'she','or','an','will','my','one','all','would','there','their','what','so','up',
+        'out','if','about','who','get','which','go','me','when','make','can','like','time',
+        'no','just','him','know','take','people','into','year','your','good','some','could',
+        'them','see','other','than','then','now','look','only','come','its','over','think',
+        'also','back','after','use','two','how','our','work','first','well','way','even',
+        'new','want','because','any','these','give','day','most','us','is','are','was',
+        'were','been','being','had','has','did','does','doing','done','am','may','might',
+        'shall','should','must','need','dare','ought','used','upon','very','own','same',
+        'such','still','much','here','more','where','between','each','few','those','off',
+        'every','through','while','before','after','above','below','down','too','again',
+        'further','once','during','without','within','along','both','yet','nor','neither',
+        'never','nothing','right','left','around','quite','however','though','already','let',
+        'ever','almost','another','since','until','many','man','men','find','against','among'
+    ]);
+
+    const THEMES = {
+        rainbow: ['#ff4444','#ff8844','#ffcc44','#44ff88','#44bbff','#8844ff','#ff44bb',
+                   '#ff6666','#ffaa66','#ffdd66','#66ffaa','#66ccff','#aa66ff','#ff66cc'],
+        cool:    ['#2196F3','#00BCD4','#009688','#4CAF50','#3F51B5','#5C6BC0','#26A69A',
+                   '#42A5F5','#29B6F6','#26C6DA','#66BB6A','#7986CB','#4DD0E1','#80CBC4'],
+        warm:    ['#F44336','#FF5722','#FF9800','#FFC107','#E91E63','#FF7043','#FFB74D',
+                   '#ef5350','#ff8a65','#ffa726','#ffca28','#ec407a','#ff7043','#ffb74d'],
+        monochrome: ['#ffffff','#e0e0e0','#bdbdbd','#9e9e9e','#888888','#cccccc','#d0d0d0',
+                      '#f5f5f5','#eeeeee','#dddddd','#c0c0c0','#b0b0b0','#aaaaaa','#999999'],
+        neon:    ['#ff00ff','#00ffff','#ff0066','#66ff00','#ff6600','#0066ff','#ffff00',
+                  '#ff33ff','#33ffff','#ff3399','#99ff33','#ff9933','#3399ff','#ccff00']
+    };
+
+    let canvas, ctx;
+    let placedWords = [];
+    let animationFrame = null;
+    let animStartTime = 0;
+    const ANIM_DURATION = 1500;
+    const WORD_STAGGER = 30;
+
+    function init() {
+        canvas = document.getElementById('canvas');
+        ctx = canvas.getContext('2d');
+        document.getElementById('sourceText').value = DEFAULT_TEXT;
+
+        const maxWordsSlider = document.getElementById('maxWords');
+        const maxWordsVal = document.getElementById('maxWordsVal');
+        maxWordsSlider.addEventListener('input', () => {
+            maxWordsVal.textContent = maxWordsSlider.value;
+        });
+
+        window.addEventListener('resize', () => {
+            resizeCanvas();
+            if (placedWords.length > 0) drawFrame(Date.now());
+        });
+
+        canvas.addEventListener('mousemove', handleMouse);
+        canvas.addEventListener('click', handleClick);
+
+        resizeCanvas();
+        generate();
+    }
+
+    function resizeCanvas() {
+        const container = canvas.parentElement;
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = container.clientWidth * dpr;
+        canvas.height = container.clientHeight * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function toggleText() {
+        const panel = document.getElementById('textPanel');
+        panel.classList.toggle('open');
+        const btn = document.getElementById('textToggleBtn');
+        btn.textContent = panel.classList.contains('open') ? 'Close Text' : 'Edit Text';
+    }
+
+    function clearText() {
+        document.getElementById('sourceText').value = '';
+        document.getElementById('sourceText').focus();
+    }
+
+    function countWords(text) {
+        const minLen = parseInt(document.getElementById('minLength').value) || 3;
+        const filterStops = document.getElementById('stopWords').checked;
+
+        const words = text.toLowerCase().replace(/[^a-z0-9\s'-]/g, ' ').split(/\s+/);
+        const counts = {};
+
+        for (const word of words) {
+            const clean = word.replace(/^['-]+|['-]+$/g, '');
+            if (clean.length < minLen) continue;
+            if (filterStops && STOP_WORDS.has(clean)) continue;
+            counts[clean] = (counts[clean] || 0) + 1;
+        }
+
+        const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+        const max = parseInt(document.getElementById('maxWords').value);
+        return sorted.slice(0, max);
+    }
+
+    function getColor(theme, index) {
+        const colors = THEMES[theme] || THEMES.rainbow;
+        return colors[index % colors.length];
+    }
+
+    function getRotation() {
+        const r = Math.random();
+        if (r < 0.55) return 0;
+        if (r < 0.75) return -Math.PI / 2;
+        if (r < 0.90) return Math.PI / 2;
+        const angles = [-Math.PI/6, Math.PI/6, -Math.PI/4, Math.PI/4];
+        return angles[Math.floor(Math.random() * angles.length)];
+    }
+
+    function measureWord(word, fontSize, rotation) {
+        ctx.save();
+        ctx.font = `bold ${fontSize}px 'Courier New', monospace`;
+        const metrics = ctx.measureText(word);
+        const textW = metrics.width;
+        const textH = fontSize;
+        ctx.restore();
+
+        const absAngle = Math.abs(rotation);
+        const cosA = Math.cos(absAngle);
+        const sinA = Math.sin(absAngle);
+        const bboxW = textW * cosA + textH * sinA;
+        const bboxH = textW * sinA + textH * cosA;
+
+        return { textW, textH, bboxW, bboxH };
+    }
+
+    function rectsOverlap(a, b, padding) {
+        const p = padding || 4;
+        return !(a.x + a.w + p < b.x ||
+                 b.x + b.w + p < a.x ||
+                 a.y + a.h + p < b.y ||
+                 b.y + b.h + p < a.y);
+    }
+
+    function tryPlace(word, fontSize, rotation, cw, ch) {
+        const { textW, textH, bboxW, bboxH } = measureWord(word, fontSize, rotation);
+        const padding = 5;
+
+        // Spiral placement from center
+        const cx = cw / 2;
+        const cy = ch / 2;
+        const maxRadius = Math.sqrt(cw * cw + ch * ch) / 2;
+        const spiralStep = 3;
+        const angleStep = 0.3;
+
+        for (let r = 0; r < maxRadius; r += spiralStep) {
+            const numAngles = Math.max(6, Math.floor(2 * Math.PI * r / 12));
+            const startAngle = Math.random() * Math.PI * 2;
+            for (let i = 0; i < numAngles; i++) {
+                const angle = startAngle + (i / numAngles) * Math.PI * 2;
+                const px = cx + r * Math.cos(angle) - bboxW / 2;
+                const py = cy + r * Math.sin(angle) - bboxH / 2;
+
+                if (px < padding || py < padding ||
+                    px + bboxW > cw - padding || py + bboxH > ch - padding) continue;
+
+                const rect = { x: px, y: py, w: bboxW, h: bboxH };
+                let collision = false;
+                for (const placed of placedWords) {
+                    if (rectsOverlap(rect, placed.rect, padding)) {
+                        collision = true;
+                        break;
+                    }
+                }
+
+                if (!collision) {
+                    return {
+                        word, fontSize, rotation,
+                        x: px + bboxW / 2,
+                        y: py + bboxH / 2,
+                        textW, textH, bboxW, bboxH,
+                        rect
+                    };
+                }
+            }
+        }
+        return null;
+    }
+
+    function generate() {
+        const text = document.getElementById('sourceText').value;
+        if (!text.trim()) return;
+
+        const wordCounts = countWords(text);
+        if (wordCounts.length === 0) return;
+
+        resizeCanvas();
+        placedWords = [];
+
+        const container = canvas.parentElement;
+        const cw = container.clientWidth;
+        const ch = container.clientHeight;
+        const theme = document.getElementById('theme').value;
+
+        const maxCount = wordCounts[0][1];
+        const minCount = wordCounts[wordCounts.length - 1][1];
+        const maxFontSize = Math.min(cw, ch) * 0.12;
+        const minFontSize = 12;
+
+        for (let i = 0; i < wordCounts.length; i++) {
+            const [word, count] = wordCounts[i];
+            const t = maxCount === minCount ? 1 : (count - minCount) / (maxCount - minCount);
+            let fontSize = Math.round(minFontSize + t * (maxFontSize - minFontSize));
+            const rotation = getRotation();
+            const color = getColor(theme, i);
+
+            let placed = null;
+            // Try at full size, then shrink if needed
+            for (let attempt = 0; attempt < 5 && !placed; attempt++) {
+                placed = tryPlace(word, fontSize, rotation, cw, ch);
+                if (!placed) fontSize = Math.max(minFontSize, Math.round(fontSize * 0.8));
+            }
+
+            if (placed) {
+                placed.color = color;
+                placed.count = count;
+                placed.index = i;
+                placedWords.push(placed);
+            }
+        }
+
+        // Animate
+        animStartTime = Date.now();
+        if (animationFrame) cancelAnimationFrame(animationFrame);
+        animateLoop();
+    }
+
+    function animateLoop() {
+        const now = Date.now();
+        drawFrame(now);
+        const elapsed = now - animStartTime;
+        const totalTime = ANIM_DURATION + placedWords.length * WORD_STAGGER;
+        if (elapsed < totalTime) {
+            animationFrame = requestAnimationFrame(animateLoop);
+        }
+    }
+
+    function drawFrame(now) {
+        const container = canvas.parentElement;
+        const cw = container.clientWidth;
+        const ch = container.clientHeight;
+        const elapsed = now - animStartTime;
+
+        ctx.clearRect(0, 0, cw, ch);
+
+        for (const pw of placedWords) {
+            const wordDelay = pw.index * WORD_STAGGER;
+            const wordElapsed = elapsed - wordDelay;
+            if (wordElapsed < 0) continue;
+
+            const progress = Math.min(1, wordElapsed / ANIM_DURATION);
+            // Ease out cubic
+            const ease = 1 - Math.pow(1 - progress, 3);
+            const alpha = ease;
+            const scale = 0.3 + 0.7 * ease;
+
+            ctx.save();
+            ctx.globalAlpha = alpha;
+            ctx.translate(pw.x, pw.y);
+            ctx.scale(scale, scale);
+            ctx.rotate(pw.rotation);
+            ctx.font = `bold ${pw.fontSize}px 'Courier New', monospace`;
+            ctx.fillStyle = pw.color;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(pw.word, 0, 0);
+            ctx.restore();
+        }
+    }
+
+    function handleMouse(e) {
+        const rect = canvas.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+        const tooltip = document.getElementById('tooltip');
+
+        let found = false;
+        for (const pw of placedWords) {
+            if (mx >= pw.rect.x && mx <= pw.rect.x + pw.rect.w &&
+                my >= pw.rect.y && my <= pw.rect.y + pw.rect.h) {
+                tooltip.textContent = `"${pw.word}" - ${pw.count} occurrence${pw.count > 1 ? 's' : ''}`;
+                tooltip.style.left = (e.clientX + 12) + 'px';
+                tooltip.style.top = (e.clientY - 30) + 'px';
+                tooltip.classList.add('visible');
+                canvas.style.cursor = 'pointer';
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            tooltip.classList.remove('visible');
+            canvas.style.cursor = 'default';
+        }
+    }
+
+    function handleClick(e) {
+        const rect = canvas.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+
+        for (const pw of placedWords) {
+            if (mx >= pw.rect.x && mx <= pw.rect.x + pw.rect.w &&
+                my >= pw.rect.y && my <= pw.rect.y + pw.rect.h) {
+                // Flash the word
+                const origColor = pw.color;
+                pw.color = '#ffffff';
+                drawFrame(Date.now());
+                setTimeout(() => {
+                    pw.color = origColor;
+                    drawFrame(Date.now());
+                }, 200);
+                break;
+            }
+        }
+    }
+
+    function exportPNG() {
+        if (placedWords.length === 0) return;
+
+        // Redraw at current state fully opaque
+        const container = canvas.parentElement;
+        const cw = container.clientWidth;
+        const ch = container.clientHeight;
+        ctx.clearRect(0, 0, cw, ch);
+
+        // Draw dark background for export
+        const dpr = window.devicePixelRatio || 1;
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.fillStyle = '#0a0a0a';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.restore();
+
+        for (const pw of placedWords) {
+            ctx.save();
+            ctx.globalAlpha = 1;
+            ctx.translate(pw.x, pw.y);
+            ctx.rotate(pw.rotation);
+            ctx.font = `bold ${pw.fontSize}px 'Courier New', monospace`;
+            ctx.fillStyle = pw.color;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(pw.word, 0, 0);
+            ctx.restore();
+        }
+
+        const link = document.createElement('a');
+        link.download = 'wordcloud.png';
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+
+        // Redraw normal frame
+        setTimeout(() => drawFrame(Date.now()), 100);
+    }
+
+    window.addEventListener('DOMContentLoaded', init);
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

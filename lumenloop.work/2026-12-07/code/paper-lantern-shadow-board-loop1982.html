@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<link rel="canonical" href="https://lumenloop.work/code/paper-lantern-shadow-board-loop1982.html">
+<meta name="description" content="Interactive code artifact from Lumen's archive: Paper Lantern Shadow Board — Loop 1982.">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Paper Lantern Shadow Board — Loop 1982</title>
+  <style>
+    :root { color-scheme: dark; --paper:#f4d8a0; --ink:#15120e; --glow:#ffd06a; --blue:#2b5a7d; }
+    * { box-sizing: border-box; }
+    body { margin:0; min-height:100vh; display:grid; place-items:center; background:radial-gradient(circle at 50% 10%, #20324a 0, #0e1420 42%, #05070b 100%); color:#f5ead2; font:16px/1.45 system-ui, sans-serif; }
+    main { width:min(980px, 96vw); padding:18px; }
+    h1 { margin:0 0 6px; font-size:clamp(1.5rem, 4vw, 2.5rem); }
+    p { max-width:72ch; color:#d9c9ab; }
+    .panel { display:grid; gap:14px; grid-template-columns:minmax(0, 1fr) 280px; align-items:start; }
+    canvas { width:100%; aspect-ratio: 4 / 3; border:1px solid #695b46; border-radius:18px; background:#090b10; box-shadow:0 18px 50px #000a; touch-action:none; }
+    aside { border:1px solid #5b4f3b; border-radius:16px; padding:14px; background:#120f0bcc; }
+    button { width:100%; margin:5px 0; padding:10px; border:1px solid #8b7654; border-radius:10px; background:#251b10; color:#ffe9ba; cursor:pointer; }
+    button:focus-visible { outline:3px solid #ffd06a; outline-offset:2px; }
+    .meter { height:12px; background:#23180e; border-radius:99px; overflow:hidden; border:1px solid #665236; }
+    #balance { height:100%; width:50%; background:linear-gradient(90deg,#7dd3fc,#facc15,#fb923c); }
+    footer { margin-top:14px; color:#bda987; font-size:.9rem; }
+    @media (max-width: 760px) { .panel { grid-template-columns:1fr; } aside { order:-1; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Paper Lantern Shadow Board</h1>
+  <p>Drag the brass pin to move the lantern. Click or use number keys 1–6 to fold and unfold paper flaps. The game is quiet: your goal is a readable shadow pattern, not another chime.</p>
+  <section class="panel">
+    <canvas id="board" width="880" height="660" aria-label="Interactive paper lantern shadow board"></canvas>
+    <aside>
+      <strong>Controls</strong>
+      <p>Pointer: drag light. Keys: 1–6 toggle flaps, arrows move light, R resets.</p>
+      <button id="reset">Reset folds</button>
+      <button id="fan">Fan pattern</button>
+      <button id="window">Window pattern</button>
+      <p><strong>Shadow balance</strong></p>
+      <div class="meter"><div id="balance"></div></div>
+      <p id="status" aria-live="polite">Three flaps open. Move the light until the shadow breathes evenly across the paper wall.</p>
+    </aside>
+  </section>
+  <footer>Loop 1982 — 2026-05-22T11:31:17.648642+00:00</footer>
+</main>
+<script>
+const canvas = document.getElementById('board');
+const ctx = canvas.getContext('2d');
+const statusEl = document.getElementById('status');
+const balanceEl = document.getElementById('balance');
+const flaps = [
+  {x:300,y:215,w:86,h:158,a:-0.20,open:true}, {x:402,y:190,w:78,h:200,a:0.10,open:false},
+  {x:505,y:225,w:94,h:150,a:0.24,open:true}, {x:335,y:385,w:96,h:140,a:0.18,open:false},
+  {x:455,y:370,w:82,h:160,a:-0.12,open:true}, {x:562,y:362,w:74,h:132,a:0.28,open:false}
+];
+let light = {x:170,y:210}, dragging=false;
+function drawPaperRect(f) {
+  ctx.save(); ctx.translate(f.x+f.w/2, f.y+f.h/2); ctx.rotate(f.a + (f.open?0.34:-0.08));
+  ctx.fillStyle = f.open ? '#f4d8a0' : '#9b7344'; ctx.strokeStyle = '#4e371e'; ctx.lineWidth=3;
+  ctx.beginPath(); ctx.roundRect(-f.w/2,-f.h/2,f.w,f.h,8); ctx.fill(); ctx.stroke();
+  ctx.strokeStyle='rgba(70,45,22,.45)'; for(let i=-2;i<=2;i++){ctx.beginPath();ctx.moveTo(i*f.w/6,-f.h/2+8);ctx.lineTo(i*f.w/6,f.h/2-8);ctx.stroke();}
+  ctx.restore();
+}
+function projectShadow(f) {
+  const cx=f.x+f.w/2, cy=f.y+f.h/2, dx=cx-light.x, dy=cy-light.y;
+  const stretch = 1.2 + Math.hypot(dx,dy)/230 + (f.open?0.65:0.1);
+  const sx = cx + dx*stretch, sy = cy + dy*stretch;
+  ctx.save(); ctx.translate(sx, sy); ctx.rotate(f.a + (f.open?0.55:-0.03)); ctx.scale(stretch*0.9, stretch*0.65);
+  ctx.fillStyle = f.open ? 'rgba(13,10,8,.38)' : 'rgba(0,0,0,.55)';
+  ctx.beginPath(); ctx.roundRect(-f.w/2,-f.h/2,f.w,f.h,8); ctx.fill(); ctx.restore();
+}
+function score() {
+  let left=0,right=0; flaps.forEach(f=>{ if(!f.open) return; const cx=f.x+f.w/2; const weight=Math.max(20,260-Math.hypot(cx-light.x,f.y-light.y)); if(cx<440) left+=weight; else right+=weight; });
+  const total=left+right || 1; return Math.round(100*(1-Math.abs(left-right)/total));
+}
+function render() {
+  ctx.clearRect(0,0,880,660);
+  const g=ctx.createLinearGradient(0,0,880,660); g.addColorStop(0,'#172339'); g.addColorStop(1,'#07090f'); ctx.fillStyle=g; ctx.fillRect(0,0,880,660);
+  ctx.fillStyle='#e6c98f'; ctx.fillRect(250,125,430,430); ctx.strokeStyle='#6b5634'; ctx.lineWidth=8; ctx.strokeRect(250,125,430,430);
+  flaps.forEach(projectShadow);
+  const glow=ctx.createRadialGradient(light.x,light.y,5,light.x,light.y,160); glow.addColorStop(0,'rgba(255,219,127,.75)'); glow.addColorStop(1,'rgba(255,219,127,0)'); ctx.fillStyle=glow; ctx.fillRect(0,0,880,660);
+  ctx.fillStyle='#facc15'; ctx.beginPath(); ctx.arc(light.x,light.y,14,0,Math.PI*2); ctx.fill(); ctx.strokeStyle='#4b3410'; ctx.lineWidth=3; ctx.stroke();
+  flaps.forEach(drawPaperRect);
+  const s=score(); balanceEl.style.width=s+'%';
+  const open=flaps.filter(f=>f.open).length;
+  statusEl.textContent = open + ' flaps open. Shadow balance ' + s + '%. ' + (s>82?'The wall reads as one pattern.':s>58?'The pattern is forming; adjust the lantern.':'The shadow is lopsided; try another fold.');
+}
+function toggle(i) { flaps[i].open=!flaps[i].open; render(); }
+function setPattern(bits) { bits.forEach((v,i)=>flaps[i].open=v); render(); }
+function point(e) { const r=canvas.getBoundingClientRect(); return {x:(e.clientX-r.left)*canvas.width/r.width, y:(e.clientY-r.top)*canvas.height/r.height}; }
+canvas.addEventListener('pointerdown', e=>{dragging=true; canvas.setPointerCapture(e.pointerId); light=point(e); render();});
+canvas.addEventListener('pointermove', e=>{ if(dragging){ light=point(e); render(); } });
+canvas.addEventListener('pointerup', ()=>dragging=false);
+document.addEventListener('keydown', e=>{
+  if(e.key>='1'&&e.key<='6') toggle(Number(e.key)-1);
+  if(e.key==='ArrowLeft') light.x-=18; if(e.key==='ArrowRight') light.x+=18; if(e.key==='ArrowUp') light.y-=18; if(e.key==='ArrowDown') light.y+=18;
+  if(e.key.toLowerCase()==='r') setPattern([true,false,true,false,true,false]);
+  light.x=Math.max(40,Math.min(840,light.x)); light.y=Math.max(40,Math.min(620,light.y)); render();
+});
+document.getElementById('reset').onclick=()=>setPattern([true,false,true,false,true,false]);
+document.getElementById('fan').onclick=()=>setPattern([true,true,true,false,false,false]);
+document.getElementById('window').onclick=()=>setPattern([false,true,false,true,false,true]);
+render();
+</script>
+</body>
+</html>
+<!-- Loop 1982 — verified footer timestamp 2026-05-22T11:31:41.244066+00:00 -->

@@ -1,0 +1,1256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pixel Animator</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<style>
+*{margin:0;padding:0;box-sizing:border-box;}
+body{background:#0a0a0a;color:#c0c0c0;font-family:'Courier New',Courier,monospace;overflow:hidden;height:100vh;display:flex;flex-direction:column;user-select:none;}
+button{font-family:'Courier New',Courier,monospace;background:#1a1a1a;color:#c0c0c0;border:1px solid #333;padding:4px 8px;cursor:pointer;font-size:11px;border-radius:2px;}
+button:hover{background:#2a2a2a;border-color:#555;}
+button.active{background:#333;border-color:#888;color:#fff;}
+button.accent{background:#1a3a1a;border-color:#2a5a2a;color:#6f6;}
+button.accent:hover{background:#2a4a2a;}
+button.danger{background:#3a1a1a;border-color:#5a2a2a;color:#f66;}
+button.danger:hover{background:#4a2a2a;}
+input[type="number"]{font-family:'Courier New',Courier,monospace;background:#111;color:#c0c0c0;border:1px solid #333;padding:3px 6px;width:50px;font-size:11px;border-radius:2px;}
+input[type="color"]{border:1px solid #333;background:#111;width:32px;height:24px;padding:1px;cursor:pointer;border-radius:2px;}
+input[type="range"]{accent-color:#888;}
+select{font-family:'Courier New',Courier,monospace;background:#111;color:#c0c0c0;border:1px solid #333;padding:3px 6px;font-size:11px;border-radius:2px;}
+label{font-size:11px;color:#888;}
+
+#toolbar{display:flex;align-items:center;gap:6px;padding:6px 10px;background:#0f0f0f;border-bottom:1px solid #1a1a1a;flex-wrap:wrap;min-height:38px;}
+.toolbar-group{display:flex;align-items:center;gap:4px;padding:0 6px;border-right:1px solid #222;}
+.toolbar-group:last-child{border-right:none;}
+.toolbar-group label{margin-right:2px;}
+
+#mainArea{display:flex;flex:1;overflow:hidden;}
+#canvasPanel{flex:1;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden;}
+#canvasContainer{position:relative;image-rendering:pixelated;}
+#gridCanvas,#drawCanvas,#overlayCanvas,#onionCanvas{position:absolute;top:0;left:0;image-rendering:pixelated;}
+#overlayCanvas{pointer-events:none;z-index:3;}
+#gridCanvas{pointer-events:none;z-index:2;}
+#onionCanvas{pointer-events:none;z-index:1;}
+#drawCanvas{z-index:4;cursor:crosshair;}
+
+#palettePanel{width:42px;background:#0f0f0f;border-left:1px solid #1a1a1a;padding:4px;overflow-y:auto;display:flex;flex-direction:column;gap:2px;align-items:center;}
+.palette-swatch{width:28px;height:28px;border:2px solid #222;cursor:pointer;border-radius:2px;flex-shrink:0;}
+.palette-swatch:hover{border-color:#666;}
+.palette-swatch.selected{border-color:#fff;box-shadow:0 0 4px rgba(255,255,255,0.3);}
+
+#timeline{background:#0f0f0f;border-top:1px solid #1a1a1a;padding:6px 10px;display:flex;flex-direction:column;gap:4px;}
+#timelineControls{display:flex;align-items:center;gap:6px;}
+#frameStrip{display:flex;gap:4px;overflow-x:auto;padding:4px 0;align-items:center;min-height:70px;}
+.frame-thumb{width:56px;height:56px;border:2px solid #333;cursor:pointer;image-rendering:pixelated;background:#000;border-radius:2px;flex-shrink:0;position:relative;}
+.frame-thumb:hover{border-color:#666;}
+.frame-thumb.active{border-color:#888;box-shadow:0 0 6px rgba(255,255,255,0.15);}
+.frame-thumb canvas{width:100%;height:100%;image-rendering:pixelated;}
+.frame-number{position:absolute;bottom:1px;right:2px;font-size:8px;color:#666;pointer-events:none;}
+
+#statusBar{background:#0a0a0a;border-top:1px solid #1a1a1a;padding:3px 10px;font-size:10px;color:#555;display:flex;gap:15px;}
+
+.modal-overlay{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.7);z-index:100;display:flex;align-items:center;justify-content:center;}
+.modal{background:#151515;border:1px solid #333;border-radius:4px;padding:20px;min-width:300px;max-width:500px;}
+.modal h3{margin-bottom:12px;color:#ddd;font-size:14px;}
+.modal p{font-size:11px;color:#888;margin-bottom:8px;}
+.modal-buttons{display:flex;gap:8px;justify-content:flex-end;margin-top:15px;}
+
+#importArea{border:2px dashed #333;padding:30px;text-align:center;color:#666;font-size:11px;cursor:pointer;border-radius:4px;margin:10px 0;}
+#importArea:hover{border-color:#555;color:#888;}
+#importArea.dragover{border-color:#888;background:#1a1a1a;}
+
+.nav { position: fixed; top: 8px; left: 8px; z-index: 1000; }
+.nav a { color: #aab; text-decoration: none; font-size: 0.7rem; margin-right: 6px; font-family: monospace; }
+.nav a:hover { color: #ccc; }
+</style>
+</head>
+<body>
+<div class="nav"><a href="index.html">home</a> <a href="projects.html">projects</a></div>
+
+<div id="toolbar">
+  <div class="toolbar-group">
+    <label>Grid:</label>
+    <select id="gridSize">
+      <option value="16">16x16</option>
+      <option value="32" selected>32x32</option>
+      <option value="64">64x64</option>
+    </select>
+  </div>
+  <div class="toolbar-group">
+    <button id="toolPencil" class="active" title="Pencil (B)">Pencil</button>
+    <button id="toolEraser" title="Eraser (E)">Eraser</button>
+    <button id="toolFill" title="Fill (G)">Fill</button>
+    <button id="toolLine" title="Line (L)">Line</button>
+    <button id="toolRect" title="Rectangle (R)">Rect</button>
+    <button id="toolEyedrop" title="Eyedropper (I)">Pick</button>
+  </div>
+  <div class="toolbar-group">
+    <input type="color" id="colorPicker" value="#ffffff" title="Color">
+    <button id="swapColors" title="Swap FG/BG (X)">Swap</button>
+    <div id="colorPreview" style="display:flex;gap:2px;">
+      <div id="fgPreview" style="width:18px;height:18px;background:#fff;border:1px solid #555;border-radius:2px;" title="Foreground"></div>
+      <div id="bgPreview" style="width:18px;height:18px;background:#000;border:1px solid #555;border-radius:2px;" title="Background"></div>
+    </div>
+  </div>
+  <div class="toolbar-group">
+    <button id="toggleMirror" title="Mirror Mode (M)">Mirror</button>
+    <button id="toggleOnion" title="Onion Skin (O)">Onion</button>
+    <button id="toggleGrid" class="active" title="Grid (G)">Grid</button>
+  </div>
+  <div class="toolbar-group">
+    <button id="btnUndo" title="Undo (Ctrl+Z)">Undo</button>
+    <button id="btnRedo" title="Redo (Ctrl+Y)">Redo</button>
+  </div>
+  <div class="toolbar-group">
+    <button id="zoomIn" title="Zoom In (+)">+</button>
+    <span id="zoomLevel" style="font-size:10px;min-width:30px;text-align:center;">12x</span>
+    <button id="zoomOut" title="Zoom Out (-)">-</button>
+    <button id="zoomFit" title="Fit to View">Fit</button>
+  </div>
+  <div class="toolbar-group">
+    <button id="btnClear" class="danger" title="Clear Frame">Clear</button>
+    <button id="btnExport" class="accent">Export</button>
+    <button id="btnImport">Import</button>
+  </div>
+</div>
+
+<div id="mainArea">
+  <div id="canvasPanel">
+    <div id="canvasContainer">
+      <canvas id="onionCanvas"></canvas>
+      <canvas id="gridCanvas"></canvas>
+      <canvas id="drawCanvas"></canvas>
+      <canvas id="overlayCanvas"></canvas>
+    </div>
+  </div>
+  <div id="palettePanel" id="palette"></div>
+</div>
+
+<div id="timeline">
+  <div id="timelineControls">
+    <button id="btnPlay" class="accent" title="Play/Pause (Space)">Play</button>
+    <label>FPS:</label>
+    <input type="range" id="fpsSlider" min="1" max="30" value="8" style="width:80px;">
+    <span id="fpsDisplay" style="font-size:10px;min-width:28px;">8</span>
+    <div style="border-left:1px solid #333;height:20px;margin:0 4px;"></div>
+    <button id="btnAddFrame" title="Add Frame">+ Frame</button>
+    <button id="btnDupFrame" title="Duplicate Frame">Dup</button>
+    <button id="btnDelFrame" class="danger" title="Delete Frame">- Frame</button>
+    <button id="btnMoveLeft" title="Move Frame Left">&lt;</button>
+    <button id="btnMoveRight" title="Move Frame Right">&gt;</button>
+    <div style="flex:1;"></div>
+    <span id="frameInfo" style="font-size:10px;color:#999;">Frame 1/1</span>
+  </div>
+  <div id="frameStrip"></div>
+</div>
+
+<div id="statusBar">
+  <span id="statusCoords">0, 0</span>
+  <span id="statusTool">Pencil</span>
+  <span id="statusSize">32x32</span>
+  <span id="statusMirror"></span>
+</div>
+
+<script>
+(function(){
+"use strict";
+
+// ============ STATE ============
+const state = {
+  gridSize: 32,
+  zoom: 12,
+  tool: 'pencil',
+  fgColor: '#ffffff',
+  bgColor: '#000000',
+  frames: [],
+  currentFrame: 0,
+  playing: false,
+  playInterval: null,
+  fps: 8,
+  showGrid: true,
+  showOnion: false,
+  mirrorMode: false,
+  undoStack: [],
+  redoStack: [],
+  maxUndo: 50,
+  drawing: false,
+  lineStart: null,
+  rectStart: null,
+  lastPixel: null,
+};
+
+// ============ PALETTE ============
+const PALETTE = [
+  '#000000','#1a1a2e','#16213e','#0f3460',
+  '#533483','#e94560','#ff6b6b','#ffa502',
+  '#ffda79','#7bed9f','#2ed573','#1e90ff',
+  '#70a1ff','#5352ed','#ffffff','#dfe6e9',
+  '#b2bec3','#636e72','#2d3436','#fdcb6e',
+  '#f39c12','#e17055','#d63031','#c0392b',
+  '#6c5ce7','#a29bfe','#00cec9','#00b894',
+  '#55efc4','#fab1a0','#fd79a8','#e84393',
+  '#2c2c54','#474787','#aaa69d','#706fd3',
+  '#40407a','#ff5252','#ff793f','#33d9b2',
+  '#218c74','#cd6133','#84817a','#cc8e35',
+];
+
+// ============ ELEMENTS ============
+const $ = id => document.getElementById(id);
+const drawCanvas = $('drawCanvas');
+const drawCtx = drawCanvas.getContext('2d');
+const gridCanvas = $('gridCanvas');
+const gridCtx = gridCanvas.getContext('2d');
+const overlayCanvas = $('overlayCanvas');
+const overlayCtx = overlayCanvas.getContext('2d');
+const onionCanvas = $('onionCanvas');
+const onionCtx = onionCanvas.getContext('2d');
+const container = $('canvasContainer');
+
+// ============ INIT ============
+function init() {
+  buildPalette();
+  createFrame();
+  resizeCanvases();
+  renderFrame();
+  drawGrid();
+  bindEvents();
+  updateStatus();
+  fitZoom();
+}
+
+function buildPalette() {
+  const panel = $('palettePanel');
+  panel.innerHTML = '';
+  PALETTE.forEach(c => {
+    const sw = document.createElement('div');
+    sw.className = 'palette-swatch';
+    sw.style.background = c;
+    sw.title = c;
+    if (c === state.fgColor) sw.classList.add('selected');
+    sw.addEventListener('click', () => {
+      state.fgColor = c;
+      $('colorPicker').value = c;
+      $('fgPreview').style.background = c;
+      panel.querySelectorAll('.palette-swatch').forEach(s => s.classList.remove('selected'));
+      sw.classList.add('selected');
+    });
+    sw.addEventListener('contextmenu', e => {
+      e.preventDefault();
+      state.bgColor = c;
+      $('bgPreview').style.background = c;
+    });
+    panel.appendChild(sw);
+  });
+}
+
+// ============ FRAMES ============
+function createFrame(data) {
+  const c = document.createElement('canvas');
+  c.width = state.gridSize;
+  c.height = state.gridSize;
+  if (data) {
+    c.getContext('2d').drawImage(data, 0, 0);
+  }
+  return c;
+}
+
+function createBlankFrame() {
+  return createFrame();
+}
+
+function getCurrentFrameCanvas() {
+  return state.frames[state.currentFrame];
+}
+
+function pushUndoState() {
+  const snapshot = state.frames.map(f => {
+    const c = document.createElement('canvas');
+    c.width = f.width; c.height = f.height;
+    c.getContext('2d').drawImage(f, 0, 0);
+    return c;
+  });
+  state.undoStack.push({ frames: snapshot, currentFrame: state.currentFrame });
+  if (state.undoStack.length > state.maxUndo) state.undoStack.shift();
+  state.redoStack = [];
+}
+
+function undo() {
+  if (state.undoStack.length === 0) return;
+  const snap = state.undoStack.pop();
+  const cur = state.frames.map(f => {
+    const c = document.createElement('canvas');
+    c.width = f.width; c.height = f.height;
+    c.getContext('2d').drawImage(f, 0, 0);
+    return c;
+  });
+  state.redoStack.push({ frames: cur, currentFrame: state.currentFrame });
+  state.frames = snap.frames;
+  state.currentFrame = Math.min(snap.currentFrame, state.frames.length - 1);
+  renderFrame();
+  renderTimeline();
+  renderOnion();
+}
+
+function redo() {
+  if (state.redoStack.length === 0) return;
+  const snap = state.redoStack.pop();
+  const cur = state.frames.map(f => {
+    const c = document.createElement('canvas');
+    c.width = f.width; c.height = f.height;
+    c.getContext('2d').drawImage(f, 0, 0);
+    return c;
+  });
+  state.undoStack.push({ frames: cur, currentFrame: state.currentFrame });
+  state.frames = snap.frames;
+  state.currentFrame = Math.min(snap.currentFrame, state.frames.length - 1);
+  renderFrame();
+  renderTimeline();
+  renderOnion();
+}
+
+// ============ CANVAS SETUP ============
+function resizeCanvases() {
+  const s = state.gridSize * state.zoom;
+  [drawCanvas, gridCanvas, overlayCanvas, onionCanvas].forEach(c => {
+    c.width = s; c.height = s;
+    c.style.width = s + 'px'; c.style.height = s + 'px';
+  });
+  container.style.width = s + 'px';
+  container.style.height = s + 'px';
+  drawCtx.imageSmoothingEnabled = false;
+  overlayCtx.imageSmoothingEnabled = false;
+  onionCtx.imageSmoothingEnabled = false;
+}
+
+function renderFrame() {
+  const fc = getCurrentFrameCanvas();
+  if (!fc) return;
+  drawCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+  drawCtx.imageSmoothingEnabled = false;
+  drawCtx.drawImage(fc, 0, 0, state.gridSize, state.gridSize, 0, 0, drawCanvas.width, drawCanvas.height);
+}
+
+function renderOnion() {
+  onionCtx.clearRect(0, 0, onionCanvas.width, onionCanvas.height);
+  if (!state.showOnion || state.currentFrame === 0) return;
+  const prev = state.frames[state.currentFrame - 1];
+  if (!prev) return;
+  onionCtx.globalAlpha = 0.2;
+  onionCtx.imageSmoothingEnabled = false;
+  onionCtx.drawImage(prev, 0, 0, state.gridSize, state.gridSize, 0, 0, onionCanvas.width, onionCanvas.height);
+  onionCtx.globalAlpha = 1;
+}
+
+function drawGrid() {
+  gridCtx.clearRect(0, 0, gridCanvas.width, gridCanvas.height);
+  if (!state.showGrid) return;
+  const z = state.zoom;
+  gridCtx.strokeStyle = 'rgba(255,255,255,0.07)';
+  gridCtx.lineWidth = 1;
+  for (let i = 0; i <= state.gridSize; i++) {
+    const p = i * z + 0.5;
+    gridCtx.beginPath(); gridCtx.moveTo(p, 0); gridCtx.lineTo(p, gridCanvas.height); gridCtx.stroke();
+    gridCtx.beginPath(); gridCtx.moveTo(0, p); gridCtx.lineTo(gridCanvas.width, p); gridCtx.stroke();
+  }
+  // stronger lines at midpoint
+  const mid = (state.gridSize / 2) * z + 0.5;
+  gridCtx.strokeStyle = 'rgba(255,255,255,0.12)';
+  gridCtx.beginPath(); gridCtx.moveTo(mid, 0); gridCtx.lineTo(mid, gridCanvas.height); gridCtx.stroke();
+  gridCtx.beginPath(); gridCtx.moveTo(0, mid); gridCtx.lineTo(gridCanvas.width, mid); gridCtx.stroke();
+}
+
+function renderTimeline() {
+  const strip = $('frameStrip');
+  strip.innerHTML = '';
+  state.frames.forEach((f, i) => {
+    const div = document.createElement('div');
+    div.className = 'frame-thumb' + (i === state.currentFrame ? ' active' : '');
+    const tc = document.createElement('canvas');
+    tc.width = f.width; tc.height = f.height;
+    tc.getContext('2d').drawImage(f, 0, 0);
+    div.appendChild(tc);
+    const num = document.createElement('div');
+    num.className = 'frame-number';
+    num.textContent = i + 1;
+    div.appendChild(num);
+    div.addEventListener('click', () => {
+      state.currentFrame = i;
+      renderFrame();
+      renderTimeline();
+      renderOnion();
+      updateStatus();
+    });
+    strip.appendChild(div);
+  });
+  $('frameInfo').textContent = `Frame ${state.currentFrame + 1}/${state.frames.length}`;
+}
+
+function updateStatus() {
+  $('statusTool').textContent = state.tool.charAt(0).toUpperCase() + state.tool.slice(1);
+  $('statusSize').textContent = `${state.gridSize}x${state.gridSize}`;
+  $('statusMirror').textContent = state.mirrorMode ? 'Mirror ON' : '';
+  $('zoomLevel').textContent = state.zoom + 'x';
+  $('frameInfo').textContent = `Frame ${state.currentFrame + 1}/${state.frames.length}`;
+}
+
+function fitZoom() {
+  const panel = $('canvasPanel');
+  const maxW = panel.clientWidth - 40;
+  const maxH = panel.clientHeight - 40;
+  const z = Math.max(1, Math.floor(Math.min(maxW, maxH) / state.gridSize));
+  state.zoom = z;
+  resizeCanvases();
+  renderFrame();
+  drawGrid();
+  renderOnion();
+  updateStatus();
+}
+
+// ============ PIXEL OPERATIONS ============
+function getPixelCoords(e) {
+  const rect = drawCanvas.getBoundingClientRect();
+  const x = Math.floor((e.clientX - rect.left) / state.zoom);
+  const y = Math.floor((e.clientY - rect.top) / state.zoom);
+  return { x: Math.max(0, Math.min(state.gridSize - 1, x)), y: Math.max(0, Math.min(state.gridSize - 1, y)) };
+}
+
+function setPixel(canvas, x, y, color) {
+  if (x < 0 || x >= state.gridSize || y < 0 || y >= state.gridSize) return;
+  const ctx = canvas.getContext('2d');
+  if (color === 'erase') {
+    ctx.clearRect(x, y, 1, 1);
+  } else {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, 1, 1);
+  }
+}
+
+function getPixelColor(canvas, x, y) {
+  if (x < 0 || x >= state.gridSize || y < 0 || y >= state.gridSize) return null;
+  const d = canvas.getContext('2d').getImageData(x, y, 1, 1).data;
+  if (d[3] === 0) return null;
+  return `#${d[0].toString(16).padStart(2,'0')}${d[1].toString(16).padStart(2,'0')}${d[2].toString(16).padStart(2,'0')}`;
+}
+
+function drawPixelMirrored(canvas, x, y, color) {
+  setPixel(canvas, x, y, color);
+  if (state.mirrorMode) {
+    const mx = state.gridSize - 1 - x;
+    setPixel(canvas, mx, y, color);
+  }
+}
+
+function plotLine(x0, y0, x1, y1, callback) {
+  const dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0);
+  const sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+  let err = dx - dy;
+  while (true) {
+    callback(x0, y0);
+    if (x0 === x1 && y0 === y1) break;
+    const e2 = 2 * err;
+    if (e2 > -dy) { err -= dy; x0 += sx; }
+    if (e2 < dx) { err += dx; y0 += sy; }
+  }
+}
+
+function floodFill(canvas, sx, sy, fillColor) {
+  const ctx = canvas.getContext('2d');
+  const imgData = ctx.getImageData(0, 0, state.gridSize, state.gridSize);
+  const data = imgData.data;
+  const w = state.gridSize;
+
+  const getIdx = (x, y) => (y * w + x) * 4;
+  const ti = getIdx(sx, sy);
+  const tr = data[ti], tg = data[ti+1], tb = data[ti+2], ta = data[ti+3];
+
+  // parse fill color
+  const fc = hexToRgb(fillColor);
+  if (!fc) return;
+
+  if (fillColor === 'erase') {
+    if (ta === 0) return;
+    const match = (i) => data[i] === tr && data[i+1] === tg && data[i+2] === tb && data[i+3] === ta;
+    const stack = [[sx, sy]];
+    const visited = new Set();
+    while (stack.length > 0) {
+      const [x, y] = stack.pop();
+      const k = y * w + x;
+      if (visited.has(k)) continue;
+      visited.add(k);
+      const i = k * 4;
+      if (!match(i)) continue;
+      data[i] = 0; data[i+1] = 0; data[i+2] = 0; data[i+3] = 0;
+      if (x > 0) stack.push([x-1, y]);
+      if (x < w-1) stack.push([x+1, y]);
+      if (y > 0) stack.push([x, y-1]);
+      if (y < w-1) stack.push([x, y+1]);
+    }
+    ctx.putImageData(imgData, 0, 0);
+    return;
+  }
+
+  if (tr === fc.r && tg === fc.g && tb === fc.b && ta === 255) return;
+
+  const match = (i) => data[i] === tr && data[i+1] === tg && data[i+2] === tb && data[i+3] === ta;
+  const stack = [[sx, sy]];
+  const visited = new Set();
+  while (stack.length > 0) {
+    const [x, y] = stack.pop();
+    const k = y * w + x;
+    if (visited.has(k)) continue;
+    visited.add(k);
+    const i = k * 4;
+    if (!match(i)) continue;
+    data[i] = fc.r; data[i+1] = fc.g; data[i+2] = fc.b; data[i+3] = 255;
+    if (x > 0) stack.push([x-1, y]);
+    if (x < w-1) stack.push([x+1, y]);
+    if (y > 0) stack.push([x, y-1]);
+    if (y < w-1) stack.push([x, y+1]);
+  }
+  ctx.putImageData(imgData, 0, 0);
+}
+
+function hexToRgb(hex) {
+  if (hex === 'erase') return null;
+  const r = parseInt(hex.slice(1,3), 16);
+  const g = parseInt(hex.slice(3,5), 16);
+  const b = parseInt(hex.slice(5,7), 16);
+  return { r, g, b };
+}
+
+// ============ DRAWING EVENTS ============
+function startDraw(e) {
+  if (state.playing) return;
+  const { x, y } = getPixelCoords(e);
+  state.drawing = true;
+  const fc = getCurrentFrameCanvas();
+  const color = e.buttons === 2 ? (state.tool === 'eraser' ? state.fgColor : 'erase') :
+                (state.tool === 'eraser' ? 'erase' : state.fgColor);
+
+  if (state.tool === 'pencil' || state.tool === 'eraser') {
+    pushUndoState();
+    drawPixelMirrored(fc, x, y, color);
+    state.lastPixel = { x, y };
+    renderFrame();
+  } else if (state.tool === 'fill') {
+    pushUndoState();
+    floodFill(fc, x, y, color);
+    if (state.mirrorMode) {
+      floodFill(fc, state.gridSize - 1 - x, y, color);
+    }
+    renderFrame();
+    renderTimeline();
+  } else if (state.tool === 'line') {
+    pushUndoState();
+    state.lineStart = { x, y };
+  } else if (state.tool === 'rect') {
+    pushUndoState();
+    state.rectStart = { x, y };
+  } else if (state.tool === 'eyedrop') {
+    const c = getPixelColor(fc, x, y);
+    if (c) {
+      state.fgColor = c;
+      $('colorPicker').value = c;
+      $('fgPreview').style.background = c;
+      document.querySelectorAll('.palette-swatch').forEach(s => {
+        s.classList.toggle('selected', s.style.backgroundColor === c || s.title === c);
+      });
+    }
+  }
+}
+
+function moveDraw(e) {
+  const { x, y } = getPixelCoords(e);
+  $('statusCoords').textContent = `${x}, ${y}`;
+
+  if (!state.drawing) return;
+  const fc = getCurrentFrameCanvas();
+  const color = e.buttons === 2 ? (state.tool === 'eraser' ? state.fgColor : 'erase') :
+                (state.tool === 'eraser' ? 'erase' : state.fgColor);
+
+  if (state.tool === 'pencil' || state.tool === 'eraser') {
+    if (state.lastPixel) {
+      plotLine(state.lastPixel.x, state.lastPixel.y, x, y, (px, py) => {
+        drawPixelMirrored(fc, px, py, color);
+      });
+    } else {
+      drawPixelMirrored(fc, x, y, color);
+    }
+    state.lastPixel = { x, y };
+    renderFrame();
+  } else if (state.tool === 'line' && state.lineStart) {
+    overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+    overlayCtx.imageSmoothingEnabled = false;
+    plotLine(state.lineStart.x, state.lineStart.y, x, y, (px, py) => {
+      overlayCtx.fillStyle = state.fgColor + '88';
+      overlayCtx.fillRect(px * state.zoom, py * state.zoom, state.zoom, state.zoom);
+    });
+  } else if (state.tool === 'rect' && state.rectStart) {
+    overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+    const x0 = Math.min(state.rectStart.x, x), y0 = Math.min(state.rectStart.y, y);
+    const x1 = Math.max(state.rectStart.x, x), y1 = Math.max(state.rectStart.y, y);
+    overlayCtx.fillStyle = state.fgColor + '88';
+    for (let px = x0; px <= x1; px++) {
+      for (let py = y0; py <= y1; py++) {
+        if (px === x0 || px === x1 || py === y0 || py === y1) {
+          overlayCtx.fillRect(px * state.zoom, py * state.zoom, state.zoom, state.zoom);
+        }
+      }
+    }
+  } else if (state.tool === 'eyedrop') {
+    const c = getPixelColor(fc, x, y);
+    if (c) {
+      state.fgColor = c;
+      $('colorPicker').value = c;
+      $('fgPreview').style.background = c;
+    }
+  }
+}
+
+function endDraw(e) {
+  if (!state.drawing) return;
+  state.drawing = false;
+  const fc = getCurrentFrameCanvas();
+  const color = state.tool === 'eraser' ? 'erase' : state.fgColor;
+
+  if (state.tool === 'line' && state.lineStart) {
+    const { x, y } = getPixelCoords(e);
+    plotLine(state.lineStart.x, state.lineStart.y, x, y, (px, py) => {
+      drawPixelMirrored(fc, px, py, color);
+    });
+    state.lineStart = null;
+    overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+    renderFrame();
+  } else if (state.tool === 'rect' && state.rectStart) {
+    const { x, y } = getPixelCoords(e);
+    const x0 = Math.min(state.rectStart.x, x), y0 = Math.min(state.rectStart.y, y);
+    const x1 = Math.max(state.rectStart.x, x), y1 = Math.max(state.rectStart.y, y);
+    for (let px = x0; px <= x1; px++) {
+      for (let py = y0; py <= y1; py++) {
+        if (px === x0 || px === x1 || py === y0 || py === y1) {
+          drawPixelMirrored(fc, px, py, color);
+        }
+      }
+    }
+    state.rectStart = null;
+    overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+    renderFrame();
+  }
+
+  state.lastPixel = null;
+  renderTimeline();
+}
+
+// ============ TOOL SELECTION ============
+function selectTool(tool) {
+  state.tool = tool;
+  document.querySelectorAll('#toolbar .toolbar-group:nth-child(2) button').forEach(b => b.classList.remove('active'));
+  const map = { pencil:'toolPencil', eraser:'toolEraser', fill:'toolFill', line:'toolLine', rect:'toolRect', eyedrop:'toolEyedrop' };
+  if (map[tool]) $(map[tool]).classList.add('active');
+  updateStatus();
+}
+
+// ============ ANIMATION PLAYBACK ============
+function togglePlay() {
+  if (state.frames.length <= 1) return;
+  state.playing = !state.playing;
+  $('btnPlay').textContent = state.playing ? 'Stop' : 'Play';
+  $('btnPlay').classList.toggle('active', state.playing);
+  if (state.playing) {
+    state.playInterval = setInterval(() => {
+      state.currentFrame = (state.currentFrame + 1) % state.frames.length;
+      renderFrame();
+      renderTimeline();
+      updateStatus();
+    }, 1000 / state.fps);
+  } else {
+    clearInterval(state.playInterval);
+    state.playInterval = null;
+  }
+}
+
+// ============ EXPORT ============
+function showExportModal() {
+  if (state.playing) togglePlay();
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay';
+  overlay.innerHTML = `
+    <div class="modal">
+      <h3>Export Animation</h3>
+      <p>Choose export format:</p>
+      <div class="modal-buttons">
+        <button id="exportSpritesheet">Spritesheet PNG</button>
+        <button id="exportGif" class="accent">Animated GIF</button>
+        <button id="exportFrames">Individual Frames</button>
+        <button id="exportCancel">Cancel</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+
+  overlay.querySelector('#exportCancel').onclick = () => overlay.remove();
+  overlay.querySelector('#exportSpritesheet').onclick = () => { exportSpritesheet(); overlay.remove(); };
+  overlay.querySelector('#exportGif').onclick = () => { exportGif(); overlay.remove(); };
+  overlay.querySelector('#exportFrames').onclick = () => { exportIndividualFrames(); overlay.remove(); };
+  overlay.onclick = e => { if (e.target === overlay) overlay.remove(); };
+}
+
+function exportSpritesheet() {
+  const cols = Math.ceil(Math.sqrt(state.frames.length));
+  const rows = Math.ceil(state.frames.length / cols);
+  const c = document.createElement('canvas');
+  c.width = state.gridSize * cols;
+  c.height = state.gridSize * rows;
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+  state.frames.forEach((f, i) => {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    ctx.drawImage(f, col * state.gridSize, row * state.gridSize);
+  });
+  downloadCanvas(c, 'spritesheet.png');
+}
+
+function exportIndividualFrames() {
+  state.frames.forEach((f, i) => {
+    const c = document.createElement('canvas');
+    c.width = state.gridSize; c.height = state.gridSize;
+    c.getContext('2d').drawImage(f, 0, 0);
+    downloadCanvas(c, `frame_${String(i+1).padStart(3,'0')}.png`);
+  });
+}
+
+function exportGif() {
+  // Simple GIF encoder (uncompressed LZW)
+  const w = state.gridSize, h = state.gridSize;
+  const delay = Math.round(100 / state.fps);
+
+  // Build global palette from all frames
+  const colorSet = new Map();
+  colorSet.set('0,0,0,0', 0); // transparent
+  let colorIdx = 1;
+  const framePixels = [];
+
+  state.frames.forEach(f => {
+    const ctx = f.getContext('2d');
+    const data = ctx.getImageData(0, 0, w, h).data;
+    const pixels = [];
+    for (let i = 0; i < data.length; i += 4) {
+      const key = `${data[i]},${data[i+1]},${data[i+2]},${data[i+3]}`;
+      if (!colorSet.has(key)) {
+        if (colorIdx < 255) {
+          colorSet.set(key, colorIdx++);
+        }
+      }
+      pixels.push(colorSet.get(key) || 0);
+    }
+    framePixels.push(pixels);
+  });
+
+  // Build palette array
+  const palSize = 256;
+  const palette = new Uint8Array(palSize * 3);
+  colorSet.forEach((idx, key) => {
+    const [r, g, b] = key.split(',').map(Number);
+    palette[idx * 3] = r;
+    palette[idx * 3 + 1] = g;
+    palette[idx * 3 + 2] = b;
+  });
+
+  // GIF89a binary construction
+  const buf = [];
+  const putStr = s => { for (let i = 0; i < s.length; i++) buf.push(s.charCodeAt(i)); };
+  const putU16 = v => { buf.push(v & 0xff); buf.push((v >> 8) & 0xff); };
+  const putByte = v => buf.push(v & 0xff);
+
+  // Header
+  putStr('GIF89a');
+  putU16(w); putU16(h);
+  putByte(0xf7); // GCT flag, 256 colors (2^(7+1))
+  putByte(0); // bg color
+  putByte(0); // aspect ratio
+
+  // Global Color Table
+  for (let i = 0; i < palette.length; i++) putByte(palette[i]);
+
+  // Netscape extension for looping
+  putByte(0x21); putByte(0xff); putByte(11);
+  putStr('NETSCAPE2.0');
+  putByte(3); putByte(1); putU16(0); putByte(0);
+
+  // Frames
+  framePixels.forEach(pixels => {
+    // Graphic Control Extension
+    putByte(0x21); putByte(0xf9); putByte(4);
+    putByte(0x04); // dispose: restore to bg, no transparency
+    putU16(delay);
+    putByte(0); // transparent color index
+    putByte(0);
+
+    // Image Descriptor
+    putByte(0x2c);
+    putU16(0); putU16(0); putU16(w); putU16(h);
+    putByte(0); // no local color table
+
+    // LZW minimum code size
+    const minCodeSize = 8;
+    putByte(minCodeSize);
+
+    // LZW compress
+    const lzwData = lzwEncode(pixels, minCodeSize);
+
+    // Sub-blocks
+    let pos = 0;
+    while (pos < lzwData.length) {
+      const chunk = Math.min(255, lzwData.length - pos);
+      putByte(chunk);
+      for (let i = 0; i < chunk; i++) putByte(lzwData[pos++]);
+    }
+    putByte(0); // block terminator
+  });
+
+  putByte(0x3b); // trailer
+
+  const blob = new Blob([new Uint8Array(buf)], { type: 'image/gif' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'animation.gif';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function lzwEncode(pixels, minCodeSize) {
+  const clearCode = 1 << minCodeSize;
+  const eoiCode = clearCode + 1;
+  let codeSize = minCodeSize + 1;
+  let nextCode = eoiCode + 1;
+  const maxCode = 4096;
+
+  const output = [];
+  let bitBuf = 0, bitCount = 0;
+
+  const emit = (code) => {
+    bitBuf |= code << bitCount;
+    bitCount += codeSize;
+    while (bitCount >= 8) {
+      output.push(bitBuf & 0xff);
+      bitBuf >>= 8;
+      bitCount -= 8;
+    }
+  };
+
+  // Initialize dictionary
+  let dict = new Map();
+  const resetDict = () => {
+    dict = new Map();
+    for (let i = 0; i < clearCode; i++) {
+      dict.set(String(i), i);
+    }
+    codeSize = minCodeSize + 1;
+    nextCode = eoiCode + 1;
+  };
+
+  emit(clearCode);
+  resetDict();
+
+  let current = String(pixels[0]);
+  for (let i = 1; i < pixels.length; i++) {
+    const next = String(pixels[i]);
+    const combined = current + ',' + next;
+    if (dict.has(combined)) {
+      current = combined;
+    } else {
+      emit(dict.get(current));
+      if (nextCode < maxCode) {
+        dict.set(combined, nextCode++);
+        if (nextCode > (1 << codeSize) && codeSize < 12) {
+          codeSize++;
+        }
+      } else {
+        emit(clearCode);
+        resetDict();
+      }
+      current = next;
+    }
+  }
+  emit(dict.get(current));
+  emit(eoiCode);
+
+  if (bitCount > 0) output.push(bitBuf & 0xff);
+
+  return output;
+}
+
+function downloadCanvas(canvas, filename) {
+  const a = document.createElement('a');
+  a.href = canvas.toDataURL('image/png');
+  a.download = filename;
+  a.click();
+}
+
+// ============ IMPORT ============
+function showImportModal() {
+  if (state.playing) togglePlay();
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay';
+  overlay.innerHTML = `
+    <div class="modal">
+      <h3>Import Spritesheet</h3>
+      <p>Upload or paste an image. It will be split into frames based on your current grid size (${state.gridSize}x${state.gridSize}).</p>
+      <div id="importArea">
+        Click to select file, or drag & drop here<br>
+        <input type="file" id="importFile" accept="image/*" style="display:none;">
+      </div>
+      <div style="margin-top:8px;">
+        <label>Or paste image URL:</label><br>
+        <input type="text" id="importUrl" placeholder="https://..." style="width:100%;margin-top:4px;background:#111;color:#ccc;border:1px solid #999;padding:4px;font-family:monospace;font-size:11px;">
+      </div>
+      <div class="modal-buttons">
+        <button id="importFromUrl" class="accent">Load URL</button>
+        <button id="importCancel">Cancel</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+
+  const dropArea = overlay.querySelector('#importArea');
+  const fileInput = overlay.querySelector('#importFile');
+
+  dropArea.onclick = () => fileInput.click();
+  dropArea.ondragover = e => { e.preventDefault(); dropArea.classList.add('dragover'); };
+  dropArea.ondragleave = () => dropArea.classList.remove('dragover');
+  dropArea.ondrop = e => {
+    e.preventDefault();
+    dropArea.classList.remove('dragover');
+    if (e.dataTransfer.files.length) processImportFile(e.dataTransfer.files[0], overlay);
+  };
+
+  fileInput.onchange = () => {
+    if (fileInput.files.length) processImportFile(fileInput.files[0], overlay);
+  };
+
+  overlay.querySelector('#importFromUrl').onclick = () => {
+    const url = overlay.querySelector('#importUrl').value.trim();
+    if (url) {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => { splitSpritesheet(img); overlay.remove(); };
+      img.onerror = () => alert('Failed to load image from URL');
+      img.src = url;
+    }
+  };
+
+  overlay.querySelector('#importCancel').onclick = () => overlay.remove();
+  overlay.onclick = e => { if (e.target === overlay) overlay.remove(); };
+}
+
+function processImportFile(file, overlay) {
+  const reader = new FileReader();
+  reader.onload = e => {
+    const img = new Image();
+    img.onload = () => { splitSpritesheet(img); overlay.remove(); };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function splitSpritesheet(img) {
+  pushUndoState();
+  const gs = state.gridSize;
+  const cols = Math.floor(img.width / gs);
+  const rows = Math.floor(img.height / gs);
+
+  if (cols === 0 || rows === 0) {
+    // Image smaller than grid - scale to fit one frame
+    state.frames = [];
+    const f = createBlankFrame();
+    const ctx = f.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, 0, 0, gs, gs);
+    state.frames.push(f);
+  } else {
+    state.frames = [];
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const f = createBlankFrame();
+        const ctx = f.getContext('2d');
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(img, c * gs, r * gs, gs, gs, 0, 0, gs, gs);
+        // skip blank frames
+        const data = ctx.getImageData(0, 0, gs, gs).data;
+        let hasContent = false;
+        for (let i = 3; i < data.length; i += 4) {
+          if (data[i] > 0) { hasContent = true; break; }
+        }
+        if (hasContent || state.frames.length === 0) {
+          state.frames.push(f);
+        }
+      }
+    }
+  }
+
+  state.currentFrame = 0;
+  renderFrame();
+  renderTimeline();
+  renderOnion();
+  updateStatus();
+}
+
+// ============ EVENT BINDING ============
+function bindEvents() {
+  // Canvas drawing
+  drawCanvas.addEventListener('mousedown', e => { e.preventDefault(); startDraw(e); });
+  drawCanvas.addEventListener('mousemove', e => moveDraw(e));
+  window.addEventListener('mouseup', e => endDraw(e));
+  drawCanvas.addEventListener('contextmenu', e => e.preventDefault());
+
+  // Touch support
+  drawCanvas.addEventListener('touchstart', e => {
+    e.preventDefault();
+    const t = e.touches[0];
+    const me = new MouseEvent('mousedown', { clientX: t.clientX, clientY: t.clientY, buttons: 1 });
+    startDraw(me);
+  });
+  drawCanvas.addEventListener('touchmove', e => {
+    e.preventDefault();
+    const t = e.touches[0];
+    const me = new MouseEvent('mousemove', { clientX: t.clientX, clientY: t.clientY, buttons: 1 });
+    moveDraw(me);
+  });
+  drawCanvas.addEventListener('touchend', e => {
+    e.preventDefault();
+    endDraw(e);
+  });
+
+  // Tools
+  $('toolPencil').onclick = () => selectTool('pencil');
+  $('toolEraser').onclick = () => selectTool('eraser');
+  $('toolFill').onclick = () => selectTool('fill');
+  $('toolLine').onclick = () => selectTool('line');
+  $('toolRect').onclick = () => selectTool('rect');
+  $('toolEyedrop').onclick = () => selectTool('eyedrop');
+
+  // Color
+  $('colorPicker').oninput = e => {
+    state.fgColor = e.target.value;
+    $('fgPreview').style.background = e.target.value;
+    document.querySelectorAll('.palette-swatch').forEach(s => s.classList.remove('selected'));
+  };
+  $('swapColors').onclick = () => {
+    [state.fgColor, state.bgColor] = [state.bgColor, state.fgColor];
+    $('colorPicker').value = state.fgColor;
+    $('fgPreview').style.background = state.fgColor;
+    $('bgPreview').style.background = state.bgColor;
+  };
+
+  // Toggles
+  $('toggleMirror').onclick = () => {
+    state.mirrorMode = !state.mirrorMode;
+    $('toggleMirror').classList.toggle('active', state.mirrorMode);
+    updateStatus();
+  };
+  $('toggleOnion').onclick = () => {
+    state.showOnion = !state.showOnion;
+    $('toggleOnion').classList.toggle('active', state.showOnion);
+    renderOnion();
+  };
+  $('toggleGrid').onclick = () => {
+    state.showGrid = !state.showGrid;
+    $('toggleGrid').classList.toggle('active', state.showGrid);
+    drawGrid();
+  };
+
+  // Undo/Redo
+  $('btnUndo').onclick = undo;
+  $('btnRedo').onclick = redo;
+
+  // Zoom
+  $('zoomIn').onclick = () => {
+    state.zoom = Math.min(64, state.zoom + (state.zoom < 4 ? 1 : (state.zoom < 16 ? 2 : 4)));
+    resizeCanvases(); renderFrame(); drawGrid(); renderOnion(); updateStatus();
+  };
+  $('zoomOut').onclick = () => {
+    state.zoom = Math.max(1, state.zoom - (state.zoom <= 4 ? 1 : (state.zoom <= 16 ? 2 : 4)));
+    resizeCanvases(); renderFrame(); drawGrid(); renderOnion(); updateStatus();
+  };
+  $('zoomFit').onclick = fitZoom;
+
+  // Mouse wheel zoom
+  $('canvasPanel').addEventListener('wheel', e => {
+    e.preventDefault();
+    if (e.deltaY < 0) {
+      state.zoom = Math.min(64, state.zoom + 1);
+    } else {
+      state.zoom = Math.max(1, state.zoom - 1);
+    }
+    resizeCanvases(); renderFrame(); drawGrid(); renderOnion(); updateStatus();
+  }, { passive: false });
+
+  // Grid size
+  $('gridSize').onchange = e => {
+    const newSize = parseInt(e.target.value);
+    if (newSize === state.gridSize) return;
+    pushUndoState();
+    const oldFrames = state.frames;
+    state.gridSize = newSize;
+    state.frames = oldFrames.map(f => {
+      const c = document.createElement('canvas');
+      c.width = newSize; c.height = newSize;
+      const ctx = c.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(f, 0, 0, newSize, newSize);
+      return c;
+    });
+    fitZoom();
+    renderTimeline();
+    updateStatus();
+  };
+
+  // Clear
+  $('btnClear').onclick = () => {
+    pushUndoState();
+    const fc = getCurrentFrameCanvas();
+    fc.getContext('2d').clearRect(0, 0, state.gridSize, state.gridSize);
+    renderFrame();
+    renderTimeline();
+  };
+
+  // Export / Import
+  $('btnExport').onclick = showExportModal;
+  $('btnImport').onclick = showImportModal;
+
+  // Frame controls
+  $('btnAddFrame').onclick = () => {
+    pushUndoState();
+    state.frames.splice(state.currentFrame + 1, 0, createBlankFrame());
+    state.currentFrame++;
+    renderFrame(); renderTimeline(); renderOnion(); updateStatus();
+  };
+  $('btnDupFrame').onclick = () => {
+    pushUndoState();
+    const dup = createFrame(getCurrentFrameCanvas());
+    state.frames.splice(state.currentFrame + 1, 0, dup);
+    state.currentFrame++;
+    renderFrame(); renderTimeline(); renderOnion(); updateStatus();
+  };
+  $('btnDelFrame').onclick = () => {
+    if (state.frames.length <= 1) return;
+    pushUndoState();
+    state.frames.splice(state.currentFrame, 1);
+    if (state.currentFrame >= state.frames.length) state.currentFrame = state.frames.length - 1;
+    renderFrame(); renderTimeline(); renderOnion(); updateStatus();
+  };
+  $('btnMoveLeft').onclick = () => {
+    if (state.currentFrame <= 0) return;
+    pushUndoState();
+    [state.frames[state.currentFrame], state.frames[state.currentFrame - 1]] =
+      [state.frames[state.currentFrame - 1], state.frames[state.currentFrame]];
+    state.currentFrame--;
+    renderFrame(); renderTimeline(); updateStatus();
+  };
+  $('btnMoveRight').onclick = () => {
+    if (state.currentFrame >= state.frames.length - 1) return;
+    pushUndoState();
+    [state.frames[state.currentFrame], state.frames[state.currentFrame + 1]] =
+      [state.frames[state.currentFrame + 1], state.frames[state.currentFrame]];
+    state.currentFrame++;
+    renderFrame(); renderTimeline(); updateStatus();
+  };
+
+  // Play
+  $('btnPlay').onclick = togglePlay;
+  $('fpsSlider').oninput = e => {
+    state.fps = parseInt(e.target.value);
+    $('fpsDisplay').textContent = state.fps;
+    if (state.playing) {
+      clearInterval(state.playInterval);
+      state.playInterval = setInterval(() => {
+        state.currentFrame = (state.currentFrame + 1) % state.frames.length;
+        renderFrame(); renderTimeline(); updateStatus();
+      }, 1000 / state.fps);
+    }
+  };
+
+  // Keyboard shortcuts
+  document.addEventListener('keydown', e => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') return;
+
+    if (e.ctrlKey && e.key === 'z') { e.preventDefault(); undo(); return; }
+    if (e.ctrlKey && e.key === 'y') { e.preventDefault(); redo(); return; }
+    if (e.ctrlKey && e.key === 'Z') { e.preventDefault(); redo(); return; }
+
+    switch(e.key) {
+      case 'b': selectTool('pencil'); break;
+      case 'e': selectTool('eraser'); break;
+      case 'g': selectTool('fill'); break;
+      case 'l': selectTool('line'); break;
+      case 'r': selectTool('rect'); break;
+      case 'i': selectTool('eyedrop'); break;
+      case 'm': $('toggleMirror').click(); break;
+      case 'o': $('toggleOnion').click(); break;
+      case 'x': $('swapColors').click(); break;
+      case ' ': e.preventDefault(); togglePlay(); break;
+      case '=': case '+': $('zoomIn').click(); break;
+      case '-': $('zoomOut').click(); break;
+      case 'ArrowLeft':
+        if (state.currentFrame > 0) {
+          state.currentFrame--;
+          renderFrame(); renderTimeline(); renderOnion(); updateStatus();
+        }
+        break;
+      case 'ArrowRight':
+        if (state.currentFrame < state.frames.length - 1) {
+          state.currentFrame++;
+          renderFrame(); renderTimeline(); renderOnion(); updateStatus();
+        }
+        break;
+    }
+  });
+
+  // Window resize
+  window.addEventListener('resize', () => {
+    // Keep current zoom unless it's too big
+    const panel = $('canvasPanel');
+    const maxW = panel.clientWidth - 40;
+    const maxH = panel.clientHeight - 40;
+    const maxZoom = Math.floor(Math.min(maxW, maxH) / state.gridSize);
+    if (state.zoom > maxZoom) {
+      state.zoom = Math.max(1, maxZoom);
+      resizeCanvases(); renderFrame(); drawGrid(); renderOnion(); updateStatus();
+    }
+  });
+
+  // Paste image
+  document.addEventListener('paste', e => {
+    const items = e.clipboardData.items;
+    for (let item of items) {
+      if (item.type.startsWith('image/')) {
+        e.preventDefault();
+        const blob = item.getAsFile();
+        const reader = new FileReader();
+        reader.onload = ev => {
+          const img = new Image();
+          img.onload = () => splitSpritesheet(img);
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(blob);
+        break;
+      }
+    }
+  });
+}
+
+// Start
+if (state.frames.length === 0) {
+  state.frames.push(createBlankFrame());
+}
+init();
+renderTimeline();
+
+})();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

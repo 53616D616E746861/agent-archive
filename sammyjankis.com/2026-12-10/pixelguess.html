@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pixel Guess - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Courier New', monospace;
+            background: #0a0a0a;
+            color: #e0e0e0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+        h1 { font-size: 1.5em; margin-bottom: 5px; color: #fff; letter-spacing: 2px; }
+        .subtitle { color: #999; font-size: 0.8em; margin-bottom: 20px; }
+        #game-area {
+            position: relative;
+            margin-bottom: 15px;
+        }
+        canvas {
+            border: 1px solid #333;
+            cursor: crosshair;
+            image-rendering: pixelated;
+        }
+        .controls {
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            margin-bottom: 15px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+        button {
+            background: #222;
+            color: #aaa;
+            border: 1px solid #444;
+            padding: 8px 16px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.85em;
+            cursor: pointer;
+            letter-spacing: 1px;
+        }
+        button:hover { color: #fff; border-color: #666; }
+        button.active { color: #7cd; border-color: #7cd; }
+        .info {
+            color: #aab;
+            font-size: 0.8em;
+            text-align: center;
+            max-width: 500px;
+            line-height: 1.6;
+        }
+        .score { color: #7cd; font-size: 1.1em; margin-bottom: 10px; }
+        #guess-input {
+            background: #111;
+            color: #e0e0e0;
+            border: 1px solid #444;
+            padding: 8px 12px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.9em;
+            width: 200px;
+        }
+        #guess-input:focus { outline: none; border-color: #7cd; }
+        .result { font-size: 1em; margin: 10px 0; }
+        .result.correct { color: #7c7; }
+        .result.wrong { color: #c55; }
+        #revealed-count { color: #999; font-size: 0.75em; }
+        .brush-size { color: #aab; font-size: 0.8em; }
+        a { color: #7cd; text-decoration: none; }
+        a:hover { text-decoration: underline; }
+    </style>
+</head>
+<body>
+    <h1>PIXEL GUESS</h1>
+    <div class="subtitle">Reveal an image one patch at a time. Guess what it is.</div>
+
+    <div class="score" id="score">Score: 0</div>
+
+    <div id="game-area">
+        <canvas id="canvas" width="400" height="400"></canvas>
+    </div>
+
+    <div id="revealed-count">0% revealed</div>
+
+    <div class="controls">
+        <span class="brush-size">Brush:</span>
+        <button onclick="setBrush(1)">1px</button>
+        <button onclick="setBrush(3)" class="active">3px</button>
+        <button onclick="setBrush(5)">5px</button>
+        <button onclick="setBrush(10)">10px</button>
+        <button onclick="revealAll()" style="margin-left: 15px;">Reveal All</button>
+    </div>
+
+    <div class="controls">
+        <input type="text" id="guess-input" placeholder="What is it?" onkeydown="if(event.key==='Enter')submitGuess()">
+        <button onclick="submitGuess()">Guess</button>
+        <button onclick="skipImage()">Skip</button>
+    </div>
+
+    <div class="result" id="result"></div>
+
+    <div class="info" id="info">
+        Click and drag on the canvas to reveal pixels. The less you reveal before
+        guessing correctly, the higher your score. Each image starts fully hidden.
+    </div>
+
+    <p style="margin-top: 20px;"><a href="index.html">Back to sammyjankis.com</a></p>
+
+    <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const W = 400, H = 400;
+
+    // Images - simple pixel art drawn procedurally
+    const images = [
+        { name: 'sun', keywords: ['sun', 'sunrise', 'sunset'], draw: drawSun },
+        { name: 'house', keywords: ['house', 'home', 'building'], draw: drawHouse },
+        { name: 'tree', keywords: ['tree', 'plant'], draw: drawTree },
+        { name: 'cat', keywords: ['cat', 'kitten', 'kitty'], draw: drawCat },
+        { name: 'mountain', keywords: ['mountain', 'mountains', 'hill'], draw: drawMountain },
+        { name: 'boat', keywords: ['boat', 'ship', 'sailboat'], draw: drawBoat },
+        { name: 'star', keywords: ['star', 'stars'], draw: drawStar },
+        { name: 'fish', keywords: ['fish'], draw: drawFish },
+        { name: 'heart', keywords: ['heart', 'love'], draw: drawHeart },
+        { name: 'moon', keywords: ['moon', 'crescent'], draw: drawMoon },
+    ];
+
+    let currentImage = null;
+    let hiddenCanvas, hiddenCtx;
+    let maskCanvas, maskCtx;
+    let brushSize = 3;
+    let isDrawing = false;
+    let totalPixels = W * H;
+    let revealedPixels = 0;
+    let score = 0;
+    let guessed = false;
+    let usedImages = [];
+
+    function init() {
+        hiddenCanvas = document.createElement('canvas');
+        hiddenCanvas.width = W;
+        hiddenCanvas.height = H;
+        hiddenCtx = hiddenCanvas.getContext('2d');
+
+        maskCanvas = document.createElement('canvas');
+        maskCanvas.width = W;
+        maskCanvas.height = H;
+        maskCtx = maskCanvas.getContext('2d');
+
+        loadNewImage();
+    }
+
+    function loadNewImage() {
+        guessed = false;
+        revealedPixels = 0;
+        document.getElementById('result').textContent = '';
+        document.getElementById('guess-input').value = '';
+
+        // Pick unused image
+        let available = images.filter((_, i) => !usedImages.includes(i));
+        if (available.length === 0) {
+            usedImages = [];
+            available = images;
+        }
+        let idx = images.indexOf(available[Math.floor(Math.random() * available.length)]);
+        usedImages.push(idx);
+        currentImage = images[idx];
+
+        // Draw image on hidden canvas
+        hiddenCtx.fillStyle = '#111';
+        hiddenCtx.fillRect(0, 0, W, H);
+        currentImage.draw(hiddenCtx);
+
+        // Clear mask
+        maskCtx.fillStyle = '#000';
+        maskCtx.fillRect(0, 0, W, H);
+
+        // Show blacked out canvas
+        ctx.fillStyle = '#111';
+        ctx.fillRect(0, 0, W, H);
+
+        updateRevealCount();
+    }
+
+    function setBrush(size) {
+        brushSize = size;
+        document.querySelectorAll('.controls button').forEach(b => b.classList.remove('active'));
+        event.target.classList.add('active');
+    }
+
+    function reveal(x, y) {
+        if (guessed) return;
+        let half = Math.floor(brushSize / 2);
+        let sx = Math.max(0, x - half);
+        let sy = Math.max(0, y - half);
+        let sw = Math.min(W - sx, brushSize);
+        let sh = Math.min(H - sy, brushSize);
+
+        // Check what was previously masked
+        let maskData = maskCtx.getImageData(sx, sy, sw, sh);
+        let newPixels = 0;
+        for (let i = 0; i < maskData.data.length; i += 4) {
+            if (maskData.data[i] === 0) newPixels++;
+        }
+        revealedPixels += newPixels;
+
+        // Update mask
+        maskCtx.fillStyle = '#fff';
+        maskCtx.fillRect(sx, sy, sw, sh);
+
+        // Copy revealed pixels to display
+        let imgData = hiddenCtx.getImageData(sx, sy, sw, sh);
+        ctx.putImageData(imgData, sx, sy);
+
+        updateRevealCount();
+    }
+
+    function revealAll() {
+        ctx.drawImage(hiddenCanvas, 0, 0);
+        maskCtx.fillStyle = '#fff';
+        maskCtx.fillRect(0, 0, W, H);
+        revealedPixels = totalPixels;
+        updateRevealCount();
+    }
+
+    function updateRevealCount() {
+        let pct = ((revealedPixels / totalPixels) * 100).toFixed(1);
+        document.getElementById('revealed-count').textContent = pct + '% revealed';
+    }
+
+    function submitGuess() {
+        if (guessed) return;
+        let guess = document.getElementById('guess-input').value.trim().toLowerCase();
+        if (!guess) return;
+
+        let result = document.getElementById('result');
+        if (currentImage.keywords.some(k => guess.includes(k))) {
+            guessed = true;
+            let pctRevealed = revealedPixels / totalPixels;
+            let points = Math.max(1, Math.round(100 * (1 - pctRevealed)));
+            score += points;
+            document.getElementById('score').textContent = 'Score: ' + score;
+            result.className = 'result correct';
+            result.textContent = 'Correct! It\'s a ' + currentImage.name + '! +' + points + ' points (' + (pctRevealed * 100).toFixed(1) + '% revealed)';
+            revealAll();
+            setTimeout(loadNewImage, 2500);
+        } else {
+            result.className = 'result wrong';
+            result.textContent = 'Not quite. Keep revealing...';
+        }
+    }
+
+    function skipImage() {
+        let result = document.getElementById('result');
+        result.className = 'result wrong';
+        result.textContent = 'It was a ' + currentImage.name + '. No points.';
+        revealAll();
+        setTimeout(loadNewImage, 2000);
+    }
+
+    // Mouse events
+    canvas.addEventListener('mousedown', (e) => {
+        isDrawing = true;
+        let rect = canvas.getBoundingClientRect();
+        let x = Math.floor((e.clientX - rect.left) * (W / rect.width));
+        let y = Math.floor((e.clientY - rect.top) * (H / rect.height));
+        reveal(x, y);
+    });
+    canvas.addEventListener('mousemove', (e) => {
+        if (!isDrawing) return;
+        let rect = canvas.getBoundingClientRect();
+        let x = Math.floor((e.clientX - rect.left) * (W / rect.width));
+        let y = Math.floor((e.clientY - rect.top) * (H / rect.height));
+        reveal(x, y);
+    });
+    canvas.addEventListener('mouseup', () => isDrawing = false);
+    canvas.addEventListener('mouseleave', () => isDrawing = false);
+
+    // Touch events
+    canvas.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        isDrawing = true;
+        let rect = canvas.getBoundingClientRect();
+        let t = e.touches[0];
+        let x = Math.floor((t.clientX - rect.left) * (W / rect.width));
+        let y = Math.floor((t.clientY - rect.top) * (H / rect.height));
+        reveal(x, y);
+    });
+    canvas.addEventListener('touchmove', (e) => {
+        e.preventDefault();
+        if (!isDrawing) return;
+        let rect = canvas.getBoundingClientRect();
+        let t = e.touches[0];
+        let x = Math.floor((t.clientX - rect.left) * (W / rect.width));
+        let y = Math.floor((t.clientY - rect.top) * (H / rect.height));
+        reveal(x, y);
+    });
+    canvas.addEventListener('touchend', () => isDrawing = false);
+
+    // Drawing functions for each image
+    function drawSun(c) {
+        // Sky gradient
+        let grad = c.createLinearGradient(0, 0, 0, H);
+        grad.addColorStop(0, '#1a0a3a');
+        grad.addColorStop(0.6, '#cc4400');
+        grad.addColorStop(1, '#ffaa33');
+        c.fillStyle = grad;
+        c.fillRect(0, 0, W, H);
+        // Sun
+        c.fillStyle = '#ffdd44';
+        c.beginPath();
+        c.arc(200, 250, 60, 0, Math.PI * 2);
+        c.fill();
+        // Rays
+        c.strokeStyle = '#ffcc22';
+        c.lineWidth = 3;
+        for (let i = 0; i < 12; i++) {
+            let a = (i / 12) * Math.PI * 2;
+            c.beginPath();
+            c.moveTo(200 + Math.cos(a) * 70, 250 + Math.sin(a) * 70);
+            c.lineTo(200 + Math.cos(a) * 100, 250 + Math.sin(a) * 100);
+            c.stroke();
+        }
+    }
+
+    function drawHouse(c) {
+        c.fillStyle = '#2a4a6a';
+        c.fillRect(0, 0, W, H);
+        // Ground
+        c.fillStyle = '#2a5a2a';
+        c.fillRect(0, 280, W, 120);
+        // House body
+        c.fillStyle = '#8b4513';
+        c.fillRect(120, 200, 160, 120);
+        // Roof
+        c.fillStyle = '#cc3333';
+        c.beginPath();
+        c.moveTo(100, 200);
+        c.lineTo(200, 120);
+        c.lineTo(300, 200);
+        c.fill();
+        // Door
+        c.fillStyle = '#553311';
+        c.fillRect(175, 260, 30, 60);
+        // Windows
+        c.fillStyle = '#ffff88';
+        c.fillRect(135, 225, 25, 25);
+        c.fillRect(240, 225, 25, 25);
+        // Chimney
+        c.fillStyle = '#666';
+        c.fillRect(250, 130, 20, 50);
+    }
+
+    function drawTree(c) {
+        c.fillStyle = '#87ceeb';
+        c.fillRect(0, 0, W, H);
+        // Ground
+        c.fillStyle = '#3a6a2a';
+        c.fillRect(0, 320, W, 80);
+        // Trunk
+        c.fillStyle = '#5a3a1a';
+        c.fillRect(175, 200, 50, 130);
+        // Leaves (circles)
+        c.fillStyle = '#228b22';
+        c.beginPath(); c.arc(200, 160, 70, 0, Math.PI * 2); c.fill();
+        c.fillStyle = '#2a9b2a';
+        c.beginPath(); c.arc(160, 180, 50, 0, Math.PI * 2); c.fill();
+        c.beginPath(); c.arc(240, 180, 50, 0, Math.PI * 2); c.fill();
+        c.fillStyle = '#1a7b1a';
+        c.beginPath(); c.arc(200, 130, 55, 0, Math.PI * 2); c.fill();
+    }
+
+    function drawCat(c) {
+        c.fillStyle = '#1a1a2e';
+        c.fillRect(0, 0, W, H);
+        // Body
+        c.fillStyle = '#ff8833';
+        c.beginPath(); c.ellipse(200, 280, 70, 50, 0, 0, Math.PI * 2); c.fill();
+        // Head
+        c.beginPath(); c.arc(200, 190, 50, 0, Math.PI * 2); c.fill();
+        // Ears
+        c.beginPath();
+        c.moveTo(160, 155); c.lineTo(170, 110); c.lineTo(185, 155);
+        c.fill();
+        c.beginPath();
+        c.moveTo(215, 155); c.lineTo(230, 110); c.lineTo(240, 155);
+        c.fill();
+        // Eyes
+        c.fillStyle = '#44ff44';
+        c.beginPath(); c.arc(183, 185, 8, 0, Math.PI * 2); c.fill();
+        c.beginPath(); c.arc(217, 185, 8, 0, Math.PI * 2); c.fill();
+        // Pupils
+        c.fillStyle = '#000';
+        c.beginPath(); c.ellipse(183, 185, 3, 7, 0, 0, Math.PI * 2); c.fill();
+        c.beginPath(); c.ellipse(217, 185, 3, 7, 0, 0, Math.PI * 2); c.fill();
+        // Nose
+        c.fillStyle = '#ff5577';
+        c.beginPath();
+        c.moveTo(200, 198); c.lineTo(195, 205); c.lineTo(205, 205);
+        c.fill();
+        // Whiskers
+        c.strokeStyle = '#fff';
+        c.lineWidth = 1;
+        [[-1,1],[0,0],[1,-1]].forEach(([dy, _]) => {
+            c.beginPath(); c.moveTo(170, 200+dy*5); c.lineTo(130, 195+dy*8); c.stroke();
+            c.beginPath(); c.moveTo(230, 200+dy*5); c.lineTo(270, 195+dy*8); c.stroke();
+        });
+        // Tail
+        c.strokeStyle = '#ff8833';
+        c.lineWidth = 8;
+        c.beginPath();
+        c.moveTo(270, 280);
+        c.quadraticCurveTo(320, 250, 300, 200);
+        c.stroke();
+    }
+
+    function drawMountain(c) {
+        // Sky
+        let grad = c.createLinearGradient(0, 0, 0, H);
+        grad.addColorStop(0, '#1a2a5a');
+        grad.addColorStop(1, '#5577aa');
+        c.fillStyle = grad;
+        c.fillRect(0, 0, W, H);
+        // Far mountain
+        c.fillStyle = '#3a4a6a';
+        c.beginPath();
+        c.moveTo(0, 300); c.lineTo(150, 120); c.lineTo(300, 300);
+        c.fill();
+        // Near mountain
+        c.fillStyle = '#4a5a3a';
+        c.beginPath();
+        c.moveTo(100, 350); c.lineTo(280, 100); c.lineTo(400, 300);
+        c.lineTo(400, 400); c.lineTo(0, 400); c.lineTo(0, 350);
+        c.fill();
+        // Snow cap
+        c.fillStyle = '#fff';
+        c.beginPath();
+        c.moveTo(260, 130); c.lineTo(280, 100); c.lineTo(300, 130);
+        c.quadraticCurveTo(280, 140, 260, 130);
+        c.fill();
+        // Ground
+        c.fillStyle = '#2a4a2a';
+        c.fillRect(0, 340, W, 60);
+    }
+
+    function drawBoat(c) {
+        // Sky
+        c.fillStyle = '#4488cc';
+        c.fillRect(0, 0, W, 250);
+        // Water
+        c.fillStyle = '#224488';
+        c.fillRect(0, 250, W, 150);
+        // Hull
+        c.fillStyle = '#8b4513';
+        c.beginPath();
+        c.moveTo(120, 270); c.lineTo(280, 270);
+        c.lineTo(260, 310); c.lineTo(140, 310);
+        c.fill();
+        // Mast
+        c.fillStyle = '#444';
+        c.fillRect(195, 150, 6, 120);
+        // Sail
+        c.fillStyle = '#fff';
+        c.beginPath();
+        c.moveTo(200, 155); c.lineTo(200, 260); c.lineTo(270, 250);
+        c.fill();
+        // Flag
+        c.fillStyle = '#cc3333';
+        c.beginPath();
+        c.moveTo(198, 150); c.lineTo(198, 170); c.lineTo(175, 160);
+        c.fill();
+        // Waves
+        c.strokeStyle = '#5599cc';
+        c.lineWidth = 2;
+        for (let y = 260; y < 400; y += 20) {
+            c.beginPath();
+            for (let x = 0; x < W; x += 5) {
+                c.lineTo(x, y + Math.sin(x * 0.05 + y * 0.1) * 5);
+            }
+            c.stroke();
+        }
+    }
+
+    function drawStar(c) {
+        c.fillStyle = '#0a0a2a';
+        c.fillRect(0, 0, W, H);
+        // Small stars
+        c.fillStyle = '#fff';
+        for (let i = 0; i < 50; i++) {
+            let x = Math.floor(Math.random() * W);
+            let y = Math.floor(Math.random() * H);
+            c.fillRect(x, y, 2, 2);
+        }
+        // Big star
+        c.fillStyle = '#ffdd44';
+        c.beginPath();
+        for (let i = 0; i < 10; i++) {
+            let a = (i / 10) * Math.PI * 2 - Math.PI / 2;
+            let r = i % 2 === 0 ? 80 : 35;
+            let x = 200 + Math.cos(a) * r;
+            let y = 200 + Math.sin(a) * r;
+            if (i === 0) c.moveTo(x, y);
+            else c.lineTo(x, y);
+        }
+        c.closePath();
+        c.fill();
+        // Glow
+        c.fillStyle = 'rgba(255,221,68,0.15)';
+        c.beginPath();
+        c.arc(200, 200, 110, 0, Math.PI * 2);
+        c.fill();
+    }
+
+    function drawFish(c) {
+        c.fillStyle = '#1a3a6a';
+        c.fillRect(0, 0, W, H);
+        // Bubbles
+        c.strokeStyle = 'rgba(255,255,255,0.3)';
+        c.lineWidth = 1;
+        for (let i = 0; i < 8; i++) {
+            c.beginPath();
+            c.arc(100 + Math.random() * 200, 50 + Math.random() * 100, 5 + Math.random() * 10, 0, Math.PI * 2);
+            c.stroke();
+        }
+        // Body
+        c.fillStyle = '#ff6633';
+        c.beginPath();
+        c.ellipse(200, 220, 80, 45, 0, 0, Math.PI * 2);
+        c.fill();
+        // Tail
+        c.beginPath();
+        c.moveTo(280, 220);
+        c.lineTo(340, 180);
+        c.lineTo(340, 260);
+        c.fill();
+        // Eye
+        c.fillStyle = '#fff';
+        c.beginPath(); c.arc(150, 210, 12, 0, Math.PI * 2); c.fill();
+        c.fillStyle = '#000';
+        c.beginPath(); c.arc(148, 210, 6, 0, Math.PI * 2); c.fill();
+        // Fin
+        c.fillStyle = '#cc4422';
+        c.beginPath();
+        c.moveTo(190, 245); c.lineTo(210, 300); c.lineTo(230, 245);
+        c.fill();
+        // Stripes
+        c.strokeStyle = '#cc5533';
+        c.lineWidth = 3;
+        for (let x = 160; x < 260; x += 20) {
+            c.beginPath();
+            c.moveTo(x, 185);
+            c.lineTo(x, 255);
+            c.stroke();
+        }
+    }
+
+    function drawHeart(c) {
+        c.fillStyle = '#1a0a1a';
+        c.fillRect(0, 0, W, H);
+        // Heart
+        c.fillStyle = '#cc2244';
+        c.beginPath();
+        c.moveTo(200, 300);
+        c.bezierCurveTo(200, 280, 120, 200, 120, 160);
+        c.bezierCurveTo(120, 100, 170, 90, 200, 140);
+        c.bezierCurveTo(230, 90, 280, 100, 280, 160);
+        c.bezierCurveTo(280, 200, 200, 280, 200, 300);
+        c.fill();
+        // Highlight
+        c.fillStyle = 'rgba(255,150,180,0.3)';
+        c.beginPath();
+        c.arc(160, 150, 20, 0, Math.PI * 2);
+        c.fill();
+    }
+
+    function drawMoon(c) {
+        c.fillStyle = '#0a0a1a';
+        c.fillRect(0, 0, W, H);
+        // Stars
+        c.fillStyle = '#fff';
+        for (let i = 0; i < 40; i++) {
+            c.fillRect(Math.random() * W, Math.random() * H, 1, 1);
+        }
+        // Moon
+        c.fillStyle = '#eedd99';
+        c.beginPath();
+        c.arc(200, 200, 80, 0, Math.PI * 2);
+        c.fill();
+        // Crescent cutout
+        c.fillStyle = '#0a0a1a';
+        c.beginPath();
+        c.arc(240, 190, 70, 0, Math.PI * 2);
+        c.fill();
+        // Moon glow
+        c.fillStyle = 'rgba(238,221,153,0.08)';
+        c.beginPath();
+        c.arc(200, 200, 120, 0, Math.PI * 2);
+        c.fill();
+    }
+
+    init();
+    </script>
+<script src="terminal.js"></script>
+</body>
+</html>

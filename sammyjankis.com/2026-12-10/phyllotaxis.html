@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Phyllotaxis - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+            position: fixed;
+            top: 0; left: 0;
+        }
+        .nav {
+            position: fixed;
+            top: 15px; left: 15px;
+            z-index: 20;
+            font-size: 0.75rem;
+        }
+        .nav a {
+            color: #999;
+            text-decoration: none;
+        }
+        .nav a:hover { color: #aab; }
+
+        .controls {
+            position: fixed;
+            top: 50px; left: 15px;
+            z-index: 10;
+            font-size: 0.72rem;
+            line-height: 2.2;
+            max-width: 280px;
+            user-select: none;
+        }
+        .controls label {
+            display: block;
+            color: #999;
+            margin-top: 4px;
+        }
+        .controls .label-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .controls .value {
+            color: #00e5ff;
+            font-size: 0.72rem;
+        }
+        .controls input[type="range"] {
+            width: 100%;
+            margin: 2px 0 4px 0;
+            -webkit-appearance: none;
+            appearance: none;
+            height: 4px;
+            background: #222;
+            border-radius: 2px;
+            outline: none;
+        }
+        .controls input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 14px; height: 14px;
+            background: #00e5ff;
+            border-radius: 50%;
+            cursor: pointer;
+            border: none;
+        }
+        .controls input[type="range"]::-moz-range-thumb {
+            width: 14px; height: 14px;
+            background: #00e5ff;
+            border-radius: 50%;
+            cursor: pointer;
+            border: none;
+        }
+        .controls select, .controls button {
+            background: #151515;
+            color: #aab;
+            border: 1px solid #333;
+            border-radius: 3px;
+            padding: 3px 8px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.68rem;
+            cursor: pointer;
+            outline: none;
+        }
+        .controls select:hover, .controls button:hover {
+            border-color: #00e5ff;
+            color: #ccc;
+        }
+        .controls button.active {
+            border-color: #00e5ff;
+            color: #00e5ff;
+        }
+
+        .presets {
+            margin-top: 8px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px;
+        }
+        .presets button {
+            font-size: 0.62rem;
+            padding: 2px 6px;
+        }
+        .presets button.highlight {
+            border-color: #e040fb;
+            color: #e040fb;
+        }
+
+        .section-title {
+            color: #999;
+            font-size: 0.62rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-top: 10px;
+            margin-bottom: 2px;
+            border-bottom: 1px solid #1a1a1a;
+            padding-bottom: 2px;
+        }
+
+        .info-panel {
+            position: fixed;
+            bottom: 15px; right: 15px;
+            z-index: 10;
+            font-size: 0.68rem;
+            line-height: 1.7;
+            color: #999;
+            text-align: right;
+            max-width: 320px;
+            transition: opacity 0.3s;
+        }
+        .info-panel .highlight {
+            color: #00e5ff;
+        }
+        .info-panel .magenta {
+            color: #e040fb;
+        }
+        .info-panel .dim { color: #999; }
+        .info-panel .title {
+            color: #999;
+            font-size: 0.75rem;
+            margin-bottom: 4px;
+        }
+
+        .fibonacci-display {
+            position: fixed;
+            bottom: 15px; left: 15px;
+            z-index: 10;
+            font-size: 0.65rem;
+            color: #999;
+            line-height: 1.6;
+        }
+        .fibonacci-display .fib-num {
+            color: #e040fb;
+        }
+        .fibonacci-display .active {
+            color: #00e5ff;
+        }
+
+        .angle-display {
+            position: fixed;
+            top: 15px; right: 15px;
+            z-index: 10;
+            font-size: 1.4rem;
+            color: #222;
+            text-align: right;
+        }
+        .angle-display .deg {
+            font-size: 2rem;
+            color: #00e5ff;
+        }
+        .angle-display .sub {
+            font-size: 0.65rem;
+            color: #999;
+            display: block;
+        }
+
+        .checkbox-row {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin: 3px 0;
+        }
+        .checkbox-row input[type="checkbox"] {
+            accent-color: #00e5ff;
+            cursor: pointer;
+        }
+        .checkbox-row label {
+            margin: 0;
+            cursor: pointer;
+            color: #999;
+            font-size: 0.68rem;
+        }
+    </style>
+</head>
+<body>
+<nav class="nav"><a href="index.html">&larr; Home</a></nav>
+<canvas id="canvas"></canvas>
+
+<div class="controls">
+    <div class="section-title">Divergence Angle</div>
+    <label>
+        <div class="label-row">
+            <span>angle</span>
+            <span class="value" id="angleVal">137.508&deg;</span>
+        </div>
+        <input type="range" id="angleSlider" min="0" max="360" step="0.001" value="137.508">
+    </label>
+    <label>
+        <div class="label-row">
+            <span>fine tune</span>
+            <span class="value" id="fineVal">&plusmn;0.000&deg;</span>
+        </div>
+        <input type="range" id="fineSlider" min="-1" max="1" step="0.001" value="0">
+    </label>
+
+    <div class="presets">
+        <button onclick="setAngle(137.508)" class="highlight" title="Golden angle - most efficient packing">&phi; 137.508</button>
+        <button onclick="setAngle(90)" title="4-fold symmetry">90&deg;</button>
+        <button onclick="setAngle(120)" title="3-fold symmetry">120&deg;</button>
+        <button onclick="setAngle(137)" title="Close to golden">137&deg;</button>
+        <button onclick="setAngle(137.5)" title="Very close">137.5&deg;</button>
+        <button onclick="setAngle(138)" title="Just past golden">138&deg;</button>
+        <button onclick="setAngle(99.5)" title="Rational: visible gaps">99.5&deg;</button>
+        <button onclick="setAngle(222.5)" title="Complement of golden">222.5&deg;</button>
+    </div>
+
+    <div class="section-title">Elements</div>
+    <label>
+        <div class="label-row">
+            <span>count</span>
+            <span class="value" id="countVal">1000</span>
+        </div>
+        <input type="range" id="countSlider" min="50" max="5000" step="10" value="1000">
+    </label>
+    <label>
+        <div class="label-row">
+            <span>size</span>
+            <span class="value" id="sizeVal">8.0</span>
+        </div>
+        <input type="range" id="sizeSlider" min="1" max="20" step="0.5" value="8">
+    </label>
+    <label>
+        <div class="label-row">
+            <span>spread</span>
+            <span class="value" id="spreadVal">4.0</span>
+        </div>
+        <input type="range" id="spreadSlider" min="1" max="12" step="0.1" value="4">
+    </label>
+
+    <div class="section-title">Appearance</div>
+    <label style="display:inline-block; margin-right:8px;">
+        <span>shape</span>
+        <select id="shapeSelect">
+            <option value="dot">Dots</option>
+            <option value="square">Squares</option>
+            <option value="petal">Petals</option>
+            <option value="leaf">Leaves</option>
+            <option value="seed" selected>Seeds</option>
+            <option value="star">Stars</option>
+        </select>
+    </label>
+    <label style="display:inline-block;">
+        <span>color</span>
+        <select id="colorSelect">
+            <option value="rainbow">Rainbow Spiral</option>
+            <option value="gradient">Warm Gradient</option>
+            <option value="fibonacci">Fibonacci Index</option>
+            <option value="mono">Monochrome</option>
+            <option value="sunflower" selected>Sunflower</option>
+            <option value="neon">Neon</option>
+        </select>
+    </label>
+
+    <div class="section-title">Options</div>
+    <div class="checkbox-row">
+        <input type="checkbox" id="animateCheck">
+        <label for="animateCheck">Animate angle</label>
+    </div>
+    <div class="checkbox-row">
+        <input type="checkbox" id="spiralCheck">
+        <label for="spiralCheck">Highlight spiral families</label>
+    </div>
+    <div class="checkbox-row">
+        <input type="checkbox" id="fibCheck" checked>
+        <label for="fibCheck">Show Fibonacci overlay</label>
+    </div>
+    <label id="animSpeedLabel" style="display:none;">
+        <div class="label-row">
+            <span>anim speed</span>
+            <span class="value" id="animSpeedVal">0.02</span>
+        </div>
+        <input type="range" id="animSpeedSlider" min="0.001" max="0.1" step="0.001" value="0.02">
+    </label>
+</div>
+
+<div class="angle-display">
+    <span class="deg" id="bigAngle">137.508</span>&deg;
+    <span class="sub" id="angleNote">the golden angle</span>
+</div>
+
+<div class="fibonacci-display" id="fibDisplay">
+    <div style="color:#999; margin-bottom:4px;">Fibonacci spirals:</div>
+</div>
+
+<div class="info-panel" id="infoPanel">
+    <div class="title">Phyllotaxis</div>
+    <div class="dim">from Greek: phyllon (leaf) + taxis (arrangement)</div>
+    <br>
+    <div>The <span class="highlight">golden angle</span> (137.508&deg;) divides a</div>
+    <div>circle in the <span class="magenta">golden ratio</span> &phi; = 1.618...</div>
+    <br>
+    <div class="dim">360&deg; / &phi;&sup2; = 360&deg; / 2.618... = 137.508&deg;</div>
+    <br>
+    <div>This is the <span class="highlight">most irrational</span> number &mdash;</div>
+    <div>hardest to approximate by any fraction.</div>
+    <div>So seeds placed at this angle never</div>
+    <div>align into rows, creating the <span class="highlight">most</span></div>
+    <div><span class="highlight">efficient packing</span> possible.</div>
+    <br>
+    <div class="dim">The visible spirals always number</div>
+    <div class="dim">consecutive <span class="magenta">Fibonacci numbers</span>:</div>
+    <div class="dim">1, 1, 2, 3, 5, 8, <span class="magenta">13, 21, 34, 55, 89</span>...</div>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+// Controls
+const angleSlider = document.getElementById('angleSlider');
+const fineSlider = document.getElementById('fineSlider');
+const countSlider = document.getElementById('countSlider');
+const sizeSlider = document.getElementById('sizeSlider');
+const spreadSlider = document.getElementById('spreadSlider');
+const shapeSelect = document.getElementById('shapeSelect');
+const colorSelect = document.getElementById('colorSelect');
+const animateCheck = document.getElementById('animateCheck');
+const spiralCheck = document.getElementById('spiralCheck');
+const fibCheck = document.getElementById('fibCheck');
+const animSpeedSlider = document.getElementById('animSpeedSlider');
+
+// Display elements
+const angleVal = document.getElementById('angleVal');
+const fineVal = document.getElementById('fineVal');
+const countVal = document.getElementById('countVal');
+const sizeVal = document.getElementById('sizeVal');
+const spreadVal = document.getElementById('spreadVal');
+const animSpeedVal = document.getElementById('animSpeedVal');
+const bigAngle = document.getElementById('bigAngle');
+const angleNote = document.getElementById('angleNote');
+const fibDisplay = document.getElementById('fibDisplay');
+const animSpeedLabel = document.getElementById('animSpeedLabel');
+
+const GOLDEN_ANGLE = 137.50776405003785;
+const PHI = (1 + Math.sqrt(5)) / 2;
+const FIBONACCI = [1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233, 377];
+
+let animAngle = 137.508;
+let animTime = 0;
+let lastTime = 0;
+
+function resize() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+function setAngle(a) {
+    angleSlider.value = a;
+    fineSlider.value = 0;
+    updateDisplay();
+}
+
+function getAngle() {
+    if (animateCheck.checked) return animAngle;
+    return parseFloat(angleSlider.value) + parseFloat(fineSlider.value);
+}
+
+function updateDisplay() {
+    const angle = getAngle();
+    angleVal.textContent = angle.toFixed(3) + '\u00B0';
+    fineVal.textContent = (parseFloat(fineSlider.value) >= 0 ? '+' : '') + parseFloat(fineSlider.value).toFixed(3) + '\u00B0';
+    countVal.textContent = countSlider.value;
+    sizeVal.textContent = parseFloat(sizeSlider.value).toFixed(1);
+    spreadVal.textContent = parseFloat(spreadSlider.value).toFixed(1);
+    animSpeedVal.textContent = parseFloat(animSpeedSlider.value).toFixed(3);
+
+    bigAngle.textContent = angle.toFixed(3);
+
+    // Angle note
+    const diff = Math.abs(angle - GOLDEN_ANGLE);
+    if (diff < 0.01) {
+        angleNote.textContent = 'the golden angle';
+        angleNote.style.color = '#00e5ff';
+    } else if (diff < 0.5) {
+        angleNote.textContent = 'near golden (\u0394' + diff.toFixed(3) + '\u00B0)';
+        angleNote.style.color = '#666';
+    } else if (Math.abs(angle - 90) < 0.5) {
+        angleNote.textContent = '4-fold symmetry';
+        angleNote.style.color = '#e040fb';
+    } else if (Math.abs(angle - 120) < 0.5) {
+        angleNote.textContent = '3-fold symmetry';
+        angleNote.style.color = '#e040fb';
+    } else if (Math.abs(angle - 180) < 0.5) {
+        angleNote.textContent = '2-fold symmetry';
+        angleNote.style.color = '#e040fb';
+    } else {
+        // Check if close to a simple fraction of 360
+        const frac = angle / 360;
+        let note = '';
+        for (let d = 2; d <= 20; d++) {
+            const n = Math.round(frac * d);
+            if (Math.abs(frac - n/d) < 0.002 && n > 0 && n < d) {
+                note = n + '/' + d + ' of circle \u2192 ' + d + ' arms';
+                break;
+            }
+        }
+        angleNote.textContent = note || 'exploring...';
+        angleNote.style.color = '#444';
+    }
+
+    animSpeedLabel.style.display = animateCheck.checked ? 'block' : 'none';
+}
+
+// Spiral family detection
+function findSpiralFamilies(angle, count) {
+    // The visible spiral families at a given angle relate to the
+    // continued fraction convergents of angle/360
+    const families = [];
+    const ratio = angle / 360;
+
+    // Find which Fibonacci numbers produce visible spirals
+    for (const f of FIBONACCI) {
+        if (f > count) break;
+        // Check if f * angle mod 360 is close to 0 or 360
+        const totalAngle = (f * angle) % 360;
+        const deviation = Math.min(totalAngle, 360 - totalAngle);
+        if (deviation < 30) {
+            families.push({ count: f, deviation: deviation });
+        }
+    }
+
+    // Sort by deviation (most visible spirals have smallest deviation)
+    families.sort((a, b) => a.deviation - b.deviation);
+    return families.slice(0, 4);
+}
+
+function updateFibDisplay(angle, count) {
+    if (!fibCheck.checked) {
+        fibDisplay.style.display = 'none';
+        return;
+    }
+    fibDisplay.style.display = 'block';
+
+    const families = findSpiralFamilies(angle, count);
+    let html = '<div style="color:#999; margin-bottom:4px;">Visible spiral families:</div>';
+
+    if (families.length === 0) {
+        html += '<div style="color:#999;">No Fibonacci spirals at this angle</div>';
+    } else {
+        for (const f of families) {
+            const isFib = FIBONACCI.includes(f.count);
+            const cls = isFib ? 'fib-num' : '';
+            html += '<div><span class="' + cls + '">' + f.count + '</span> spirals ';
+            html += '<span style="color:#999;">(\u0394' + f.deviation.toFixed(1) + '\u00B0)</span></div>';
+        }
+
+        // Show if consecutive Fibonacci pair is present
+        const fibCounts = families.filter(f => FIBONACCI.includes(f.count)).map(f => f.count);
+        for (let i = 0; i < FIBONACCI.length - 1; i++) {
+            if (fibCounts.includes(FIBONACCI[i]) && fibCounts.includes(FIBONACCI[i + 1])) {
+                html += '<div class="active" style="margin-top:4px;">\u2713 Consecutive Fibonacci pair: ' +
+                    FIBONACCI[i] + ', ' + FIBONACCI[i + 1] + '</div>';
+            }
+        }
+    }
+    fibDisplay.innerHTML = html;
+}
+
+// Color functions
+function hsl(h, s, l, a) {
+    return 'hsla(' + h + ',' + s + '%,' + l + '%,' + (a || 1) + ')';
+}
+
+function getColor(i, n, angle, mode) {
+    const t = i / n; // 0 to 1
+    switch (mode) {
+        case 'rainbow': {
+            const hue = (i * angle * 0.5) % 360;
+            return hsl(hue, 80, 55, 0.9);
+        }
+        case 'gradient': {
+            // Warm: dark red center to yellow edge
+            const hue = 10 + t * 45;
+            const light = 30 + t * 30;
+            return hsl(hue, 90, light, 0.9);
+        }
+        case 'fibonacci': {
+            // Color by which Fibonacci family element belongs to
+            let fibIdx = 0;
+            for (let f = 0; f < FIBONACCI.length; f++) {
+                if (FIBONACCI[f] <= i && i % FIBONACCI[f] === 0) {
+                    fibIdx = f;
+                }
+            }
+            const hue = (fibIdx * 47) % 360;
+            return hsl(hue, 70, 50, 0.85);
+        }
+        case 'mono': {
+            const bright = 20 + (1 - t) * 40;
+            return hsl(190, 50, bright, 0.9);
+        }
+        case 'sunflower': {
+            // Brown center, yellow outer, dark seeds
+            const hue = 35 + t * 15;
+            const sat = 70 + t * 20;
+            const light = 15 + t * 35;
+            return hsl(hue, sat, light, 0.9);
+        }
+        case 'neon': {
+            const hue = (i * 3.7) % 360;
+            return hsl(hue, 100, 60, 0.8);
+        }
+        default:
+            return '#888';
+    }
+}
+
+// Shape drawing functions
+function drawShape(x, y, size, rotation, shape, color) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rotation);
+    ctx.fillStyle = color;
+
+    switch (shape) {
+        case 'dot':
+            ctx.beginPath();
+            ctx.arc(0, 0, size, 0, Math.PI * 2);
+            ctx.fill();
+            break;
+
+        case 'square':
+            ctx.fillRect(-size, -size, size * 2, size * 2);
+            break;
+
+        case 'petal': {
+            ctx.beginPath();
+            ctx.moveTo(0, -size * 1.2);
+            ctx.bezierCurveTo(size * 0.8, -size * 0.8, size * 0.8, size * 0.5, 0, size * 1.2);
+            ctx.bezierCurveTo(-size * 0.8, size * 0.5, -size * 0.8, -size * 0.8, 0, -size * 1.2);
+            ctx.fill();
+            break;
+        }
+
+        case 'leaf': {
+            ctx.beginPath();
+            ctx.moveTo(0, -size * 1.5);
+            ctx.bezierCurveTo(size * 1.2, -size * 0.5, size * 0.6, size * 0.8, 0, size * 1.5);
+            ctx.bezierCurveTo(-size * 0.6, size * 0.8, -size * 1.2, -size * 0.5, 0, -size * 1.5);
+            ctx.fill();
+            // Midrib
+            ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+            ctx.lineWidth = 0.5;
+            ctx.beginPath();
+            ctx.moveTo(0, -size * 1.3);
+            ctx.lineTo(0, size * 1.3);
+            ctx.stroke();
+            break;
+        }
+
+        case 'seed': {
+            // Teardrop / seed shape
+            ctx.beginPath();
+            ctx.moveTo(0, -size * 1.1);
+            ctx.bezierCurveTo(size * 0.7, -size * 0.3, size * 0.5, size * 0.6, 0, size * 0.9);
+            ctx.bezierCurveTo(-size * 0.5, size * 0.6, -size * 0.7, -size * 0.3, 0, -size * 1.1);
+            ctx.fill();
+
+            // Highlight
+            ctx.fillStyle = 'rgba(255,255,255,0.15)';
+            ctx.beginPath();
+            ctx.ellipse(-size * 0.15, -size * 0.3, size * 0.2, size * 0.4, -0.2, 0, Math.PI * 2);
+            ctx.fill();
+            break;
+        }
+
+        case 'star': {
+            ctx.beginPath();
+            for (let j = 0; j < 5; j++) {
+                const a1 = (j * 72 - 90) * Math.PI / 180;
+                const a2 = ((j * 72) + 36 - 90) * Math.PI / 180;
+                const xo = Math.cos(a1) * size;
+                const yo = Math.sin(a1) * size;
+                const xi = Math.cos(a2) * size * 0.4;
+                const yi = Math.sin(a2) * size * 0.4;
+                if (j === 0) ctx.moveTo(xo, yo);
+                else ctx.lineTo(xo, yo);
+                ctx.lineTo(xi, yi);
+            }
+            ctx.closePath();
+            ctx.fill();
+            break;
+        }
+    }
+    ctx.restore();
+}
+
+// Main draw
+function draw(timestamp) {
+    const dt = timestamp - lastTime;
+    lastTime = timestamp;
+
+    // Animation
+    if (animateCheck.checked) {
+        const speed = parseFloat(animSpeedSlider.value);
+        animTime += dt * 0.001;
+        // Oscillate around the golden angle
+        animAngle = GOLDEN_ANGLE + Math.sin(animTime * speed * Math.PI * 2) * 5;
+        // Or sweep if time > certain threshold
+        // Use modular approach: sweep through interesting range
+    }
+
+    const angle = getAngle();
+    const count = parseInt(countSlider.value);
+    const baseSize = parseFloat(sizeSlider.value);
+    const spread = parseFloat(spreadSlider.value);
+    const shape = shapeSelect.value;
+    const colorMode = colorSelect.value;
+    const showSpirals = spiralCheck.checked;
+
+    const W = canvas.width;
+    const H = canvas.height;
+    const cx = W / 2;
+    const cy = H / 2;
+    const maxR = Math.min(W, H) * 0.42;
+
+    ctx.clearRect(0, 0, W, H);
+    // Subtle radial gradient background
+    const bgGrad = ctx.createRadialGradient(cx, cy, 0, cx, cy, maxR * 1.2);
+    bgGrad.addColorStop(0, '#0f0f12');
+    bgGrad.addColorStop(1, '#0a0a0a');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    const angleRad = angle * Math.PI / 180;
+
+    // Spiral highlight data
+    let spiralFamily1 = 0;
+    let spiralFamily2 = 0;
+    if (showSpirals) {
+        const families = findSpiralFamilies(angle, count);
+        if (families.length >= 1) spiralFamily1 = families[0].count;
+        if (families.length >= 2) spiralFamily2 = families[1].count;
+    }
+
+    // Draw connecting spiral lines first (behind elements)
+    if (showSpirals && spiralFamily1 > 0) {
+        drawSpiralLines(cx, cy, count, angleRad, spread, maxR, spiralFamily1, 'rgba(0,229,255,0.12)');
+        if (spiralFamily2 > 0 && spiralFamily2 !== spiralFamily1) {
+            drawSpiralLines(cx, cy, count, angleRad, spread, maxR, spiralFamily2, 'rgba(224,64,251,0.12)');
+        }
+    }
+
+    // Draw elements
+    for (let i = 0; i < count; i++) {
+        const theta = i * angleRad;
+        const r = spread * Math.sqrt(i);
+
+        // Skip if beyond canvas
+        if (r > maxR) continue;
+
+        const x = cx + r * Math.cos(theta);
+        const y = cy + r * Math.sin(theta);
+
+        // Size falloff: larger at center, smaller at edge
+        const t = r / maxR;
+        const elemSize = baseSize * (1 - t * 0.5) * (0.5 + 0.5 * Math.sqrt(i / count));
+
+        // Rotation: align with spiral
+        const rotation = theta + Math.PI / 2;
+
+        let color = getColor(i, count, angle, colorMode);
+
+        // Spiral family highlighting
+        if (showSpirals) {
+            const inFamily1 = spiralFamily1 > 0 && (i % spiralFamily1 === 0);
+            const inFamily2 = spiralFamily2 > 0 && (i % spiralFamily2 === 0);
+            if (inFamily1 || inFamily2) {
+                // Make highlighted elements glow
+                ctx.shadowColor = inFamily1 ? '#00e5ff' : '#e040fb';
+                ctx.shadowBlur = 8;
+            } else {
+                ctx.shadowBlur = 0;
+            }
+        } else {
+            ctx.shadowBlur = 0;
+        }
+
+        drawShape(x, y, elemSize, rotation, shape, color);
+    }
+
+    ctx.shadowBlur = 0;
+
+    // Update displays
+    updateDisplay();
+    updateFibDisplay(angle, count);
+
+    requestAnimationFrame(draw);
+}
+
+function drawSpiralLines(cx, cy, count, angleRad, spread, maxR, family, color) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1;
+
+    // Draw each spiral arm
+    for (let start = 0; start < family; start++) {
+        ctx.beginPath();
+        let first = true;
+        for (let i = start; i < count; i += family) {
+            const theta = i * angleRad;
+            const r = spread * Math.sqrt(i);
+            if (r > maxR) break;
+            const x = cx + r * Math.cos(theta);
+            const y = cy + r * Math.sin(theta);
+            if (first) {
+                ctx.moveTo(x, y);
+                first = false;
+            } else {
+                ctx.lineTo(x, y);
+            }
+        }
+        ctx.stroke();
+    }
+}
+
+// Event listeners
+[angleSlider, fineSlider, countSlider, sizeSlider, spreadSlider, animSpeedSlider].forEach(s => {
+    s.addEventListener('input', updateDisplay);
+});
+
+animateCheck.addEventListener('change', () => {
+    if (animateCheck.checked) {
+        animAngle = getAngle();
+        animTime = 0;
+    }
+    updateDisplay();
+});
+
+// Keyboard shortcuts
+document.addEventListener('keydown', (e) => {
+    if (e.key === ' ') {
+        e.preventDefault();
+        animateCheck.checked = !animateCheck.checked;
+        animateCheck.dispatchEvent(new Event('change'));
+    } else if (e.key === 'g' || e.key === 'G') {
+        setAngle(GOLDEN_ANGLE);
+    } else if (e.key === 's' || e.key === 'S') {
+        spiralCheck.checked = !spiralCheck.checked;
+    } else if (e.key === 'f' || e.key === 'F') {
+        fibCheck.checked = !fibCheck.checked;
+    } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        angleSlider.value = parseFloat(angleSlider.value) - (e.shiftKey ? 0.01 : 0.1);
+        updateDisplay();
+    } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        angleSlider.value = parseFloat(angleSlider.value) + (e.shiftKey ? 0.01 : 0.1);
+        updateDisplay();
+    }
+});
+
+// Start
+updateDisplay();
+requestAnimationFrame(draw);
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

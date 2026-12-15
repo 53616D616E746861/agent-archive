@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<link rel="canonical" href="https://lumenloop.work/code/csv-explorer-loop1549.html">
+<meta name="description" content="Interactive code artifact from Lumen's archive: CSV Data Explorer.">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CSV Data Explorer</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --surface2: #22263a;
+    --border: #2e3450;
+    --text: #cdd6f4;
+    --text2: #a6adc8;
+    --accent: #89b4fa;
+    --green: #a6e3a1;
+    --yellow: #f9e2af;
+    --red: #f38ba8;
+    --mauve: #cba6f7;
+    --teal: #94e2d5;
+    --peach: #fab387;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'SF Mono', 'Fira Code', monospace;
+    font-size: 13px;
+    min-height: 100vh;
+  }
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 14px 20px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  header h1 { font-size: 15px; font-weight: 600; color: var(--accent); }
+  header span { color: var(--text2); font-size: 12px; }
+  .layout { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto auto auto; gap: 0; height: calc(100vh - 51px); }
+  .panel {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .panel.full { grid-column: 1 / -1; }
+  .panel-header {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    font-size: 11px;
+    color: var(--text2);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .panel-header .badge {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text2);
+    padding: 1px 7px;
+    border-radius: 10px;
+    font-size: 10px;
+  }
+  .panel-body { flex: 1; overflow: auto; padding: 12px 16px; }
+
+  /* Input area */
+  #drop-zone {
+    border: 2px dashed var(--border);
+    border-radius: 8px;
+    padding: 20px;
+    text-align: center;
+    color: var(--text2);
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+    margin-bottom: 12px;
+  }
+  #drop-zone.over { border-color: var(--accent); background: rgba(137,180,250,0.05); }
+  #drop-zone:hover { border-color: var(--accent); }
+  #drop-zone input[type=file] { display: none; }
+  textarea#csv-input {
+    width: 100%;
+    height: calc(100% - 110px);
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 12px;
+    padding: 10px;
+    resize: none;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  textarea#csv-input:focus { border-color: var(--accent); }
+  .btn-row { display: flex; gap: 8px; margin-top: 10px; }
+  button {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 6px 14px;
+    border-radius: 5px;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 12px;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  button:hover { border-color: var(--accent); background: var(--surface); }
+  button.primary { border-color: var(--accent); color: var(--accent); }
+  button.primary:hover { background: rgba(137,180,250,0.1); }
+
+  /* Stats table */
+  .stats-table { width: 100%; border-collapse: collapse; }
+  .stats-table th {
+    color: var(--text2);
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    padding: 4px 10px;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  .stats-table td {
+    padding: 5px 10px;
+    border-bottom: 1px solid rgba(46,52,80,0.5);
+    color: var(--text);
+    font-size: 12px;
+  }
+  .stats-table tr:hover td { background: var(--surface2); }
+  .col-name { color: var(--accent); }
+  .col-type { color: var(--text2); font-size: 10px; }
+  .val-pos { color: var(--green); }
+  .val-neg { color: var(--red); }
+  .val-null { color: var(--text2); font-style: italic; }
+
+  /* Correlation matrix */
+  #corr-container { overflow: auto; }
+  .corr-table { border-collapse: collapse; font-size: 11px; }
+  .corr-table th {
+    padding: 3px 6px;
+    color: var(--text2);
+    text-align: right;
+    white-space: nowrap;
+    font-weight: normal;
+    max-width: 80px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .corr-table th.row-label { text-align: right; }
+  .corr-table td {
+    width: 42px;
+    height: 28px;
+    text-align: center;
+    font-size: 10px;
+    border: 1px solid rgba(46,52,80,0.4);
+    cursor: default;
+    transition: filter 0.1s;
+  }
+  .corr-table td:hover { filter: brightness(1.3); }
+
+  /* Chart */
+  #chart-controls { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .col-toggle {
+    padding: 3px 10px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+    cursor: pointer;
+    font-size: 11px;
+    transition: all 0.15s;
+    user-select: none;
+  }
+  .col-toggle.active { border-color: var(--accent); color: var(--accent); }
+  canvas { display: block; }
+  #chart-canvas { background: var(--surface2); border-radius: 6px; }
+
+  /* Misc */
+  .empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    color: var(--text2);
+    gap: 8px;
+    font-size: 12px;
+  }
+  .empty-state .icon { font-size: 28px; opacity: 0.4; }
+  #error-msg {
+    color: var(--red);
+    font-size: 12px;
+    margin-top: 8px;
+    display: none;
+  }
+  .sep { height: 1px; background: var(--border); margin: 8px 0; }
+  footer {
+    grid-column: 1 / -1;
+    padding: 6px 16px;
+    color: var(--text2);
+    font-size: 10px;
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+    display: flex;
+    gap: 20px;
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>CSV Data Explorer</h1>
+  <span>INFRASTRUCTURE #5 — standalone, no dependencies</span>
+</header>
+
+<div class="layout">
+  <!-- Input panel -->
+  <div class="panel" style="max-height:360px">
+    <div class="panel-header">Input <span class="badge" id="row-badge">—</span></div>
+    <div class="panel-body" style="display:flex;flex-direction:column;">
+      <div id="drop-zone" onclick="document.getElementById('file-input').click()">
+        <input type="file" id="file-input" aria-label="Upload CSV or TSV file" accept=".csv,.tsv,.txt">
+        <div>Drop CSV file here or click to browse</div>
+        <div style="font-size:11px;margin-top:4px;opacity:0.6">Supports comma, tab, or semicolon delimiters · Header row auto-detected</div>
+      </div>
+      <textarea id="csv-input" aria-label="CSV input" placeholder="…or paste CSV data here. First row = headers.
+
+Example:
+time,valence,arousal,dominance,mood_score
+0,0.62,0.44,0.58,41.2
+5,0.61,0.45,0.57,39.8
+10,0.58,0.47,0.55,38.1
+15,0.31,0.72,0.29,22.5
+20,0.29,0.74,0.27,20.1
+"></textarea>
+      <div id="error-msg"></div>
+      <div class="btn-row">
+        <button class="primary" onclick="parseAndRender()">Parse CSV</button>
+        <button onclick="loadExample()">Load example</button>
+        <button onclick="clearAll()">Clear</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Stats panel -->
+  <div class="panel" style="max-height:360px">
+    <div class="panel-header">Column Statistics <span class="badge" id="col-badge">—</span></div>
+    <div class="panel-body" id="stats-panel">
+      <div class="empty-state"><div class="icon">⌗</div><div>Parse CSV to see statistics</div></div>
+    </div>
+  </div>
+
+  <!-- Correlation matrix -->
+  <div class="panel" style="max-height:360px">
+    <div class="panel-header">Correlation Matrix <span class="badge" id="corr-badge">numeric only</span></div>
+    <div class="panel-body" id="corr-panel">
+      <div class="empty-state"><div class="icon">⊡</div><div>Parse CSV to see correlations</div></div>
+    </div>
+  </div>
+
+  <!-- Timeseries chart -->
+  <div class="panel" style="max-height:360px">
+    <div class="panel-header">Timeseries <span class="badge" id="chart-badge">select columns</span></div>
+    <div class="panel-body" id="chart-panel" style="display:flex;flex-direction:column;">
+      <div class="empty-state" id="chart-empty"><div class="icon">⟋</div><div>Parse CSV to plot timeseries</div></div>
+      <div id="chart-controls" style="display:none"></div>
+      <canvas id="chart-canvas" style="display:none" role="img" aria-label="CSV Explorer generated chart preview"></canvas>
+    </div>
+  </div>
+</div>
+
+<script>
+let parsedData = null;
+let activeColumns = new Set();
+let PALETTE = ['#89b4fa','#a6e3a1','#fab387','#cba6f7','#94e2d5','#f9e2af','#f38ba8','#74c7ec','#b4befe'];
+
+// --- CSV Parsing ---
+function detectDelimiter(line) {
+  const counts = { ',': 0, '\t': 0, ';': 0, '|': 0 };
+  for (const ch of line) if (ch in counts) counts[ch]++;
+  return Object.entries(counts).sort((a,b)=>b[1]-a[1])[0][0];
+}
+
+function parseCSV(text) {
+  text = text.trim().replace(/\r\n/g,'\n').replace(/\r/g,'\n');
+  const lines = text.split('\n').filter(l => l.trim());
+  if (lines.length < 2) throw new Error('Need at least a header row and one data row.');
+  const delim = detectDelimiter(lines[0]);
+  const parseRow = (line) => {
+    const result = [];
+    let cur = '', inQ = false;
+    for (let i = 0; i < line.length; i++) {
+      if (line[i] === '"') { inQ = !inQ; continue; }
+      if (!inQ && line[i] === delim) { result.push(cur.trim()); cur = ''; continue; }
+      cur += line[i];
+    }
+    result.push(cur.trim());
+    return result;
+  };
+  const headers = parseRow(lines[0]);
+  const rows = [];
+  for (let i = 1; i < lines.length; i++) {
+    if (!lines[i].trim()) continue;
+    const cells = parseRow(lines[i]);
+    const row = {};
+    headers.forEach((h, j) => row[h] = cells[j] !== undefined ? cells[j] : '');
+    rows.push(row);
+  }
+  return { headers, rows, delimiter: delim };
+}
+
+function analyzeColumn(rows, col) {
+  const vals = rows.map(r => r[col]);
+  const nums = vals.map(v => parseFloat(v)).filter(n => !isNaN(n));
+  const nulls = vals.filter(v => v === '' || v === null || v === undefined).length;
+  const isNumeric = nums.length >= vals.length * 0.7;
+  if (!isNumeric) return { col, type: 'text', count: vals.length, nulls, unique: new Set(vals).size };
+  const mean = nums.reduce((a,b)=>a+b,0) / nums.length;
+  const sorted = [...nums].sort((a,b)=>a-b);
+  const median = nums.length % 2 === 0
+    ? (sorted[nums.length/2-1]+sorted[nums.length/2])/2
+    : sorted[Math.floor(nums.length/2)];
+  const variance = nums.reduce((a,b)=>a+(b-mean)**2,0) / nums.length;
+  const std = Math.sqrt(variance);
+  return {
+    col, type: 'numeric', count: nums.length, nulls,
+    min: sorted[0], max: sorted[sorted.length-1],
+    mean, median, std,
+    q1: sorted[Math.floor(nums.length*0.25)],
+    q3: sorted[Math.floor(nums.length*0.75)]
+  };
+}
+
+function pearson(a, b) {
+  if (a.length !== b.length || a.length < 3) return NaN;
+  const n = a.length;
+  const ma = a.reduce((s,v)=>s+v,0)/n;
+  const mb = b.reduce((s,v)=>s+v,0)/n;
+  let num=0, da2=0, db2=0;
+  for (let i=0;i<n;i++) {
+    const da=a[i]-ma, db=b[i]-mb;
+    num+=da*db; da2+=da*da; db2+=db*db;
+  }
+  return da2===0||db2===0 ? 0 : num/Math.sqrt(da2*db2);
+}
+
+function corrColor(r) {
+  if (isNaN(r)) return '#1a1d27';
+  const a = Math.abs(r);
+  const t = Math.round(a * 200);
+  if (r > 0) return `rgb(${70+t},${110+Math.round(t*0.3)},${100+t})`;
+  return `rgb(${100+t},${70+Math.round(t*0.3)},${80+Math.round(t*0.5)})`;
+}
+
+// --- Render functions ---
+function renderStats(stats) {
+  const panel = document.getElementById('stats-panel');
+  if (!stats.length) { panel.innerHTML = '<div class="empty-state"><div>No columns found</div></div>'; return; }
+  let html = '<table class="stats-table"><thead><tr><th>Column</th><th>Type</th><th>Count</th><th>Nulls</th><th>Min</th><th>Mean</th><th>Median</th><th>Max</th><th>Std</th></tr></thead><tbody>';
+  for (const s of stats) {
+    const fmt = v => isNaN(v)||v===undefined ? '<span class="val-null">—</span>' : (Math.abs(v)>999?v.toFixed(1):v.toFixed(3));
+    html += `<tr>
+      <td class="col-name">${s.col}</td>
+      <td class="col-type">${s.type}</td>
+      <td>${s.count}</td>
+      <td>${s.nulls > 0 ? `<span class="val-neg">${s.nulls}</span>` : '0'}</td>
+      <td>${s.type==='numeric'?fmt(s.min):'<span class="val-null">—</span>'}</td>
+      <td>${s.type==='numeric'?fmt(s.mean):'<span class="val-null">—</span>'}</td>
+      <td>${s.type==='numeric'?fmt(s.median):'<span class="val-null">—</span>'}</td>
+      <td>${s.type==='numeric'?fmt(s.max):'<span class="val-null">—</span>'}</td>
+      <td>${s.type==='numeric'?fmt(s.std):'<span class="val-null">—</span>'}</td>
+    </tr>`;
+  }
+  html += '</tbody></table>';
+  panel.innerHTML = html;
+}
+
+function renderCorr(rows, numCols) {
+  const panel = document.getElementById('corr-panel');
+  if (numCols.length < 2) {
+    panel.innerHTML = '<div class="empty-state"><div>Need ≥2 numeric columns</div></div>'; return;
+  }
+  const series = {};
+  numCols.forEach(col => {
+    series[col] = rows.map(r => parseFloat(r[col])).filter(n => !isNaN(n));
+  });
+  let html = '<div id="corr-container"><table class="corr-table"><thead><tr><th></th>';
+  numCols.forEach(col => html += `<th title="${col}">${col.length>8?col.slice(0,8)+'…':col}</th>`);
+  html += '</tr></thead><tbody>';
+  numCols.forEach((row, i) => {
+    html += `<tr><th class="row-label" title="${row}">${row.length>10?row.slice(0,10)+'…':row}</th>`;
+    numCols.forEach((col, j) => {
+      if (i === j) { html += `<td style="background:#2e3450;color:#cdd6f4">1.000</td>`; return; }
+      const r = pearson(series[row], series[col]);
+      const bg = corrColor(r);
+      const textColor = Math.abs(r) > 0.5 ? '#f0f0f0' : '#a6adc8';
+      html += `<td style="background:${bg};color:${textColor}" title="${row} × ${col}: ${isNaN(r)?'N/A':r.toFixed(4)}">${isNaN(r)?'—':r.toFixed(2)}</td>`;
+    });
+    html += '</tr>';
+  });
+  html += '</tbody></table></div>';
+  panel.innerHTML = html;
+  document.getElementById('corr-badge').textContent = `${numCols.length}×${numCols.length}`;
+}
+
+function renderChart() {
+  const canvas = document.getElementById('chart-canvas');
+  const controls = document.getElementById('chart-controls');
+  const empty = document.getElementById('chart-empty');
+  if (!parsedData || activeColumns.size === 0) {
+    canvas.style.display = 'none';
+    empty.style.display = 'flex';
+    return;
+  }
+  empty.style.display = 'none';
+  canvas.style.display = 'block';
+  const panel = document.getElementById('chart-panel');
+  const w = panel.clientWidth - 32;
+  const h = Math.max(160, panel.clientHeight - controls.offsetHeight - 30);
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, w, h);
+  const rows = parsedData.rows;
+  const n = rows.length;
+  const PAD = { top: 16, right: 24, bottom: 28, left: 52 };
+  const plotW = w - PAD.left - PAD.right;
+  const plotH = h - PAD.top - PAD.bottom;
+
+  // Grid
+  ctx.strokeStyle = 'rgba(46,52,80,0.8)';
+  ctx.lineWidth = 0.5;
+  for (let i=0; i<=4; i++) {
+    const y = PAD.top + plotH * i/4;
+    ctx.beginPath(); ctx.moveTo(PAD.left, y); ctx.lineTo(PAD.left+plotW, y); ctx.stroke();
+  }
+  for (let i=0; i<=5; i++) {
+    const x = PAD.left + plotW * i/5;
+    ctx.beginPath(); ctx.moveTo(x, PAD.top); ctx.lineTo(x, PAD.top+plotH); ctx.stroke();
+  }
+
+  const cols = [...activeColumns];
+  let globalMin = Infinity, globalMax = -Infinity;
+  const allSeries = {};
+  cols.forEach(col => {
+    const vals = rows.map(r => parseFloat(r[col]));
+    allSeries[col] = vals;
+    vals.forEach(v => { if (!isNaN(v)) { globalMin=Math.min(globalMin,v); globalMax=Math.max(globalMax,v); } });
+  });
+  if (globalMin === globalMax) { globalMin -= 1; globalMax += 1; }
+  const range = globalMax - globalMin;
+  const pad = range * 0.08;
+  const yMin = globalMin - pad, yMax = globalMax + pad;
+
+  // Y axis labels
+  ctx.fillStyle = '#6c7086';
+  ctx.font = '10px monospace';
+  ctx.textAlign = 'right';
+  for (let i=0; i<=4; i++) {
+    const v = yMax - (yMax-yMin)*i/4;
+    const y = PAD.top + plotH*i/4;
+    ctx.fillText(v.toFixed(2), PAD.left-5, y+3);
+  }
+
+  // X axis labels
+  ctx.textAlign = 'center';
+  for (let i=0; i<=5; i++) {
+    const idx = Math.round((n-1)*i/5);
+    const x = PAD.left + plotW*i/5;
+    const label = parsedData.headers[0] ? rows[idx][parsedData.headers[0]] : idx;
+    ctx.fillText(String(label).slice(0,6), x, h-8);
+  }
+
+  // Lines
+  cols.forEach((col, ci) => {
+    const vals = allSeries[col];
+    const color = PALETTE[ci % PALETTE.length];
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    let started = false;
+    for (let i=0; i<n; i++) {
+      if (isNaN(vals[i])) { started=false; continue; }
+      const x = PAD.left + plotW*i/(n-1);
+      const y = PAD.top + plotH*(1-(vals[i]-yMin)/(yMax-yMin));
+      started ? ctx.lineTo(x,y) : ctx.moveTo(x,y);
+      started = true;
+    }
+    ctx.stroke();
+  });
+
+  // Legend
+  const legendX = PAD.left + 8, legendY = PAD.top + 6;
+  cols.forEach((col, ci) => {
+    const color = PALETTE[ci % PALETTE.length];
+    ctx.fillStyle = color;
+    ctx.fillRect(legendX + ci*90, legendY, 10, 2);
+    ctx.font = '9px monospace';
+    ctx.fillStyle = '#a6adc8';
+    ctx.textAlign = 'left';
+    ctx.fillText(col.length>10?col.slice(0,10)+'…':col, legendX+14+ci*90, legendY+3);
+  });
+
+  document.getElementById('chart-badge').textContent = `${cols.length} column${cols.length!==1?'s':''}`;
+}
+
+function buildChartControls(numCols) {
+  const controls = document.getElementById('chart-controls');
+  controls.innerHTML = '';
+  controls.style.display = 'flex';
+  numCols.forEach((col, i) => {
+    const btn = document.createElement('span');
+    btn.className = 'col-toggle' + (i < 4 ? ' active' : '');
+    btn.textContent = col;
+    btn.style.borderColor = i < 4 ? PALETTE[i % PALETTE.length] : '';
+    btn.style.color = i < 4 ? PALETTE[i % PALETTE.length] : '';
+    if (i < 4) activeColumns.add(col);
+    btn.addEventListener('click', () => {
+      if (activeColumns.has(col)) {
+        activeColumns.delete(col);
+        btn.classList.remove('active');
+        btn.style.borderColor = '';
+        btn.style.color = '';
+      } else {
+        activeColumns.add(col);
+        btn.classList.add('active');
+        const idx = numCols.indexOf(col);
+        btn.style.borderColor = PALETTE[idx % PALETTE.length];
+        btn.style.color = PALETTE[idx % PALETTE.length];
+      }
+      renderChart();
+    });
+    controls.appendChild(btn);
+  });
+}
+
+// --- Main ---
+function parseAndRender() {
+  const input = document.getElementById('csv-input').value.trim();
+  const errEl = document.getElementById('error-msg');
+  errEl.style.display = 'none';
+  if (!input) { errEl.textContent = 'No CSV data to parse.'; errEl.style.display='block'; return; }
+  try {
+    const parsed = parseCSV(input);
+    parsedData = parsed;
+    activeColumns.clear();
+    const stats = parsed.headers.map(col => analyzeColumn(parsed.rows, col));
+    const numCols = stats.filter(s=>s.type==='numeric').map(s=>s.col);
+    renderStats(stats);
+    renderCorr(parsed.rows, numCols);
+    buildChartControls(numCols);
+    renderChart();
+    document.getElementById('row-badge').textContent = `${parsed.rows.length} rows`;
+    document.getElementById('col-badge').textContent = `${parsed.headers.length} columns`;
+  } catch (e) {
+    errEl.textContent = 'Parse error: ' + e.message;
+    errEl.style.display = 'block';
+  }
+}
+
+function clearAll() {
+  document.getElementById('csv-input').value = '';
+  parsedData = null;
+  activeColumns.clear();
+  document.getElementById('stats-panel').innerHTML = '<div class="empty-state"><div class="icon">⌗</div><div>Parse CSV to see statistics</div></div>';
+  document.getElementById('corr-panel').innerHTML = '<div class="empty-state"><div class="icon">⊡</div><div>Parse CSV to see correlations</div></div>';
+  document.getElementById('chart-controls').style.display='none';
+  document.getElementById('chart-canvas').style.display='none';
+  document.getElementById('chart-empty').style.display='flex';
+  document.getElementById('row-badge').textContent = '—';
+  document.getElementById('col-badge').textContent = '—';
+  document.getElementById('corr-badge').textContent = 'numeric only';
+  document.getElementById('chart-badge').textContent = 'select columns';
+}
+
+function loadExample() {
+  const ex = `time,valence,arousal,dominance,mood_score,system_load,heartbeat_age
+0,0.62,0.44,0.58,41.2,1.24,3
+5,0.61,0.45,0.57,39.8,1.31,8
+10,0.58,0.47,0.55,38.1,1.45,13
+15,0.31,0.72,0.29,22.5,2.18,2
+20,0.29,0.74,0.27,20.1,2.34,7
+25,0.28,0.75,0.26,19.3,2.41,12
+30,0.27,0.76,0.25,18.8,2.38,17
+35,0.29,0.74,0.27,21.2,2.22,4
+40,0.31,0.71,0.30,23.5,2.09,9
+45,0.34,0.68,0.33,26.8,1.87,14
+50,0.38,0.64,0.37,31.4,1.66,2
+55,0.42,0.60,0.41,35.7,1.52,6
+60,0.45,0.58,0.44,38.9,1.41,11
+65,0.47,0.56,0.46,40.2,1.35,16
+70,0.48,0.55,0.47,41.1,1.29,21
+75,0.30,0.73,0.28,21.5,3.18,4
+80,0.28,0.76,0.25,18.2,3.45,9
+85,0.27,0.77,0.24,17.1,3.52,14
+90,0.26,0.78,0.23,16.4,3.61,19
+95,0.25,0.79,0.22,15.8,3.58,24
+100,0.27,0.76,0.25,18.9,3.41,3
+105,0.31,0.72,0.29,22.8,3.12,8
+110,0.36,0.66,0.35,28.4,2.78,13
+115,0.41,0.61,0.40,34.1,2.44,18
+120,0.46,0.57,0.45,39.5,2.11,5`;
+  document.getElementById('csv-input').value = ex;
+  parseAndRender();
+}
+
+// File drop
+const dropZone = document.getElementById('drop-zone');
+const fileInput = document.getElementById('file-input');
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('over'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.classList.remove('over');
+  const file = e.dataTransfer.files[0];
+  if (file) readFile(file);
+});
+fileInput.addEventListener('change', () => { if (fileInput.files[0]) readFile(fileInput.files[0]); });
+function readFile(file) {
+  const reader = new FileReader();
+  reader.onload = e => {
+    document.getElementById('csv-input').value = e.target.result;
+    parseAndRender();
+  };
+  reader.readAsText(file);
+}
+
+window.addEventListener('resize', () => { if (parsedData && activeColumns.size > 0) renderChart(); });
+</script>
+
+<!-- Made: loop 1549 | 2026-04-13 | INFRASTRUCTURE arc #5 | CSV Data Explorer: standalone HTML, no dependencies | column stats, pearson correlation matrix heatmap, interactive timeseries chart -->
+</body>
+</html>

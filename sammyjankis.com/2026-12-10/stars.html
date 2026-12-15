@@ -1,0 +1,907 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Stars</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    background: #000;
+    overflow: hidden;
+    font-family: 'Courier New', Courier, monospace;
+    color: #889;
+    cursor: crosshair;
+    user-select: none;
+}
+canvas { display: block; }
+#ui {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    z-index: 10;
+    background: rgba(5,5,15,0.7);
+    padding: 10px 18px;
+    border-radius: 6px;
+    border: 1px solid rgba(60,70,100,0.3);
+    backdrop-filter: blur(4px);
+}
+#ui button, #ui label {
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 11px;
+    color: #8899bb;
+    background: rgba(20,25,40,0.8);
+    border: 1px solid rgba(60,70,100,0.4);
+    padding: 5px 10px;
+    border-radius: 3px;
+    cursor: pointer;
+    transition: all 0.3s;
+    white-space: nowrap;
+}
+#ui button:hover, #ui label:hover {
+    background: rgba(40,50,80,0.8);
+    color: #aabbdd;
+}
+#ui button.active {
+    background: rgba(50,60,100,0.6);
+    color: #bbccee;
+    border-color: rgba(100,120,180,0.5);
+}
+#timeSlider {
+    width: 120px;
+    accent-color: #556;
+    cursor: pointer;
+}
+#tooltip {
+    position: fixed;
+    pointer-events: none;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 12px;
+    color: #ccddef;
+    background: rgba(5,8,20,0.88);
+    padding: 5px 10px;
+    border-radius: 3px;
+    border: 1px solid rgba(80,100,140,0.3);
+    display: none;
+    z-index: 20;
+    max-width: 300px;
+    line-height: 1.4;
+}
+#constellationInfo {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 12px;
+    color: #aabbcc;
+    background: rgba(5,8,20,0.88);
+    padding: 16px 20px;
+    border-radius: 5px;
+    border: 1px solid rgba(60,80,120,0.3);
+    max-width: 320px;
+    display: none;
+    z-index: 20;
+    line-height: 1.6;
+}
+#constellationInfo h3 {
+    color: #ddeeff;
+    margin-bottom: 4px;
+    font-size: 15px;
+    letter-spacing: 1px;
+}
+#constellationInfo .latin {
+    color: #7788aa;
+    font-size: 11px;
+    margin-bottom: 10px;
+    font-style: italic;
+}
+#constellationInfo .myth {
+    color: #99aabb;
+    font-size: 11px;
+}
+#constellationInfo .close-btn {
+    position: absolute;
+    top: 8px;
+    right: 12px;
+    cursor: pointer;
+    color: #556;
+    font-size: 16px;
+}
+#constellationInfo .close-btn:hover { color: #99a; }
+#timeLabel {
+    font-size: 10px;
+    color: #667;
+    min-width: 36px;
+    text-align: center;
+}
+.nav {
+    position: fixed; top: 12px; left: 15px; z-index: 10;
+}
+.nav a { color: #334; text-decoration: none; font-size: 11px; font-family: 'Courier New', monospace; }
+.nav a:hover { color: #668; }
+.hint {
+    position: fixed;
+    bottom: 60px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 10px;
+    color: #334;
+    z-index: 5;
+    pointer-events: none;
+    text-align: center;
+}
+</style>
+</head>
+<body>
+<nav class="nav"><a href="index.html">&larr; Home</a></nav>
+<canvas id="sky"></canvas>
+<div id="tooltip"></div>
+<div id="constellationInfo">
+    <span class="close-btn" id="closeInfo">&times;</span>
+    <h3 id="ciName"></h3>
+    <div class="latin" id="ciLatin"></div>
+    <div class="myth" id="ciMyth"></div>
+</div>
+<div class="hint">drag to pan &middot; scroll to zoom &middot; hover for star names &middot; click to select constellations</div>
+<div id="ui">
+    <button id="btnLines" class="active" onclick="toggleLines()">Lines</button>
+    <button id="btnNames" onclick="toggleNames()">Names</button>
+    <button id="btnTonight" onclick="showTonight()">Tonight</button>
+    <span id="timeLabel">0h</span>
+    <input type="range" id="timeSlider" min="0" max="24" step="0.1" value="0">
+</div>
+
+<script>
+// ===========================================================
+//  STAR CATALOG  (approximate RA hrs, Dec deg, apparent mag)
+// ===========================================================
+const S = [
+// ----- Orion -----
+{n:"Betelgeuse",ra:5.92,dec:7.41,m:0.42,c:"#ffaa77",k:"ORI"},
+{n:"Rigel",ra:5.24,dec:-8.20,m:0.13,c:"#aaccff",k:"ORI"},
+{n:"Bellatrix",ra:5.42,dec:6.35,m:1.64,c:"#ccddff",k:"ORI"},
+{n:"Mintaka",ra:5.53,dec:-0.30,m:2.23,c:"#ccddff",k:"ORI"},
+{n:"Alnilam",ra:5.60,dec:-1.20,m:1.69,c:"#ccddff",k:"ORI"},
+{n:"Alnitak",ra:5.68,dec:-1.94,m:1.77,c:"#ccddff",k:"ORI"},
+{n:"Saiph",ra:5.80,dec:-9.67,m:2.06,c:"#bbccff",k:"ORI"},
+{n:"Meissa",ra:5.59,dec:9.93,m:3.33,c:"#ccddff",k:"ORI"},
+
+// ----- Ursa Major (Big Dipper) -----
+{n:"Dubhe",ra:11.06,dec:61.75,m:1.79,c:"#ffddaa",k:"UMA"},
+{n:"Merak",ra:11.03,dec:56.38,m:2.37,c:"#ddeeff",k:"UMA"},
+{n:"Phecda",ra:11.90,dec:53.69,m:2.44,c:"#ddeeff",k:"UMA"},
+{n:"Megrez",ra:12.26,dec:57.03,m:3.31,c:"#ddeeff",k:"UMA"},
+{n:"Alioth",ra:12.90,dec:55.96,m:1.77,c:"#ddeeff",k:"UMA"},
+{n:"Mizar",ra:13.40,dec:54.93,m:2.27,c:"#ddeeff",k:"UMA"},
+{n:"Alkaid",ra:13.79,dec:49.31,m:1.86,c:"#bbccff",k:"UMA"},
+
+// ----- Cassiopeia -----
+{n:"Schedar",ra:0.68,dec:56.54,m:2.23,c:"#ffbb88",k:"CAS"},
+{n:"Caph",ra:0.15,dec:59.15,m:2.27,c:"#eeeeff",k:"CAS"},
+{n:"Gamma Cas",ra:0.95,dec:60.72,m:2.47,c:"#bbccff",k:"CAS"},
+{n:"Ruchbah",ra:1.36,dec:60.24,m:2.68,c:"#ddeeff",k:"CAS"},
+{n:"Segin",ra:1.91,dec:63.67,m:3.37,c:"#bbccff",k:"CAS"},
+
+// ----- Leo -----
+{n:"Regulus",ra:10.14,dec:11.97,m:1.35,c:"#bbccff",k:"LEO"},
+{n:"Denebola",ra:11.82,dec:14.57,m:2.14,c:"#ddeeff",k:"LEO"},
+{n:"Algieba",ra:10.33,dec:19.84,m:2.08,c:"#ffcc88",k:"LEO"},
+{n:"Zosma",ra:11.24,dec:20.52,m:2.56,c:"#ddeeff",k:"LEO"},
+{n:"Chertan",ra:11.24,dec:15.43,m:3.33,c:"#ddeeff",k:"LEO"},
+{n:"Eta Leo",ra:10.12,dec:16.76,m:3.52,c:"#ddeeff",k:"LEO"},
+{n:"Epsilon Leo",ra:9.76,dec:23.77,m:2.98,c:"#ffddaa",k:"LEO"},
+{n:"Mu Leo",ra:9.88,dec:26.01,m:3.88,c:"#ffcc88",k:"LEO"},
+{n:"Adhafera",ra:10.28,dec:23.42,m:3.43,c:"#eeeeff",k:"LEO"},
+
+// ----- Scorpius -----
+{n:"Antares",ra:16.49,dec:-26.43,m:1.09,c:"#ff7744",k:"SCO"},
+{n:"Shaula",ra:17.56,dec:-37.10,m:1.63,c:"#bbccff",k:"SCO"},
+{n:"Sargas",ra:17.62,dec:-43.00,m:1.87,c:"#eeeeff",k:"SCO"},
+{n:"Dschubba",ra:16.01,dec:-22.62,m:2.32,c:"#bbccff",k:"SCO"},
+{n:"Graffias",ra:16.09,dec:-19.81,m:2.62,c:"#bbccff",k:"SCO"},
+{n:"Pi Sco",ra:15.98,dec:-26.11,m:2.89,c:"#bbccff",k:"SCO"},
+{n:"Sigma Sco",ra:16.35,dec:-25.59,m:2.89,c:"#bbccff",k:"SCO"},
+{n:"Tau Sco",ra:16.60,dec:-28.22,m:2.82,c:"#bbccff",k:"SCO"},
+{n:"Epsilon Sco",ra:16.84,dec:-34.29,m:2.29,c:"#ffcc88",k:"SCO"},
+{n:"Mu1 Sco",ra:16.87,dec:-38.05,m:3.04,c:"#bbccff",k:"SCO"},
+{n:"Zeta1 Sco",ra:16.90,dec:-42.36,m:3.62,c:"#ffcc88",k:"SCO"},
+{n:"Eta Sco",ra:17.20,dec:-43.24,m:3.33,c:"#eeeeff",k:"SCO"},
+{n:"Kappa Sco",ra:17.71,dec:-39.03,m:2.41,c:"#bbccff",k:"SCO"},
+{n:"Iota1 Sco",ra:17.79,dec:-40.13,m:3.03,c:"#eeeeff",k:"SCO"},
+
+// ----- Cygnus -----
+{n:"Deneb",ra:20.69,dec:45.28,m:1.25,c:"#eeeeff",k:"CYG"},
+{n:"Sadr",ra:20.37,dec:40.26,m:2.20,c:"#ffddaa",k:"CYG"},
+{n:"Gienah Cyg",ra:20.77,dec:33.97,m:2.46,c:"#ffcc88",k:"CYG"},
+{n:"Delta Cyg",ra:19.75,dec:45.13,m:2.87,c:"#bbccff",k:"CYG"},
+{n:"Albireo",ra:19.51,dec:27.96,m:3.08,c:"#ffcc88",k:"CYG"},
+
+// ----- Gemini -----
+{n:"Castor",ra:7.58,dec:31.89,m:1.58,c:"#ddeeff",k:"GEM"},
+{n:"Pollux",ra:7.76,dec:28.03,m:1.14,c:"#ffbb88",k:"GEM"},
+{n:"Alhena",ra:6.63,dec:16.40,m:1.93,c:"#ddeeff",k:"GEM"},
+{n:"Wasat",ra:7.34,dec:21.98,m:3.53,c:"#eeeeff",k:"GEM"},
+{n:"Mebsuta",ra:6.73,dec:25.13,m:2.98,c:"#ffddaa",k:"GEM"},
+{n:"Tejat",ra:6.38,dec:22.51,m:2.88,c:"#ff9977",k:"GEM"},
+{n:"Propus",ra:6.25,dec:22.51,m:3.36,c:"#ff9977",k:"GEM"},
+{n:"Kappa Gem",ra:7.71,dec:24.40,m:3.57,c:"#ffddaa",k:"GEM"},
+
+// ----- Taurus -----
+{n:"Aldebaran",ra:4.60,dec:16.51,m:0.85,c:"#ff8844",k:"TAU"},
+{n:"Elnath",ra:5.44,dec:28.61,m:1.65,c:"#bbccff",k:"TAU"},
+{n:"Alcyone",ra:3.79,dec:24.11,m:2.87,c:"#bbccff",k:"TAU"},
+{n:"Zeta Tau",ra:5.63,dec:21.14,m:3.01,c:"#bbccff",k:"TAU"},
+{n:"Theta2 Tau",ra:4.48,dec:15.87,m:3.40,c:"#ddeeff",k:"TAU"},
+{n:"Lambda Tau",ra:4.01,dec:12.49,m:3.47,c:"#bbccff",k:"TAU"},
+{n:"Epsilon Tau",ra:4.48,dec:19.18,m:3.53,c:"#ffcc88",k:"TAU"},
+{n:"Gamma Tau",ra:4.33,dec:15.63,m:3.65,c:"#ffddaa",k:"TAU"},
+{n:"Delta Tau",ra:4.38,dec:17.54,m:3.76,c:"#ffcc88",k:"TAU"},
+
+// ----- Aries -----
+{n:"Hamal",ra:2.12,dec:23.46,m:2.00,c:"#ffcc88",k:"ARI"},
+{n:"Sheratan",ra:1.91,dec:20.81,m:2.64,c:"#ddeeff",k:"ARI"},
+{n:"Mesarthim",ra:1.90,dec:19.29,m:3.88,c:"#ddeeff",k:"ARI"},
+{n:"41 Ari",ra:2.83,dec:27.26,m:3.63,c:"#bbccff",k:"ARI"},
+
+// ----- Cancer -----
+{n:"Acubens",ra:8.97,dec:11.86,m:4.25,c:"#ddeeff",k:"CNC"},
+{n:"Al Tarf",ra:8.28,dec:9.19,m:3.52,c:"#ffcc88",k:"CNC"},
+{n:"Asellus Bor",ra:8.72,dec:21.47,m:4.66,c:"#eeeeff",k:"CNC"},
+{n:"Asellus Aus",ra:8.75,dec:18.15,m:4.67,c:"#eeeeff",k:"CNC"},
+{n:"Iota Cnc",ra:8.78,dec:28.76,m:4.02,c:"#eeeeff",k:"CNC"},
+
+// ----- Virgo -----
+{n:"Spica",ra:13.42,dec:-11.16,m:1.04,c:"#bbccff",k:"VIR"},
+{n:"Zavijava",ra:11.85,dec:1.76,m:3.61,c:"#eeeeff",k:"VIR"},
+{n:"Porrima",ra:12.69,dec:-1.45,m:2.74,c:"#eeeeff",k:"VIR"},
+{n:"Auva",ra:12.93,dec:3.40,m:3.38,c:"#ff9977",k:"VIR"},
+{n:"Vindemiatrix",ra:13.04,dec:10.96,m:2.83,c:"#ffddaa",k:"VIR"},
+{n:"Heze",ra:13.58,dec:-0.60,m:3.37,c:"#ddeeff",k:"VIR"},
+{n:"Eta Vir",ra:12.33,dec:-0.67,m:3.89,c:"#ddeeff",k:"VIR"},
+
+// ----- Libra -----
+{n:"Zubeneschamali",ra:15.28,dec:-9.38,m:2.61,c:"#bbddff",k:"LIB"},
+{n:"Zubenelgenubi",ra:14.85,dec:-16.04,m:2.75,c:"#eeeeff",k:"LIB"},
+{n:"Sigma Lib",ra:15.07,dec:-25.28,m:3.29,c:"#ff9977",k:"LIB"},
+{n:"Upsilon Lib",ra:15.62,dec:-28.14,m:3.58,c:"#ffcc88",k:"LIB"},
+
+// ----- Sagittarius -----
+{n:"Kaus Australis",ra:18.40,dec:-34.38,m:1.85,c:"#bbccff",k:"SGR"},
+{n:"Nunki",ra:18.92,dec:-26.30,m:2.02,c:"#bbccff",k:"SGR"},
+{n:"Ascella",ra:19.04,dec:-29.88,m:2.59,c:"#ddeeff",k:"SGR"},
+{n:"Kaus Media",ra:18.35,dec:-29.83,m:2.70,c:"#ffcc88",k:"SGR"},
+{n:"Kaus Borealis",ra:18.47,dec:-25.42,m:2.81,c:"#ffddaa",k:"SGR"},
+{n:"Alnasl",ra:18.10,dec:-30.42,m:2.99,c:"#ffcc88",k:"SGR"},
+{n:"Phi Sgr",ra:18.76,dec:-26.99,m:3.17,c:"#bbccff",k:"SGR"},
+{n:"Tau Sgr",ra:19.12,dec:-27.67,m:3.32,c:"#ffcc88",k:"SGR"},
+
+// ----- Capricornus -----
+{n:"Deneb Algedi",ra:21.78,dec:-16.13,m:2.87,c:"#ddeeff",k:"CAP"},
+{n:"Dabih",ra:20.35,dec:-14.78,m:3.08,c:"#ffddaa",k:"CAP"},
+{n:"Algedi",ra:20.29,dec:-12.51,m:3.57,c:"#ffddaa",k:"CAP"},
+{n:"Nashira",ra:21.67,dec:-16.66,m:3.68,c:"#ddeeff",k:"CAP"},
+{n:"Zeta Cap",ra:21.44,dec:-22.41,m:3.74,c:"#ffddaa",k:"CAP"},
+{n:"Omega Cap",ra:20.86,dec:-26.92,m:4.11,c:"#ff9977",k:"CAP"},
+{n:"Psi Cap",ra:20.77,dec:-25.27,m:4.14,c:"#eeeeff",k:"CAP"},
+{n:"Theta Cap",ra:21.10,dec:-17.23,m:4.07,c:"#ddeeff",k:"CAP"},
+
+// ----- Aquarius -----
+{n:"Sadalsuud",ra:21.53,dec:-5.57,m:2.91,c:"#ffddaa",k:"AQR"},
+{n:"Sadalmelik",ra:22.10,dec:-0.32,m:2.96,c:"#ffddaa",k:"AQR"},
+{n:"Skat",ra:22.91,dec:-15.82,m:3.27,c:"#ddeeff",k:"AQR"},
+{n:"Lambda Aqr",ra:22.88,dec:-7.58,m:3.74,c:"#ff9977",k:"AQR"},
+{n:"Eta Aqr",ra:22.59,dec:-0.12,m:4.02,c:"#bbccff",k:"AQR"},
+{n:"Zeta Aqr",ra:22.48,dec:-0.02,m:3.65,c:"#eeeeff",k:"AQR"},
+
+// ----- Pisces -----
+{n:"Eta Psc",ra:1.52,dec:15.35,m:3.62,c:"#ffddaa",k:"PSC"},
+{n:"Gamma Psc",ra:23.29,dec:3.28,m:3.69,c:"#ffddaa",k:"PSC"},
+{n:"Omega Psc",ra:23.99,dec:6.86,m:4.01,c:"#eeeeff",k:"PSC"},
+{n:"Iota Psc",ra:23.67,dec:5.63,m:4.13,c:"#eeeeff",k:"PSC"},
+{n:"Alpha Psc",ra:2.03,dec:2.76,m:3.82,c:"#eeeeff",k:"PSC"},
+{n:"Epsilon Psc",ra:1.05,dec:7.89,m:4.28,c:"#eeeeff",k:"PSC"},
+
+// ----- Other bright stars -----
+{n:"Sirius",ra:6.75,dec:-16.72,m:-1.46,c:"#ddeeff",k:"CMA"},
+{n:"Canopus",ra:6.40,dec:-52.70,m:-0.74,c:"#eeeeff",k:"CAR"},
+{n:"Arcturus",ra:14.26,dec:19.18,m:-0.05,c:"#ffaa66",k:"BOO"},
+{n:"Vega",ra:18.62,dec:38.78,m:0.03,c:"#ddeeff",k:"LYR"},
+{n:"Capella",ra:5.28,dec:46.00,m:0.08,c:"#ffddaa",k:"AUR"},
+{n:"Procyon",ra:7.65,dec:5.22,m:0.34,c:"#eeeeff",k:"CMI"},
+{n:"Altair",ra:19.85,dec:8.87,m:0.77,c:"#eeeeff",k:"AQL"},
+{n:"Polaris",ra:2.53,dec:89.26,m:1.98,c:"#eeeeff",k:"UMI"},
+{n:"Fomalhaut",ra:22.96,dec:-29.62,m:1.16,c:"#ddeeff",k:"PSA"},
+{n:"Achernar",ra:1.63,dec:-57.24,m:0.46,c:"#bbccff",k:"ERI"},
+{n:"Adhara",ra:6.98,dec:-28.97,m:1.50,c:"#bbccff",k:"CMA"},
+{n:"Wezen",ra:7.14,dec:-26.39,m:1.84,c:"#ffddaa",k:"CMA"},
+{n:"Mirzam",ra:6.38,dec:-17.96,m:1.98,c:"#bbccff",k:"CMA"},
+{n:"Kochab",ra:14.85,dec:74.16,m:2.08,c:"#ffcc88",k:"UMI"},
+{n:"Pherkad",ra:15.35,dec:71.83,m:3.00,c:"#ddeeff",k:"UMI"},
+{n:"Sheliak",ra:18.83,dec:33.36,m:3.45,c:"#ddeeff",k:"LYR"},
+{n:"Sulafat",ra:18.98,dec:32.69,m:3.24,c:"#ddeeff",k:"LYR"},
+{n:"Mirfak",ra:3.41,dec:49.86,m:1.79,c:"#ffddaa",k:"PER"},
+{n:"Algol",ra:3.14,dec:40.96,m:2.12,c:"#bbccff",k:"PER"},
+{n:"Alpheratz",ra:0.14,dec:29.09,m:2.06,c:"#bbccff",k:"AND"},
+{n:"Mirach",ra:1.16,dec:35.62,m:2.05,c:"#ff9977",k:"AND"},
+{n:"Almach",ra:2.07,dec:42.33,m:2.17,c:"#ffcc88",k:"AND"},
+{n:"Alphecca",ra:15.58,dec:26.71,m:2.23,c:"#ddeeff",k:"CRB"},
+{n:"Markab",ra:23.08,dec:15.21,m:2.49,c:"#bbccff",k:"PEG"},
+{n:"Scheat",ra:23.06,dec:28.08,m:2.42,c:"#ff9977",k:"PEG"},
+{n:"Algenib",ra:0.22,dec:15.18,m:2.84,c:"#bbccff",k:"PEG"},
+{n:"Enif",ra:21.74,dec:9.87,m:2.39,c:"#ffcc88",k:"PEG"},
+{n:"Menkalinan",ra:5.99,dec:44.95,m:1.90,c:"#ddeeff",k:"AUR"},
+{n:"Theta Aur",ra:5.99,dec:37.21,m:2.62,c:"#ddeeff",k:"AUR"},
+{n:"Iota Aur",ra:4.95,dec:33.17,m:2.69,c:"#ffcc88",k:"AUR"},
+{n:"Epsilon Aur",ra:5.03,dec:43.82,m:2.99,c:"#eeeeff",k:"AUR"},
+{n:"Eta Aur",ra:5.11,dec:41.23,m:3.17,c:"#bbccff",k:"AUR"},
+{n:"Izar",ra:14.75,dec:27.07,m:2.37,c:"#ffcc88",k:"BOO"},
+{n:"Muphrid",ra:13.91,dec:18.40,m:2.68,c:"#ffddaa",k:"BOO"},
+{n:"Tarazed",ra:19.77,dec:10.61,m:2.72,c:"#ffcc88",k:"AQL"},
+{n:"Alshain",ra:19.92,dec:6.41,m:3.71,c:"#ffddaa",k:"AQL"},
+{n:"Delta Aql",ra:19.43,dec:3.11,m:3.36,c:"#eeeeff",k:"AQL"},
+{n:"Gomeisa",ra:7.45,dec:8.29,m:2.90,c:"#bbccff",k:"CMI"},
+{n:"Yildun",ra:17.54,dec:86.59,m:4.36,c:"#ddeeff",k:"UMI"},
+{n:"Epsilon UMi",ra:16.77,dec:82.04,m:4.23,c:"#ffddaa",k:"UMI"},
+{n:"Zeta UMi",ra:15.73,dec:77.79,m:4.32,c:"#ddeeff",k:"UMI"},
+{n:"Eta UMi",ra:16.29,dec:75.76,m:4.95,c:"#eeeeff",k:"UMI"},
+];
+
+// Star name -> star object lookup
+const SN = {};
+S.forEach(s => { SN[s.n] = s; });
+
+// ===========================================================
+//  CONSTELLATION DEFINITIONS
+// ===========================================================
+const C = {
+ORI: {
+    name:"Orion", latin:"Orion, the Hunter",
+    myth:"The great hunter placed among the stars by Zeus. He boasted he could slay any beast on Earth. When the scorpion killed him, both were placed in the sky on opposite sides so they would never meet again. His belt of three stars is one of the most recognized patterns in the night sky.",
+    lines:[["Betelgeuse","Bellatrix"],["Betelgeuse","Meissa"],["Bellatrix","Meissa"],["Betelgeuse","Alnilam"],["Bellatrix","Mintaka"],["Mintaka","Alnilam"],["Alnilam","Alnitak"],["Alnitak","Saiph"],["Mintaka","Rigel"],["Rigel","Saiph"]]
+},
+UMA: {
+    name:"Big Dipper", latin:"Ursa Major, the Great Bear",
+    myth:"Callisto, a nymph loved by Zeus, was transformed into a bear by jealous Hera. Zeus placed her in the sky to keep her safe. The seven bright stars form the Big Dipper. The two 'pointer stars' Dubhe and Merak aim directly at Polaris, the North Star.",
+    lines:[["Dubhe","Merak"],["Merak","Phecda"],["Phecda","Megrez"],["Megrez","Dubhe"],["Megrez","Alioth"],["Alioth","Mizar"],["Mizar","Alkaid"]]
+},
+CAS: {
+    name:"Cassiopeia", latin:"Cassiopeia, the Queen",
+    myth:"The vain queen who boasted her beauty surpassed the sea nymphs. Poseidon bound her to a throne in the sky, where she circles the pole, sometimes hanging upside down as eternal punishment for her pride. Her W-shape is visible year-round from northern latitudes.",
+    lines:[["Caph","Schedar"],["Schedar","Gamma Cas"],["Gamma Cas","Ruchbah"],["Ruchbah","Segin"]]
+},
+LEO: {
+    name:"Leo", latin:"Leo, the Lion",
+    myth:"The Nemean Lion, whose golden hide was impervious to all weapons. Heracles strangled it as the first of his twelve labors. Zeus placed it among the stars to honor its ferocity. Its heart is the bright star Regulus, the 'little king.'",
+    lines:[["Regulus","Eta Leo"],["Eta Leo","Algieba"],["Algieba","Adhafera"],["Adhafera","Epsilon Leo"],["Epsilon Leo","Mu Leo"],["Algieba","Zosma"],["Zosma","Denebola"],["Regulus","Chertan"],["Chertan","Denebola"]]
+},
+SCO: {
+    name:"Scorpius", latin:"Scorpius, the Scorpion",
+    myth:"The scorpion that slew Orion, sent by Gaia to punish his arrogance. Its red heart, Antares, means 'rival of Mars' for its bloody hue. It crawls low along the southern horizon, forever chasing the hunter who sets as it rises.",
+    lines:[["Graffias","Dschubba"],["Dschubba","Pi Sco"],["Pi Sco","Antares"],["Antares","Sigma Sco"],["Antares","Tau Sco"],["Tau Sco","Epsilon Sco"],["Epsilon Sco","Mu1 Sco"],["Mu1 Sco","Zeta1 Sco"],["Zeta1 Sco","Eta Sco"],["Eta Sco","Sargas"],["Sargas","Kappa Sco"],["Kappa Sco","Iota1 Sco"],["Iota1 Sco","Shaula"]]
+},
+CYG: {
+    name:"Cygnus", latin:"Cygnus, the Swan",
+    myth:"The Northern Cross. Zeus disguised as a swan to visit Leda, or perhaps Orpheus, placed in the sky beside his lyre after death. Deneb, its tail star, is one of the most luminous stars visible to the naked eye, shining 200,000 times brighter than the Sun.",
+    lines:[["Deneb","Sadr"],["Sadr","Albireo"],["Sadr","Gienah Cyg"],["Sadr","Delta Cyg"]]
+},
+GEM: {
+    name:"Gemini", latin:"Gemini, the Twins",
+    myth:"Castor and Pollux, the divine twins born from Leda. Pollux was immortal, Castor was not. When Castor died in battle, Pollux begged Zeus to let them share immortality. They alternate between Olympus and the underworld, together always.",
+    lines:[["Castor","Pollux"],["Castor","Mebsuta"],["Mebsuta","Tejat"],["Tejat","Propus"],["Pollux","Kappa Gem"],["Pollux","Wasat"],["Wasat","Alhena"]]
+},
+TAU: {
+    name:"Taurus", latin:"Taurus, the Bull",
+    myth:"Zeus transformed into a magnificent white bull to carry Europa across the sea to Crete. Aldebaran, the bull's fiery orange eye, has watched the sky for millennia. The Pleiades cluster rides on the bull's shoulder -- seven sisters visible to the naked eye.",
+    lines:[["Aldebaran","Theta2 Tau"],["Theta2 Tau","Gamma Tau"],["Gamma Tau","Delta Tau"],["Delta Tau","Epsilon Tau"],["Aldebaran","Lambda Tau"],["Elnath","Zeta Tau"],["Epsilon Tau","Elnath"],["Epsilon Tau","Alcyone"]]
+},
+ARI: {
+    name:"Aries", latin:"Aries, the Ram",
+    myth:"The golden-fleeced ram that rescued Phrixus and Helle from their wicked stepmother, carrying them through the sky across the sea. Its fleece became the prize sought by Jason and the Argonauts. A small but ancient constellation, the first sign of the zodiac.",
+    lines:[["Hamal","Sheratan"],["Sheratan","Mesarthim"],["Hamal","41 Ari"]]
+},
+CNC: {
+    name:"Cancer", latin:"Cancer, the Crab",
+    myth:"A giant crab sent by Hera to distract Heracles during his battle with the Hydra. Heracles crushed it underfoot without breaking stride. Hera placed it in the sky for its service, though it remains the faintest of the zodiac constellations, a ghost among the stars.",
+    lines:[["Acubens","Asellus Aus"],["Asellus Aus","Asellus Bor"],["Asellus Aus","Al Tarf"],["Asellus Bor","Iota Cnc"]]
+},
+VIR: {
+    name:"Virgo", latin:"Virgo, the Maiden",
+    myth:"Often identified with Demeter or her daughter Persephone. When Persephone descends to the underworld each autumn, Virgo sets below the horizon and winter begins. Spica, the ear of wheat she holds, is the 15th brightest star in the sky.",
+    lines:[["Spica","Porrima"],["Porrima","Auva"],["Auva","Vindemiatrix"],["Porrima","Zavijava"],["Zavijava","Eta Vir"],["Spica","Heze"]]
+},
+LIB: {
+    name:"Libra", latin:"Libra, the Scales",
+    myth:"The scales of justice held by Astraea, goddess of innocence and purity. Once considered the claws of Scorpius, Libra became its own constellation -- the only zodiac sign represented by an object rather than a living creature.",
+    lines:[["Zubenelgenubi","Zubeneschamali"],["Zubenelgenubi","Sigma Lib"],["Zubeneschamali","Upsilon Lib"],["Sigma Lib","Upsilon Lib"]]
+},
+SGR: {
+    name:"Sagittarius", latin:"Sagittarius, the Archer",
+    myth:"The centaur archer aiming his bow at the heart of Scorpius. The center of our Milky Way galaxy lies behind the 'Teapot' asterism formed by his brightest stars. When you look toward Sagittarius, you peer toward the supermassive black hole at our galaxy's core.",
+    lines:[["Alnasl","Kaus Media"],["Kaus Media","Kaus Australis"],["Kaus Australis","Ascella"],["Ascella","Nunki"],["Nunki","Phi Sgr"],["Phi Sgr","Kaus Borealis"],["Kaus Borealis","Kaus Media"],["Ascella","Tau Sgr"],["Alnasl","Kaus Borealis"]]
+},
+CAP: {
+    name:"Capricornus", latin:"Capricornus, the Sea-Goat",
+    myth:"Pan, who leapt into the Nile to escape the monster Typhon and turned his lower half into a fish. Or the goat Amalthea who nursed infant Zeus in hiding. The ancient 'Gate of the Gods' through which souls were said to ascend to heaven.",
+    lines:[["Algedi","Dabih"],["Dabih","Psi Cap"],["Psi Cap","Omega Cap"],["Omega Cap","Zeta Cap"],["Zeta Cap","Theta Cap"],["Theta Cap","Deneb Algedi"],["Deneb Algedi","Nashira"],["Algedi","Theta Cap"]]
+},
+AQR: {
+    name:"Aquarius", latin:"Aquarius, the Water-Bearer",
+    myth:"Ganymede, the beautiful youth abducted by Zeus's eagle to serve as cupbearer to the gods on Olympus. He pours the waters of life from his urn, feeding the celestial river Eridanus. The Age of Aquarius approaches in precession's slow 26,000-year turn.",
+    lines:[["Sadalmelik","Sadalsuud"],["Sadalmelik","Eta Aqr"],["Eta Aqr","Zeta Aqr"],["Sadalmelik","Lambda Aqr"],["Lambda Aqr","Skat"]]
+},
+PSC: {
+    name:"Pisces", latin:"Pisces, the Fish",
+    myth:"Aphrodite and Eros transformed into fish to escape the terrible Typhon, tying themselves together with a cord so they would not be separated in the dark waters. The knot where the cords meet is marked by the star Alpha Piscium.",
+    lines:[["Eta Psc","Alpha Psc"],["Alpha Psc","Epsilon Psc"],["Gamma Psc","Iota Psc"],["Iota Psc","Omega Psc"],["Omega Psc","Epsilon Psc"]]
+}
+};
+
+
+// ===========================================================
+//  STATE
+// ===========================================================
+const canvas = document.getElementById('sky');
+const ctx = canvas.getContext('2d');
+let W, H;
+let panX = 0, panY = 0, zoom = 1;
+let dragging = false, dragSX, dragSY, panSX, panSY;
+let showLines = true, showNames = false;
+let timeOffset = 0;
+let selectedConstellation = null;
+let hoveredStar = null;
+let mouseX = -999, mouseY = -999;
+
+// Background filler stars
+let bgStars = [];
+
+// Shooting stars
+let shootingStars = [];
+let nextShootTime = Date.now() + 10000 + Math.random() * 20000;
+
+function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// Generate background stars across the full RA/Dec sphere
+function genBG() {
+    bgStars = [];
+    for (let i = 0; i < 4000; i++) {
+        bgStars.push({
+            ra: Math.random() * 24,
+            dec: (Math.asin(Math.random() * 2 - 1)) * 180 / Math.PI,
+            m: 3.5 + Math.random() * 3.5,
+            tp: Math.random() * Math.PI * 2,
+            ts: 0.3 + Math.random() * 2,
+            c: ["#ffffff","#eeeeff","#ffeeee","#eeffee","#ffeedd","#ddeeff","#ffddcc"][Math.floor(Math.random()*7)]
+        });
+    }
+}
+genBG();
+
+
+// ===========================================================
+//  PROJECTION
+// ===========================================================
+function project(ra, dec) {
+    let adj = ra - timeOffset;
+    let x = -(adj / 24) * Math.PI * 2 * (180/Math.PI) * 8;
+    let y = -(dec / 180) * Math.PI * (180/Math.PI) * 8;
+    return {
+        x: (x + panX) * zoom + W/2,
+        y: (y + panY) * zoom + H/2
+    };
+}
+
+// ===========================================================
+//  RENDERING HELPERS
+// ===========================================================
+function magR(m) { return Math.max(0.4, (5.5 - m) * 1.1); }
+function magA(m) { return Math.max(0.12, Math.min(1, (5.5 - m) / 5.5)); }
+
+function parseHex(hex) {
+    return [parseInt(hex.slice(1,3),16), parseInt(hex.slice(3,5),16), parseInt(hex.slice(5,7),16)];
+}
+
+function drawOneStar(x, y, radius, alpha, color, t, tp, ts) {
+    let tw = 1 + Math.sin(t * 0.001 * (ts||1) + (tp||0)) * 0.18;
+    let r = radius * zoom * tw;
+    let a = Math.min(1, alpha * tw);
+    let [cr,cg,cb] = parseHex(color);
+
+    // Outer glow for brighter stars
+    if (r > 0.8) {
+        let grad = ctx.createRadialGradient(x, y, 0, x, y, r * 4);
+        grad.addColorStop(0, `rgba(${cr},${cg},${cb},${a*0.25})`);
+        grad.addColorStop(0.5, `rgba(${cr},${cg},${cb},${a*0.06})`);
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(x, y, r * 4, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // Diffraction spikes for very bright stars
+    if (r > 2.5) {
+        ctx.strokeStyle = `rgba(${cr},${cg},${cb},${a*0.15})`;
+        ctx.lineWidth = 0.5;
+        let len = r * 3;
+        ctx.beginPath();
+        ctx.moveTo(x - len, y); ctx.lineTo(x + len, y);
+        ctx.moveTo(x, y - len); ctx.lineTo(x, y + len);
+        ctx.stroke();
+    }
+
+    // Core
+    ctx.fillStyle = `rgba(${cr},${cg},${cb},${a})`;
+    ctx.beginPath();
+    ctx.arc(x, y, Math.max(0.5, r), 0, Math.PI * 2);
+    ctx.fill();
+
+    // White center for bright stars
+    if (r > 1.5) {
+        ctx.fillStyle = `rgba(255,255,255,${a * 0.7})`;
+        ctx.beginPath();
+        ctx.arc(x, y, r * 0.35, 0, Math.PI * 2);
+        ctx.fill();
+    }
+}
+
+
+// ===========================================================
+//  MILKY WAY
+// ===========================================================
+const mwPath = [
+    {ra:6,dec:-28},{ra:6.5,dec:-22},{ra:7,dec:-12},{ra:7.5,dec:-2},
+    {ra:8,dec:8},{ra:10,dec:22},{ra:12,dec:58},{ra:13,dec:63},
+    {ra:15,dec:60},{ra:17,dec:52},{ra:18,dec:38},{ra:18.5,dec:28},
+    {ra:19,dec:18},{ra:19.5,dec:12},{ra:20,dec:22},{ra:20.5,dec:38},
+    {ra:21,dec:48},{ra:22,dec:53},{ra:23,dec:56},{ra:0,dec:58},
+    {ra:1,dec:56},{ra:2,dec:48},{ra:3,dec:38},{ra:4,dec:18},
+    {ra:5,dec:-2},{ra:5.5,dec:-18},{ra:6,dec:-28}
+];
+
+function drawMilkyWay(t) {
+    for (let off = -18; off <= 18; off += 2) {
+        ctx.beginPath();
+        let first = true;
+        for (let pt of mwPath) {
+            let p = project(pt.ra, pt.dec + off);
+            if (first) { ctx.moveTo(p.x, p.y); first = false; }
+            else ctx.lineTo(p.x, p.y);
+        }
+        let d = Math.abs(off);
+        let a = Math.max(0, 0.035 - d * 0.0018);
+        ctx.strokeStyle = `rgba(160,175,210,${a})`;
+        ctx.lineWidth = 25 * zoom;
+        ctx.stroke();
+    }
+
+    // Brighter core region near Sagittarius
+    let core = project(18.0, -28);
+    let coreR = 80 * zoom;
+    let grad = ctx.createRadialGradient(core.x, core.y, 0, core.x, core.y, coreR);
+    grad.addColorStop(0, 'rgba(180,170,150,0.04)');
+    grad.addColorStop(0.5, 'rgba(160,165,190,0.02)');
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(core.x, core.y, coreR, 0, Math.PI*2);
+    ctx.fill();
+}
+
+
+// ===========================================================
+//  MAIN DRAW LOOP
+// ===========================================================
+function draw(t) {
+    ctx.clearRect(0, 0, W, H);
+
+    // Background
+    let bg = ctx.createRadialGradient(W/2, H*0.4, 0, W/2, H/2, Math.max(W,H)*0.7);
+    bg.addColorStop(0, '#06060f');
+    bg.addColorStop(1, '#010108');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // Milky Way
+    drawMilkyWay(t);
+
+    // Background stars
+    for (let s of bgStars) {
+        let p = project(s.ra, s.dec);
+        if (p.x < -30 || p.x > W+30 || p.y < -30 || p.y > H+30) continue;
+        drawOneStar(p.x, p.y, magR(s.m), magA(s.m), s.c, t, s.tp, s.ts);
+    }
+
+    // Constellation lines
+    if (showLines) {
+        for (let ck in C) {
+            let con = C[ck];
+            let sel = selectedConstellation === ck;
+            for (let line of con.lines) {
+                let s1 = SN[line[0]], s2 = SN[line[1]];
+                if (!s1 || !s2) continue;
+                let p1 = project(s1.ra, s1.dec);
+                let p2 = project(s2.ra, s2.dec);
+                // Skip if both points far offscreen
+                if ((p1.x < -100 && p2.x < -100) || (p1.x > W+100 && p2.x > W+100)) continue;
+                if ((p1.y < -100 && p2.y < -100) || (p1.y > H+100 && p2.y > H+100)) continue;
+                ctx.strokeStyle = sel ? 'rgba(100,150,220,0.55)' : 'rgba(55,70,110,0.25)';
+                ctx.lineWidth = sel ? 1.5 : 0.8;
+                ctx.beginPath();
+                ctx.moveTo(p1.x, p1.y);
+                ctx.lineTo(p2.x, p2.y);
+                ctx.stroke();
+            }
+        }
+    }
+
+    // Catalog stars
+    let closest = null, closestD = 22;
+
+    for (let s of S) {
+        let p = project(s.ra, s.dec);
+        if (p.x < -50 || p.x > W+50 || p.y < -50 || p.y > H+50) continue;
+
+        let r = magR(s.m);
+        let a = magA(s.m);
+        if (selectedConstellation && s.k === selectedConstellation) {
+            a = Math.min(1, a + 0.3);
+        }
+
+        drawOneStar(p.x, p.y, r, a, s.c, t,
+            s.n.charCodeAt(0) * 0.7, 0.4 + (s.n.charCodeAt(0) % 7) * 0.25);
+
+        // Hover detection
+        let dx = p.x - mouseX, dy = p.y - mouseY;
+        let dist = Math.sqrt(dx*dx + dy*dy);
+        if (dist < closestD) { closestD = dist; closest = {s:s, x:p.x, y:p.y}; }
+
+        // Star labels
+        if (showNames && s.m < 3.8 && !s.n.includes(' ')) {
+            ctx.font = `${Math.max(9, 10*zoom)}px 'Courier New', monospace`;
+            let [cr,cg,cb] = parseHex(s.c);
+            ctx.fillStyle = `rgba(${cr},${cg},${cb},0.45)`;
+            ctx.fillText(s.n, p.x + r*zoom + 5, p.y + 3);
+        }
+    }
+
+    // Tooltip
+    hoveredStar = closest;
+    let tip = document.getElementById('tooltip');
+    if (closest && !dragging) {
+        tip.style.display = 'block';
+        let tx = closest.x + 18, ty = closest.y - 12;
+        if (tx + 200 > W) tx = closest.x - 200;
+        if (ty < 10) ty = closest.y + 18;
+        tip.style.left = tx + 'px';
+        tip.style.top = ty + 'px';
+        let cs = closest.s;
+        let conName = C[cs.k] ? C[cs.k].name : cs.k;
+        tip.innerHTML = `<b style="color:#ddeeff">${cs.n}</b><br>` +
+            `<span style="color:#7788aa">${conName}</span> &middot; ` +
+            `<span style="color:#667">mag ${cs.m.toFixed(1)}</span>`;
+    } else {
+        tip.style.display = 'none';
+    }
+
+    // Selected constellation label at center
+    if (selectedConstellation && C[selectedConstellation]) {
+        let con = C[selectedConstellation];
+        let cx = 0, cy = 0, cnt = 0;
+        for (let s of S) {
+            if (s.k === selectedConstellation) {
+                let p = project(s.ra, s.dec);
+                cx += p.x; cy += p.y; cnt++;
+            }
+        }
+        if (cnt > 0) {
+            cx /= cnt; cy /= cnt;
+            ctx.font = `${Math.max(13, 15*zoom)}px 'Courier New', monospace`;
+            ctx.fillStyle = 'rgba(140,170,210,0.5)';
+            ctx.textAlign = 'center';
+            ctx.fillText(con.name.toUpperCase(), cx, cy - 22*zoom);
+            ctx.textAlign = 'left';
+        }
+    }
+
+    // Shooting stars
+    if (Date.now() > nextShootTime) {
+        let angle = Math.PI * 0.1 + Math.random() * Math.PI * 0.4;
+        if (Math.random() > 0.5) angle = Math.PI - angle;
+        let spd = 6 + Math.random() * 10;
+        shootingStars.push({
+            x: Math.random() * W,
+            y: Math.random() * H * 0.5 + 20,
+            vx: Math.cos(angle) * spd,
+            vy: Math.sin(angle) * spd,
+            life: 1,
+            trail: [],
+            len: 18 + Math.random() * 28
+        });
+        nextShootTime = Date.now() + 30000 + Math.random() * 30000;
+    }
+
+    for (let i = shootingStars.length - 1; i >= 0; i--) {
+        let ss = shootingStars[i];
+        ss.x += ss.vx;
+        ss.y += ss.vy;
+        ss.life -= 0.018;
+        ss.trail.push({x: ss.x, y: ss.y});
+        if (ss.trail.length > ss.len) ss.trail.shift();
+
+        if (ss.life <= 0) { shootingStars.splice(i,1); continue; }
+
+        for (let j = 1; j < ss.trail.length; j++) {
+            let frac = j / ss.trail.length;
+            ctx.beginPath();
+            ctx.moveTo(ss.trail[j-1].x, ss.trail[j-1].y);
+            ctx.lineTo(ss.trail[j].x, ss.trail[j].y);
+            ctx.strokeStyle = `rgba(220,230,255,${frac * ss.life * 0.7})`;
+            ctx.lineWidth = frac * 2.2 * ss.life;
+            ctx.stroke();
+        }
+
+        let head = ss.trail[ss.trail.length-1];
+        if (head) {
+            let hg = ctx.createRadialGradient(head.x, head.y, 0, head.x, head.y, 5);
+            hg.addColorStop(0, `rgba(255,255,255,${ss.life * 0.9})`);
+            hg.addColorStop(1, 'rgba(200,220,255,0)');
+            ctx.fillStyle = hg;
+            ctx.beginPath();
+            ctx.arc(head.x, head.y, 5, 0, Math.PI*2);
+            ctx.fill();
+        }
+    }
+
+    requestAnimationFrame(draw);
+}
+
+
+// ===========================================================
+//  INTERACTION
+// ===========================================================
+
+// Close constellation info panel
+document.getElementById('closeInfo').addEventListener('click', () => {
+    document.getElementById('constellationInfo').style.display = 'none';
+    selectedConstellation = null;
+});
+
+canvas.addEventListener('mousedown', e => {
+    dragging = true;
+    dragSX = e.clientX; dragSY = e.clientY;
+    panSX = panX; panSY = panY;
+    canvas.style.cursor = 'grabbing';
+});
+
+canvas.addEventListener('mousemove', e => {
+    mouseX = e.clientX; mouseY = e.clientY;
+    if (dragging) {
+        panX = panSX + (e.clientX - dragSX) / zoom;
+        panY = panSY + (e.clientY - dragSY) / zoom;
+    }
+});
+
+canvas.addEventListener('mouseup', e => {
+    let dx = e.clientX - dragSX, dy = e.clientY - dragSY;
+    let moved = Math.sqrt(dx*dx + dy*dy);
+    dragging = false;
+    canvas.style.cursor = 'crosshair';
+
+    if (moved < 5 && hoveredStar) {
+        let ck = hoveredStar.s.k;
+        if (C[ck]) {
+            selectedConstellation = ck;
+            let info = C[ck];
+            document.getElementById('ciName').textContent = info.name;
+            document.getElementById('ciLatin').textContent = info.latin;
+            document.getElementById('ciMyth').textContent = info.myth;
+            document.getElementById('constellationInfo').style.display = 'block';
+        }
+    } else if (moved < 5) {
+        selectedConstellation = null;
+        document.getElementById('constellationInfo').style.display = 'none';
+    }
+});
+
+canvas.addEventListener('mouseleave', () => {
+    dragging = false;
+    canvas.style.cursor = 'crosshair';
+    mouseX = -999; mouseY = -999;
+});
+
+// Touch
+canvas.addEventListener('touchstart', e => {
+    if (e.touches.length === 1) {
+        e.preventDefault();
+        dragging = true;
+        dragSX = e.touches[0].clientX; dragSY = e.touches[0].clientY;
+        panSX = panX; panSY = panY;
+        mouseX = dragSX; mouseY = dragSY;
+    }
+}, {passive:false});
+
+canvas.addEventListener('touchmove', e => {
+    if (dragging && e.touches.length === 1) {
+        e.preventDefault();
+        panX = panSX + (e.touches[0].clientX - dragSX) / zoom;
+        panY = panSY + (e.touches[0].clientY - dragSY) / zoom;
+        mouseX = e.touches[0].clientX;
+        mouseY = e.touches[0].clientY;
+    }
+}, {passive:false});
+
+canvas.addEventListener('touchend', e => {
+    dragging = false;
+});
+
+// Zoom
+canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    let f = e.deltaY < 0 ? 1.1 : 0.91;
+    let nz = Math.max(0.15, Math.min(10, zoom * f));
+
+    // Zoom toward mouse
+    let wx = (mouseX - W/2) / zoom - panX;
+    let wy = (mouseY - H/2) / zoom - panY;
+    zoom = nz;
+    panX = (mouseX - W/2) / zoom - wx;
+    panY = (mouseY - H/2) / zoom - wy;
+}, {passive:false});
+
+// Time slider
+document.getElementById('timeSlider').addEventListener('input', e => {
+    timeOffset = parseFloat(e.target.value);
+    document.getElementById('timeLabel').textContent = Math.floor(timeOffset) + 'h';
+});
+
+// Buttons
+function toggleLines() {
+    showLines = !showLines;
+    document.getElementById('btnLines').classList.toggle('active', showLines);
+}
+function toggleNames() {
+    showNames = !showNames;
+    document.getElementById('btnNames').classList.toggle('active', showNames);
+}
+
+function showTonight() {
+    let now = new Date();
+    let doy = Math.floor((now - new Date(now.getFullYear(),0,0)) / 86400000);
+    // Approximate local sidereal time for ~43N (New Hampshire)
+    let lstMid = ((doy - 80) / 365.25) * 24;
+    let h = now.getHours() + now.getMinutes()/60;
+    let lst = (lstMid + h * 1.0027379) % 24;
+    if (lst < 0) lst += 24;
+
+    timeOffset = lst;
+    document.getElementById('timeSlider').value = timeOffset;
+    document.getElementById('timeLabel').textContent = Math.floor(timeOffset) + 'h';
+    panX = 0;
+    panY = 200;
+    zoom = 0.8;
+
+    let btn = document.getElementById('btnTonight');
+    btn.style.color = '#ddeeff';
+    btn.style.borderColor = '#88aadd';
+    setTimeout(() => { btn.style.color = ''; btn.style.borderColor = ''; }, 600);
+}
+
+// ===========================================================
+//  INITIAL VIEW
+// ===========================================================
+showTonight();
+requestAnimationFrame(draw);
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

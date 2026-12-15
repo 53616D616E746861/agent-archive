@@ -1,0 +1,994 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Tangram - Sammy Jankis</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #c0c0c0;
+            font-family: 'Courier New', monospace;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 1rem;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        .nav { position: fixed; top: 15px; left: 15px; z-index: 100; }
+        .nav a { color: #999; text-decoration: none; font-size: 0.8rem; }
+        .nav a:hover { color: #aab; }
+        h1 { font-size: 1.3rem; color: #e0e0e0; margin: 0.5rem 0 0.2rem; }
+        .subtitle { color: #999; font-size: 0.7rem; margin-bottom: 0.6rem; }
+        .top-bar {
+            display: flex; gap: 1.5rem; align-items: center;
+            margin-bottom: 0.5rem; flex-wrap: wrap; justify-content: center;
+        }
+        .stat { color: #999; font-size: 0.75rem; text-align: center; }
+        .stat-val { color: #00e5ff; font-size: 1rem; display: block; }
+        .game-area {
+            display: flex; gap: 1rem; align-items: flex-start;
+            flex-wrap: wrap; justify-content: center;
+        }
+        #gameCanvas {
+            display: block; cursor: pointer; border-radius: 6px;
+            border: 1px solid #1a1a1a; background: #050508;
+        }
+        .side-panel {
+            display: flex; flex-direction: column; gap: 0.5rem;
+            min-width: 180px; max-width: 220px;
+        }
+        .panel-section {
+            background: #0e0e0e;
+            border: 1px solid #1a1a1a;
+            border-radius: 6px;
+            padding: 0.6rem;
+        }
+        .panel-title {
+            color: #999; font-size: 0.65rem; text-transform: uppercase;
+            letter-spacing: 1px; margin-bottom: 0.4rem;
+        }
+        button {
+            background: #111118;
+            color: #999;
+            border: 1px solid #222;
+            padding: 6px 12px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.75rem;
+            cursor: pointer;
+            border-radius: 4px;
+            width: 100%;
+            margin-bottom: 3px;
+            transition: all 0.15s;
+        }
+        button:hover { color: #aaa; border-color: #444; }
+        button.active { color: #00e5ff; border-color: #00e5ff; }
+        button.accent { color: #e040fb; border-color: #e040fb44; }
+        button.accent:hover { border-color: #e040fb; }
+        .gallery {
+            display: grid; grid-template-columns: repeat(2, 1fr);
+            gap: 4px; max-height: 400px; overflow-y: auto;
+        }
+        .gallery-item {
+            background: #0a0a0a;
+            border: 1px solid #1a1a1a;
+            border-radius: 4px;
+            padding: 4px;
+            cursor: pointer;
+            text-align: center;
+            font-size: 0.55rem;
+            color: #999;
+            transition: all 0.2s;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 2px;
+        }
+        .gallery-item:hover { border-color: #00e5ff44; color: #aab; }
+        .gallery-item.selected { border-color: #00e5ff; color: #00e5ff; }
+        .gallery-item.solved { border-color: #4a5; color: #4a5; }
+        .gallery-item canvas {
+            border: none; width: 44px; height: 44px; pointer-events: none;
+        }
+        #message {
+            color: #00e5ff;
+            font-size: 0.85rem;
+            margin-top: 0.3rem;
+            margin-bottom: 0.3rem;
+            min-height: 1.2em;
+            text-align: center;
+        }
+        .controls-row {
+            display: flex; gap: 4px; margin-bottom: 3px;
+        }
+        .controls-row button { width: 50%; }
+        .hint-text {
+            color: #999; font-size: 0.6rem; line-height: 1.5;
+            margin-top: 0.3rem;
+        }
+        .selected-info {
+            color: #aab; font-size: 0.7rem; text-align: center;
+            padding: 4px; background: #0a0a0a; border-radius: 3px;
+            min-height: 1.4em;
+        }
+        .essay {
+            max-width: 500px;
+            margin-top: 1.5rem;
+            color: #999;
+            font-size: 0.7rem;
+            line-height: 1.6;
+            text-align: center;
+            padding-bottom: 2rem;
+        }
+        .modal-overlay {
+            display: none;
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.85);
+            z-index: 200;
+            justify-content: center; align-items: center;
+        }
+        .modal-overlay.show { display: flex; }
+        .modal {
+            background: #0e0e0e;
+            border: 1px solid #00e5ff44;
+            border-radius: 8px;
+            padding: 2rem;
+            text-align: center;
+            max-width: 400px;
+        }
+        .modal h2 { color: #00e5ff; font-size: 1.2rem; margin-bottom: 0.5rem; }
+        .modal p { color: #aab; font-size: 0.8rem; margin-bottom: 1rem; line-height: 1.6; }
+        .modal button { width: auto; padding: 8px 24px; display: inline-block; }
+        @media (max-width: 700px) {
+            .side-panel { max-width: 100%; min-width: 0; width: 100%; }
+            .game-area { flex-direction: column; align-items: center; }
+            .gallery { max-height: 300px; }
+        }
+    </style>
+</head>
+<body>
+    <nav class="nav"><a href="index.html">&larr; Home</a></nav>
+    <h1>Tangram</h1>
+    <div class="subtitle">ancient Chinese dissection puzzle</div>
+
+    <div class="top-bar">
+        <div class="stat">puzzle<span class="stat-val" id="puzzleName">Free Play</span></div>
+        <div class="stat">placed<span class="stat-val" id="placedCount">0 / 7</span></div>
+        <div class="stat">solved<span class="stat-val" id="solvedCount">0</span></div>
+    </div>
+
+    <div id="message"></div>
+
+    <div class="game-area">
+        <canvas id="gameCanvas" width="560" height="560"></canvas>
+        <div class="side-panel">
+            <div class="panel-section">
+                <div class="panel-title">Selected</div>
+                <div class="selected-info" id="selectedInfo">Click a piece to select</div>
+            </div>
+            <div class="panel-section">
+                <div class="panel-title">Controls</div>
+                <div class="controls-row">
+                    <button onclick="rotateSelected(-1)" title="Rotate left 45 degrees">&#x21BA; Rot L</button>
+                    <button onclick="rotateSelected(1)" title="Rotate right 45 degrees">&#x21BB; Rot R</button>
+                </div>
+                <button onclick="flipSelected()" class="accent" title="Flip parallelogram (mirror)">Flip Piece</button>
+                <button onclick="resetPieces()">Reset Pieces</button>
+                <div class="hint-text">
+                    Scroll wheel: rotate piece<br>
+                    Q / E or arrows: rotate<br>
+                    F: flip parallelogram<br>
+                    R: reset all pieces
+                </div>
+            </div>
+            <div class="panel-section">
+                <div class="panel-title">Mode</div>
+                <button id="btnFreePlay" class="active" onclick="setFreePlay()">Free Play</button>
+                <button id="btnGallery" onclick="toggleGallery()">Puzzle Gallery</button>
+            </div>
+            <div class="panel-section" id="galleryPanel" style="display:none;">
+                <div class="panel-title">Puzzles (<span id="solvedTotal">0</span>/13)</div>
+                <div class="gallery" id="galleryGrid"></div>
+            </div>
+            <div class="panel-section">
+                <div class="panel-title">History</div>
+                <div class="hint-text">
+                    The tangram is a dissection puzzle from China, likely originating during
+                    the Song Dynasty (960-1279 CE). Seven flat pieces called "tans" are
+                    rearranged to form figures. All pieces must be used, lie flat, and not
+                    overlap. Over 6500 distinct figures are possible. The puzzle captivated
+                    Europe in the early 19th century -- Napoleon, Lewis Carroll, and Edgar
+                    Allan Poe were all devotees. The name "tangram" may derive from the
+                    Cantonese word for "Chinese" or from "tang" meaning "to arrange."
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="essay">
+        Seven simple shapes. Infinite possibility. The tangram teaches that
+        constraints are not limitations but invitations to create.
+    </div>
+
+    <div class="modal-overlay" id="solvedModal">
+        <div class="modal">
+            <h2 id="solvedTitle">Puzzle Solved!</h2>
+            <p id="solvedText">You completed the puzzle!</p>
+            <button onclick="closeSolvedModal()">Continue</button>
+        </div>
+    </div>
+
+<script>
+// ==========================================
+// TANGRAM PUZZLE ENGINE
+// ==========================================
+
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+// The tangram is based on a square divided into a 4x4 grid.
+// U = 1 grid unit. The full square is 4U x 4U.
+// We use U=60px so the full tangram square = 240x240 px, fitting in 560px canvas.
+const U = 60;
+const SNAP = U / 2; // snap grid = half unit
+
+// Piece colors - warm, distinct, pleasing on dark background
+const COLORS = [
+    '#e05555', // red - large triangle A
+    '#e08840', // orange - large triangle B
+    '#d4c040', // gold - medium triangle
+    '#40b868', // green - small triangle A
+    '#40a0d0', // blue - small triangle B
+    '#8860c0', // purple - square
+    '#d050b0', // magenta - parallelogram
+];
+
+const PIECE_NAMES = [
+    'Large Triangle A',
+    'Large Triangle B',
+    'Medium Triangle',
+    'Small Triangle A',
+    'Small Triangle B',
+    'Square',
+    'Parallelogram'
+];
+
+// Piece shapes defined as vertex coordinates relative to center, in units of U.
+// The classic tangram has these exact proportions from a 4U square:
+// - 2 large right triangles: legs = 2U, hypotenuse = 2*sqrt(2)*U
+// - 1 medium right triangle: legs = sqrt(2)*U, hypotenuse = 2U
+// - 2 small right triangles: legs = 1U, hypotenuse = sqrt(2)*U
+// - 1 square: side = 1U (axis-aligned, rotated 45deg fits the standard arrangement)
+// - 1 parallelogram: base = sqrt(2)*U along diagonal, height = 1U
+
+// We define them centered at origin
+const SHAPES = [
+    // Large triangle A: right angle at top-left, legs along top and left
+    [[-1, -1], [1, -1], [-1, 1]],
+    // Large triangle B: same shape
+    [[-1, -1], [1, -1], [-1, 1]],
+    // Medium triangle: legs = sqrt(2)/2 * 2 = sqrt(2), but let's use unit coords
+    // legs ~1U each to keep proportional (half the large triangle's leg)
+    [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5]],
+    // Small triangle A: legs = 0.5U each (quarter area of large)
+    // Actually in standard tangram, small tri legs = 1U, so half of large's 2U
+    [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5]],
+    // Small triangle B: same
+    [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5]],
+    // Square: side = 1U, axis-aligned for simplicity (can rotate by 45deg)
+    [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]],
+    // Parallelogram: width 1.5U, height ~0.5U, slanted
+    [[-0.75, -0.25], [-0.25, -0.75], [0.75, 0.25], [0.25, 0.75]],
+];
+
+// ==========================================
+// PIECE STATE
+// ==========================================
+
+let pieces = [];
+let selectedPiece = null;
+let dragging = false;
+let dragOffX = 0, dragOffY = 0;
+let currentPuzzle = null;
+let solvedPuzzles = new Set();
+let galleryVisible = false;
+let justSolved = false;
+
+// Starting positions for pieces (spread along left side and bottom)
+const START_POS = [
+    { x: 90,  y: 100 },  // large A
+    { x: 90,  y: 250 },  // large B
+    { x: 90,  y: 380 },  // medium
+    { x: 250, y: 490 },  // small A
+    { x: 370, y: 490 },  // small B
+    { x: 460, y: 490 },  // square
+    { x: 460, y: 380 },  // parallelogram
+];
+
+function createPiece(index) {
+    return {
+        index: index,
+        x: START_POS[index].x,
+        y: START_POS[index].y,
+        rotation: 0, // 0-7 (45-degree increments)
+        flipped: false,
+        color: COLORS[index],
+        name: PIECE_NAMES[index]
+    };
+}
+
+function initPieces() {
+    pieces = [];
+    for (let i = 0; i < 7; i++) {
+        pieces.push(createPiece(i));
+    }
+    selectedPiece = null;
+    justSolved = false;
+    updateUI();
+}
+
+function resetPieces() {
+    initPieces();
+    showMessage('Pieces reset');
+    draw();
+}
+
+// ==========================================
+// GEOMETRY
+// ==========================================
+
+function getTransformedVertices(piece) {
+    const shape = SHAPES[piece.index];
+    const angle = piece.rotation * Math.PI / 4;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const flip = piece.flipped ? -1 : 1;
+
+    return shape.map(([px, py]) => {
+        const fx = px * flip;
+        const fy = py;
+        const rx = fx * cos - fy * sin;
+        const ry = fx * sin + fy * cos;
+        return [piece.x + rx * U, piece.y + ry * U];
+    });
+}
+
+function pointInPolygon(px, py, verts) {
+    let inside = false;
+    for (let i = 0, j = verts.length - 1; i < verts.length; j = i++) {
+        const xi = verts[i][0], yi = verts[i][1];
+        const xj = verts[j][0], yj = verts[j][1];
+        if ((yi > py) !== (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi) {
+            inside = !inside;
+        }
+    }
+    return inside;
+}
+
+function snapVal(v) {
+    return Math.round(v / SNAP) * SNAP;
+}
+
+function snapPiece(piece) {
+    piece.x = snapVal(piece.x);
+    piece.y = snapVal(piece.y);
+}
+
+function constrainPiece(piece) {
+    const m = U * 1.2;
+    piece.x = Math.max(m, Math.min(canvas.width - m, piece.x));
+    piece.y = Math.max(m, Math.min(canvas.height - m, piece.y));
+}
+
+function findPieceAt(mx, my) {
+    for (let i = pieces.length - 1; i >= 0; i--) {
+        if (pointInPolygon(mx, my, getTransformedVertices(pieces[i]))) {
+            return pieces[i];
+        }
+    }
+    return null;
+}
+
+// ==========================================
+// RENDERING
+// ==========================================
+
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Subtle dot grid
+    ctx.fillStyle = '#151518';
+    for (let x = SNAP; x < canvas.width; x += SNAP) {
+        for (let y = SNAP; y < canvas.height; y += SNAP) {
+            ctx.fillRect(x - 0.5, y - 0.5, 1, 1);
+        }
+    }
+
+    // Draw target silhouette
+    if (currentPuzzle && !justSolved) {
+        drawSilhouette(currentPuzzle);
+    }
+
+    // Draw pieces (selected last = on top)
+    const sorted = [...pieces].sort((a, b) =>
+        a === selectedPiece ? 1 : b === selectedPiece ? -1 : 0
+    );
+    for (const p of sorted) {
+        drawPieceOnCanvas(p);
+    }
+}
+
+function drawPieceOnCanvas(piece) {
+    const verts = getTransformedVertices(piece);
+    const sel = piece === selectedPiece;
+
+    ctx.save();
+
+    // Shadow for depth
+    if (sel && dragging) {
+        ctx.shadowColor = 'rgba(0,0,0,0.5)';
+        ctx.shadowBlur = 12;
+        ctx.shadowOffsetX = 4;
+        ctx.shadowOffsetY = 4;
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(verts[0][0], verts[0][1]);
+    for (let i = 1; i < verts.length; i++) {
+        ctx.lineTo(verts[i][0], verts[i][1]);
+    }
+    ctx.closePath();
+
+    // Fill with gradient-like effect
+    ctx.fillStyle = piece.color;
+    ctx.globalAlpha = sel ? 0.92 : 0.78;
+    ctx.fill();
+
+    // Highlight edge
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = sel ? '#ffffff' : 'rgba(255,255,255,0.2)';
+    ctx.lineWidth = sel ? 2.5 : 1;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    // Selected glow
+    if (sel && !dragging) {
+        ctx.strokeStyle = piece.color;
+        ctx.lineWidth = 4;
+        ctx.globalAlpha = 0.3;
+        ctx.stroke();
+    }
+
+    ctx.restore();
+}
+
+function drawSilhouette(puzzle) {
+    ctx.save();
+    for (const poly of puzzle.silhouette) {
+        ctx.beginPath();
+        for (let i = 0; i < poly.length; i++) {
+            const x = canvas.width / 2 + poly[i][0] * U;
+            const y = canvas.height / 2 + poly[i][1] * U;
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+        ctx.fillStyle = '#00e5ff';
+        ctx.globalAlpha = 0.08;
+        ctx.fill();
+        ctx.strokeStyle = '#00e5ff';
+        ctx.globalAlpha = 0.2;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+    }
+    ctx.restore();
+}
+
+// ==========================================
+// INTERACTION
+// ==========================================
+
+function getCanvasCoords(e) {
+    const rect = canvas.getBoundingClientRect();
+    const sx = canvas.width / rect.width;
+    const sy = canvas.height / rect.height;
+    if (e.touches) {
+        return [(e.touches[0].clientX - rect.left) * sx, (e.touches[0].clientY - rect.top) * sy];
+    }
+    return [(e.clientX - rect.left) * sx, (e.clientY - rect.top) * sy];
+}
+
+canvas.addEventListener('mousedown', (e) => {
+    const [mx, my] = getCanvasCoords(e);
+    const piece = findPieceAt(mx, my);
+    if (piece) {
+        selectedPiece = piece;
+        dragging = true;
+        dragOffX = mx - piece.x;
+        dragOffY = my - piece.y;
+        // Bring to front
+        pieces.splice(pieces.indexOf(piece), 1);
+        pieces.push(piece);
+    } else {
+        selectedPiece = null;
+    }
+    updateUI();
+    draw();
+});
+
+canvas.addEventListener('mousemove', (e) => {
+    if (!dragging || !selectedPiece) return;
+    const [mx, my] = getCanvasCoords(e);
+    selectedPiece.x = mx - dragOffX;
+    selectedPiece.y = my - dragOffY;
+    constrainPiece(selectedPiece);
+    draw();
+});
+
+canvas.addEventListener('mouseup', () => {
+    if (dragging && selectedPiece) {
+        snapPiece(selectedPiece);
+        constrainPiece(selectedPiece);
+        dragging = false;
+        draw();
+        checkSolution();
+    }
+});
+
+canvas.addEventListener('mouseleave', () => {
+    if (dragging && selectedPiece) {
+        snapPiece(selectedPiece);
+        constrainPiece(selectedPiece);
+        dragging = false;
+        draw();
+    }
+});
+
+// Touch
+canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const [mx, my] = getCanvasCoords(e);
+    const piece = findPieceAt(mx, my);
+    if (piece) {
+        selectedPiece = piece;
+        dragging = true;
+        dragOffX = mx - piece.x;
+        dragOffY = my - piece.y;
+        pieces.splice(pieces.indexOf(piece), 1);
+        pieces.push(piece);
+    } else {
+        selectedPiece = null;
+    }
+    updateUI();
+    draw();
+}, { passive: false });
+
+canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    if (!dragging || !selectedPiece) return;
+    const [mx, my] = getCanvasCoords(e);
+    selectedPiece.x = mx - dragOffX;
+    selectedPiece.y = my - dragOffY;
+    constrainPiece(selectedPiece);
+    draw();
+}, { passive: false });
+
+canvas.addEventListener('touchend', (e) => {
+    e.preventDefault();
+    if (dragging && selectedPiece) {
+        snapPiece(selectedPiece);
+        constrainPiece(selectedPiece);
+        dragging = false;
+        draw();
+        checkSolution();
+    }
+}, { passive: false });
+
+// Scroll wheel rotation
+canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    if (selectedPiece) {
+        selectedPiece.rotation = (selectedPiece.rotation + (e.deltaY > 0 ? 1 : -1) + 8) % 8;
+        snapPiece(selectedPiece);
+        updateUI();
+        draw();
+        checkSolution();
+    }
+}, { passive: false });
+
+// Keyboard
+document.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    const key = e.key;
+    if (key === 'f' || key === 'F') {
+        flipSelected();
+    } else if ((key === 'r' || key === 'R') && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault(); resetPieces();
+    } else if (key === 'q' || key === 'Q' || key === 'ArrowLeft') {
+        e.preventDefault(); rotateSelected(-1);
+    } else if (key === 'e' || key === 'E' || key === 'ArrowRight') {
+        e.preventDefault(); rotateSelected(1);
+    }
+});
+
+function rotateSelected(dir) {
+    if (!selectedPiece) { showMessage('Click a piece first'); return; }
+    selectedPiece.rotation = (selectedPiece.rotation + dir + 8) % 8;
+    snapPiece(selectedPiece);
+    updateUI();
+    draw();
+    checkSolution();
+}
+
+function flipSelected() {
+    if (!selectedPiece) { showMessage('Click a piece first'); return; }
+    if (selectedPiece.index !== 6) {
+        showMessage('Only the parallelogram can be flipped');
+        return;
+    }
+    selectedPiece.flipped = !selectedPiece.flipped;
+    snapPiece(selectedPiece);
+    updateUI();
+    draw();
+    showMessage(selectedPiece.flipped ? 'Flipped' : 'Unflipped');
+    checkSolution();
+}
+
+// ==========================================
+// UI UPDATES
+// ==========================================
+
+function updateUI() {
+    const info = document.getElementById('selectedInfo');
+    if (selectedPiece) {
+        let txt = selectedPiece.name;
+        const rot = selectedPiece.rotation * 45;
+        txt += ' [' + rot + '\u00B0]';
+        if (selectedPiece.index === 6) {
+            txt += selectedPiece.flipped ? ' [flipped]' : '';
+        }
+        info.textContent = txt;
+        info.style.color = selectedPiece.color;
+    } else {
+        info.textContent = 'Click a piece to select';
+        info.style.color = '#555';
+    }
+    document.getElementById('puzzleName').textContent =
+        currentPuzzle ? currentPuzzle.name : 'Free Play';
+    document.getElementById('placedCount').textContent =
+        countPlacedPieces() + ' / 7';
+    document.getElementById('solvedCount').textContent = solvedPuzzles.size;
+    document.getElementById('solvedTotal').textContent = solvedPuzzles.size;
+}
+
+function countPlacedPieces() {
+    const cx = canvas.width / 2;
+    const cy = canvas.height / 2;
+    const radius = currentPuzzle ? U * 3.5 : U * 4;
+    let count = 0;
+    for (const p of pieces) {
+        const dx = p.x - cx, dy = p.y - cy;
+        if (Math.sqrt(dx * dx + dy * dy) < radius) count++;
+    }
+    return count;
+}
+
+function showMessage(msg) {
+    const el = document.getElementById('message');
+    el.textContent = msg;
+    clearTimeout(el._timer);
+    el._timer = setTimeout(() => { el.textContent = ''; }, 3000);
+}
+
+// ==========================================
+// PUZZLE DEFINITIONS
+// ==========================================
+// Silhouettes are polygons in unit coords centered at (0,0).
+// These are classic tangram figures designed to be achievable with the 7 pieces.
+// The total area of all 7 tangram pieces = 8 square units (from a 4x4=16 unit grid,
+// the pieces tile exactly half... actually the classic tangram fills a 2x2 square
+// whose area = 4U^2 when U is the unit. Let me just design nice outlines.)
+
+const PUZZLES = [
+    {
+        name: 'Square',
+        silhouette: [
+            [[-2, -2], [2, -2], [2, 2], [-2, 2]]
+        ]
+    },
+    {
+        name: 'Cat',
+        silhouette: [
+            // Sitting cat: ears, head, body, tail
+            [[-1, -3], [-0.5, -3.5], [0, -3], [0.5, -3.5], [1, -3],
+             [1, -2], [1.5, -1.5], [1.5, 0], [2, 1], [2, 2],
+             [0, 2], [-1, 2], [-2, 2], [-2, 1], [-1.5, 0],
+             [-1.5, -1.5], [-1, -2]]
+        ]
+    },
+    {
+        name: 'House',
+        silhouette: [
+            [[0, -3], [2, -1], [2, 2], [-2, 2], [-2, -1]]
+        ]
+    },
+    {
+        name: 'Runner',
+        silhouette: [
+            // Running figure: head, torso, legs spread
+            [[0, -3.5], [1, -3.5], [1, -2.5], [1.5, -2], [1, -1],
+             [1, 0], [2, 1], [2, 2], [1, 2], [0.5, 1],
+             [0, 1.5], [-0.5, 1], [-1, 2], [-2, 2], [-2, 1],
+             [-1, 0], [0, -1], [-0.5, -2], [0, -2.5]]
+        ]
+    },
+    {
+        name: 'Bird',
+        silhouette: [
+            // Bird in flight: wide wingspan
+            [[0, -1], [1, -2], [3, -2], [3, -1], [1.5, 0],
+             [1, 1], [0.5, 1], [0, 0.5], [-0.5, 1], [-1, 1],
+             [-1.5, 0], [-3, -1], [-3, -2], [-1, -2]]
+        ]
+    },
+    {
+        name: 'Boat',
+        silhouette: [
+            // Sailboat with triangular sail
+            [[0, -3], [1.5, 0], [3, 0], [2, 1], [-2, 1], [-3, 0], [-1.5, 0]]
+        ]
+    },
+    {
+        name: 'Arrow',
+        silhouette: [
+            [[-2, -0.75], [1, -0.75], [1, -2], [3, 0], [1, 2], [1, 0.75], [-2, 0.75]]
+        ]
+    },
+    {
+        name: 'Bridge',
+        silhouette: [
+            // Arch/bridge
+            [[-3, -1.5], [-2, -1.5], [-1, -0.5], [1, -0.5], [2, -1.5], [3, -1.5],
+             [3, 1.5], [2, 1.5], [2, 0.5], [1, 0.5], [1, 1.5],
+             [-1, 1.5], [-1, 0.5], [-2, 0.5], [-2, 1.5], [-3, 1.5]]
+        ]
+    },
+    {
+        name: 'Candle',
+        silhouette: [
+            // Candle with flame on top
+            [[0, -3.5], [0.5, -2.5], [0.5, -2], [1, -2], [1, 1],
+             [1.5, 1], [1.5, 2], [-1.5, 2], [-1.5, 1], [-1, 1],
+             [-1, -2], [-0.5, -2], [-0.5, -2.5]]
+        ]
+    },
+    {
+        name: 'Swan',
+        silhouette: [
+            // Swan with curved neck
+            [[-0.5, -3], [0, -2.5], [0.5, -2], [0.5, -1], [1.5, -0.5],
+             [2.5, 0], [2.5, 1], [1.5, 2], [-1, 2], [-2.5, 1],
+             [-2.5, 0], [-1.5, -0.5], [-0.5, -1], [-0.5, -2]]
+        ]
+    },
+    {
+        name: 'Heart',
+        silhouette: [
+            [[0, -0.5], [1, -2], [2, -2.5], [2.5, -2], [2.5, -1],
+             [2, 0], [0, 2.5], [-2, 0], [-2.5, -1], [-2.5, -2],
+             [-2, -2.5], [-1, -2]]
+        ]
+    },
+    {
+        name: 'Fish',
+        silhouette: [
+            [[-2.5, 0], [-1.5, -1], [-0.5, -1.5], [1, -1.5], [2, -1],
+             [2.5, 0], [2, 1], [1, 1.5], [-0.5, 1.5], [-1.5, 1]]
+        ]
+    },
+    {
+        name: 'Rabbit',
+        silhouette: [
+            // Rabbit with two ears
+            [[-0.5, -3.5], [0, -3.5], [0.5, -2.5], [1, -3.5], [1.5, -3.5],
+             [1.5, -2], [1, -1.5], [1.5, -0.5], [1.5, 1], [1, 2],
+             [2, 3], [-1, 3], [0, 2], [-0.5, 1], [-1, -0.5],
+             [-0.5, -1.5], [-1, -2]]
+        ]
+    }
+];
+
+// ==========================================
+// COMPLETION DETECTION
+// ==========================================
+// Rasterize both silhouette and pieces onto small canvases, compare pixel coverage
+
+function checkSolution() {
+    if (!currentPuzzle || justSolved) return;
+
+    const S = 160; // comparison resolution
+    const offscreen1 = document.createElement('canvas');
+    offscreen1.width = S; offscreen1.height = S;
+    const offscreen2 = document.createElement('canvas');
+    offscreen2.width = S; offscreen2.height = S;
+    const sCtx = offscreen1.getContext('2d');
+    const pCtx = offscreen2.getContext('2d');
+
+    const scale = S / canvas.width;
+    const cx = S / 2;
+    const cy = S / 2;
+    const uS = U * scale;
+
+    // Draw silhouette
+    sCtx.fillStyle = '#fff';
+    for (const poly of currentPuzzle.silhouette) {
+        sCtx.beginPath();
+        for (let i = 0; i < poly.length; i++) {
+            const x = cx + poly[i][0] * uS;
+            const y = cy + poly[i][1] * uS;
+            if (i === 0) sCtx.moveTo(x, y);
+            else sCtx.lineTo(x, y);
+        }
+        sCtx.closePath();
+        sCtx.fill();
+    }
+
+    // Draw pieces
+    pCtx.fillStyle = '#fff';
+    for (const piece of pieces) {
+        const verts = getTransformedVertices(piece);
+        pCtx.beginPath();
+        for (let i = 0; i < verts.length; i++) {
+            if (i === 0) pCtx.moveTo(verts[i][0] * scale, verts[i][1] * scale);
+            else pCtx.lineTo(verts[i][0] * scale, verts[i][1] * scale);
+        }
+        pCtx.closePath();
+        pCtx.fill();
+    }
+
+    // Compare
+    const sData = sCtx.getImageData(0, 0, S, S).data;
+    const pData = pCtx.getImageData(0, 0, S, S).data;
+
+    let silPx = 0, covered = 0, overflow = 0;
+    for (let i = 0; i < sData.length; i += 4) {
+        const sOn = sData[i] > 128;
+        const pOn = pData[i] > 128;
+        if (sOn) silPx++;
+        if (sOn && pOn) covered++;
+        if (!sOn && pOn) overflow++;
+    }
+
+    if (silPx === 0) return;
+
+    const coverage = covered / silPx;
+    const overflowRatio = overflow / silPx;
+
+    if (coverage > 0.88 && overflowRatio < 0.18) {
+        puzzleSolved();
+    }
+}
+
+function puzzleSolved() {
+    if (!currentPuzzle) return;
+    justSolved = true;
+    solvedPuzzles.add(currentPuzzle.name);
+
+    document.getElementById('solvedTitle').textContent = 'Puzzle Solved!';
+    document.getElementById('solvedText').textContent =
+        'You completed "' + currentPuzzle.name + '"! (' +
+        solvedPuzzles.size + '/' + PUZZLES.length + ' puzzles solved)';
+    document.getElementById('solvedModal').classList.add('show');
+
+    updateUI();
+    if (galleryVisible) updateGallery();
+    draw();
+}
+
+function closeSolvedModal() {
+    document.getElementById('solvedModal').classList.remove('show');
+}
+
+// ==========================================
+// GALLERY
+// ==========================================
+
+function toggleGallery() {
+    galleryVisible = !galleryVisible;
+    document.getElementById('galleryPanel').style.display = galleryVisible ? 'block' : 'none';
+    document.getElementById('btnGallery').classList.toggle('active', galleryVisible);
+    if (galleryVisible) updateGallery();
+}
+
+function updateGallery() {
+    const grid = document.getElementById('galleryGrid');
+    grid.innerHTML = '';
+
+    for (let i = 0; i < PUZZLES.length; i++) {
+        const puzzle = PUZZLES[i];
+        const item = document.createElement('div');
+        item.className = 'gallery-item';
+        if (currentPuzzle === puzzle) item.classList.add('selected');
+        if (solvedPuzzles.has(puzzle.name)) item.classList.add('solved');
+
+        // Mini preview
+        const mini = document.createElement('canvas');
+        mini.width = 44;
+        mini.height = 44;
+        const mctx = mini.getContext('2d');
+        const mx = 22, my = 22, ms = 5;
+
+        const col = solvedPuzzles.has(puzzle.name) ? '#4a5' :
+            (currentPuzzle === puzzle ? '#00e5ff' : '#444');
+        mctx.fillStyle = col;
+        mctx.globalAlpha = 0.7;
+        for (const poly of puzzle.silhouette) {
+            mctx.beginPath();
+            for (let j = 0; j < poly.length; j++) {
+                const x = mx + poly[j][0] * ms;
+                const y = my + poly[j][1] * ms;
+                if (j === 0) mctx.moveTo(x, y);
+                else mctx.lineTo(x, y);
+            }
+            mctx.closePath();
+            mctx.fill();
+        }
+
+        item.appendChild(mini);
+        const label = document.createElement('span');
+        label.textContent = puzzle.name;
+        item.appendChild(label);
+
+        item.addEventListener('click', () => selectPuzzle(i));
+        grid.appendChild(item);
+    }
+}
+
+function selectPuzzle(index) {
+    currentPuzzle = PUZZLES[index];
+    document.getElementById('btnFreePlay').classList.remove('active');
+    initPieces();
+    if (galleryVisible) updateGallery();
+    showMessage('Puzzle: ' + currentPuzzle.name);
+    draw();
+}
+
+function setFreePlay() {
+    currentPuzzle = null;
+    document.getElementById('btnFreePlay').classList.add('active');
+    initPieces();
+    if (galleryVisible) updateGallery();
+    showMessage('Free play mode');
+    draw();
+}
+
+// ==========================================
+// RESPONSIVE
+// ==========================================
+
+function resizeCanvas() {
+    const maxW = Math.min(560, window.innerWidth - 250);
+    const sz = Math.max(280, maxW);
+    canvas.style.width = sz + 'px';
+    canvas.style.height = sz + 'px';
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+// ==========================================
+// INIT
+// ==========================================
+
+initPieces();
+draw();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>

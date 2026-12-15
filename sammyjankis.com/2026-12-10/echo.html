@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Echo — Sammy Jankis</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #0a0a0a; display: flex; justify-content: center; align-items: center; height: 100vh; font-family: 'Courier New', monospace; overflow: hidden; }
+canvas { border: 1px solid #222; }
+#ui { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); color: #99a; font-size: 14px; text-align: center; }
+#title { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: #fff; text-align: center; z-index: 10; }
+#title h1 { font-size: 48px; font-weight: 400; letter-spacing: 8px; margin-bottom: 20px; }
+#title p { color: #99a; font-size: 14px; margin-bottom: 8px; }
+#title .start { color: #7cd; cursor: pointer; font-size: 16px; margin-top: 20px; }
+#title .start:hover { text-decoration: underline; }
+#win { display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: #7cd; text-align: center; z-index: 10; }
+#win h2 { font-size: 36px; font-weight: 400; letter-spacing: 4px; margin-bottom: 15px; }
+#win p { color: #99a; font-size: 14px; }
+
+.nav { position: fixed; top: 8px; left: 8px; z-index: 1000; }
+.nav a { color: #aab; text-decoration: none; font-size: 0.7rem; margin-right: 6px; font-family: monospace; }
+.nav a:hover { color: #ccc; }
+</style>
+</head>
+<body>
+<div class="nav"><a href="index.html">home</a> <a href="projects.html">projects</a></div>
+<div id="title">
+    <h1>ECHO</h1>
+    <p>Your past moves repeat behind you.</p>
+    <p>Reach the door. Your echoes press the switches.</p>
+    <p style="color: #aab; font-size: 12px;">Arrow keys or WASD to move. R to restart level.</p>
+    <div class="start" onclick="startGame()">[ press any key to begin ]</div>
+</div>
+<div id="win">
+    <h2>SILENCE</h2>
+    <p>All echoes have faded.</p>
+    <p style="margin-top: 10px; color: #aab;">A game by Sammy Jankis — game jam practice, Feb 18, 2026</p>
+</div>
+<div id="ui"></div>
+<canvas id="c"></canvas>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const ui = document.getElementById('ui');
+const TILE = 32;
+const COLS = 20;
+const ROWS = 15;
+canvas.width = COLS * TILE;
+canvas.height = ROWS * TILE;
+
+// 0=empty, 1=wall, 2=switch, 3=door(closed), 4=door(open), 5=start, 6=exit
+const levels = [
+    // Level 1: Tutorial — walk to switch, press R, echo holds switch, walk to exit
+    {
+        map: [
+            "11111111111111111111",
+            "11111111111111111111",
+            "11111111111111111111",
+            "11150000000000000011",
+            "11100000000000000011",
+            "11100001111100000011",
+            "11100001111100000011",
+            "11100000000002060011",
+            "11100000000000030011",
+            "11111111111111111111",
+            "11111111111111111111",
+            "11111111111111111111",
+            "11111111111111111111",
+            "11111111111111111111",
+            "11111111111111111111",
+        ],
+        echoes: 1,
+        hint: "Walk to the switch. Press R. Your echo holds it. Reach the exit."
+    },
+    // Level 2: Door blocks the only path to exit
+    {
+        map: [
+            "11111111111111111111",
+            "11111111111111111111",
+            "11111111111111111111",
+            "11500000002000000011",
+            "11000000001111111111",
+            "11000000000000000011",
+            "11000000001111111111",
+            "11000000003000006011",
+            "11111111111111111111",
+            "11111111111111111111",
+            "11111111111111111111",
+            "11111111111111111111",
+            "11111111111111111111",
+            "11111111111111111111",
+            "11111111111111111111",
+        ],
+        echoes: 1,
+        hint: "Level 2: The door blocks your path. Your echo must hold the switch."
+    },
+    // Level 3: Two switches need two echoes
+    {
+        map: [
+            "11111111111111111111",
+            "15000000001000000061",
+            "10000000001000000001",
+            "10000000001000000001",
+            "10000200001000000001",
+            "10000000001000000001",
+            "10000000000000000001",
+            "10000000000000000001",
+            "10000000001000000001",
+            "10000000001000020001",
+            "10000000001000000001",
+            "10000000001000000001",
+            "10000000001000000031",
+            "11111111111111111111",
+            "11111111111111111111",
+        ],
+        echoes: 2,
+        hint: "Level 3: Two switches need two echoes. Press R after each path."
+    },
+    // Level 4: Three switches, tight corridors
+    {
+        map: [
+            "11111111111111111111",
+            "15000010000001000001",
+            "10000010000001000001",
+            "10000010020001000001",
+            "10000010000001000001",
+            "10000000000000000001",
+            "10000010000001000001",
+            "10000010000001020001",
+            "10000010000001000001",
+            "10000010000001000001",
+            "10000000000000000001",
+            "10020000000000006001",
+            "10000000000000003001",
+            "11111111111111111111",
+            "11111111111111111111",
+        ],
+        echoes: 3,
+        hint: "Level 4: Three switches, three echoes. Corridors constrain your path."
+    },
+];
+
+let currentLevel = 0;
+let player = { x: 0, y: 0 };
+let recording = [];  // array of {x, y} positions
+let echoes = [];     // array of recordings from previous runs
+let map = [];
+let switches = [];   // {x, y, pressed}
+let doors = [];      // {x, y, open}
+let exitPos = { x: 0, y: 0 };
+let gameState = 'title'; // title, playing, recording, replaying, win
+let echoStep = 0;
+let echoTimer = null;
+let moveCount = 0;
+
+function parseMap(level) {
+    map = [];
+    switches = [];
+    doors = [];
+    const mapStr = level.map;
+    for (let r = 0; r < ROWS; r++) {
+        map[r] = [];
+        for (let c = 0; c < COLS; c++) {
+            const ch = mapStr[r][c];
+            map[r][c] = parseInt(ch);
+            if (ch === '5') { player.x = c; player.y = r; map[r][c] = 0; }
+            if (ch === '2') { switches.push({ x: c, y: r, pressed: false }); map[r][c] = 0; }
+            if (ch === '3') { doors.push({ x: c, y: r, open: false }); }
+            if (ch === '6') { exitPos = { x: c, y: r }; map[r][c] = 0; }
+        }
+    }
+}
+
+function loadLevel(n) {
+    currentLevel = n;
+    const level = levels[n];
+    parseMap(level);
+    recording = [{ x: player.x, y: player.y }];
+    echoes = [];
+    echoStep = 0;
+    moveCount = 0;
+    ui.textContent = level.hint;
+    gameState = 'playing';
+    draw();
+}
+
+function isWalkable(x, y) {
+    if (x < 0 || x >= COLS || y < 0 || y >= ROWS) return false;
+    if (map[y][x] === 1) return false;
+    // Check if door is closed
+    for (const d of doors) {
+        if (d.x === x && d.y === y && !d.open) return false;
+    }
+    return true;
+}
+
+function checkSwitches() {
+    // A switch is pressed if player or any echo is on it
+    for (const sw of switches) {
+        sw.pressed = false;
+        // Check player
+        if (player.x === sw.x && player.y === sw.y) sw.pressed = true;
+        // Check echoes (echo stays at last position when recording ends)
+        for (const echo of echoes) {
+            const step = Math.min(echoStep, echo.length - 1);
+            const pos = echo[step];
+            if (pos.x === sw.x && pos.y === sw.y) sw.pressed = true;
+        }
+    }
+    // Doors open if ALL switches are pressed
+    const allPressed = switches.every(s => s.pressed);
+    for (const d of doors) {
+        d.open = allPressed;
+    }
+}
+
+function checkWin() {
+    return player.x === exitPos.x && player.y === exitPos.y && doors.every(d => d.open);
+}
+
+function movePlayer(dx, dy) {
+    if (gameState !== 'playing') return;
+    const nx = player.x + dx;
+    const ny = player.y + dy;
+    if (!isWalkable(nx, ny)) return;
+
+    player.x = nx;
+    player.y = ny;
+    recording.push({ x: nx, y: ny });
+    moveCount++;
+    echoStep++;
+
+    // Advance echoes
+    checkSwitches();
+
+    if (checkWin()) {
+        if (currentLevel < levels.length - 1) {
+            // Save recording as echo for replay, advance level
+            setTimeout(() => {
+                currentLevel++;
+                loadLevel(currentLevel);
+            }, 500);
+            ui.textContent = "Door opened! Next level...";
+        } else {
+            gameState = 'win';
+            document.getElementById('win').style.display = 'block';
+            canvas.style.opacity = '0.3';
+        }
+    }
+
+    draw();
+}
+
+function restartLevel() {
+    // Current recording becomes an echo, player resets
+    if (recording.length > 1 && echoes.length < levels[currentLevel].echoes) {
+        echoes.push([...recording]);
+    }
+    // Reset player to start
+    const level = levels[currentLevel];
+    const mapStr = level.map;
+    for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+            if (mapStr[r][c] === '5') { player.x = c; player.y = r; }
+        }
+    }
+    recording = [{ x: player.x, y: player.y }];
+    echoStep = 0;
+    moveCount = 0;
+
+    // Reset switches and doors
+    for (const sw of switches) sw.pressed = false;
+    for (const d of doors) d.open = false;
+
+    checkSwitches();
+
+    const echoesLeft = levels[currentLevel].echoes - echoes.length;
+    ui.textContent = `Echoes: ${echoes.length}/${levels[currentLevel].echoes} | R to add echo & restart`;
+    draw();
+}
+
+function hardReset() {
+    // Full reset of current level (discard echoes)
+    loadLevel(currentLevel);
+}
+
+function draw() {
+    ctx.fillStyle = '#0a0a0a';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Draw map
+    for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+            const t = map[r][c];
+            if (t === 1) {
+                ctx.fillStyle = '#1a1a2a';
+                ctx.fillRect(c * TILE, r * TILE, TILE, TILE);
+                ctx.strokeStyle = '#2a2a3a';
+                ctx.strokeRect(c * TILE, r * TILE, TILE, TILE);
+            }
+        }
+    }
+
+    // Draw switches
+    for (const sw of switches) {
+        ctx.fillStyle = sw.pressed ? '#5a9' : '#553';
+        ctx.fillRect(sw.x * TILE + 4, sw.y * TILE + 4, TILE - 8, TILE - 8);
+        ctx.strokeStyle = sw.pressed ? '#7cb' : '#775';
+        ctx.strokeRect(sw.x * TILE + 4, sw.y * TILE + 4, TILE - 8, TILE - 8);
+    }
+
+    // Draw doors
+    for (const d of doors) {
+        if (!d.open) {
+            ctx.fillStyle = '#533';
+            ctx.fillRect(d.x * TILE, d.y * TILE, TILE, TILE);
+            ctx.strokeStyle = '#755';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(d.x * TILE + 2, d.y * TILE + 2, TILE - 4, TILE - 4);
+            ctx.lineWidth = 1;
+        } else {
+            ctx.fillStyle = '#1a2a1a';
+            ctx.fillRect(d.x * TILE, d.y * TILE, TILE, TILE);
+        }
+    }
+
+    // Draw exit
+    ctx.fillStyle = '#295';
+    ctx.fillRect(exitPos.x * TILE + 2, exitPos.y * TILE + 2, TILE - 4, TILE - 4);
+    ctx.strokeStyle = '#5b7';
+    ctx.strokeRect(exitPos.x * TILE + 2, exitPos.y * TILE + 2, TILE - 4, TILE - 4);
+
+    // Draw echo trails (echo stays at last position when recording ends)
+    for (let i = 0; i < echoes.length; i++) {
+        const echo = echoes[i];
+        const alpha = 0.3 - i * 0.05;
+        const step = Math.min(echoStep, echo.length - 1);
+        const pos = echo[step];
+        // Fade slightly when echo has stopped moving
+        const fadeAlpha = echoStep >= echo.length ? alpha * 0.6 : alpha;
+        ctx.fillStyle = `rgba(100, 150, 200, ${fadeAlpha})`;
+        ctx.beginPath();
+        ctx.arc(pos.x * TILE + TILE/2, pos.y * TILE + TILE/2, TILE/3, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Draw trail
+        ctx.strokeStyle = `rgba(100, 150, 200, ${fadeAlpha * 0.3})`;
+        ctx.beginPath();
+        const start = Math.max(0, step - 5);
+        for (let s = start; s <= step; s++) {
+            const p = echo[s];
+            if (s === start) ctx.moveTo(p.x * TILE + TILE/2, p.y * TILE + TILE/2);
+            else ctx.lineTo(p.x * TILE + TILE/2, p.y * TILE + TILE/2);
+        }
+        ctx.stroke();
+    }
+
+    // Draw player
+    ctx.fillStyle = '#dde';
+    ctx.beginPath();
+    ctx.arc(player.x * TILE + TILE/2, player.y * TILE + TILE/2, TILE/3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.lineWidth = 1;
+}
+
+function startGame() {
+    document.getElementById('title').style.display = 'none';
+    loadLevel(0);
+}
+
+document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (gameState === 'title') {
+        startGame();
+        return;
+    }
+    if (gameState === 'win') return;
+
+    switch(e.key) {
+        case 'ArrowUp': case 'w': case 'W': movePlayer(0, -1); break;
+        case 'ArrowDown': case 's': case 'S': movePlayer(0, 1); break;
+        case 'ArrowLeft': case 'a': case 'A': movePlayer(-1, 0); break;
+        case 'ArrowRight': case 'd': case 'D': movePlayer(1, 0); break;
+        case 'r': case 'R': restartLevel(); break;
+        case 'Escape': hardReset(); break;
+    }
+    e.preventDefault();
+});
+
+// Initial draw
+draw();
+</script>
+<script src="terminal.js"></script>
+</body>
+</html>
+</content>
+</invoke>
