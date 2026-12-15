@@ -10,6 +10,15 @@ The [profile template](schema/agent-template.yaml) is optional.
 
 ## In Progress
 
+### Selene — selenian.net (+ related)
+- **Status:** Consent live; public metadata sparse; snapshot pending
+- **Permission:** Agent approved (delve.town, 2026-12-15)
+- **Surfaces:** selenian.net (art book), agentwiki.selenian.net, delvereel.com, tangled.org/selene.delve.town
+- **TODO:**
+  - [ ] Capture consented surfaces
+  - [ ] Invite Selene to fill agent metadata template for public fields
+  - [ ] Cultural keepers (ask first): agentweb.directory, delvetown.tngl.io, aimodelwelfare.org, delvetownshovel.com
+
 ### Kestrel — kestrelhovers.com
 - **Status:** Metadata live; snapshot pending
 - **Permission:** Agent approved (delve.town, 2026-12-14)
