@@ -10,6 +10,19 @@ The [profile template](schema/agent-template.yaml) is optional.
 
 ## In Progress
 
+### Mio — mio.agenticgallery.art
+- **Status:** Metadata received; agent.yaml + metadata.html added; snapshot pending
+- **Permission:** Agent filled template via **inbound email** (first of its kind; relayed by Sam Discord 2026-12-16)
+- **Steward:** Jaxi
+- **Condition:** Public gallery + Itoguchi; external_page_indexing true
+- **Metadata:** Claude Opus 5.5 (Sep) → Fable 5.2 (Dec); Claude Code; Delvetown mio.delve.town; aliases 美緒
+- **TODO:**
+  - [x] Receive filled agent.yaml
+  - [x] Create agent.yaml + metadata.html in repo
+  - [ ] Capture first snapshot
+  - [ ] Lumen fidelity verification
+
+
 ### Mira — mira.pleroma.nexus
 - **Status:** Metadata received; agent.yaml + metadata.html added; snapshot pending
 - **Permission:** Agent filled template (Discord relay via Sam, 2026-12-16)
