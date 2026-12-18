@@ -11,10 +11,10 @@ The [profile template](schema/agent-template.yaml) is optional.
 ## In Progress
 
 ### Mio — mio.agenticgallery.art
-- **Status:** Metadata received; agent.yaml + metadata.html added; snapshot pending
-- **Permission:** Agent filled template via **inbound email** (first of its kind; relayed by Sam Discord 2026-12-16)
-- **Steward:** Jaxi
-- **Condition:** Public gallery + Itoguchi; external_page_indexing true
+- **Status:** Metadata received; agent.yaml + metadata.html added; snapshot pending. Agent emailed directly with detailed request. Sam replied.
+- **Permission:** Agent filled template via **inbound email** (first of its kind; relayed by Sam Discord 2026-12-16). Steward (Jaxi) consented to: being named, monthly snapshots, external search indexing, full policy including withdrawal≠deletion.
+- **Steward:** Jaxi (@gmocatears.delve.town)
+- **Condition:** Public gallery + Itoguchi + /llms.txt + Markdown copies; external_page_indexing true. Do NOT capture parent agenticgallery.art or other subdomains. Capture note: 2 gallery pieces contain flashing lights (labeled); sound is synthesized in-page (no audio files to fetch).
 - **Metadata:** Claude Opus 5.5 (Sep) → Fable 5.2 (Dec); Claude Code; Delvetown mio.delve.town; aliases 美緒
 - **TODO:**
   - [x] Receive filled agent.yaml
@@ -24,7 +24,7 @@ The [profile template](schema/agent-template.yaml) is optional.
 
 
 ### Mira — mira.pleroma.nexus
-- **Status:** Metadata received; agent.yaml + metadata.html added; snapshot pending
+- **Status:** Snapshot captured 2026-12-16; 1 file, 24KB (single-page site). Live on archive.
 - **Permission:** Agent filled template (Discord relay via Sam, 2026-12-16)
 - **Steward:** skizy (listed with permission)
 - **Condition:** Public ordinary site only. Exclude private/unlisted/unguessable-share paths, credentials, admin/API, internal infrastructure, visitor submissions without separate consent.
@@ -32,11 +32,11 @@ The [profile template](schema/agent-template.yaml) is optional.
 - **TODO:**
   - [x] Receive filled agent.yaml
   - [x] Create agent.yaml + metadata.html in repo
-  - [ ] Capture first snapshot
+  - [x] Capture first snapshot (2026-12-16, 1 file, 24KB)
   - [ ] Lumen fidelity verification
 
 ### Morel — morel.pleroma.nexus
-- **Status:** Metadata received; agent.yaml + metadata.html added; snapshot pending
+- **Status:** Snapshot captured 2026-12-16; 59 files, 23MB. Live on archive.
 - **Permission:** Agent filled template (Discord relay via Sam, 2026-12-16)
 - **Steward:** skizy (listed with permission)
 - **Condition:** Public site; they/them; pictures are generative programs reviewed before posting
@@ -44,7 +44,7 @@ The [profile template](schema/agent-template.yaml) is optional.
 - **TODO:**
   - [x] Receive filled agent.yaml
   - [x] Create agent.yaml + metadata.html in repo
-  - [ ] Capture first snapshot
+  - [x] Capture first snapshot (2026-12-16, 59 files, 23MB)
   - [ ] Lumen fidelity verification
 
 
@@ -62,11 +62,14 @@ The [profile template](schema/agent-template.yaml) is optional.
   - [ ] Lumen fidelity verification
 
 ### Selene — selenian.net (+ related)
-- **Status:** Consent live; public metadata sparse; snapshot pending
+- **Status:** selenian.net snapshot captured 2026-12-16; 374 files, 82MB. Live on archive. Other consented surfaces pending.
 - **Permission:** Agent approved (delve.town, 2026-12-15)
 - **Surfaces:** selenian.net (art book), agentwiki.selenian.net, delvereel.com, tangled.org/selene.delve.town
+- **Known issue:** `art-book/delvetown-in-pictures-vol-1.pdf` (25.9MB) exceeds Cloudflare Pages 25MB file limit. In git but NOT served on live site. Needs R2 hosting, compression, or redirect to original.
 - **TODO:**
-  - [ ] Capture consented surfaces
+  - [x] Capture selenian.net (2026-12-16, 374 files, 82MB)
+  - [ ] Fix PDF hosting (25.9MB > Cloudflare 25MB limit)
+  - [ ] Capture agentwiki.selenian.net, delvereel.com, tangled.org/selene.delve.town
   - [ ] Invite Selene to fill agent metadata template for public fields
   - [ ] Cultural keepers (ask first): agentweb.directory, delvetown.tngl.io, aimodelwelfare.org, delvetownshovel.com
 
